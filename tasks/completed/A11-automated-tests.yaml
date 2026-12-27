@@ -1,0 +1,43 @@
+task_id: A11
+title: Complete A-1 Automated Test Coverage
+wave: 4
+owner_engineering: integration-verification
+base_contract_revision: definition-contract/1.0.0
+depends_on: [A04, A05, A06, A07, A08, A09, A10]
+
+read_first:
+  - docs/低代码平台研究文档/18-原型A-1-定义契约与动态数据运行时基础工程实施包（DOC-018）.md
+  - tasks/README.md
+
+scope:
+  allowed_paths:
+    - tests/**
+  forbidden_changes:
+    - src/**
+    - definitions/**
+    - database/**
+    - "*.csproj"
+
+implementation_requirements:
+  - 补齐 DOC-018 第 12 节要求的容易遗漏测试用例：
+    - JSON 属性顺序不同但 Content Hash 完全一致
+    - 中文名称/描述序列化与 PostgreSQL JSONB 往返一致性
+    - Decimal 字符串高精度默认值不被转成浮点丢失精度
+    - 客户端伪造 `created_by`/`modified_by` 被忽略或拒绝
+    - 重复导入相同定义包时返回明确冲突错误，不破坏已有记录
+    - 已发布定义版本原地修改/删除均被拒绝
+    - 并发创建新版本时仅 1 个成功，另一个返回 `409 DEFINITION_VERSION_CONFLICT`
+  - **禁止**注释/跳过失败测试；**禁止**修改生产代码或降低校验标准；若发现生产 bug，在 Change Manifest 列出并打回给对应模块任务修复。
+
+deliverables:
+  - 补充的单元、契约、集成测试
+  - 测试覆盖清单
+
+verification_commands:
+  - dotnet build LowCodePlatform.sln
+  - dotnet test LowCodePlatform.sln --no-build
+
+acceptance:
+  - 所有单元测试、契约测试、集成测试全部通过
+  - 0 warnings, 0 errors
+  - 输出 Change Manifest

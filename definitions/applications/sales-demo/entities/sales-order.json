@@ -1,0 +1,106 @@
+{
+  "definition_id": "sales_order",
+  "definition_type": "entity",
+  "schema_version": "1.0.0",
+  "definition_version": 1,
+  "application_id": "sales_demo",
+  "name": "销售订单",
+  "description": "销售业务中的订单主表",
+  "content": {
+    "code": "SalesOrder",
+    "identity": {
+      "strategy": "uuid"
+    },
+    "storage": {
+      "strategy": "hybrid"
+    },
+    "fields": [
+      {
+        "field_id": "order_no",
+        "name": "订单编号",
+        "description": "订单的业务唯一编号",
+        "type": "string",
+        "required": true,
+        "unique": true,
+        "constraints": {
+          "min_length": 1,
+          "max_length": 50
+        },
+        "storage_hint": {
+          "strategy": "indexed_projection",
+          "index": true,
+          "unique": true
+        }
+      },
+      {
+        "field_id": "customer_id",
+        "name": "客户",
+        "description": "订单所属客户，引用 customer 实体",
+        "type": "reference",
+        "required": true,
+        "type_config": {
+          "target_entity_id": "customer"
+        },
+        "storage_hint": {
+          "strategy": "indexed_projection",
+          "index": true
+        }
+      },
+      {
+        "field_id": "order_date",
+        "name": "订单日期",
+        "description": "订单业务发生日期",
+        "type": "date",
+        "required": true,
+        "storage_hint": {
+          "strategy": "jsonb"
+        }
+      },
+      {
+        "field_id": "business_status",
+        "name": "订单状态",
+        "description": "订单业务流转状态",
+        "type": "enum",
+        "required": true,
+        "type_config": {
+          "values": [
+            "draft",
+            "submitted",
+            "approved",
+            "rejected",
+            "cancelled"
+          ]
+        },
+        "storage_hint": {
+          "strategy": "jsonb"
+        }
+      },
+      {
+        "field_id": "total_amount",
+        "name": "订单总金额",
+        "description": "订单全部明细的金额合计，由系统计算写入",
+        "type": "money",
+        "required": true,
+        "readonly": true,
+        "type_config": {
+          "currency": "CNY",
+          "precision": 18,
+          "scale": 2,
+          "rounding": "half_up"
+        },
+        "storage_hint": {
+          "strategy": "jsonb"
+        }
+      }
+    ],
+    "system_fields": {
+      "owner_department_id": true,
+      "owner_user_id": true,
+      "created_by": true,
+      "created_at": true,
+      "modified_by": true,
+      "modified_at": true,
+      "version": true
+    }
+  }
+}

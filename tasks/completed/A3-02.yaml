@@ -1,0 +1,49 @@
+task_id: A3-02
+title: 实现 Authorization.Infrastructure（004 迁移器、auth.* 仓储与 API Key 哈希查找）
+wave: 1
+depends_on: []
+base_contract_revision: authorization-contract/1.0.0
+covers_doc_019:
+  - A3-06 (持久化部分)
+
+read_first:
+  - database/migrations/004_authorization_schema.sql
+  - src/backend/Modules/Authorization/Authorization.Contracts/AuthorizationModels.cs
+  - src/backend/Modules/Authorization/Authorization.Application/Abstractions/AuthorizationAbstractions.cs
+  - src/backend/Platform.Infrastructure/PostgresConnectionFactory.cs
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/Authorization/Authorization.Infrastructure/**
+    - tests/Query.IntegrationTests/Support/**
+    - tests/Query.IntegrationTests/Authorization/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/migrations/**
+    - src/backend/Modules/Definition/**
+    - src/backend/Modules/BusinessData/**
+    - src/backend/Modules/Query/**
+    - src/backend/Modules/Authorization/Authorization.Contracts/**
+    - src/backend/Modules/Authorization/Authorization.Domain/**
+    - src/backend/Modules/Authorization/Authorization.Application/**
+    - src/backend/Platform.Api/**
+    - "**/*.csproj"
+
+requirements:
+  - 实现 `AuthorizationMigrationRunner`（幂等执行 `004_authorization_schema.sql`）。
+  - 实现 `ApiKeyHasher.ComputeSha256Hex(string rawKey)`：仅计算小写 64 位 SHA-256 hex，严禁存储明文 API Key。
+  - 实现 `PostgresPrincipalDirectory : IPrincipalDirectory`：全部参数化 SQL，按 `api_key_hash` 与 `principal_id` 查询主体、所属部门、`role_codes` 及 `managed_department_ids`（来自 `auth.principal_role.scope_department_id`）。
+  - 实现 `PostgresAuthorizationPolicyStore : IAuthorizationPolicyStore`：全部参数化 SQL，支持按 `(application_id, entity_code, role_codes)` 读取激活策略及幂等 upsert（`ON CONFLICT (application_id, entity_code, role_code)`）。
+  - 提供 `AddAuthorizationInfrastructure()` DI 注册扩展。
+  - 在 `tests/Query.IntegrationTests/Support/` 提供直连本机 PG 18 的临时库夹具（读取 `PG_TEST_CONNECTION_STRING`，`[PostgresFact]`，自动按序执行 001/002/003/004 并在 Dispose 删除临时库）。
+  - 在 `tests/Query.IntegrationTests/Authorization/` 编写 PG 18 集成测试：迁移幂等、API Key 哈希查找（错 Key 返回 null、停用主体标记 `IsActive=false`）、角色与管理部门加载、策略保存与查询、参数化防注入。
+
+verification_commands:
+  - dotnet build D:/lucas-2026/form9/LowCodePlatform.sln
+  - dotnet test D:/lucas-2026/form9/tests/Query.IntegrationTests/Query.IntegrationTests.csproj --no-build --verbosity minimal --filter "FullyQualifiedName~Authorization"
+
+acceptance:
+  - 0 warning, 0 error
+  - 严禁引用 `Definition.Infrastructure` / `BusinessData.Infrastructure`
+  - 严禁硬编码密码或明文 API Key 入库
+  - 按 `tasks/change-manifest-template.md` 提交 Change Manifest

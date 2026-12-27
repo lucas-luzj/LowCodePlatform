@@ -1,0 +1,26 @@
+{
+  "definition_id": "order_items",
+  "definition_type": "relationship",
+  "schema_version": "1.0.0",
+  "definition_version": 1,
+  "application_id": "sales_demo",
+  "name": "订单明细",
+  "description": "销售订单与其明细行的主从聚合关系，明细通过 sales_order_id 引用订单",
+  "content": {
+    "relationship_type": "one_to_many",
+    "source": {
+      "entity_id": "sales_order"
+    },
+    "target": {
+      "entity_id": "sales_order_item"
+    },
+    "mapping": {
+      "source_key": "id",
+      "target_field_id": "sales_order_id"
+    },
+    "ownership": "aggregate_child",
+    "lifecycle": {
+      "delete_policy": "cascade"
+    }
+  }
+}

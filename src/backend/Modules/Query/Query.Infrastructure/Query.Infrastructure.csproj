@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>LowCodePlatform.Query.Infrastructure</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.1" />
+    <PackageReference Include="Npgsql" Version="10.0.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Platform.Infrastructure\Platform.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Definition\Definition.Contracts\Definition.Contracts.csproj" />
+    <ProjectReference Include="..\..\BusinessData\BusinessData.Contracts\BusinessData.Contracts.csproj" />
+    <ProjectReference Include="..\..\Authorization\Authorization.Contracts\Authorization.Contracts.csproj" />
+    <ProjectReference Include="..\Query.Contracts\Query.Contracts.csproj" />
+    <ProjectReference Include="..\Query.Domain\Query.Domain.csproj" />
+    <ProjectReference Include="..\Query.Application\Query.Application.csproj" />
+  </ItemGroup>
+</Project>

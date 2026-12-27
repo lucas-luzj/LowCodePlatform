@@ -1,0 +1,53 @@
+task_id: A2-04
+title: 实现受控 Index Compiler
+wave: 2
+depends_on:
+  - A2-01
+  - A2-03
+base_contract_revision: business-data-contract/1.0.0
+covers_doc_020:
+  - A2-13
+
+read_first:
+  - database/migrations/003_record_relation_and_mapping.sql
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/StorageMappingContracts.cs
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/BusinessDataContractConstants.cs
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/BusinessDataErrorCodes.cs
+  - src/backend/Modules/BusinessData/BusinessData.Application/Abstractions/BusinessDataAbstractions.cs
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/BusinessData/BusinessData.Infrastructure/Indexing/**
+    - tests/BusinessData.IntegrationTests/Indexing/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/migrations/**
+    - src/backend/Modules/Definition/**
+    - src/backend/Modules/BusinessData/BusinessData.Contracts/**
+    - src/backend/Modules/BusinessData/BusinessData.Application/Abstractions/**
+    - src/backend/Modules/BusinessData/BusinessData.Infrastructure/Repositories/**
+    - src/backend/Platform.Api/**
+    - "**/*.csproj"
+
+requirements:
+  - 实现 `PostgresStorageIndexCompiler : IStorageIndexCompiler`：
+    - 仅接受来自已编译 `StorageMapping.Indexes` 的索引定义；严禁接收任何表名、列名、SQL、WHERE 子句或函数表达式。
+    - 每个字段必须存在于 `mapping.Fields`，且 `field_id` 与 `json_path[0]` 均通过 `^[a-z][a-z0-9_]{0,149}$` 白名单校验。
+    - 生成确定性安全索引名（满足 `^[a-z][a-z0-9_]{0,62}$`，例如 `ix_br_` + hash 前缀，确保跨实体不冲突且 ≤63 字符）。
+    - 唯一索引创建前先执行重复数据检测（基于 `entity_id = @entity_id AND deleted_at IS NULL` 且排除全 null 组合）；发现重复时不执行 DDL，记录状态 `failed` 与诊断 `INDEX_CREATION_FAILED`。
+    - 索引 DDL 固定模板：
+      `CREATE [UNIQUE] INDEX IF NOT EXISTS <safe_index_name> ON business.business_record ((data ->> '<safe_field_1>')[, ...]) WHERE application_id = '<app_uuid>' AND entity_id = '<entity_uuid>' AND deleted_at IS NULL;`
+      （仅当所有 UUID 经过 `Guid` 强类型格式化、所有标识符经过正则白名单校验后方可拼接）。
+    - 每次执行结果写入 `IStorageIndexRepository`（`active` + `applied_at` 或 `failed` + 诊断码/信息），严禁静默忽略失败。
+    - 遵守 `MaxIndexesPerEntity` / `MaxUniqueIndexesPerEntity` / `MaxFieldsPerIndex`。
+  - 编写 PG 18 集成测试：单字段索引创建、唯一索引阻止重复记录、软删除记录不阻塞同业务编码重建、已有重复数据时拒绝创建唯一索引并记录 `failed`、非法字段名/注入字符串无法执行 DDL。
+
+verification_commands:
+  - dotnet build D:/lucas-2026/form9/LowCodePlatform.sln
+  - dotnet test D:/lucas-2026/form9/tests/BusinessData.IntegrationTests/BusinessData.IntegrationTests.csproj --no-build --verbosity minimal --filter "FullyQualifiedName~Indexing"
+
+acceptance:
+  - 0 warning, 0 error
+  - 无效 IndexDefinition 无法执行任何 DDL
+  - 索引失败必须持久化记录 `failed` 状态和诊断
+  - 按 `tasks/change-manifest-template.md` 提交 Change Manifest

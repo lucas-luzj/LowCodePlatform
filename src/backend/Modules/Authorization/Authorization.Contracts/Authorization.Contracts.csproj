@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>LowCodePlatform.Authorization.Contracts</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Definition\Definition.Contracts\Definition.Contracts.csproj" />
+  </ItemGroup>
+</Project>

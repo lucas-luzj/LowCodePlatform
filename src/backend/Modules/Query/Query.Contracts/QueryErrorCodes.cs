@@ -1,0 +1,23 @@
+namespace LowCodePlatform.Query.Contracts;
+
+public static class QueryErrorCodes
+{
+    public const string QuerySchemaInvalid = "QUERY_SCHEMA_INVALID";
+    public const string QueryEntityNotFound = "QUERY_ENTITY_NOT_FOUND";
+    public const string QueryEntityNotPublished = "QUERY_ENTITY_NOT_PUBLISHED";
+    public const string QueryFieldUnknown = "QUERY_FIELD_UNKNOWN";
+    public const string QueryFieldForbidden = "QUERY_FIELD_FORBIDDEN";
+    public const string QueryOperatorUnsupported = "QUERY_OPERATOR_UNSUPPORTED";
+    public const string QueryValueTypeMismatch = "QUERY_VALUE_TYPE_MISMATCH";
+    public const string QueryRelationshipNotFound = "QUERY_RELATIONSHIP_NOT_FOUND";
+    public const string QueryRelationshipCycle = "QUERY_RELATIONSHIP_CYCLE";
+    public const string QueryRelationshipDepthExceeded = "QUERY_RELATIONSHIP_DEPTH_EXCEEDED";
+    public const string QueryFanoutRisk = "QUERY_FANOUT_RISK";
+    public const string QueryCurrencyMixingForbidden = "QUERY_CURRENCY_MIXING_FORBIDDEN";
+    public const string QueryAggregateInvalid = "QUERY_AGGREGATE_INVALID";
+    public const string QueryBudgetExceeded = "QUERY_BUDGET_EXCEEDED";
+    public const string QueryPaginationInvalid = "QUERY_PAGINATION_INVALID";
+    public const string QuerySortInvalid = "QUERY_SORT_INVALID";
+    public const string QueryTimeout = "QUERY_TIMEOUT";
+    public const string QueryRequestSizeExceeded = "QUERY_REQUEST_SIZE_EXCEEDED";
+}

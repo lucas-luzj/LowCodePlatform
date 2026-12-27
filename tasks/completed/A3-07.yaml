@@ -1,0 +1,49 @@
+task_id: A3-07
+title: 三角色（销售员 A / 销售员 B / 销售经理）安全验收与端到端测试
+wave: 3
+depends_on:
+  - A3-06
+base_contract_revision: bqm-query-contract/1.0.0
+covers_doc_019:
+  - A3-12 (DOC-019 §2.12 全 10 条)
+
+read_first:
+  - docs/低代码平台研究文档/19-核心技术原型后续实施方案（A-2、A-3、B、C）.md (Section 2.12)
+  - tests/Query.IntegrationTests/Support/
+  - tests/Query.IntegrationTests/Api/
+
+scope:
+  allowed_paths:
+    - tests/Query.IntegrationTests/Acceptance/**
+    - tests/Query.IntegrationTests/Security/**
+  forbidden_changes:
+    - src/**
+    - definitions/**
+    - database/migrations/**
+    - "**/*.csproj"
+
+requirements:
+  - 导入并发布 `definitions/applications/sales-demo/` 8 个定义文件，在 `auth.*` 表初始化部门与三个测试用户：
+    - 销售员 A（`owned_by_self`，某敏感字段 `hidden`、电话/备注字段 `masked`）
+    - 销售员 B（`owned_by_self`）
+    - 销售经理（`managed_departments`，可看本部门订单，可聚合）
+  - 必须逐条自动化验证 DOC-019 §2.12 验收清单：
+    1. A 查询订单，不得看到 B 的订单（`total_count` 也不得包含 B 的订单）。
+    2. A 即使知道 B 的订单 UUID 并用 `eq` 过滤，也不能读取。
+    3. A 不能通过关联客户信息泄露无权查看的客户字段/记录。
+    4. A 不能通过聚合统计（`count`/`sum`）推算 B 的订单金额或数量。
+    5. 销售经理查询本部门能看到 A+B 订单，但看不到其他部门订单。
+    6. `Hidden` 字段绝不能通过 API 返回，也不能作为 `filter`/`sort`/`group_by` 探测条件。
+    7. `Masked` 字段在主实体查询和关联查询中均被脱敏，不得绕过。
+    8. 客户端提交 SQL 注入片段、未知操作符、伪造 `department_id`/`role` 请求头均不能越权或注入。
+    9. 关联循环与超深查询（>2 层）、`1:N` 放大投影、多币种混算聚合均被拒绝 `422`。
+    10. 分页上限（>200）拒绝、预算超限拒绝。
+
+verification_commands:
+  - dotnet test D:/lucas-2026/form9/tests/Query.IntegrationTests/Query.IntegrationTests.csproj --no-build --verbosity minimal --filter "FullyQualifiedName~Acceptance|FullyQualifiedName~Security"
+
+acceptance:
+  - 0 warning, 0 error
+  - 全量 10 项验收用例在真实 PG 18 全部通过
+  - 零修改 `src/**`
+  - 按 `tasks/change-manifest-template.md` 提交 Change Manifest

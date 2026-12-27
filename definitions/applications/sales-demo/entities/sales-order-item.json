@@ -1,0 +1,119 @@
+{
+  "definition_id": "sales_order_item",
+  "definition_type": "entity",
+  "schema_version": "1.0.0",
+  "definition_version": 1,
+  "application_id": "sales_demo",
+  "name": "销售订单明细",
+  "description": "销售订单下的商品明细行",
+  "content": {
+    "code": "SalesOrderItem",
+    "identity": {
+      "strategy": "uuid"
+    },
+    "storage": {
+      "strategy": "hybrid"
+    },
+    "fields": [
+      {
+        "field_id": "sales_order_id",
+        "name": "所属订单",
+        "description": "明细所属订单，引用 sales_order 实体",
+        "type": "reference",
+        "required": true,
+        "type_config": {
+          "target_entity_id": "sales_order"
+        },
+        "storage_hint": {
+          "strategy": "indexed_projection",
+          "index": true
+        }
+      },
+      {
+        "field_id": "product_id",
+        "name": "商品",
+        "description": "明细对应商品，引用 product 实体",
+        "type": "reference",
+        "required": true,
+        "type_config": {
+          "target_entity_id": "product"
+        },
+        "storage_hint": {
+          "strategy": "indexed_projection",
+          "index": true
+        }
+      },
+      {
+        "field_id": "quantity",
+        "name": "数量",
+        "description": "商品数量，单位为件",
+        "type": "quantity",
+        "required": true,
+        "type_config": {
+          "precision": 18,
+          "scale": 4,
+          "unit": "件"
+        },
+        "storage_hint": {
+          "strategy": "jsonb"
+        }
+      },
+      {
+        "field_id": "unit_price",
+        "name": "单价",
+        "description": "明细成交单价",
+        "type": "money",
+        "required": true,
+        "type_config": {
+          "currency": "CNY",
+          "precision": 18,
+          "scale": 2,
+          "rounding": "half_up"
+        },
+        "storage_hint": {
+          "strategy": "jsonb"
+        }
+      },
+      {
+        "field_id": "discount",
+        "name": "折扣",
+        "description": "明细折扣比例或折扣系数",
+        "type": "decimal",
+        "required": true,
+        "type_config": {
+          "precision": 8,
+          "scale": 4
+        },
+        "storage_hint": {
+          "strategy": "jsonb"
+        }
+      },
+      {
+        "field_id": "item_amount",
+        "name": "明细金额",
+        "description": "明细行金额，由系统计算写入",
+        "type": "money",
+        "required": true,
+        "readonly": true,
+        "type_config": {
+          "currency": "CNY",
+          "precision": 18,
+          "scale": 2,
+          "rounding": "half_up"
+        },
+        "storage_hint": {
+          "strategy": "jsonb"
+        }
+      }
+    ],
+    "system_fields": {
+      "owner_department_id": true,
+      "owner_user_id": true,
+      "created_by": true,
+      "created_at": true,
+      "modified_by": true,
+      "modified_at": true,
+      "version": true
+    }
+  }
+}

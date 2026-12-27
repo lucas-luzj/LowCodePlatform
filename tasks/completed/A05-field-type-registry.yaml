@@ -1,0 +1,58 @@
+task_id: A05
+title: Implement Field Type Registry
+wave: 1
+owner_engineering: business-definition
+base_contract_revision: definition-contract/1.0.0
+depends_on: [A01, A03]
+
+read_first:
+  - definitions/schemas/definition/field.schema.json
+  - src/backend/Modules/Definition/Definition.Domain/FieldTypes/IFieldTypeDefinition.cs
+  - src/backend/Modules/Definition/Definition.Contracts/Diagnostics.cs
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/Definition/Definition.Domain/FieldTypes/**
+    - tests/Definition.UnitTests/FieldTypes/**
+  forbidden_changes:
+    - src/backend/Modules/Definition/Definition.Domain/FieldTypes/IFieldTypeDefinition.cs
+    - definitions/schemas/**
+    - database/**
+    - src/backend/Modules/Definition/Definition.Contracts/**
+    - src/backend/Modules/Definition/Definition.Application/**
+    - src/backend/Modules/Definition/Definition.Infrastructure/**
+    - src/backend/Platform.Api/**
+    - "*.csproj"
+
+implementation_requirements:
+  - 实现 `InMemoryFieldTypeRegistry : IFieldTypeRegistry`（重复注册同 `TypeId` 抛 `InvalidOperationException`；大小写敏感，使用 `StringComparer.Ordinal`）。
+  - 提供 `DefaultFieldTypeRegistry.Create()` 静态工厂，注册以下 16 种类型（版本统一 `"1.0.0"`）：
+    - 基础与业务实现（`IsDefinedOnly = false`）：`string`, `integer`, `decimal`, `boolean`, `date`, `datetime`, `uuid`, `enum`, `money`, `quantity`, `reference`, `phone`, `email`
+    - 仅定义/占位（`IsDefinedOnly = true`）：`file`, `array`, `object`
+  - 严禁把所有类型逻辑写进一个巨大的 switch；每种类型或同类家族用独立 `IFieldTypeDefinition` 实现类。
+  - 每个类型实现：
+    - `GetValueSchema()` 返回有效 JSON Schema `JsonElement`
+    - `ValidateTypeConfig(JsonElement? typeConfig)`：
+      - `money`: 必含 `currency`(3位大写)、`precision`(1..38)、`scale`(0..10 且 `<= precision`)、`rounding`
+      - `quantity`: 必含 `precision`(1..38)、`scale`(0..10 且 `<= precision`)、`unit`
+      - `reference`: 必含 `target_entity_id`
+      - `enum`: 必含非空去重 `values` 字符串数组
+      - `decimal`: 必含 `precision`(1..38)、`scale`(0..18 且 `<= precision`)
+    - `ValidateValue(JsonElement value, FieldValidationContext context)`：用于校验默认值与基础值合法性；`decimal`/`money.amount`/`quantity.value` **要求支持规范化十进制字符串**（禁止仅接受 IEEE 754 float 导致精度丢失）；`boolean` 不接受字符串 `"true"`；`null` 仅在非必填或 `constraints.nullable == true` 时合法。
+  - 注意：`IFieldTypeDefinition.cs` 已冻结，不得修改签名。
+
+deliverables:
+  - InMemoryFieldTypeRegistry 与全部 16 个字段类型实现
+  - DefaultFieldTypeRegistry.Create()
+  - 单元测试覆盖：获取已注册类型、拒绝未注册类型、重复注册抛错、money/quantity/reference/enum/decimal 的 type_config 与值校验、decimal 字符串精度、boolean 拒绝 `"true"`、phone/email/date/datetime/uuid 边界用例
+
+verification_commands:
+  - dotnet build LowCodePlatform.sln
+  - dotnet test tests/Definition.UnitTests/Definition.UnitTests.csproj --no-build
+
+acceptance:
+  - 16 种类型全部注册且 TypeId/Version 明确
+  - 未注册类型返回 null / IsRegistered=false
+  - money/quantity/reference 配置及默认值校验准确
+  - 无巨型 switch，0 warnings, 0 errors, 全部单测通过
+  - 输出 Change Manifest

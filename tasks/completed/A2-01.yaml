@@ -1,0 +1,59 @@
+task_id: A2-01
+title: 实现 Storage Mapping 编译与兼容性校验
+wave: 1
+depends_on:
+  - Phase 0 (A-2 冻结契约与数据库迁移 002/003)
+base_contract_revision: business-data-contract/1.0.0
+covers_doc_020:
+  - A2-03
+  - A2-04
+
+read_first:
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/StorageMappingContracts.cs
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/BusinessDataContractConstants.cs
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/BusinessDataErrorCodes.cs
+  - src/backend/Modules/BusinessData/BusinessData.Application/Abstractions/BusinessDataAbstractions.cs
+  - definitions/schemas/storage/storage-mapping.schema.json
+  - definitions/applications/sales-demo/entities/sales-order.json
+  - definitions/applications/sales-demo/relationships/order-items.json
+  - src/backend/Modules/Definition/Definition.Infrastructure/Hashing/CanonicalJsonHasher.cs
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/BusinessData/BusinessData.Domain/Storage/**
+    - src/backend/Modules/BusinessData/BusinessData.Application/Mapping/**
+    - tests/BusinessData.UnitTests/Mapping/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/migrations/**
+    - src/backend/Modules/Definition/**
+    - src/backend/Modules/BusinessData/BusinessData.Contracts/**
+    - src/backend/Modules/BusinessData/BusinessData.Application/Abstractions/**
+    - src/backend/Modules/BusinessData/BusinessData.Infrastructure/**
+    - src/backend/Platform.Api/**
+    - "**/*.csproj"
+
+requirements:
+  - 实现 `IStorageMappingCompiler`（纯函数、确定性、无数据库/网络 IO）：
+    - 输入 `StorageMappingCompilationContext`，从 `EntityDefinition.Document.Content` 解析 `fields`、`storage`、`storage_hint`。
+    - 校验每个字段：类型必须在 `FieldTypes` 已注册（否则返回 `Diagnostic` 错误）；系统字段（`DefinitionContractConstants.SystemFieldNames`）不得出现在动态字段中；`storage_hint.strategy` 仅允许 `jsonb` 或 `indexed_projection`（拒绝 `system_column`/`relation_table` 用于普通字段）。
+    - `json_path` 固定为单元素 `[field_id]`，禁止重复路径。
+    - `reference` 字段提取 `type_config.target_entity_id` 到 `FieldStorageMapping.ReferenceEntityId`。
+    - `nullable` 解析自 `constraints.nullable`（缺失时为 `!required`）。
+    - 从 `Relationships` 中筛选 `source.entity_id == entity_code` 或 `target.entity_id == entity_code` 的关系：`many_to_many` 策略为 `relation_table`（`target_field_id = null`），其余（`one_to_one`/`one_to_many`/`many_to_one`）策略为 `reference_field`（保留 `target_field_id`）。
+    - `delete_policy` 缺失时默认为 `restrict`（严禁默认 `cascade`）。
+    - 从字段 `unique == true` 或 `storage_hint.index == true` / `storage_hint.unique == true` 生成受控 `StorageIndexDefinition`（`index_type: "btree"`, `scope: "entity"`），校验不超过 `MaxIndexesPerEntity` / `MaxUniqueIndexesPerEntity` / `MaxFieldsPerIndex`。
+    - 计算确定性 `mapping_hash`（格式 `sha256:<64位小写hex>`）：对不包含 `mapping_hash` 的规范化 JSON（对象键按 Ordinal 排序、数组保持确定排序）做 SHA-256；相同输入与编译器版本必须得到完全相同的 `mapping_hash`。
+  - 在 `BusinessData.Domain/Storage/` 实现 `StorageMappingCompatibilityChecker`：
+    - 对比新旧两个 `StorageMapping`，识别兼容变更（新增可选字段）与破坏性变更（删除字段、修改 `logical_type`、修改 `reference_entity_id`、修改 `strategy`、修改 `unique`、非空变严格 `nullable: true -> false`、修改关系基数/策略）。
+  - 编写完整单元测试（至少覆盖：sales-demo 全部 4 个实体编译、确定性 hash、未知字段类型拒绝、系统字段冲突拒绝、非法策略拒绝、索引预算超限拒绝、兼容性对比、`storage-mapping.schema.json` 离线校验通过与反例失败）。
+
+verification_commands:
+  - dotnet build D:/lucas-2026/form9/LowCodePlatform.sln
+  - dotnet test D:/lucas-2026/form9/tests/BusinessData.UnitTests/BusinessData.UnitTests.csproj --no-build --verbosity minimal
+
+acceptance:
+  - 0 warning, 0 error
+  - sales-demo 4 个实体编译产物全部通过 `storage-mapping.schema.json` 校验
+  - 相同输入两次编译得到完全相同的 `mapping_hash`
+  - 按 `tasks/change-manifest-template.md` 提交 Change Manifest

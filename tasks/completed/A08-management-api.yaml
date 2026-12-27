@@ -1,0 +1,65 @@
+task_id: A08
+title: Implement Definition Management REST API and OpenAPI
+wave: 3
+owner_engineering: business-definition
+base_contract_revision: definition-contract/1.0.0
+depends_on: [A04, A06, A07]
+
+read_first:
+  - src/backend/Platform.Api/Program.cs
+  - src/backend/Modules/Definition/Definition.Contracts/DefinitionDocument.cs
+  - src/backend/Modules/Definition/Definition.Contracts/Diagnostics.cs
+  - src/backend/Modules/Definition/Definition.Contracts/DefinitionDomainException.cs
+  - src/backend/Modules/Definition/Definition.Application/Abstractions/DefinitionAbstractions.cs
+
+scope:
+  allowed_paths:
+    - src/backend/Platform.Api/Endpoints/**
+    - src/backend/Platform.Api/Middleware/**
+    - src/backend/Platform.Api/Auth/**
+    - src/backend/Platform.Api/Program.cs
+    - tests/Definition.IntegrationTests/Api/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/**
+    - src/backend/Modules/Definition/Definition.Contracts/**
+    - src/backend/Modules/Definition/Definition.Domain/**
+    - src/backend/Modules/Definition/Definition.Application/Schema/**
+    - src/backend/Modules/Definition/Definition.Application/Validation/**
+    - "*.csproj"
+
+implementation_requirements:
+  - 使用 ASP.NET Core Minimal APIs，禁止在 Endpoint 中直接写 SQL 或注入 `NpgsqlConnection`。
+  - 实现 DOC-018 要求的全部管理 API（前缀 `/api/v1/management`）：
+    - `POST /applications`
+    - `GET  /applications`
+    - `GET  /applications/{applicationCode}`
+    - `POST /definitions`（校验请求体与定义正文 `application_id` 一致；执行 Schema + Semantic 校验；保存 draft v1）
+    - `GET  /definitions`（支持 `applicationId`、`definitionType` 查询）
+    - `GET  /definitions/{applicationId}/{definitionType}/{definitionId}`
+    - `POST /definitions/{applicationId}/{definitionType}/{definitionId}/versions`（**强制校验 `If-Match` 头**，如 `"version-1"` 或 `"1"`；缺失返回 `428 PRECONDITION_REQUIRED`，不匹配返回 `409 DEFINITION_VERSION_CONFLICT`）
+    - `POST /definitions/{applicationId}/{definitionType}/{definitionId}/validate`（返回 `ValidationResult`）
+    - `POST /definitions/{applicationId}/{definitionType}/{definitionId}/publish`（必须先通过 Schema + Semantic 校验；标记为 `published`）
+    - `GET  /definitions/{applicationId}/{definitionType}/{definitionId}/versions`
+    - `GET  /definitions/{applicationId}/{definitionType}/{definitionId}/versions/{version:int}`
+  - 最小身份与管理写保护（A-1 最小版本，不建完整组织权限）：
+    - 写接口（POST）要求通过可配置的管理 API Key 或 Bearer 标识解析当前操作者 UUID（配置项走环境变量 `ADMIN_API_KEY`，开发环境测试可注入测试 Handler）；未认证写请求返回 `401 UNAUTHORIZED`。
+    - **严禁信任客户端传入的 `created_by`/`modified_by`**，审计人一律由服务端上下文决定。
+  - 全局异常处理中间件：将 `DefinitionDomainException` 转换为统一 JSON 错误体 `{ code, message, correlation_id }`，对应正确 HTTP 状态码（404/409/422/428），不得泄漏堆栈信息。
+  - 启用 OpenAPI 元数据（`WithTags`, `WithName`, `Produces`），确保 `/openapi/v1.json` 正常返回。
+  - 挂载 `A04`、`A05`、`A06`、`A07` 的 DI 注册到 `Program.cs`。
+
+deliverables:
+  - 管理 API 端点 + 全局异常中间件 + 最小写认证处理器 + `Program.cs` 装配
+  - 集成测试覆盖：OpenAPI 可访问、未认证写操作 401、应用与定义 CRUD、Schema/Semantic 报错、缺 `If-Match` 返回 428、版本冲突返回 409、已发布版本不可篡改
+
+verification_commands:
+  - dotnet build LowCodePlatform.sln
+  - dotnet test tests/Definition.IntegrationTests/Definition.IntegrationTests.csproj --no-build
+
+acceptance:
+  - 全部 11 个管理端点可用且符合 REST + OpenAPI 规范
+  - 控制器/端点无任何 SQL 或 Npgsql 直接引用
+  - 客户端无法伪造 `created_by`
+  - 0 warnings, 0 errors；真实运行结果记录到 Change Manifest
+  - 输出 Change Manifest

@@ -1,0 +1,337 @@
+using System.Text.Json;
+using LowCodePlatform.BusinessData.Contracts;
+using LowCodePlatform.Definition.Contracts;
+using LowCodePlatform.Definition.Domain.FieldTypes;
+
+namespace LowCodePlatform.BusinessData.Application.Abstractions;
+
+public enum BusinessValidationMode
+{
+    Create,
+    Update
+}
+
+/// <summary>
+/// Persistence model for a row in <c>business.business_record</c>.
+/// </summary>
+public sealed record BusinessRecordEntity(
+    Guid Id,
+    Guid ApplicationId,
+    Guid EntityId,
+    int DefinitionVersion,
+    int MappingVersion,
+    Guid? OwnerDepartmentId,
+    Guid? OwnerUserId,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    Guid ModifiedBy,
+    DateTimeOffset ModifiedAt,
+    DateTimeOffset? DeletedAt,
+    Guid? DeletedBy,
+    long Version,
+    JsonElement Data);
+
+/// <summary>
+/// Resolved published entity definition paired with its DB UUIDs and outgoing/incoming relationships.
+/// </summary>
+public sealed record ResolvedEntityDefinition(
+    Guid ApplicationDbId,
+    string ApplicationCode,
+    Guid EntityDbId,
+    string EntityCode,
+    int DefinitionVersion,
+    string Status,
+    StoredDefinitionRecord EntityRecord,
+    IReadOnlyList<StoredDefinitionRecord> Relationships);
+
+public sealed record ResolvedRelationshipDefinition(
+    Guid ApplicationDbId,
+    string ApplicationCode,
+    Guid RelationshipDbId,
+    string RelationshipCode,
+    int DefinitionVersion,
+    string Status,
+    string RelationshipType,
+    string SourceEntityCode,
+    Guid SourceEntityDbId,
+    string TargetEntityCode,
+    Guid TargetEntityDbId,
+    string? TargetFieldId,
+    string Ownership,
+    string DeletePolicy,
+    StoredDefinitionRecord RelationshipRecord);
+
+/// <summary>
+/// Opaque transaction scope managed by <see cref="IBusinessTransactionManager"/>.
+/// Upper layers never access NpgsqlConnection or NpgsqlTransaction directly.
+/// </summary>
+public interface IBusinessTransaction : IAsyncDisposable
+{
+}
+
+public interface IBusinessTransactionManager
+{
+    Task<T> ExecuteAsync<T>(
+        Func<IBusinessTransaction, CancellationToken, Task<T>> operation,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IRecordIdentityResolver
+{
+    Task<ResolvedEntityDefinition> ResolvePublishedEntityAsync(
+        string applicationCode,
+        string entityCode,
+        int? version = null,
+        CancellationToken cancellationToken = default);
+
+    Task<ResolvedRelationshipDefinition> ResolvePublishedRelationshipAsync(
+        string applicationCode,
+        string relationshipCode,
+        CancellationToken cancellationToken = default);
+}
+
+public sealed record StorageMappingCompilationContext(
+    Guid MappingId,
+    int MappingVersion,
+    Guid ApplicationDbId,
+    Guid EntityDbId,
+    StoredDefinitionRecord EntityDefinition,
+    IReadOnlyList<StoredDefinitionRecord> Relationships,
+    IFieldTypeRegistry FieldTypes,
+    string CompilerVersion = BusinessDataContractConstants.CompilerVersion);
+
+public interface IStorageMappingCompiler
+{
+    StorageMappingCompilationResult Compile(StorageMappingCompilationContext context);
+}
+
+public interface IStorageMappingRepository
+{
+    Task<StorageMapping?> GetByEntityAndDefinitionVersionAsync(
+        Guid applicationId,
+        Guid entityId,
+        int definitionVersion,
+        CancellationToken cancellationToken = default);
+
+    Task<StorageMapping?> GetActiveByEntityAsync(
+        Guid applicationId,
+        Guid entityId,
+        CancellationToken cancellationToken = default);
+
+    Task<int> GetNextMappingVersionAsync(
+        Guid applicationId,
+        Guid entityId,
+        CancellationToken cancellationToken = default);
+
+    Task<StorageMapping> SaveAsync(
+        StorageMapping mapping,
+        Guid createdBy,
+        CancellationToken cancellationToken = default);
+
+    Task DeprecateAsync(
+        Guid mappingId,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IStorageMappingResolver
+{
+    Task<StorageMapping> ResolveOrCompileAsync(
+        ResolvedEntityDefinition entity,
+        IBusinessExecutionContext context,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IBusinessValueValidator
+{
+    ValidationResult Validate(
+        StoredDefinitionRecord entityDefinition,
+        JsonElement data,
+        BusinessValidationMode mode,
+        out JsonElement normalizedData);
+}
+
+public interface IBusinessRecordRepository
+{
+    Task<BusinessRecordEntity?> GetAsync(
+        RecordIdentity identity,
+        bool includeDeleted = false,
+        IBusinessTransaction? transaction = null,
+        CancellationToken cancellationToken = default);
+
+    Task InsertAsync(
+        BusinessRecordEntity record,
+        IBusinessTransaction transaction,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> UpdateAsync(
+        BusinessRecordEntity record,
+        long expectedVersion,
+        IBusinessTransaction transaction,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> SoftDeleteAsync(
+        RecordIdentity identity,
+        long expectedVersion,
+        Guid deletedBy,
+        DateTimeOffset deletedAt,
+        IBusinessTransaction transaction,
+        CancellationToken cancellationToken = default);
+
+    Task<int> CountActiveReferencesAsync(
+        Guid applicationId,
+        Guid targetEntityId,
+        string targetFieldId,
+        Guid referencedRecordId,
+        IBusinessTransaction? transaction = null,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<BusinessRecordEntity>> ListActiveByReferenceAsync(
+        Guid applicationId,
+        Guid targetEntityId,
+        string targetFieldId,
+        Guid referencedRecordId,
+        IBusinessTransaction? transaction = null,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IRecordRelationRepository
+{
+    Task<RecordRelationResult> InsertAsync(
+        Guid applicationId,
+        Guid relationshipId,
+        Guid sourceRecordId,
+        Guid targetRecordId,
+        Guid createdBy,
+        DateTimeOffset createdAt,
+        IBusinessTransaction transaction,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> DeleteAsync(
+        Guid applicationId,
+        Guid relationshipId,
+        Guid sourceRecordId,
+        Guid targetRecordId,
+        IBusinessTransaction transaction,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<RecordRelationResult>> ListBySourceAsync(
+        Guid applicationId,
+        Guid relationshipId,
+        Guid sourceRecordId,
+        IBusinessTransaction? transaction = null,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<RecordRelationResult>> ListByTargetAsync(
+        Guid applicationId,
+        Guid relationshipId,
+        Guid targetRecordId,
+        IBusinessTransaction? transaction = null,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IStorageIndexRepository
+{
+    Task<IReadOnlyList<StorageIndexRecord>> ListByEntityAsync(
+        Guid applicationId,
+        Guid entityId,
+        CancellationToken cancellationToken = default);
+
+    Task<StorageIndexRecord> UpsertPlanAsync(
+        StorageIndexRecord index,
+        CancellationToken cancellationToken = default);
+
+    Task UpdateStatusAsync(
+        Guid indexId,
+        StorageIndexStatus status,
+        string? diagnosticCode,
+        string? diagnosticMessage,
+        DateTimeOffset? appliedAt,
+        CancellationToken cancellationToken = default);
+}
+
+public interface IStorageIndexCompiler
+{
+    Task<IReadOnlyList<StorageIndexRecord>> ApplyIndexesAsync(
+        StorageMapping mapping,
+        CancellationToken cancellationToken = default);
+}
+
+// Commands & Queries for IBusinessDataRuntime
+public sealed record CreateRecordCommand(
+    string ApplicationCode,
+    string EntityCode,
+    JsonElement Data,
+    IReadOnlyDictionary<string, IReadOnlyList<JsonElement>>? Children,
+    IBusinessExecutionContext Context);
+
+public sealed record GetRecordQuery(
+    string ApplicationCode,
+    string EntityCode,
+    Guid RecordId,
+    IBusinessExecutionContext Context);
+
+public sealed record UpdateRecordCommand(
+    string ApplicationCode,
+    string EntityCode,
+    Guid RecordId,
+    long ExpectedVersion,
+    JsonElement Data,
+    IBusinessExecutionContext Context);
+
+public sealed record DeleteRecordCommand(
+    string ApplicationCode,
+    string EntityCode,
+    Guid RecordId,
+    long ExpectedVersion,
+    IBusinessExecutionContext Context);
+
+public sealed record CreateRelationCommand(
+    string ApplicationCode,
+    string RelationshipCode,
+    Guid SourceRecordId,
+    Guid TargetRecordId,
+    IBusinessExecutionContext Context);
+
+public sealed record DeleteRelationCommand(
+    string ApplicationCode,
+    string RelationshipCode,
+    Guid SourceRecordId,
+    Guid TargetRecordId,
+    IBusinessExecutionContext Context);
+
+public sealed record ListRelationsQuery(
+    string ApplicationCode,
+    string RelationshipCode,
+    Guid SourceRecordId,
+    IBusinessExecutionContext Context);
+
+public interface IBusinessDataRuntime
+{
+    Task<BusinessRecordResult> CreateAsync(
+        CreateRecordCommand command,
+        CancellationToken cancellationToken = default);
+
+    Task<BusinessRecordResult> GetAsync(
+        GetRecordQuery query,
+        CancellationToken cancellationToken = default);
+
+    Task<BusinessRecordResult> UpdateAsync(
+        UpdateRecordCommand command,
+        CancellationToken cancellationToken = default);
+
+    Task DeleteAsync(
+        DeleteRecordCommand command,
+        CancellationToken cancellationToken = default);
+
+    Task<RecordRelationResult> CreateRelationAsync(
+        CreateRelationCommand command,
+        CancellationToken cancellationToken = default);
+
+    Task DeleteRelationAsync(
+        DeleteRelationCommand command,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<RecordRelationResult>> ListRelationsAsync(
+        ListRelationsQuery query,
+        CancellationToken cancellationToken = default);
+}

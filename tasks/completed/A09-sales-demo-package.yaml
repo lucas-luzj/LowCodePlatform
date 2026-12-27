@@ -1,0 +1,53 @@
+task_id: A09
+title: Create Sales Order Demo Definition Package
+wave: 1
+owner_engineering: business-definition
+base_contract_revision: definition-contract/1.0.0
+depends_on: [A03]
+
+read_first:
+  - definitions/schemas/common/definition-envelope.schema.json
+  - definitions/schemas/definition/application.schema.json
+  - definitions/schemas/definition/field.schema.json
+  - definitions/schemas/definition/entity.schema.json
+  - definitions/schemas/definition/relationship.schema.json
+  - docs/低代码平台研究文档/18-原型A-1-定义契约与动态数据运行时基础工程实施包（DOC-018）.md
+
+scope:
+  allowed_paths:
+    - definitions/applications/sales-demo/**
+    - tests/Definition.ContractTests/SalesDemo/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/**
+    - src/**
+    - "*.csproj"
+
+implementation_requirements:
+  - 在 `definitions/applications/sales-demo/` 创建完整定义包，含全部元数据字段（`description`, `storage_hint`, `system_fields`, 严格 `type_config`）：
+    - `application.json`（`sales_demo`，默认币种 `CNY`，时区 `Asia/Shanghai`，语言 `zh-CN`，引用 4 个实体和 3 条关系）
+    - `entities/customer.json`（`Customer`：`customer_code`, `name`, `contact_phone`, `address`）
+    - `entities/product.json`（`Product`：`product_code`, `name`, `unit`, `default_price` money CNY 18/2 half_up）
+    - `entities/sales-order.json`（`SalesOrder`：`order_no`, `customer_id` ref->customer, `order_date`, `business_status` enum, `total_amount` money readonly）
+    - `entities/sales-order-item.json`（`SalesOrderItem`：`sales_order_id` ref->sales_order, `product_id` ref->product, `quantity` quantity 18/4 件, `unit_price` money, `discount` decimal 8/4, `item_amount` money readonly）
+    - `relationships/customer-orders.json`（`one_to_many`, `ownership: independent`, `delete_policy: restrict`）
+    - `relationships/order-items.json`（`one_to_many`, `ownership: aggregate_child`, `delete_policy: cascade`）
+    - `relationships/item-product.json`（`many_to_one` 或 `one_to_many` 方向保持一致：以 `product` 为 source、`sales_order_item` 为 target，`target_field_id: product_id`, `ownership: independent`, `delete_policy: restrict`）
+  - **注意**：A-1 阶段不写入 `item_amount` / `total_amount` 计算表达式（留给原型 B）。
+  - 所有 JSON 必须通过全部 5 个正式 JSON Schema（无额外未声明属性，`additionalProperties: false` 严格生效）。
+  - 在 `tests/Definition.ContractTests/SalesDemo/` 添加契约测试验证全部 8 个文件均可解析、通过 Schema 校验、且引用闭包完整无悬空。
+
+deliverables:
+  - 8 个完整合法 JSON 定义文件
+  - 契约测试校验文件存在性、Schema 合规性与引用完整性
+
+verification_commands:
+  - dotnet build LowCodePlatform.sln
+  - dotnet test tests/Definition.ContractTests/Definition.ContractTests.csproj --no-build
+
+acceptance:
+  - 4 个实体 + 3 条关系 + 1 个应用共 8 个文件齐备
+  - 所有字段与 `type_config` 严格匹配 Schema（特别检查 `item_product` 方向与 `target_field_id` 一致性）
+  - 所有引用目标存在，无重复 ID，不覆盖系统字段
+  - 0 warnings, 0 errors, 全部契约测试通过
+  - 输出 Change Manifest

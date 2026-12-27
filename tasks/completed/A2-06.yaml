@@ -1,0 +1,64 @@
+task_id: A2-06
+title: 实现 BusinessData Runtime REST API 与统一异常处理
+wave: 3
+depends_on:
+  - A2-04
+  - A2-05
+base_contract_revision: business-data-contract/1.0.0
+covers_doc_020:
+  - A2-14
+
+read_first:
+  - src/backend/Platform.Api/Platform.Api.csproj
+  - src/backend/Platform.Api/Program.cs
+  - src/backend/Platform.Api/Auth/AdminAuthenticationHandler.cs
+  - src/backend/Platform.Api/Auth/AdminIdentity.cs
+  - src/backend/Platform.Api/Middleware/ExceptionHandlingMiddleware.cs
+  - src/backend/Platform.Api/Middleware/ApiErrorResponse.cs
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/BusinessRecordContracts.cs
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/BusinessDataException.cs
+  - src/backend/Modules/BusinessData/BusinessData.Application/Abstractions/BusinessDataAbstractions.cs
+
+scope:
+  allowed_paths:
+    - src/backend/Platform.Api/Platform.Api.csproj
+    - src/backend/Platform.Api/Program.cs
+    - src/backend/Platform.Api/Middleware/ExceptionHandlingMiddleware.cs
+    - src/backend/Platform.Api/Middleware/ApiErrorResponse.cs
+    - src/backend/Platform.Api/Endpoints/RuntimeRecordEndpoints.cs
+    - src/backend/Platform.Api/Endpoints/RuntimeRelationEndpoints.cs
+    - tests/BusinessData.IntegrationTests/Api/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/migrations/**
+    - src/backend/Modules/Definition/**
+    - src/backend/Modules/BusinessData/BusinessData.Contracts/**
+    - src/backend/Modules/BusinessData/BusinessData.Domain/**
+    - src/backend/Modules/BusinessData/BusinessData.Application/**
+    - src/backend/Modules/BusinessData/BusinessData.Infrastructure/**
+
+requirements:
+  - 在 `Platform.Api.csproj` 仅新增对 `BusinessData.Contracts`、`BusinessData.Application`、`BusinessData.Infrastructure` 的 ProjectReference（严禁新增 Npgsql 或其他 NuGet 包）。
+  - 在 `ExceptionHandlingMiddleware` 捕获 `BusinessDataException`，按 DOC-020 §9.6 返回 `{ code, message, diagnostics, correlation_id }`（保持既有 A-1 `DefinitionDomainException` 响应向后兼容）。
+  - `Program.cs` 注册 `AddBusinessDataApplication()` 与 `AddBusinessDataInfrastructure()`，映射运行时端点。
+  - 实现 `RuntimeRecordEndpoints`（基础路径 `/api/v1/runtime/applications/{applicationCode}/entities/{entityCode}/records`）：
+    - `POST /`：创建记录（支持可选 `children` 一层聚合写入），返回 `201 Created` + `ETag: "<version>"` + `Location`。请求体限制 `BusinessDataContractConstants.MaxRequestBytes`（超出返回 `413 REQUEST_SIZE_EXCEEDED`）。
+    - `GET /{recordId:guid}`：返回 `200 OK` + `ETag: "<version>"`；不存在 `404`。
+    - `PATCH /{recordId:guid}`：强制要求 `If-Match` 头（缺失或非法整数返回 `428 PRECONDITION_REQUIRED`），支持 `"1"` 或 `1` 格式；成功返回 `200 OK` + 新 `ETag`；冲突返回 `409 RECORD_VERSION_CONFLICT`。
+    - `DELETE /{recordId:guid}`：强制要求 `If-Match` 头（缺失/非法 `428`）；成功返回 `204 No Content`。
+  - 实现 `RuntimeRelationEndpoints`（基础路径 `/api/v1/runtime/applications/{applicationCode}/relationships/{relationshipCode}/links`）：
+    - `POST /`：建立 `many_to_many` 关系，返回 `201 Created`。
+    - `GET /?source_record_id={guid}`：查询源记录关联列表，返回 `200 OK`。
+    - `DELETE /?source_record_id={guid}&target_record_id={guid}`：删除 `many_to_many` 关系，返回 `204 No Content`。
+  - 所有写操作与读操作均需通过最小鉴权并从服务端 `AdminIdentity.RequireOperatorId(context)` 构建 `BusinessExecutionContext`（严禁信任请求体或请求头传入的 user_id/department_id 作为操作人）。
+  - 编写 HTTP 集成测试覆盖全部 7 个运行时端点、`If-Match` 428/409、ETag、超大请求 413、诊断格式、OpenAPI `/openapi/v1.json` 包含新端点。
+
+verification_commands:
+  - dotnet build D:/lucas-2026/form9/LowCodePlatform.sln
+  - dotnet test D:/lucas-2026/form9/LowCodePlatform.sln --no-build --verbosity minimal
+
+acceptance:
+  - 0 warning, 0 error
+  - `Platform.Api` 零 Npgsql/SQL 引用，不直接调用仓储
+  - A-1 全部 642 个既有测试零回归
+  - 按 `tasks/change-manifest-template.md` 提交 Change Manifest

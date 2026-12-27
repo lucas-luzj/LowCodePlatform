@@ -1,0 +1,26 @@
+{
+  "definition_id": "customer_orders",
+  "definition_type": "relationship",
+  "schema_version": "1.0.0",
+  "definition_version": 1,
+  "application_id": "sales_demo",
+  "name": "客户订单",
+  "description": "一个客户可拥有多个销售订单，订单通过 customer_id 引用客户",
+  "content": {
+    "relationship_type": "one_to_many",
+    "source": {
+      "entity_id": "customer"
+    },
+    "target": {
+      "entity_id": "sales_order"
+    },
+    "mapping": {
+      "source_key": "id",
+      "target_field_id": "customer_id"
+    },
+    "ownership": "independent",
+    "lifecycle": {
+      "delete_policy": "restrict"
+    }
+  }
+}

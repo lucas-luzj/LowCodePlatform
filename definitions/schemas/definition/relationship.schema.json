@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/definition/relationship/1.0.0",
+  "title": "RelationshipDefinition",
+  "description": "业务实体关系定义契约（Contract 1.0.0）",
+  "allOf": [
+    {
+      "$ref": "https://schemas.lowcode-platform.local/common/definition-envelope/1.0.0"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "definition_type": {
+          "const": "relationship"
+        },
+        "content": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["relationship_type", "source", "target", "mapping", "ownership"],
+          "properties": {
+            "relationship_type": {
+              "type": "string",
+              "enum": ["one_to_one", "one_to_many", "many_to_one", "many_to_many"]
+            },
+            "source": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["entity_id"],
+              "properties": {
+                "entity_id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,149}$"
+                }
+              }
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["entity_id"],
+              "properties": {
+                "entity_id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,149}$"
+                }
+              }
+            },
+            "mapping": {
+              "type": "object"
+            },
+            "ownership": {
+              "type": "string",
+              "enum": ["independent", "aggregate_child"]
+            },
+            "lifecycle": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["delete_policy"],
+              "properties": {
+                "delete_policy": {
+                  "type": "string",
+                  "enum": ["restrict", "cascade", "set_null"]
+                }
+              }
+            },
+            "extensions": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "relationship_type": { "const": "many_to_many" }
+                }
+              },
+              "then": {
+                "properties": {
+                  "mapping": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["junction_entity_id", "source_field_id", "target_field_id"],
+                    "properties": {
+                      "junction_entity_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]{0,149}$"
+                      },
+                      "source_field_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]{0,149}$"
+                      },
+                      "target_field_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]{0,149}$"
+                      }
+                    }
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "mapping": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["source_key", "target_field_id"],
+                    "properties": {
+                      "source_key": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 150
+                      },
+                      "target_field_id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]{0,149}$"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

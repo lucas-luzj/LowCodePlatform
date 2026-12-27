@@ -1,0 +1,269 @@
+using System.Globalization;
+using System.Text.Json;
+using LowCodePlatform.Api.Auth;
+using LowCodePlatform.Api.Middleware;
+using LowCodePlatform.BusinessData.Application.Abstractions;
+using LowCodePlatform.BusinessData.Contracts;
+
+namespace LowCodePlatform.Api.Endpoints;
+
+public static class RuntimeRecordEndpoints
+{
+    private const string BasePath = "/api/v1/runtime/applications/{applicationCode}/entities/{entityCode}/records";
+    private const string InvalidRequestCode = "INVALID_REQUEST";
+    private static readonly JsonSerializerOptions RequestJsonOptions = new(JsonSerializerDefaults.General);
+
+    public static IEndpointRouteBuilder MapRuntimeRecordEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+
+        var group = endpoints.MapGroup(BasePath).WithTags("Runtime - Records");
+
+        group.MapPost("", CreateRecordAsync)
+            .WithName("CreateBusinessRecord")
+            .Produces<BusinessRecordResult>(StatusCodes.Status201Created)
+            .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
+            .Produces<ApiErrorResponse>(StatusCodes.Status413PayloadTooLarge)
+            .Produces<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)
+            .RequireAuthorization();
+
+        group.MapGet("/{recordId:guid}", GetRecordAsync)
+            .WithName("GetBusinessRecord")
+            .Produces<BusinessRecordResult>(StatusCodes.Status200OK)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)
+            .RequireAuthorization();
+
+        group.MapPatch("/{recordId:guid}", UpdateRecordAsync)
+            .WithName("UpdateBusinessRecord")
+            .Produces<BusinessRecordResult>(StatusCodes.Status200OK)
+            .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
+            .Produces<ApiErrorResponse>(StatusCodes.Status413PayloadTooLarge)
+            .Produces<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)
+            .Produces<ApiErrorResponse>(StatusCodes.Status428PreconditionRequired)
+            .RequireAuthorization();
+
+        group.MapDelete("/{recordId:guid}", DeleteRecordAsync)
+            .WithName("DeleteBusinessRecord")
+            .Produces(StatusCodes.Status204NoContent)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
+            .Produces<ApiErrorResponse>(StatusCodes.Status428PreconditionRequired)
+            .RequireAuthorization();
+
+        return endpoints;
+    }
+
+    private static async Task<IResult> CreateRecordAsync(
+        string applicationCode,
+        string entityCode,
+        HttpContext context,
+        IBusinessDataRuntime runtime,
+        CancellationToken cancellationToken)
+    {
+        var body = await RuntimeApiSupport.ReadJsonBodyAsync(context, cancellationToken).ConfigureAwait(false);
+        var request = body.Deserialize<CreateRecordRequest>(RequestJsonOptions);
+        if (request is null || request.Data.ValueKind != JsonValueKind.Object)
+        {
+            throw BusinessDataException.BadRequest(
+                InvalidRequestCode,
+                "The request body must contain a 'data' JSON object.");
+        }
+
+        var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
+        var result = await runtime.CreateAsync(
+            new CreateRecordCommand(
+                applicationCode,
+                entityCode,
+                request.Data,
+                request.Children,
+                executionContext),
+            cancellationToken).ConfigureAwait(false);
+
+        context.Response.Headers.ETag = RuntimeApiSupport.FormatETag(result.Version);
+        var location = RuntimeApiSupport.BuildRecordLocation(applicationCode, entityCode, result.Id);
+        return Results.Created(location, result);
+    }
+
+    private static async Task<IResult> GetRecordAsync(
+        string applicationCode,
+        string entityCode,
+        Guid recordId,
+        HttpContext context,
+        IBusinessDataRuntime runtime,
+        CancellationToken cancellationToken)
+    {
+        var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
+        var result = await runtime.GetAsync(
+            new GetRecordQuery(applicationCode, entityCode, recordId, executionContext),
+            cancellationToken).ConfigureAwait(false);
+
+        context.Response.Headers.ETag = RuntimeApiSupport.FormatETag(result.Version);
+        return Results.Ok(result);
+    }
+
+    private static async Task<IResult> UpdateRecordAsync(
+        string applicationCode,
+        string entityCode,
+        Guid recordId,
+        HttpContext context,
+        IBusinessDataRuntime runtime,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = RuntimeApiSupport.ParseIfMatchVersion(context.Request);
+
+        var body = await RuntimeApiSupport.ReadJsonBodyAsync(context, cancellationToken).ConfigureAwait(false);
+        var request = body.Deserialize<UpdateRecordRequest>(RequestJsonOptions);
+        if (request is null || request.Data.ValueKind != JsonValueKind.Object)
+        {
+            throw BusinessDataException.BadRequest(
+                InvalidRequestCode,
+                "The request body must contain a 'data' JSON object.");
+        }
+
+        var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
+        var result = await runtime.UpdateAsync(
+            new UpdateRecordCommand(
+                applicationCode,
+                entityCode,
+                recordId,
+                expectedVersion,
+                request.Data,
+                executionContext),
+            cancellationToken).ConfigureAwait(false);
+
+        context.Response.Headers.ETag = RuntimeApiSupport.FormatETag(result.Version);
+        return Results.Ok(result);
+    }
+
+    private static async Task<IResult> DeleteRecordAsync(
+        string applicationCode,
+        string entityCode,
+        Guid recordId,
+        HttpContext context,
+        IBusinessDataRuntime runtime,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = RuntimeApiSupport.ParseIfMatchVersion(context.Request);
+        var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
+        await runtime.DeleteAsync(
+            new DeleteRecordCommand(
+                applicationCode,
+                entityCode,
+                recordId,
+                expectedVersion,
+                executionContext),
+            cancellationToken).ConfigureAwait(false);
+
+        return Results.NoContent();
+    }
+}
+
+/// <summary>
+/// Shared HTTP helpers for runtime endpoints: bounded body reading, If-Match parsing and
+/// server-side execution context construction. Client-supplied identity headers are never read.
+/// </summary>
+internal static class RuntimeApiSupport
+{
+    private const string InvalidRequestCode = "INVALID_REQUEST";
+
+    public static async Task<JsonElement> ReadJsonBodyAsync(HttpContext context, CancellationToken cancellationToken)
+    {
+        var maxBytes = BusinessDataContractConstants.MaxRequestBytes;
+        if (context.Request.ContentLength > maxBytes)
+        {
+            throw BusinessDataException.PayloadTooLarge(
+                $"The request body exceeds the maximum allowed size of {maxBytes} bytes.");
+        }
+
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16 * 1024];
+        while (true)
+        {
+            var read = await context.Request.Body
+                .ReadAsync(chunk.AsMemory(0, chunk.Length), cancellationToken)
+                .ConfigureAwait(false);
+            if (read == 0)
+            {
+                break;
+            }
+
+            if (buffer.Length + read > maxBytes)
+            {
+                throw BusinessDataException.PayloadTooLarge(
+                    $"The request body exceeds the maximum allowed size of {maxBytes} bytes.");
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        if (buffer.Length == 0)
+        {
+            throw BusinessDataException.BadRequest(InvalidRequestCode, "The request body is required.");
+        }
+
+        buffer.Position = 0;
+        using var document = await JsonDocument.ParseAsync(buffer, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+        return document.RootElement.Clone();
+    }
+
+    public static long ParseIfMatchVersion(HttpRequest request)
+    {
+        var raw = request.Headers.IfMatch.ToString();
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            throw BusinessDataException.PreconditionRequired(
+                "The If-Match header is required and must identify the current version, for example \"1\" or 1.");
+        }
+
+        var value = raw.Trim();
+        if (value.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
+        {
+            value = value[2..].Trim();
+        }
+
+        if (value.Length >= 2 && value[0] == '"' && value[^1] == '"')
+        {
+            value = value[1..^1].Trim();
+        }
+
+        if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var version) || version < 1)
+        {
+            throw BusinessDataException.PreconditionRequired(
+                $"The If-Match header '{raw}' is not a supported version precondition. Use a positive integer such as \"1\" or 1.");
+        }
+
+        return version;
+    }
+
+    public static BusinessExecutionContext BuildExecutionContext(HttpContext context)
+    {
+        // Principal/initiator always come from the server-side authenticated operator.
+        var operatorId = AdminIdentity.RequireOperatorId(context);
+        return new BusinessExecutionContext
+        {
+            ExecutionId = Guid.NewGuid(),
+            PrincipalId = operatorId,
+            InitiatorId = operatorId,
+            CurrentDepartmentId = null,
+            Source = "api",
+            CorrelationId = CorrelationId.GetOrCreate(context),
+            ApplicationReleaseId = string.Empty
+        };
+    }
+
+    public static string FormatETag(long version) =>
+        "\"" + version.ToString(CultureInfo.InvariantCulture) + "\"";
+
+    public static string BuildRecordLocation(string applicationCode, string entityCode, Guid recordId) =>
+        $"/api/v1/runtime/applications/{Uri.EscapeDataString(applicationCode)}/entities/{Uri.EscapeDataString(entityCode)}/records/{recordId:D}";
+}

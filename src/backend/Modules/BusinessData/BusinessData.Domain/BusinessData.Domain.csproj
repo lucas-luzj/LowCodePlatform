@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>LowCodePlatform.BusinessData.Domain</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Platform.Domain\Platform.Domain.csproj" />
+    <ProjectReference Include="..\..\Definition\Definition.Contracts\Definition.Contracts.csproj" />
+    <ProjectReference Include="..\..\Definition\Definition.Domain\Definition.Domain.csproj" />
+    <ProjectReference Include="..\BusinessData.Contracts\BusinessData.Contracts.csproj" />
+  </ItemGroup>
+</Project>

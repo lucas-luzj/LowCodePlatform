@@ -1,0 +1,71 @@
+task_id: A2-02
+title: 实现动态业务值规范化、16 种类型校验与 IBusinessValueValidator
+wave: 1
+depends_on:
+  - Phase 0 (A-2 冻结契约与数据库迁移 002/003)
+base_contract_revision: business-data-contract/1.0.0
+covers_doc_020:
+  - A2-06
+  - A2-07
+
+read_first:
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/BusinessDataErrorCodes.cs
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/BusinessRecordContracts.cs
+  - src/backend/Modules/BusinessData/BusinessData.Application/Abstractions/BusinessDataAbstractions.cs
+  - src/backend/Modules/Definition/Definition.Contracts/DefinitionContractConstants.cs
+  - src/backend/Modules/Definition/Definition.Domain/FieldTypes/IFieldTypeDefinition.cs
+  - src/backend/Modules/Definition/Definition.Domain/FieldTypes/Types/MoneyFieldType.cs
+  - src/backend/Modules/Definition/Definition.Domain/FieldTypes/Types/QuantityFieldType.cs
+  - src/backend/Modules/Definition/Definition.Domain/FieldTypes/Internal/DecimalValueRules.cs
+  - definitions/applications/sales-demo/entities/sales-order.json
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/BusinessData/BusinessData.Domain/Values/**
+    - src/backend/Modules/BusinessData/BusinessData.Domain/Validation/**
+    - tests/BusinessData.UnitTests/Validation/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/migrations/**
+    - src/backend/Modules/Definition/**
+    - src/backend/Modules/BusinessData/BusinessData.Contracts/**
+    - src/backend/Modules/BusinessData/BusinessData.Application/Abstractions/**
+    - src/backend/Modules/BusinessData/BusinessData.Infrastructure/**
+    - src/backend/Platform.Api/**
+    - "**/*.csproj"
+
+requirements:
+  - 复用 A-1 `IFieldTypeRegistry` / `DefaultFieldTypeRegistry`，不建立第二套基础类型注册体系。
+  - 在 `BusinessData.Domain/Values/` 实现：
+    - `PatchFieldExtractor`：将请求 JSON object 解析为区分 `Missing` / `Null` / `Value` 的 `PatchFieldValue` 字典（禁止把 Missing 和 Null 混为 C# null）。
+    - `BusinessValueNormalizer`：对 `decimal`、`money.amount`、`quantity.value` 执行无二进制浮点损失的规范化十进制字符串处理（禁止 `double`，拒绝 `NaN`/`Infinity`/科学计数法/无声舍入）；保持 `date` 与 `datetime` 不同语义。
+    - `ExtendedFieldValueValidators`：补齐 A-1 中标记为 `isDefinedOnly` 的 3 种类型的运行时值校验（不修改 A-1 代码）：
+      - `file`：要求 object 且仅包含 `file_id`(uuid)、`file_name`(非空string)、`media_type`(string)、`size`(非负整数)。
+      - `array`：要求 JSON Array。
+      - `object`：要求 JSON Object。
+  - 在 `BusinessData.Domain/Validation/` 实现 `BusinessValueValidator : IBusinessValueValidator`：
+    - `data` 必须是 JSON Object，否则返回 `FIELD_VALUE_INVALID`。
+    - 系统字段（`DefinitionContractConstants.SystemFieldNames`）出现在 `data` 中一律拒绝，错误码 `SYSTEM_FIELD_WRITE_FORBIDDEN`。
+    - 未在实体定义 `fields` 中的字段一律拒绝，错误码 `UNKNOWN_FIELD`。
+    - `Create` 模式：
+      - `Missing`：有 `default` 时应用默认值（默认值也需通过类型校验），无 `default` 且 `required == true` 时返回 `FIELD_REQUIRED`。
+      - `Null`：`nullable == false`（未显式设置时为 `required`）时返回 `FIELD_NULL_NOT_ALLOWED`。
+      - `Value`：执行类型与约束校验（含 `min_length`/`max_length`/`pattern`/`min`/`max`/枚举/币种/单位/precision/scale/UUID 格式）。
+    - `Update` 模式：
+      - `Missing`：跳过（保持原值，不重置默认值）。
+      - `Null`：`readonly == true` 返回 `FIELD_READ_ONLY`；`nullable == false` 返回 `FIELD_NULL_NOT_ALLOWED`。
+      - `Value`：`readonly == true` 返回 `FIELD_READ_ONLY`；其余执行类型与约束校验。
+    - 所有错误使用 `BusinessDataErrorCodes` 稳定错误码，path 形如 `data.<field_id>`。
+    - `normalizedData` 仅包含通过校验并完成规范化的字段（Create 含默认值；Update 仅含本次提交的字段，保留显式 `null` 以便上层 Merge）。
+    - 注：Create 模式允许传入 `readonly: true` 且 `required: true` 的初始值（如 `sales_order.total_amount`），但在 Update 模式严格拒绝修改 `readonly` 字段。
+  - 编写完整单元测试，覆盖全部 16 种类型、Missing vs Null vs Value、默认值仅 Create 生效、系统字段拒绝、未知字段拒绝、Decimal 高精度无损、Money 币种不匹配、Quantity 单位不匹配、FileRef 伪造字段、readonly Update 拒绝、中文与数组顺序往返。
+
+verification_commands:
+  - dotnet build D:/lucas-2026/form9/LowCodePlatform.sln
+  - dotnet test D:/lucas-2026/form9/tests/BusinessData.UnitTests/BusinessData.UnitTests.csproj --no-build --verbosity minimal
+
+acceptance:
+  - 0 warning, 0 error
+  - 16 种字段类型均有正例与反例单测
+  - 不使用 `double` 处理 `decimal`/`money`/`quantity`
+  - 按 `tasks/change-manifest-template.md` 提交 Change Manifest

@@ -1,0 +1,56 @@
+using System.Security.Claims;
+using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Definition.Contracts;
+
+namespace LowCodePlatform.Api.Auth;
+
+public static class AdminAuthenticationDefaults
+{
+    public const string Scheme = "AdminApiKey";
+    public const string ApiKeyHeader = "X-Admin-Api-Key";
+    public const string OperatorIdItemKey = "lowcode.admin.operator_id";
+    public const string PrincipalContextItemKey = "lowcode.principal_context";
+}
+
+public static class AdminIdentity
+{
+    public static Guid RequireOperatorId(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (context.Items.TryGetValue(AdminAuthenticationDefaults.OperatorIdItemKey, out var value)
+            && value is Guid operatorId)
+        {
+            return operatorId;
+        }
+
+        var claim = context.User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? context.User.FindFirstValue("sub");
+        if (!string.IsNullOrWhiteSpace(claim) && Guid.TryParse(claim, out var parsed))
+        {
+            return parsed;
+        }
+
+        throw new DefinitionDomainException(
+            DiagnosticCode.Unauthorized,
+            "The authenticated operator identity is missing.",
+            StatusCodes.Status401Unauthorized);
+    }
+
+    /// <summary>
+    /// Returns the server-resolved <see cref="PrincipalContext"/> built by the authentication
+    /// handler. Client-supplied identity headers are never consulted.
+    /// </summary>
+    public static PrincipalContext RequirePrincipalContext(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (context.Items.TryGetValue(AdminAuthenticationDefaults.PrincipalContextItemKey, out var value)
+            && value is PrincipalContext principal)
+        {
+            return principal;
+        }
+
+        throw AuthorizationException.Unauthorized("The authenticated principal context is missing.");
+    }
+}

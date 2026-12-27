@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/definition/entity/1.0.0",
+  "title": "EntityDefinition",
+  "description": "业务实体定义契约（Contract 1.0.0）",
+  "allOf": [
+    {
+      "$ref": "https://schemas.lowcode-platform.local/common/definition-envelope/1.0.0"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "definition_type": {
+          "const": "entity"
+        },
+        "content": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "identity", "fields"],
+          "properties": {
+            "code": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Za-z0-9]{0,149}$"
+            },
+            "identity": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["strategy"],
+              "properties": {
+                "strategy": {
+                  "type": "string",
+                  "enum": ["uuid"]
+                }
+              }
+            },
+            "storage": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["strategy"],
+              "properties": {
+                "strategy": {
+                  "type": "string",
+                  "enum": ["hybrid", "jsonb", "relational"]
+                }
+              }
+            },
+            "fields": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "https://schemas.lowcode-platform.local/definition/field/1.0.0"
+              }
+            },
+            "system_fields": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "owner_department_id": { "type": "boolean" },
+                "owner_user_id": { "type": "boolean" },
+                "created_by": { "type": "boolean" },
+                "created_at": { "type": "boolean" },
+                "modified_by": { "type": "boolean" },
+                "modified_at": { "type": "boolean" },
+                "version": { "type": "boolean" }
+              }
+            },
+            "extensions": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      }
+    }
+  ]
+}

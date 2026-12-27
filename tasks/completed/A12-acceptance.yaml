@@ -1,0 +1,42 @@
+task_id: A12
+title: A-1 End-to-End Integration Acceptance and Exit Review
+wave: 4
+owner_engineering: integration-verification
+base_contract_revision: definition-contract/1.0.0
+depends_on: [A11]
+
+read_first:
+  - docs/低代码平台研究文档/18-原型A-1-定义契约与动态数据运行时基础工程实施包（DOC-018）.md
+  - tasks/README.md
+
+scope:
+  allowed_paths:
+    - docs/adr/**
+    - tasks/completed/**
+    - tests/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/migrations/001_definition_schema.sql
+
+implementation_requirements:
+  - 主控审查任务：检查 Wave 1~3 所有提交的 diff，确保零越界、零未授权依赖、零 SQL 注入风险、零硬编码密钥、无提前塞入的 A-2/B/C 功能。
+  - 在本机 PostgreSQL 18 从空数据库完整执行一次验收链路：
+    1. 执行 `001_definition_schema.sql` 两次确认幂等。
+    2. 启动 `Platform.Api`，确认 `/health` 与 `/openapi/v1.json` 正常。
+    3. 导入 `definitions/applications/sales-demo/` 完整定义包。
+    4. 读取 4 个实体和 3 条关系，确认语义与 Content Hash 一致。
+    5. 验证异常定义拒绝、版本递增、并发 409、缺 `If-Match` 428、发布后不可篡改。
+  - 产出 `docs/acceptance/A-1-acceptance-report.md`（测试结果、已知限制、进入 A-2 准入结论）。
+  - 将已完成任务移至 `tasks/completed/`。
+
+deliverables:
+  - A-1 验收报告与退出结论
+  - 已知限制清单
+
+verification_commands:
+  - dotnet build LowCodePlatform.sln
+  - dotnet test LowCodePlatform.sln --no-build
+
+acceptance:
+  - 全链路验收通过，所有门禁全绿
+  - 明确给出是否允许启动 A-2（DOC-020）的结论

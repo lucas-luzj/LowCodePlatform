@@ -1,0 +1,56 @@
+task_id: A04
+title: Implement JSON Schema Validator (Draft 2020-12)
+wave: 1
+owner_engineering: business-definition
+base_contract_revision: definition-contract/1.0.0
+depends_on: [A01, A03]
+
+read_first:
+  - definitions/schemas/common/definition-envelope.schema.json
+  - definitions/schemas/definition/application.schema.json
+  - definitions/schemas/definition/field.schema.json
+  - definitions/schemas/definition/entity.schema.json
+  - definitions/schemas/definition/relationship.schema.json
+  - src/backend/Modules/Definition/Definition.Contracts/DefinitionContractConstants.cs
+  - src/backend/Modules/Definition/Definition.Contracts/Diagnostics.cs
+  - src/backend/Modules/Definition/Definition.Application/Abstractions/DefinitionAbstractions.cs
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/Definition/Definition.Application/Schema/**
+    - tests/Definition.UnitTests/Schema/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/**
+    - src/backend/Modules/Definition/Definition.Contracts/**
+    - src/backend/Modules/Definition/Definition.Domain/**
+    - src/backend/Modules/Definition/Definition.Infrastructure/**
+    - src/backend/Platform.Api/**
+    - "*.csproj"
+
+implementation_requirements:
+  - 实现 `IDefinitionSchemaValidator`（使用已安装的 `JsonSchema.Net` 7.4.0，Draft 2020-12）。
+  - 从磁盘目录加载 `definitions/schemas/` 下 5 个 schema 并注册 `$id` 到 `SchemaRegistry`（支持 `$ref` 离线解析，不得发起网络请求）。
+  - 构造函数支持传入自定义 `schemasRootPath`，同时提供默认定位仓库根目录的工厂方法，避免硬编码绝对路径。
+  - 先检查 JSON 是否合法（非法返回 `DiagnosticCode.SchemaJsonInvalid`）。
+  - 检查 `schema_version` 是否为 `1.0.0`（不支持返回 `DiagnosticCode.SchemaVersionUnsupported`）。
+  - 检查 `definition_type` 是否属于 `application`/`entity`/`relationship`（且若传入 `expectedDefinitionType` 需一致，否则返回 `DiagnosticCode.DefinitionTypeUnsupported`）。
+  - 校验失败时收集全部错误（使用 `OutputFormat.List` 或递归展开子结果），每条 `Diagnostic` 必须包含稳定的 `code`、`severity: error`、`definition_id`（可解析时）、JSON Pointer `path` 和清晰 `message`。
+  - 单个错误不得导致校验器崩溃或抛未捕获异常。
+  - 不访问数据库、不执行跨定义语义校验。
+
+deliverables:
+  - JsonDefinitionSchemaValidator 实现类
+  - DI 注册扩展方法（位于 `Definition.Application/Schema/` 下）
+  - 单元测试覆盖：合法应用/实体/关系、缺失必填字段、未知属性(`additionalProperties: false`)、非法 JSON、不支持的 `schema_version`、非法 `definition_type`、money/quantity/reference 缺 `type_config`、多错一次返回
+
+verification_commands:
+  - dotnet build LowCodePlatform.sln
+  - dotnet test tests/Definition.UnitTests/Definition.UnitTests.csproj --no-build
+
+acceptance:
+  - 四类定义（envelope + application/entity/relationship，含内嵌 field）全部离线校验通过
+  - 未知属性被拒绝并返回稳定 Diagnostic code 与 JSON Path
+  - 不存在网络请求或硬编码路径
+  - 0 warnings, 0 errors, 全部新增单测通过
+  - 输出 Change Manifest

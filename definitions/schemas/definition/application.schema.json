@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/definition/application/1.0.0",
+  "title": "ApplicationDefinition",
+  "description": "应用根定义契约（Contract 1.0.0）",
+  "allOf": [
+    {
+      "$ref": "https://schemas.lowcode-platform.local/common/definition-envelope/1.0.0"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "definition_type": {
+          "const": "application"
+        },
+        "content": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "display_name", "settings", "definition_references"],
+          "properties": {
+            "code": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,149}$"
+            },
+            "display_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "settings": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["default_currency", "timezone", "default_language"],
+              "properties": {
+                "default_currency": {
+                  "type": "string",
+                  "pattern": "^[A-Z]{3}$"
+                },
+                "timezone": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "default_language": {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 32
+                }
+              }
+            },
+            "definition_references": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["entities", "relationships"],
+              "properties": {
+                "entities": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,149}$"
+                  }
+                },
+                "relationships": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,149}$"
+                  }
+                }
+              }
+            },
+            "extensions": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      }
+    }
+  ]
+}

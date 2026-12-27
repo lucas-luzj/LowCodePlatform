@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>LowCodePlatform.Query.Domain</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Platform.Domain\Platform.Domain.csproj" />
+    <ProjectReference Include="..\..\Definition\Definition.Contracts\Definition.Contracts.csproj" />
+    <ProjectReference Include="..\..\BusinessData\BusinessData.Contracts\BusinessData.Contracts.csproj" />
+    <ProjectReference Include="..\..\Authorization\Authorization.Contracts\Authorization.Contracts.csproj" />
+    <ProjectReference Include="..\Query.Contracts\Query.Contracts.csproj" />
+  </ItemGroup>
+</Project>

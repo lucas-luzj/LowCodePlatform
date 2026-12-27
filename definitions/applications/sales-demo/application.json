@@ -1,0 +1,31 @@
+{
+  "definition_id": "sales_demo",
+  "definition_type": "application",
+  "schema_version": "1.0.0",
+  "definition_version": 1,
+  "application_id": "sales_demo",
+  "name": "销售管理系统",
+  "description": "用于客户、商品和销售订单管理的演示应用",
+  "content": {
+    "code": "sales_demo",
+    "display_name": "销售管理系统",
+    "settings": {
+      "default_currency": "CNY",
+      "timezone": "Asia/Shanghai",
+      "default_language": "zh-CN"
+    },
+    "definition_references": {
+      "entities": [
+        "customer",
+        "product",
+        "sales_order",
+        "sales_order_item"
+      ],
+      "relationships": [
+        "customer_orders",
+        "order_items",
+        "item_product"
+      ]
+    }
+  }
+}

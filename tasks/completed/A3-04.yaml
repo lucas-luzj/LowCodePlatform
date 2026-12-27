@@ -1,0 +1,67 @@
+task_id: A3-04
+title: 实现 RecordScope 前置注入与 BQM Q1/Q2 参数化 SQL Compiler
+wave: 2
+depends_on:
+  - A3-01
+  - A3-03
+base_contract_revision: bqm-query-contract/1.0.0
+covers_doc_019:
+  - A3-04
+  - A3-05
+  - A3-07
+
+read_first:
+  - src/backend/Modules/Authorization/Authorization.Contracts/AuthorizationModels.cs
+  - src/backend/Modules/Query/Query.Contracts/QueryContractConstants.cs
+  - src/backend/Modules/Query/Query.Contracts/QueryModels.cs
+  - src/backend/Modules/Query/Query.Application/Abstractions/QueryAbstractions.cs
+  - src/backend/Modules/Query/Query.Domain/
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/Query/Query.Application/Compilation/**
+    - tests/Query.UnitTests/Compilation/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/migrations/**
+    - src/backend/Modules/Definition/**
+    - src/backend/Modules/BusinessData/**
+    - src/backend/Modules/Authorization/**
+    - src/backend/Modules/Query/Query.Contracts/**
+    - src/backend/Modules/Query/Query.Application/Abstractions/**
+    - src/backend/Modules/Query/Query.Infrastructure/**
+    - src/backend/Platform.Api/**
+    - "**/*.csproj"
+
+requirements:
+  - 实现 `RecordScopeSqlCompiler : IRecordScopeSqlCompiler`：
+    - 将 `RecordScopeAst` 严格编译为参数化 SQL 布尔表达式：
+      - `all` -> `TRUE`
+      - `none` -> `FALSE`
+      - `created_by_self` -> `alias.created_by = @pN`
+      - `owned_by_self` -> `alias.owner_user_id = @pN`
+      - `current_department` -> 有部门则 `alias.owner_department_id = @pN`，无部门则 `FALSE`（fail-closed）
+      - `specific_departments` -> 空集合 `FALSE`，否则 `alias.owner_department_id = ANY(@pN)`
+      - `managed_departments` -> 取 `principal.ManagedDepartmentIds`，空集合 `FALSE`，否则 `alias.owner_department_id = ANY(@pN)`
+      - `union` / `intersection` -> 括号包裹 `OR` / `AND`。
+    - 严禁直接拼接任何 Guid/部门/用户 ID 字符串。
+  - 实现 `QuerySqlCompiler : IQuerySqlCompiler`：
+    - 基础条件永远包含 `r0.application_id = @pN AND r0.entity_id = @pN AND r0.deleted_at IS NULL AND (<RecordScopeSql>)`。
+    - Filter AST 全部值参数化；`contains`/`starts_with` 必须转义 `LIKE`/`ILIKE` 通配符（`\`, `%`, `_`）并使用 `ESCAPE '\'`；**锁死严格 SQL 三值 `NULL` 语义**：`NULL` 不匹配 `eq`/`ne`，仅 `is_null`/`is_not_null` 匹配（并在注释中注明）。
+    - `integer`/`decimal`/`money.amount`/`quantity.value` 比较使用受控 `CAST`（如 `(r0.data ->> 'x')::numeric`），禁止拼任意表达式。
+    - 关联查询（Q2）：
+      - `mode == "project"`（仅允许 `many_to_one`/`one_to_one`）：`LEFT JOIN business.business_record rN ON ... AND rN.deleted_at IS NULL AND (<TargetRecordScopeSql>)`（目标实体授权范围必须写进 `ON` 子句，绝不漏出无权关联字段！）。
+      - `mode == "exists"`（`one_to_many`/`many_to_many`）：`EXISTS (SELECT 1 FROM ... WHERE ... AND (<TargetRecordScopeSql>) [AND <Filter>])`，防一对多分页行放大！
+    - 支持 `offset` 分页（同时生成带相同权限与过滤条件的 `CountSql`）与 `cursor` 稳定分页（基于 `(modified_at, id)` 或 `(sort..., id)` 确定性兜底排序）。
+    - 所有表别名固定为受控序号 `r0`, `r1`, `r2`...；所有字段 ID 必须通过 `^[a-z][a-z0-9_]{0,149}$` 二次白名单检查。
+  - 编写完整单元测试：验证所有 Scope 分支、参数化防注入、LIKE 转义、NULL 语义、`many_to_one` 关联授权写入 `ON`、`1:N` 与 `M2M` 生成 `EXISTS` 不放大、`CountSql` 与主查询共享相同权限条件、Offset 与 Cursor 分页。
+
+verification_commands:
+  - dotnet build D:/lucas-2026/form9/LowCodePlatform.sln
+  - dotnet test D:/lucas-2026/form9/tests/Query.UnitTests/Query.UnitTests.csproj --no-build --verbosity minimal --filter "FullyQualifiedName~Compilation"
+
+acceptance:
+  - 0 warning, 0 error
+  - 生成 SQL 中零未参数化用户值
+  - `Query.Application` 零引用 Npgsql
+  - 按 `tasks/change-manifest-template.md` 提交 Change Manifest

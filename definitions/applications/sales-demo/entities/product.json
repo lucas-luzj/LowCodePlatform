@@ -1,0 +1,90 @@
+{
+  "definition_id": "product",
+  "definition_type": "entity",
+  "schema_version": "1.0.0",
+  "definition_version": 1,
+  "application_id": "sales_demo",
+  "name": "商品",
+  "description": "销售业务中的商品资料",
+  "content": {
+    "code": "Product",
+    "identity": {
+      "strategy": "uuid"
+    },
+    "storage": {
+      "strategy": "hybrid"
+    },
+    "fields": [
+      {
+        "field_id": "product_code",
+        "name": "商品编码",
+        "description": "商品的业务唯一编码",
+        "type": "string",
+        "required": true,
+        "unique": true,
+        "constraints": {
+          "min_length": 1,
+          "max_length": 50
+        },
+        "storage_hint": {
+          "strategy": "indexed_projection",
+          "index": true,
+          "unique": true
+        }
+      },
+      {
+        "field_id": "name",
+        "name": "商品名称",
+        "description": "商品显示名称",
+        "type": "string",
+        "required": true,
+        "constraints": {
+          "min_length": 1,
+          "max_length": 200
+        },
+        "storage_hint": {
+          "strategy": "jsonb"
+        }
+      },
+      {
+        "field_id": "unit",
+        "name": "单位",
+        "description": "商品计量单位",
+        "type": "string",
+        "required": true,
+        "constraints": {
+          "min_length": 1,
+          "max_length": 32
+        },
+        "storage_hint": {
+          "strategy": "jsonb"
+        }
+      },
+      {
+        "field_id": "default_price",
+        "name": "默认销售价",
+        "description": "商品默认销售单价，金额类型参数由 type_config 严格定义",
+        "type": "money",
+        "required": true,
+        "type_config": {
+          "currency": "CNY",
+          "precision": 18,
+          "scale": 2,
+          "rounding": "half_up"
+        },
+        "storage_hint": {
+          "strategy": "jsonb"
+        }
+      }
+    ],
+    "system_fields": {
+      "owner_department_id": true,
+      "owner_user_id": true,
+      "created_by": true,
+      "created_at": true,
+      "modified_by": true,
+      "modified_at": true,
+      "version": true
+    }
+  }
+}

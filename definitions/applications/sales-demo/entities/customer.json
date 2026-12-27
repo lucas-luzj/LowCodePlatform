@@ -1,0 +1,83 @@
+{
+  "definition_id": "customer",
+  "definition_type": "entity",
+  "schema_version": "1.0.0",
+  "definition_version": 1,
+  "application_id": "sales_demo",
+  "name": "客户",
+  "description": "销售业务中的客户资料",
+  "content": {
+    "code": "Customer",
+    "identity": {
+      "strategy": "uuid"
+    },
+    "storage": {
+      "strategy": "hybrid"
+    },
+    "fields": [
+      {
+        "field_id": "customer_code",
+        "name": "客户编码",
+        "description": "客户的业务唯一编码",
+        "type": "string",
+        "required": true,
+        "unique": true,
+        "constraints": {
+          "min_length": 1,
+          "max_length": 50
+        },
+        "storage_hint": {
+          "strategy": "indexed_projection",
+          "index": true,
+          "unique": true
+        }
+      },
+      {
+        "field_id": "name",
+        "name": "客户名称",
+        "description": "客户显示名称",
+        "type": "string",
+        "required": true,
+        "constraints": {
+          "min_length": 1,
+          "max_length": 200
+        },
+        "storage_hint": {
+          "strategy": "jsonb"
+        }
+      },
+      {
+        "field_id": "contact_phone",
+        "name": "联系电话",
+        "description": "客户联系人电话号码",
+        "type": "phone",
+        "required": false,
+        "storage_hint": {
+          "strategy": "jsonb"
+        }
+      },
+      {
+        "field_id": "address",
+        "name": "地址",
+        "description": "客户联系地址",
+        "type": "string",
+        "required": false,
+        "constraints": {
+          "max_length": 500
+        },
+        "storage_hint": {
+          "strategy": "jsonb"
+        }
+      }
+    ],
+    "system_fields": {
+      "owner_department_id": true,
+      "owner_user_id": true,
+      "created_by": true,
+      "created_at": true,
+      "modified_by": true,
+      "modified_at": true,
+      "version": true
+    }
+  }
+}

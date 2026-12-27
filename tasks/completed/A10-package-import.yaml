@@ -1,0 +1,54 @@
+task_id: A10
+title: Implement Atomic Definition Package Import
+wave: 3
+owner_engineering: business-definition
+base_contract_revision: definition-contract/1.0.0
+depends_on: [A06, A07, A08, A09]
+
+read_first:
+  - definitions/applications/sales-demo/application.json
+  - src/backend/Modules/Definition/Definition.Application/Abstractions/DefinitionAbstractions.cs
+  - src/backend/Modules/Definition/Definition.Contracts/Diagnostics.cs
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/Definition/Definition.Application/Import/**
+    - src/backend/Platform.Api/Endpoints/PackageImportEndpoints.cs
+    - src/backend/Platform.Api/Program.cs
+    - tests/Definition.IntegrationTests/Import/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - definitions/applications/**
+    - database/**
+    - src/backend/Modules/Definition/Definition.Contracts/**
+    - src/backend/Modules/Definition/Definition.Domain/**
+    - "*.csproj"
+
+implementation_requirements:
+  - 实现 `DefinitionPackageImporter` 服务：
+    1. 接收整包定义（支持 API JSON 数组请求体 `POST /api/v1/management/packages/import`，以及按目录加载的方法供集成测试和后续 CLI 复用）。
+    2. 检查文件/条目完整性：必须恰好包含 1 个 `application` 定义，所有条目 `application_id` 与该应用一致。
+    3. 对每个条目先执行 `IDefinitionSchemaValidator` 校验。
+    4. 建立整包内存上下文，执行 `DefinitionValidationPipeline`（`SV-001` ~ `SV-015`）全量语义校验。
+    5. 只要存在任意一条 `error` 级诊断，立即返回 `422` + 完整 `ValidationResult`，**不开启写入事务**。
+    6. 全部通过后计算每条定义的 Canonical SHA-256 Hash。
+    7. 调用 `IDefinitionRepository.ImportPackageAtomicAsync` 在单个 PostgreSQL 事务中原子写入；任一数据库异常整体回滚，**不得留下部分定义**。
+  - 在 `Program.cs` 注册 `DefinitionPackageImporter` 并映射 `PackageImportEndpoints`。
+  - 编写集成测试：
+    - 从空测试库导入 `definitions/applications/sales-demo/` 完整 8 个文件，全部成功且可重新读取语义一致。
+    - 破坏包中任意一条关系（如指向不存在实体），验证返回 422 且数据库 0 条记录残留。
+    - 模拟唯一约束冲突，验证事务整体回滚，数据库 0 条记录残留。
+
+deliverables:
+  - DefinitionPackageImporter + PackageImportEndpoints
+  - 整包导入集成测试
+
+verification_commands:
+  - dotnet build LowCodePlatform.sln
+  - dotnet test tests/Definition.IntegrationTests/Definition.IntegrationTests.csproj --no-build
+
+acceptance:
+  - 销售订单定义包整包导入成功，读取后 Content Hash 一致
+  - 任一校验或持久化错误均不留半截数据
+  - 0 warnings, 0 errors, 测试全绿
+  - 输出 Change Manifest

@@ -1,0 +1,66 @@
+task_id: A2-03
+title: 实现 BusinessData PostgreSQL 迁移器、事务管理器与全部仓储
+wave: 1
+depends_on:
+  - Phase 0 (A-2 冻结契约与数据库迁移 002/003)
+base_contract_revision: business-data-contract/1.0.0
+covers_doc_020:
+  - A2-05
+  - A2-08
+  - A2-09
+
+read_first:
+  - database/migrations/002_business_record.sql
+  - database/migrations/003_record_relation_and_mapping.sql
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/StorageMappingContracts.cs
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/BusinessRecordContracts.cs
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/BusinessDataErrorCodes.cs
+  - src/backend/Modules/BusinessData/BusinessData.Application/Abstractions/BusinessDataAbstractions.cs
+  - src/backend/Modules/Definition/Definition.Infrastructure/Persistence/DatabaseMigrationRunner.cs
+  - tests/Definition.IntegrationTests/Repositories/PostgresTestDatabase.cs
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/BusinessData/BusinessData.Infrastructure/Migrations/**
+    - src/backend/Modules/BusinessData/BusinessData.Infrastructure/Persistence/**
+    - src/backend/Modules/BusinessData/BusinessData.Infrastructure/Repositories/**
+    - tests/BusinessData.IntegrationTests/Support/**
+    - tests/BusinessData.IntegrationTests/Repositories/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/migrations/**
+    - src/backend/Modules/Definition/**
+    - src/backend/Modules/BusinessData/BusinessData.Contracts/**
+    - src/backend/Modules/BusinessData/BusinessData.Application/Abstractions/**
+    - src/backend/Platform.Api/**
+    - "**/*.csproj"
+
+requirements:
+  - 所有 SQL 必须 100% 参数化，严禁拼接表名/列名/用户值，严禁向调用方暴露任意 SQL 字符串入口。
+  - 实现 `BusinessDataMigrationRunner`（`Migrations/`）：按顺序幂等执行 `002_business_record.sql` 与 `003_record_relation_and_mapping.sql`（通过向上查找定位仓库 `database/migrations/`，模式同 A-1）。不引用 `Definition.Infrastructure`。
+  - 实现 `PostgresBusinessTransactionManager : IBusinessTransactionManager` 和内部 `NpgsqlBusinessTransaction : IBusinessTransaction`（`Persistence/`）：
+    - 在同一事务内共享同一个 `NpgsqlConnection` 与 `NpgsqlTransaction`。
+    - 回调异常时回滚并重新抛出；回滚失败抛出 `BusinessDataException`（`TRANSACTION_ROLLBACK_FAILED`）。
+    - 提供内部 `PostgresBusinessConnectionProvider`（复用 `PostgresConnectionFactory`）。
+  - 实现以下仓储（`Repositories/`）：
+    - `PostgresStorageMappingRepository : IStorageMappingRepository`：读写 `business.storage_mapping`；`GetNextMappingVersionAsync` 返回 `COALESCE(MAX(mapping_version), 0) + 1`；`DeprecateAsync` 仅将 `status` 更新为 `deprecated`；冲突抛出 `409`。
+    - `PostgresBusinessRecordRepository : IBusinessRecordRepository`：
+      - `GetAsync` 必须同时按 `id` + `application_id` + `entity_id` 查询（默认过滤 `deleted_at IS NULL`）。
+      - `InsertAsync` 写入完整系统列与 `data::jsonb`；唯一索引冲突（SQLSTATE `23505`）映射为 `BusinessDataException.Conflict(RECORD_UNIQUE_CONSTRAINT_VIOLATION, ...)`。
+      - `UpdateAsync` 使用原子条件 `WHERE id = @id AND application_id = @app AND entity_id = @entity AND version = @expected AND deleted_at IS NULL`，执行 `version = version + 1`；返回影响行是否为 1。
+      - `SoftDeleteAsync` 使用相同原子条件，设置 `deleted_at = @deleted_at, deleted_by = @deleted_by, modified_at = @deleted_at, modified_by = @deleted_by, version = version + 1`。
+      - `CountActiveReferencesAsync` 与 `ListActiveByReferenceAsync`：`targetFieldId` 必须经过白名单正则 `^[a-z][a-z0-9_]{0,149}$` 校验后以参数化 `data ->> @field_id = @ref_id` 查询（绝不拼接 JSON 路径字符串）。
+    - `PostgresRecordRelationRepository : IRecordRelationRepository`：增删查 `business.record_relation`；唯一冲突（`23505`）映射为 `409 RELATIONSHIP_DUPLICATE`。
+    - `PostgresStorageIndexRepository : IStorageIndexRepository`：读写 `business.storage_index` 并更新状态/诊断。
+  - 在 `tests/BusinessData.IntegrationTests/Support/` 实现 `BusinessDataTestDatabase`（直连本机 PG 18，读取 `PG_TEST_CONNECTION_STRING`；未设置时显式 Skip；每个测试类建随机库 `lowcode_test_a2_<guid>`，依次执行 001 → 002 → 003，Dispose 删除临时库）。
+  - 编写完整 PG 18 集成测试覆盖：001→002→003 连续幂等执行、`storage_mapping` 不可变触发器（裸 SQL UPDATE/DELETE 必须失败）、record CRUD、软删除默认不可见、乐观锁影响行判定、跨应用/跨实体隔离、`CountActiveReferencesAsync` 参数化安全、M2M 关系重复拒绝、事务回滚。
+
+verification_commands:
+  - dotnet build D:/lucas-2026/form9/LowCodePlatform.sln
+  - dotnet test D:/lucas-2026/form9/tests/BusinessData.IntegrationTests/BusinessData.IntegrationTests.csproj --no-build --verbosity minimal
+
+acceptance:
+  - 0 warning, 0 error
+  - `BusinessData.Infrastructure` 零引用 `Definition.Infrastructure`，零任意 SQL 入口
+  - 在本机 PostgreSQL 18 实跑集成测试全部通过（若当前 shell 无 `PG_TEST_CONNECTION_STRING`，如实说明）
+  - 按 `tasks/change-manifest-template.md` 提交 Change Manifest

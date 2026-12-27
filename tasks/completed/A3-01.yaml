@@ -1,0 +1,58 @@
+task_id: A3-01
+title: 实现 Authorization 核心（PDP、RecordScope AST、字段脱敏与内存策略库）
+wave: 1
+depends_on: []
+base_contract_revision: authorization-contract/1.0.0
+covers_doc_019:
+  - A3-06
+  - A3-08 (脱敏基础)
+
+read_first:
+  - docs/低代码平台研究文档/19-核心技术原型后续实施方案（A-2、A-3、B、C）.md (Section 2.7)
+  - src/backend/Modules/Authorization/Authorization.Contracts/AuthorizationContractConstants.cs
+  - src/backend/Modules/Authorization/Authorization.Contracts/AuthorizationErrorCodes.cs
+  - src/backend/Modules/Authorization/Authorization.Contracts/AuthorizationException.cs
+  - src/backend/Modules/Authorization/Authorization.Contracts/AuthorizationModels.cs
+  - src/backend/Modules/Authorization/Authorization.Application/Abstractions/AuthorizationAbstractions.cs
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/Authorization/Authorization.Domain/**
+    - src/backend/Modules/Authorization/Authorization.Application/Services/**
+    - src/backend/Modules/Authorization/Authorization.Application/DependencyInjection/**
+    - tests/Authorization.UnitTests/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/migrations/**
+    - src/backend/Modules/Definition/**
+    - src/backend/Modules/BusinessData/**
+    - src/backend/Modules/Query/**
+    - src/backend/Modules/Authorization/Authorization.Contracts/**
+    - src/backend/Modules/Authorization/Authorization.Application/Abstractions/**
+    - src/backend/Modules/Authorization/Authorization.Infrastructure/**
+    - src/backend/Platform.Api/**
+    - "**/*.csproj"
+
+requirements:
+  - 实现 `DefaultFieldMasker : IFieldMasker`：
+    - 支持 `default`（保留首尾或星号遮蔽，空/null 返回空/null）、`phone`（138****0000）、`email`（a***@domain）、`full`（全星号）。
+    - 严禁在异常或日志中泄露原始敏感值。
+  - 实现 `RecordScopeNormalizer`（Domain）：校验 `RecordScopeAst` 节点合法性（禁止未知 kind、禁止空 union/intersection、部门集合去重），对非法 AST 抛出 `AuthorizationException.PolicyInvalid`。
+  - 实现 `InMemoryAuthorizationPolicyStore : IAuthorizationPolicyStore` 与 `InMemoryPrincipalDirectory : IPrincipalDirectory`（线程安全，供单测和本地种子场景复用）。
+  - 实现 `DefaultAuthorizationPdp : IAuthorizationPdp`：
+    - Fail-closed 规则：`Principal.IsActive == false` 返回 `Deny`；无任何匹配策略返回 `Deny`；任意匹配 `deny` 策略直接返回 `Deny`（Deny 优先）；策略异常或非法 Scope 返回 `Indeterminate`（绝不放行）。
+    - 多条 `permit` 策略合并：
+      - `RecordScope` 按 `union` 合并（若含 `all` 则化简为 `all`）。
+      - `FieldPolicies` 跨多角色 `permit` 合并时：明确采用**最小权限交集/严格优先**还是最高授权？**锁死为：显式 `Hidden` 或 `WriteOnly` 不可被另一角色的普通策略抬高；同一字段跨多个 `permit` 角色无冲突时取较高读取等级（`Masked < Read < Edit`）**，并写单测覆盖。
+      - `AllowAggregate`：`request.RequireAggregate == true` 且任一 `permit` 允许聚合才返回 `Permit`，否则返回 `Deny(AUTH_AGGREGATE_FORBIDDEN)`。
+  - 提供 `AddAuthorizationApplication()` DI 注册扩展。
+  - 编写完整单元测试（纯内存）：覆盖停用主体、默认拒绝、Deny 覆盖 Permit、Indeterminate 拒绝、多角色 Scope 合并、聚合禁令、各脱敏策略与非法 Scope AST。
+
+verification_commands:
+  - dotnet build D:/lucas-2026/form9/LowCodePlatform.sln
+  - dotnet test D:/lucas-2026/form9/tests/Authorization.UnitTests/Authorization.UnitTests.csproj --no-build --verbosity minimal
+
+acceptance:
+  - 0 warning, 0 error
+  - `Authorization.Application` 零引用 Npgsql/SQL
+  - 按 `tasks/change-manifest-template.md` 提交 Change Manifest

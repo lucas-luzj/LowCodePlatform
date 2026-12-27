@@ -1,0 +1,26 @@
+{
+  "definition_id": "item_product",
+  "definition_type": "relationship",
+  "schema_version": "1.0.0",
+  "definition_version": 1,
+  "application_id": "sales_demo",
+  "name": "商品订单明细",
+  "description": "一个商品可被多个销售订单明细引用，明细通过 product_id 引用商品",
+  "content": {
+    "relationship_type": "one_to_many",
+    "source": {
+      "entity_id": "product"
+    },
+    "target": {
+      "entity_id": "sales_order_item"
+    },
+    "mapping": {
+      "source_key": "id",
+      "target_field_id": "product_id"
+    },
+    "ownership": "independent",
+    "lifecycle": {
+      "delete_policy": "restrict"
+    }
+  }
+}

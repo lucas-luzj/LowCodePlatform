@@ -1,0 +1,23 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.cache
+TestResults/
+coverage/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+**/Properties/launchSettings.json
+
+# Env / Secrets
+.env
+.env.local
+appsettings.Local.json
+
+# OS
+.DS_Store
+Thumbs.db

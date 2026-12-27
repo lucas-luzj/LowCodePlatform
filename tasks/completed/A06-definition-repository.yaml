@@ -1,0 +1,67 @@
+task_id: A06
+title: Implement Canonical JSON Hasher and PostgreSQL Repositories
+wave: 1
+owner_engineering: business-definition
+base_contract_revision: definition-contract/1.0.0
+depends_on: [A01, A02, A03]
+
+read_first:
+  - database/migrations/001_definition_schema.sql
+  - src/backend/Platform.Infrastructure/PostgresConnectionFactory.cs
+  - src/backend/Modules/Definition/Definition.Contracts/DefinitionDocument.cs
+  - src/backend/Modules/Definition/Definition.Contracts/DefinitionLifecycleStatus.cs
+  - src/backend/Modules/Definition/Definition.Contracts/DefinitionDomainException.cs
+  - src/backend/Modules/Definition/Definition.Application/Abstractions/DefinitionAbstractions.cs
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/Definition/Definition.Infrastructure/**
+    - tests/Definition.UnitTests/Hashing/**
+    - tests/Definition.IntegrationTests/Repositories/**
+  forbidden_changes:
+    - database/migrations/001_definition_schema.sql
+    - definitions/schemas/**
+    - src/backend/Modules/Definition/Definition.Contracts/**
+    - src/backend/Modules/Definition/Definition.Domain/**
+    - src/backend/Modules/Definition/Definition.Application/**
+    - src/backend/Platform.Api/**
+    - "*.csproj"
+
+implementation_requirements:
+  - 仅使用 Npgsql + 显式参数化 SQL，禁止引入 EF Core / Dapper / ORM。
+  - 实现 `CanonicalJsonHasher : ICanonicalJsonHasher`：
+    - 对象属性按 `StringComparer.Ordinal` 字典序递归排序输出紧凑 UTF-8 JSON；
+    - 保留数组顺序；
+    - 拒绝 `NaN`/`Infinity`；
+    - `ComputeSha256` 返回小写十六进制格式 `sha256:<64位hex>`。
+  - 实现 `PostgresApplicationRepository : IApplicationRepository`：
+    - `CreateAsync` 重复 `application_code` 抛 `DefinitionDomainException.Conflict(DiagnosticCode.ApplicationIdDuplicate, ...)`。
+  - 实现 `PostgresDefinitionRepository : IDefinitionRepository`：
+    - `CreateAsync`：在事务中写入 `definition.definition`（version=1）和 `definition.definition_version`（status=`draft`, `base_version=NULL`），重复抛出 `DefinitionDomainException.Conflict(DiagnosticCode.DefinitionAlreadyExists, ...)`。
+    - `CreateVersionAsync`：在事务中先 `SELECT ... FOR UPDATE` 锁定 `definition.definition` 主记录，查询 `definition_version` 中真实 `MAX(version)` 作为权威版本；校验 `expectedBaseVersion == maxVersion`（不等则抛 `409 DEFINITION_VERSION_CONFLICT`）；插入 `version = maxVersion + 1`, `base_version = maxVersion`, `status = draft`，再更新 `current_version`。
+    - `UpdateStatusAsync`：允许 `draft -> validated`、`draft/validated -> published`、`published -> deprecated`；已发布或已废弃禁止回退或改内容（映射数据库不可变触发器异常或业务检查为 `409 DEFINITION_VERSION_IMMUTABLE`）。
+    - `ImportPackageAtomicAsync`：在单个 PostgreSQL 事务中创建/确认应用并保存全部定义（任一失败整体回滚，数据库不得留下半截数据）。
+    - 提供可复用 `DatabaseMigrationRunner`（执行 `001_definition_schema.sql`，用于集成测试和启动初始化）。
+  - 集成测试**禁止使用 Docker / Testcontainers**，统一读取环境变量 `PG_TEST_CONNECTION_STRING` 直连本机 PostgreSQL 18：
+    - 若环境变量未设置，测试输出明确提示或跳过/失败说明（禁止硬编码密码）。
+    - 每次测试使用随机独立测试库 `lowcode_test_<guid>`，运行 `001_definition_schema.sql` 两遍验证幂等，测试结束自动 `DROP DATABASE ... WITH (FORCE)` 清理。
+
+deliverables:
+  - CanonicalJsonHasher 实现 + 单元测试（键顺序无关、数组顺序敏感、Unicode 中文一致）
+  - PostgresApplicationRepository、PostgresDefinitionRepository、DatabaseMigrationRunner
+  - DI 注册扩展方法（位于 `Definition.Infrastructure/` 下）
+  - 集成测试覆盖：迁移幂等、CRUD、版本历史、并发建版 409、已发布版本不可改/不可删、整包导入失败回滚
+
+verification_commands:
+  - dotnet build LowCodePlatform.sln
+  - dotnet test tests/Definition.UnitTests/Definition.UnitTests.csproj --no-build
+  - dotnet test tests/Definition.IntegrationTests/Definition.IntegrationTests.csproj --no-build
+
+acceptance:
+  - 全部 SQL 参数化，无字符串拼接 SQL 注入风险
+  - Canonical Hash 在 JSON 键序不同时结果完全一致
+  - 事务锁主记录防止并发建版冲突
+  - 已发布版本不可原地修改（代码检查 + PG 触发器双重保障）
+  - 整包导入失败原子回滚
+  - 0 warnings, 0 errors；未设 `PG_TEST_CONNECTION_STRING` 时须在 Change Manifest 如实注明集成测试是否实际执行
+  - 输出 Change Manifest

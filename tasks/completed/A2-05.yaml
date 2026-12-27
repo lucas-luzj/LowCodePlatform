@@ -1,0 +1,85 @@
+task_id: A2-05
+title: 实现 BusinessData Runtime、解析器、乐观锁、删除策略与主从聚合事务
+wave: 2
+depends_on:
+  - A2-01
+  - A2-02
+  - A2-03
+base_contract_revision: business-data-contract/1.0.0
+covers_doc_020:
+  - A2-10
+  - A2-11
+  - A2-12
+
+read_first:
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/BusinessDataErrorCodes.cs
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/BusinessRecordContracts.cs
+  - src/backend/Modules/BusinessData/BusinessData.Contracts/BusinessExecutionContext.cs
+  - src/backend/Modules/BusinessData/BusinessData.Application/Abstractions/BusinessDataAbstractions.cs
+  - src/backend/Modules/Definition/Definition.Application/Abstractions/DefinitionAbstractions.cs
+  - src/backend/Modules/BusinessData/BusinessData.Application/Mapping/
+  - src/backend/Modules/BusinessData/BusinessData.Application/Validation/
+  - src/backend/Modules/BusinessData/BusinessData.Domain/Validation/
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/BusinessData/BusinessData.Application/Services/**
+    - src/backend/Modules/BusinessData/BusinessData.Application/DependencyInjection/**
+    - src/backend/Modules/BusinessData/BusinessData.Infrastructure/DependencyInjection/**
+    - tests/BusinessData.UnitTests/Runtime/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/migrations/**
+    - src/backend/Modules/Definition/**
+    - src/backend/Modules/BusinessData/BusinessData.Contracts/**
+    - src/backend/Modules/BusinessData/BusinessData.Application/Abstractions/**
+    - src/backend/Modules/BusinessData/BusinessData.Infrastructure/Repositories/**
+    - src/backend/Platform.Api/**
+    - "**/*.csproj"
+
+requirements:
+  - 实现 `RecordIdentityResolver : IRecordIdentityResolver`：
+    - 通过 A-1 `IApplicationRepository` 与 `IDefinitionRepository` 解析 `applicationCode`、`entityCode`、`relationshipCode` 为真实 DB UUID 与文档。
+    - 仅允许 `published` 状态（否则抛出 `ENTITY_DEFINITION_NOT_PUBLISHED` `422`；不存在抛出 `APPLICATION_NOT_FOUND` / `ENTITY_DEFINITION_NOT_FOUND` / `RELATIONSHIP_NOT_FOUND` `404`）。
+  - 实现 `StorageMappingResolver : IStorageMappingResolver`：
+    - 先按 `(applicationId, entityId, definitionVersion)` 查已有 `StorageMapping`。
+    - 不存在时调用 `IStorageMappingCompiler` 编译（若已有旧版本 Mapping，先执行兼容性检查；存在破坏性变更时拒绝写入并抛出 `STORAGE_MAPPING_VERSION_MISMATCH`），持久化保存后返回。
+    - 并发保存冲突时重试读取已有记录（保证幂等）。
+  - 实现 `BusinessDataRuntime : IBusinessDataRuntime`：
+    - `CreateAsync`：
+      - 解析主实体与 Mapping，验证主记录字段（应用默认值、规范化十进制字符串、拒绝系统字段/未知字段）。
+      - 验证所有 `reference` 字段（目标记录存在、未软删除、属于同应用、属于 `target_entity_id`）。
+      - 支持一层 `children` 聚合写入（深度限制 `MaxAggregateDepth = 1`，数量限制 `MaxChildrenPerRequest`）：
+        - `children` 的 key 必须是当前实体的正式 `one_to_many` / `one_to_one` 关系 `relationship_code`（拒绝任意实体名）。
+        - 自动把主记录 `id` 注入子记录的 `target_field_id`，执行子记录全量校验和 Reference 校验。
+        - 在同一个 `IBusinessTransaction` 中原子插入主记录与全部明细记录；任一步骤失败全部回滚。
+      - `created_by`/`modified_by` 来自 `command.Context.PrincipalId`，`owner_user_id = command.Context.PrincipalId`，`owner_department_id = command.Context.CurrentDepartmentId`。
+      - 初始 `version = 1`。
+    - `GetAsync`：使用完整 `RecordIdentity` 读取；排除已软删除记录；不存在返回 `404 RECORD_NOT_FOUND`。
+    - `UpdateAsync`：
+      - 读取现存记录并验证版本（不存在 `404`；版本不一致 `409 RECORD_VERSION_CONFLICT`）。
+      - 按 Update 模式校验 Patch（区分 Missing / Null / Value，拒绝修改 readonly 与系统字段）。
+      - 合并已有 `data`（Missing 保留原值，Null 置空/移除，Value 替换），校验变更的 `reference` 字段。
+      - 更新 `modified_by`/`modified_at`，原子更新 `version + 1`；若影响行数为 0，再次检查记录状态以精准区分 `404`/`409`。
+    - `DeleteAsync`：
+      - 读取现存记录并验证版本（`404`/`409`）。
+      - 扫描指向当前实体的所有关系，按 `delete_policy` 执行：
+        - `restrict`（默认）：有活动引用记录或 M2M 关系时拒绝删除，抛出 `409 RECORD_DELETE_RESTRICTED`。
+        - `cascade` / `soft_delete`：在同一事务内对子记录执行软删除。
+        - `set_null`：在同一事务内清空子记录对应引用字段（若目标字段不允许 nullable 则拒绝）。
+      - 软删除当前记录（`version + 1`）。
+    - `CreateRelationAsync` / `DeleteRelationAsync` / `ListRelationsAsync`：
+      - 仅允许 `many_to_many` 关系（非 M2M 拒绝 `422 RELATIONSHIP_CARDINALITY_VIOLATION`）。
+      - 校验源记录与目标记录均存在、未软删除、属于同应用且各自匹配关系定义的 `source`/`target` 实体。
+  - 提供 `AddBusinessDataApplication()` 与 `AddBusinessDataInfrastructure()` DI 注册扩展。
+  - 编写完整单元测试（使用 in-memory fakes/mocks，零数据库依赖）：覆盖 Create/Get/Update/Delete、Missing/Null/Value 合并、乐观锁冲突、4 种删除策略、主从一层聚合写入回滚、跨应用/跨实体 Reference 拒绝、M2M 校验。
+
+verification_commands:
+  - dotnet build D:/lucas-2026/form9/LowCodePlatform.sln
+  - dotnet test D:/lucas-2026/form9/tests/BusinessData.UnitTests/BusinessData.UnitTests.csproj --no-build --verbosity minimal
+
+acceptance:
+  - 0 warning, 0 error
+  - `BusinessData.Application` 零引用 Npgsql/SQL
+  - 一对多不写 `record_relation`，多对多仅写 `record_relation`
+  - 按 `tasks/change-manifest-template.md` 提交 Change Manifest

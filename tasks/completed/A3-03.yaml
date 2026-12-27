@@ -1,0 +1,60 @@
+task_id: A3-03
+title: 实现 BQM Schema 校验器、Filter AST 解析与 QueryValidator（含预算/防循环/防放大/防多币种混算）
+wave: 1
+depends_on: []
+base_contract_revision: bqm-query-contract/1.0.0
+covers_doc_019:
+  - A3-01
+  - A3-02
+  - A3-03
+  - A3-10
+
+read_first:
+  - definitions/schemas/query/bqm-query.schema.json
+  - src/backend/Modules/Query/Query.Contracts/QueryContractConstants.cs
+  - src/backend/Modules/Query/Query.Contracts/QueryErrorCodes.cs
+  - src/backend/Modules/Query/Query.Contracts/QueryException.cs
+  - src/backend/Modules/Query/Query.Contracts/QueryModels.cs
+  - src/backend/Modules/Query/Query.Application/Abstractions/QueryAbstractions.cs
+  - src/backend/Modules/Definition/Definition.Application/Schema/JsonDefinitionSchemaValidator.cs
+  - src/backend/Modules/BusinessData/BusinessData.Application/Abstractions/BusinessDataAbstractions.cs
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/Query/Query.Domain/**
+    - src/backend/Modules/Query/Query.Application/Schema/**
+    - src/backend/Modules/Query/Query.Application/Validation/**
+    - tests/Query.UnitTests/Validation/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/migrations/**
+    - src/backend/Modules/Definition/**
+    - src/backend/Modules/BusinessData/**
+    - src/backend/Modules/Authorization/**
+    - src/backend/Modules/Query/Query.Contracts/**
+    - src/backend/Modules/Query/Query.Application/Abstractions/**
+    - src/backend/Modules/Query/Query.Infrastructure/**
+    - src/backend/Platform.Api/**
+    - "**/*.csproj"
+
+requirements:
+  - 实现 `JsonBqmSchemaValidator : IBqmSchemaValidator`：完全离线加载 `definitions/schemas/query/bqm-query.schema.json`（Draft 2020-12，显式拦截 `SchemaRegistry.Fetch` 杜绝网络回退）。
+  - 实现 `FilterAstParser`（Domain）：把 `JsonElement` 解析为强类型 `FilterNode`（`FilterGroupNode` / `FilterConditionNode`），校验 `MaxFilterDepth`、`MaxFilterConditions`、`MaxInListItems`、`between` 必须 2 个值、`not` 仅 1 个子节点、白名单操作符。
+  - 实现 `QueryValidator : IQueryValidator`：
+    - 通过 `IRecordIdentityResolver` 解析主实体与关联关系（仅允许 `published`）。
+    - 调用 `IAuthorizationPdp` 评估主实体与每个关联实体的权限（聚合查询要求 `RequireAggregate = true`）；拒绝即抛出 `AuthorizationException`（`403`）。
+    - 校验所有投影/过滤/排序/分组/聚合字段存在于实体定义或 `AllowedSystemFields` 白名单。
+    - 字段权限检查：显式请求的 `Hidden` 或 `WriteOnly` 字段用于过滤/排序/分组/聚合/投影时拒绝 `403 QUERY_FIELD_FORBIDDEN`（未显式投影时，后续结果投影层会剔除 `Hidden`/`WriteOnly` 并对 `Masked` 脱敏）。
+    - 关联查询校验：最大深度 `MaxRelationDepth = 2`、防循环（同路径上重复出现同 `entity_code` 拒绝 `QUERY_RELATIONSHIP_CYCLE`）、防放大（`mode == "project"` 禁止用于 `one_to_many` / `many_to_many`，必须用 `mode == "exists"`，否则拒绝 `422 QUERY_FANOUT_RISK`）。
+    - 聚合校验：`count` 可无 `field_id`；`sum`/`avg` 仅限数值类型（`integer`/`decimal`/`money`/`quantity`）；**对 `money` 做 `sum`/`avg` 时必须满足 `group_by` 含该币种维度或顶层 `filter` 锁定单一币种，否则拒绝 `422 QUERY_CURRENCY_MIXING_FORBIDDEN`**。
+    - 分页与预算校验：`page_size <= 200`、排序白名单 `asc`/`desc`、`MaxProjectionFields`/`MaxSortFields`/`MaxGroupByFields`/`MaxAggregates`。
+  - 编写完整单元测试（纯内存 fakes）：覆盖 Schema 拒未知字段/SQL 注入、Filter AST 深度/操作符/NULL 检查、关系循环/超深/1:N 放大拒绝、Hidden/WriteOnly 字段拦截、多币种混算拒绝、聚合权限拒绝、查询预算超限。
+
+verification_commands:
+  - dotnet build D:/lucas-2026/form9/LowCodePlatform.sln
+  - dotnet test D:/lucas-2026/form9/tests/Query.UnitTests/Query.UnitTests.csproj --no-build --verbosity minimal --filter "FullyQualifiedName~Validation"
+
+acceptance:
+  - 0 warning, 0 error
+  - `Query.Application` 零引用 Npgsql/SQL
+  - 按 `tasks/change-manifest-template.md` 提交 Change Manifest

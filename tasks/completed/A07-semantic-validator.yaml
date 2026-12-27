@@ -1,0 +1,68 @@
+task_id: A07
+title: Implement Composable Semantic Validator (SV-001 ~ SV-015)
+wave: 2
+owner_engineering: business-definition
+base_contract_revision: definition-contract/1.0.0
+depends_on: [A04, A05]
+
+read_first:
+  - src/backend/Modules/Definition/Definition.Contracts/DefinitionContractConstants.cs
+  - src/backend/Modules/Definition/Definition.Contracts/Diagnostics.cs
+  - src/backend/Modules/Definition/Definition.Application/Abstractions/DefinitionAbstractions.cs
+  - src/backend/Modules/Definition/Definition.Domain/FieldTypes/IFieldTypeDefinition.cs
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/Definition/Definition.Application/Validation/**
+    - tests/Definition.UnitTests/Validation/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/**
+    - src/backend/Modules/Definition/Definition.Contracts/**
+    - src/backend/Modules/Definition/Definition.Domain/**
+    - src/backend/Modules/Definition/Definition.Infrastructure/**
+    - src/backend/Platform.Api/**
+    - "*.csproj"
+
+implementation_requirements:
+  - 采用可组合校验器结构，禁止写成单一巨型方法：
+    - `DefinitionValidationPipeline`
+    - `ApplicationValidator`
+    - `EntityValidator`
+    - `FieldValidator`
+    - `RelationshipValidator`
+    - `ReferenceValidator`
+    - `VersionValidator`
+  - 校验器纯内存运行：**禁止访问数据库、禁止修改输入定义、相同输入产生确定性相同诊断结果**。
+  - 完整覆盖 DOC-018 规则 `SV-001` ~ `SV-015`：
+    - SV-001 应用 ID 唯一（`APPLICATION_ID_DUPLICATE`）+ 应用引用的 entity/relationship 必须存在（`APPLICATION_REFERENCE_NOT_FOUND`）
+    - SV-002 实体 ID 唯一（`ENTITY_ID_DUPLICATE`）
+    - SV-003 实体 Code 唯一（`ENTITY_CODE_DUPLICATE`）
+    - SV-004 字段 ID 在实体内唯一（`FIELD_ID_DUPLICATE`）
+    - SV-005 字段类型已注册（`FIELD_TYPE_UNKNOWN`）
+    - SV-006 默认值符合字段类型（通过 `IFieldTypeRegistry` 校验，`FIELD_DEFAULT_INVALID`）
+    - SV-007 引用字段 `target_entity_id` 对应实体存在（`REFERENCE_TARGET_ENTITY_NOT_FOUND`）
+    - SV-008 关系两端 `source.entity_id`、`target.entity_id` 存在（`RELATIONSHIP_SOURCE_ENTITY_NOT_FOUND` / `RELATIONSHIP_TARGET_ENTITY_NOT_FOUND`）
+    - SV-009 关系映射字段存在（`RELATIONSHIP_MAPPING_FIELD_NOT_FOUND`）
+    - SV-010 关系映射引用字段指向正确实体（`RELATIONSHIP_REFERENCE_TARGET_MISMATCH`）
+    - SV-011 一对多/一对一/多对一关系基数与映射方向匹配（`RELATIONSHIP_CARDINALITY_INVALID`）
+    - SV-012 多对多关系必须有存在的 `junction_entity_id` 及对应引用字段（`RELATIONSHIP_JUNCTION_ENTITY_REQUIRED`）
+    - SV-013 业务字段不得覆盖 `DefinitionContractConstants.SystemFieldNames`（`FIELD_SYSTEM_NAME_CONFLICT`）
+    - SV-014 关系删除策略合法（如 `aggregate_child` 默认推荐 `cascade`/`restrict`，禁止 `set_null`；`RELATIONSHIP_DELETE_POLICY_INVALID`）
+    - SV-015 定义版本 >= 1 且 `application_id` 与上下文一致（`DEFINITION_VERSION_INVALID` / `APPLICATION_CONTEXT_MISMATCH`）
+  - 提供 DI 注册扩展方法。
+
+deliverables:
+  - 7 个可组合校验器类 + Pipeline + DI 扩展
+  - 单元测试：每条规则 SV-001 ~ SV-015 至少 1 个负例 + 1 个完整正例
+
+verification_commands:
+  - dotnet build LowCodePlatform.sln
+  - dotnet test tests/Definition.UnitTests/Definition.UnitTests.csproj --no-build
+
+acceptance:
+  - 全部 15 条规则通过独立单测覆盖
+  - 错误码严格使用 `DiagnosticCode` 常量，不依赖中文 message
+  - 不依赖数据库或 I/O
+  - 0 warnings, 0 errors, 全部单测通过
+  - 输出 Change Manifest

@@ -1,0 +1,53 @@
+task_id: A3-05
+title: 实现 Q3 聚合 SQL Compiler（防多币种混算与授权前置注入）
+wave: 2
+depends_on:
+  - A3-01
+  - A3-03
+base_contract_revision: bqm-query-contract/1.0.0
+covers_doc_019:
+  - A3-09
+
+read_first:
+  - src/backend/Modules/Query/Query.Contracts/QueryContractConstants.cs
+  - src/backend/Modules/Query/Query.Contracts/QueryModels.cs
+  - src/backend/Modules/Query/Query.Application/Abstractions/QueryAbstractions.cs
+  - src/backend/Modules/Query/Query.Domain/
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/Query/Query.Application/Aggregation/**
+    - tests/Query.UnitTests/Aggregation/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/migrations/**
+    - src/backend/Modules/Definition/**
+    - src/backend/Modules/BusinessData/**
+    - src/backend/Modules/Authorization/**
+    - src/backend/Modules/Query/Query.Contracts/**
+    - src/backend/Modules/Query/Query.Application/Abstractions/**
+    - src/backend/Modules/Query/Query.Infrastructure/**
+    - src/backend/Platform.Api/**
+    - "**/*.csproj"
+
+requirements:
+  - 实现 `AggregateSqlCompiler : IAggregateSqlCompiler`：
+    - 复用 `IRecordScopeSqlCompiler`（以及若需复用 Filter 编译，仅依赖 `Query.Application.Abstractions` 或在 `Query.Domain` 提取；不要跨写 `Compilation/**`）。
+    - 最外层 `WHERE` 永远先应用：`r0.application_id = @pN AND r0.entity_id = @pN AND r0.deleted_at IS NULL AND (<RecordScopeSql>)`，**先授权再过滤、分组、聚合**，彻底防止跨部门/跨员工汇总泄露。
+    - 支持 `count`（`*` 或指定字段）、`sum`、`avg`、`min`、`max` 与 `group_by`：
+      - `money` 字段聚合读取 `(r0.data -> 'field' ->> 'amount')::numeric`，同时若 `group_by` 未锁定单一币种，在 `GROUP BY` 与 `SELECT` 中自动附加 `(r0.data -> 'field' ->> 'currency')` 防止不同币种混算。
+      - `quantity` 字段聚合读取 `(r0.data -> 'field' ->> 'value')::numeric`。
+      - `decimal`/`integer` 字段读取 `(r0.data ->> 'field')::numeric`。
+    - 对聚合结果强制限制最大分组行数（`LIMIT @max_groups`，不超过 `QueryContractConstants.MaxResultRows`）。
+    - 所有标识符二次校验 `^[a-z][a-z0-9_]{0,149}$`，别名校验 `^[a-z][a-z0-9_]{0,63}$`，全部值参数化。
+  - 编写完整单元测试：单表 count/sum/avg/min/max、多维度 group_by、授权范围注入先于 GROUP BY、Money 自动按币种拆分/单币种数值表达式、Quantity 聚合、非法别名/字段拒绝、分组上限。
+
+verification_commands:
+  - dotnet build D:/lucas-2026/form9/LowCodePlatform.sln
+  - dotnet test D:/lucas-2026/form9/tests/Query.UnitTests/Query.UnitTests.csproj --no-build --verbosity minimal --filter "FullyQualifiedName~Aggregation"
+
+acceptance:
+  - 0 warning, 0 error
+  - `Query.Application` 零引用 Npgsql
+  - 多币种金额永不直接相加
+  - 按 `tasks/change-manifest-template.md` 提交 Change Manifest

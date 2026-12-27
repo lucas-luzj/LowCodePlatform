@@ -1,0 +1,69 @@
+task_id: A3-06
+title: 实现 QueryExecutor、QueryRuntime、DI 注册与 Platform.Api 查询端点
+wave: 3
+depends_on:
+  - A3-02
+  - A3-04
+  - A3-05
+base_contract_revision: bqm-query-contract/1.0.0
+covers_doc_019:
+  - A3-08 (结果脱敏执行)
+  - A3-11
+
+read_first:
+  - src/backend/Platform.Api/Platform.Api.csproj
+  - src/backend/Platform.Api/Program.cs
+  - src/backend/Platform.Api/Auth/AdminAuthenticationHandler.cs
+  - src/backend/Platform.Api/Middleware/ExceptionHandlingMiddleware.cs
+  - src/backend/Platform.Api/Endpoints/RuntimeRecordEndpoints.cs
+  - src/backend/Modules/Authorization/Authorization.Application/Abstractions/AuthorizationAbstractions.cs
+  - src/backend/Modules/Query/Query.Contracts/QueryModels.cs
+  - src/backend/Modules/Query/Query.Application/Abstractions/QueryAbstractions.cs
+
+scope:
+  allowed_paths:
+    - src/backend/Modules/Query/Query.Application/Services/**
+    - src/backend/Modules/Query/Query.Application/DependencyInjection/**
+    - src/backend/Modules/Query/Query.Infrastructure/**
+    - src/backend/Platform.Api/Platform.Api.csproj
+    - src/backend/Platform.Api/Program.cs
+    - src/backend/Platform.Api/Auth/**
+    - src/backend/Platform.Api/Middleware/ExceptionHandlingMiddleware.cs
+    - src/backend/Platform.Api/Endpoints/QueryEndpoints.cs
+    - tests/Query.IntegrationTests/Api/**
+  forbidden_changes:
+    - definitions/schemas/**
+    - database/migrations/**
+    - src/backend/Modules/Definition/**
+    - src/backend/Modules/BusinessData/**
+    - src/backend/Modules/Authorization/Authorization.Contracts/**
+    - src/backend/Modules/Authorization/Authorization.Domain/**
+    - src/backend/Modules/Authorization/Authorization.Application/**
+    - src/backend/Modules/Query/Query.Contracts/**
+    - src/backend/Modules/Query/Query.Application/Abstractions/**
+
+requirements:
+  - 实现 `PostgresQueryExecutor : IQueryExecutor`（`Query.Infrastructure`）：
+    - 使用 `PostgresConnectionFactory` 执行参数化 `NpgsqlCommand`，强制设置 `CommandTimeout = command.TimeoutSeconds`；PG 超时 `57014` 映射为 `QueryException.Timeout`（`504 QUERY_TIMEOUT`）。
+    - 读取主表行与关联表投影行，强制限制最多读取 `MaxResultRows`。
+  - 实现 `QueryRuntime : IQueryRuntime`（`Query.Application/Services/`）：
+    - 链路：JSON Schema 校验 → 反序列化 `QueryRequest` → `IQueryValidator.ValidateAndAuthorizeAsync` → 编译 SQL → 执行 → **结果字段安全裁剪（剔除 `Hidden`/`WriteOnly`、用 `IFieldMasker` 脱敏 `Masked` 字段，对主实体和关联实体同时生效！）**。
+  - 提供 `AddQueryApplication()` 与 `AddQueryInfrastructure()` DI 注册扩展。
+  - 接入 `Platform.Api`：
+    - `Platform.Api.csproj` 仅新增对 `Authorization.*` 与 `Query.*` 的 ProjectReference（零 Npgsql / 新 NuGet 包）。
+    - `ExceptionHandlingMiddleware` 捕获 `AuthorizationException` 与 `QueryException`，统一返回 `{ code, message, correlation_id, diagnostics }`。
+    - 扩展服务端主体解析器（保留原有 `ADMIN_API_KEY` 向后兼容 A-1/A-2 全部 900 个既有测试！同时支持在 `auth.principal` 按 API Key SHA-256 哈希解析真实多用户 `PrincipalContext`；严禁信任客户端 header 传入的 `user_id`/`department_id`/`role`）。
+    - 新增 `QueryEndpoints`：
+      - `POST /api/v1/runtime/applications/{applicationCode}/query`（Q1/Q2 列表与关联查询，限制 `MaxRequestBytes` 256 KiB）
+      - `POST /api/v1/runtime/applications/{applicationCode}/query/aggregate`（Q3 聚合查询）
+  - 编写 HTTP 集成测试覆盖：Q1 过滤/排序/分页、Q2 `many_to_one` 投影与 `1:N` `EXISTS`、Q3 聚合与多币种拒绝、字段 `Hidden`/`Masked` 裁剪、请求体超限 413、SQL 注入拒绝/安全参数化、OpenAPI 包含新端点。
+
+verification_commands:
+  - dotnet build D:/lucas-2026/form9/LowCodePlatform.sln
+  - dotnet test D:/lucas-2026/form9/LowCodePlatform.sln --no-build --verbosity minimal
+
+acceptance:
+  - 0 warning, 0 error
+  - `Platform.Api` 零 Npgsql/SQL 引用
+  - A-1 + A-2 全部 900 个既有测试零回归
+  - 按 `tasks/change-manifest-template.md` 提交 Change Manifest

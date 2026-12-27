@@ -1,0 +1,55 @@
+task_id: A2-07
+title: Sales Demo 端到端验收测试与安全回归测试
+wave: 3
+depends_on:
+  - A2-06
+base_contract_revision: business-data-contract/1.0.0
+covers_doc_020:
+  - A2-15
+  - A2-16 (测试部分)
+
+read_first:
+  - definitions/applications/sales-demo/application.json
+  - docs/低代码平台研究文档/20-原型A-2-动态业务数据存储、Storage Mapping与CRUD Runtime工程实施规范（DOC-020）.md (Section 17 & 18 A2-15)
+  - tests/BusinessData.IntegrationTests/Support/
+  - tests/BusinessData.IntegrationTests/Api/
+
+scope:
+  allowed_paths:
+    - tests/BusinessData.IntegrationTests/Acceptance/**
+    - tests/BusinessData.IntegrationTests/Security/**
+  forbidden_changes:
+    - src/**
+    - definitions/**
+    - database/migrations/**
+    - "**/*.csproj"
+
+requirements:
+  - 在 `Acceptance/` 实现 `SalesDemoEndToEndTests`（不编写任何销售订单专用后端代码，完全通过通用导入 API + 发布 API + Runtime CRUD API 驱动）：
+    - 导入并发布 `definitions/applications/sales-demo/` 全部 8 个定义文件。
+    - 创建 `customer`、`product`。
+    - 聚合创建 `sales_order` + 多条 `sales_order_item`（含 Money/Quantity 精度验证）。
+    - 读取订单与明细并核对系统列、`definition_version`/`mapping_version`、`ETag` 与 Decimal 无损往返。
+    - 修改订单名称/状态（验证 Missing 保持原值、readonly 字段修改被拒）。
+    - 双客户端并发更新同一订单（同版本 `If-Match`，一个 `200`，另一个 `409 RECORD_VERSION_CONFLICT`）。
+    - 故意制造一条非法明细行（如不存在的 `product_id` 或精度超限金额）执行聚合创建，断言主记录与其余明细均未写入（事务全量回滚）。
+    - 尝试软删除被订单引用的客户，断言 `409 RECORD_DELETE_RESTRICTED`。
+    - 软删除未被引用客户后 `GET` 返回 `404`。
+    - 动态定义一个临时 `many_to_many` 关系并完成创建、查询、重复拒绝（409）、删除全链路验证。
+  - 在 `Security/` 实现 `BusinessDataSecurityTests`：
+    - SQL 注入字符串作为字段值写入并读取（原样安全保存，表结构无损）。
+    - 伪造系统字段（`created_by`/`modified_by`/`version`/`deleted_at`）被拒绝 `SYSTEM_FIELD_WRITE_FORBIDDEN`。
+    - 跨 Entity 与跨 Application 读取/引用记录均被拒绝（`404`/`422`）。
+    - 未知字段注入被拒绝 `UNKNOWN_FIELD`。
+    - 软删除记录不可被再次读取或作为有效 Reference 引用。
+    - 超过 1 MiB 请求体被拒绝 `413 REQUEST_SIZE_EXCEEDED`。
+    - 未携带 API Key 访问运行时接口返回 `401`。
+
+verification_commands:
+  - dotnet test D:/lucas-2026/form9/tests/BusinessData.IntegrationTests/BusinessData.IntegrationTests.csproj --no-build --verbosity minimal --filter "FullyQualifiedName~Acceptance|FullyQualifiedName~Security"
+
+acceptance:
+  - 0 warning, 0 error
+  - 上述端到端与安全测试在本机 PG 18 全部通过
+  - 零修改 `src/**`
+  - 按 `tasks/change-manifest-template.md` 提交 Change Manifest
