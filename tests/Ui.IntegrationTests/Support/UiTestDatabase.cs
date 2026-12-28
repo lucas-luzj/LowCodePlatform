@@ -6,7 +6,7 @@ namespace LowCodePlatform.Ui.IntegrationTests.Support;
 
 /// <summary>
 /// Isolated temporary PostgreSQL database for UI Definition integration tests. Creates
-/// <c>lowcode_test_c_&lt;guid&gt;</c>, applies migrations 001 -> 007 in order and drops the
+/// <c>lowcode_test_c_&lt;guid&gt;</c>, applies all supported migrations in order and drops the
 /// database WITH (FORCE) on dispose.
 /// </summary>
 public sealed class UiTestDatabase : IAsyncLifetime
@@ -23,7 +23,8 @@ public sealed class UiTestDatabase : IAsyncLifetime
         "006_operation_workflow_runtime.sql",
         "007_ui_definition.sql",
         "008_bc_fix_operation_idempotency.sql",
-        "009_bep_workflow_definition_immutability.sql"
+        "009_bep_workflow_definition_immutability.sql",
+        "010_bc_fix_workflow_event_inbox.sql"
     ];
 
     private readonly string _adminConnectionString;

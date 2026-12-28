@@ -21,6 +21,7 @@ public static class OperationApplicationServiceCollectionExtensions
 
         services.TryAddSingleton<TimeProvider>(_ => TimeProvider.System);
         services.TryAddSingleton(_ => OperationDefinitionValidator.CreateDefault());
+        services.TryAddSingleton<OperationReplayOutputProjector>();
         services.TryAddSingleton<IOperationFaultInjector, NoOpOperationFaultInjector>();
         services.TryAddSingleton<IOutboxDeliveryHandler, NoOpOutboxDeliveryHandler>();
         services.TryAddScoped<IOperationRuntime, OperationRuntime>();

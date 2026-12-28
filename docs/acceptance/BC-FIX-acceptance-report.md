@@ -6,6 +6,13 @@
 - **运行环境**：Windows 11 / `.NET SDK 11.0.101` / `net10.0` / 本机 PostgreSQL 18（无 Docker）/ Node 22 / Vue 3.5 / Vitest 3.2
 - **准入结论**：**GO** — 审查报告 4 项 P1 + 3 项 P2 全部修复并验收；后端全量 **1863 通过 / 0 失败 / 0 跳过**，前端 **36 文件 / 333 测试通过**；`lowcode_test_%` 残留 0。
 
+> **当前 GitHub 基线说明（2026-12-28 复核）**：本工作区唯一配置的 `origin` 为
+> `https://github.com/lucas-luzj/LowCodePlatform`，权威开发分支为 `main`，当前
+> HEAD 为 `b6918452d0df3a2d5ab2a40c42611bf6e330f10e`。历史验收提交 `3a378c3`
+> 及第 2 节中的中间提交不在该 GitHub `main` 可见提交链中，因此以下内容保留为
+> 原验收记录，不作为当前 GitHub HEAD 的完整性证明。后续 Wave 1 验收必须直接
+> 关联本地生成的新提交或明确的 GitHub SHA。
+
 ---
 
 ## 1. 整改范围与结果
@@ -107,11 +114,48 @@
 
 ## 5. 已知限制与后续建议
 
-- **重放输出脱敏**：幂等重放返回的结果未按当前字段策略重新脱敏（本次仅保证重放前完成记录范围与声明效果字段策略校验）；输出投影脱敏属后续能力。
+- **重放输出脱敏**：原 BC-FIX-007 验收时未完成；当前 Wave 1 的 BC-FIX-008 已关闭，并覆盖首次响应与重放响应。
 - **集成凭据粒度**：事件网关 v1 使用平台服务凭据，尚未拆分为按集成方独立凭据/签名。
 - **定时器默认关闭**：生产需显式配置 `Workflow:Timers:BackgroundEnabled=true` 才会启用后台 Worker；未启用时仅能由运维通过管理端点手工触发。
 - **实例管理角色码**：`bep_admin` / `workflow_admin` / `platform_admin` 为约定角色码，暂无角色管理 API 变更。
 - **组件体系**：v1 仅内置白名单 + 可注入 verifier 的 `verified_package` 通道；无远程分发/真实签名校验；`c1-registry.test.ts`、`c1-renderer.test.ts` 经主控授权做了最小入口适配（非内置测试组件改走 `verified_package` + stub verifier，断言未弱化）。
-- **CI 真实运行**：`.github/workflows/ci.yml` 已通过 YAML 解析与本地命令核验；需推送后在 GitHub Actions 页面确认实际运行结果。仓库远端当前为 Gitee（`origin`），GitHub 侧需确认镜像/推送链路。
-- **浏览器 E2E**：真实 Playwright E2E 仍未接入（C 阶段既有已知限制），后续新增 `e2e` job 并纳入 `merge-gate`。
+- **CI 真实运行**：`.github/workflows/ci.yml` 已通过 YAML 解析与本地命令核验；当前 `origin` 为 GitHub，仍需推送后在 GitHub Actions 页面确认实际运行结果。
+- **浏览器 E2E**：原 BC-FIX-007 验收时未接入；当前 Wave 1 已新增真实 Playwright `e2e` job 并纳入 `merge-gate`，GitHub 托管 runner 运行仍待推送确认。
 - **主工作区未跟踪目录**：`docs/BC阶段审查整改任务书/`（外部审查分拆文档，非本轮产物）保留未动，由用户决定去留。
+
+### BC-FIX-007B 补充（当前工作区）
+
+本工作区新增独立 `e2e/` 与 `node e2e/scripts/run-e2e.mjs`：临时库只执行迁移
+必需 001–009 及当前更高编号迁移，启动真实 Platform.Api/Vite，HTTP/SQL 种子后运行 Chromium，最后清理进程
+与库。PC/移动、Operation 幂等、审批合法/非法路径和 403 无副作用均为真实
+Playwright 断言；CI 的 `merge-gate` 已包含 `e2e`。
+
+具体本地命令、用例数、耗时及环境限制见
+`docs/acceptance/BC-FIX-007B-e2e-report.md`。未推送执行的 GitHub Actions 明确标记
+为“未运行”，不借用本地结果冒充 Actions 结果。
+
+### Wave 1 补充（BC-FIX-008 / 010 / 007B）
+
+当前 `main@b691845` 工作区继续完成三项复核整改：
+
+- **BC-FIX-008**：重放与 claim conflict 路径在同一事务内锁定目标并复核当前
+  RecordScope；首次响应与重放均按当前字段读取策略投影；缺失/软删除目标拒绝。
+- **BC-FIX-010**：新增迁移 010 与 durable `workflow.event_inbox`，持久化 payload，
+  使用租约与可恢复状态机处理崩溃、重复投递和多 Worker；恢复固定使用 Workflow owner。
+- **BC-FIX-007B**：真实 PostgreSQL 18 + Platform.Api + Chromium Playwright 4/4 通过，
+  E2E 合计 24.1 秒，临时库与进程清理完成；CI 已包含 backend/frontend/e2e/merge-gate。
+- **基线修复**：移除 Query Cursor 重复局部 payload 类型；Operation/Workflow/UI
+  集成测试数据库统一应用当前迁移 010。
+
+联合验证结果：
+
+| 门禁 | 结果 |
+|---|---|
+| `dotnet build LowCodePlatform.sln --no-incremental -v q` | 0 警告 / 0 错误 |
+| 13 个后端测试工程串行执行 | **1877 通过 / 0 失败 / 0 跳过** |
+| 前端 typecheck / lint / test / build | 36 文件 / 333 测试通过 |
+| `node e2e/scripts/run-e2e.mjs` | 4/4 通过；24.1 秒；清库与进程清理成功 |
+| 最终独立 diff review | 无高置信度问题 |
+
+GitHub Actions 首次真实运行、required status checks 与 branch protection 仍需推送后
+在仓库设置中确认。

@@ -1,0 +1,477 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
+import path from 'node:path';
+import { openClient } from './postgres.mjs';
+
+const ADMIN_KEY = 'e2e-admin-key-7d8f2aa1-4e77-45a9-9c2c-3f6a8b4d91e0';
+export const credentials = {
+  admin: ADMIN_KEY,
+  operator: 'e2e-operator-key-2e7c8f91',
+  manager: 'e2e-manager-key-4a18cd62',
+  outsider: 'e2e-outsider-key-9b31ed47',
+};
+
+async function request(apiBaseUrl, route, apiKey, options = {}) {
+  const response = await fetch(`${apiBaseUrl}${route}`, {
+    method: options.method ?? 'GET',
+    headers: {
+      Accept: 'application/json',
+      ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+      ...(options.departmentId
+        ? { 'X-Active-Department-Id': options.departmentId }
+        : {}),
+      ...(options.headers ?? {}),
+    },
+    body:
+      options.body === undefined
+        ? undefined
+        : typeof options.body === 'string'
+          ? options.body
+          : JSON.stringify(options.body),
+  });
+  const text = await response.text();
+  const body = text ? JSON.parse(text) : null;
+  if (!options.allowedStatuses?.includes(response.status) &&
+      (response.status < 200 || response.status >= 300)) {
+    throw new Error(
+      `${options.method ?? 'GET'} ${route} failed (${response.status}): ${text}`,
+    );
+  }
+  return { response, body };
+}
+
+function apiKeyHash(key) {
+  return createHash('sha256').update(key).digest('hex');
+}
+
+function operationDefinition() {
+  return {
+    operation_id: 'submit_sales_order',
+    version: 1,
+    name: '提交销售订单',
+    description: '将草稿订单提交审批（E2E）',
+    target: { entity_id: 'sales_order' },
+    input_schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['confirm'],
+      properties: { confirm: { type: 'boolean' } },
+    },
+    output_schema: { type: 'object' },
+    preconditions: [
+      {
+        precondition_id: 'confirm_submit',
+        expression: {
+          kind: 'binary',
+          op: 'eq',
+          left: { kind: 'input_ref', path: 'confirm' },
+          right: { kind: 'literal', value: true },
+        },
+        message: '提交需要确认',
+      },
+    ],
+    authorization: { action: 'sales_order.submit' },
+    invariants: [
+      {
+        invariant_id: 'status_becomes_submitted',
+        expression: {
+          kind: 'binary',
+          op: 'eq',
+          left: { kind: 'field_ref', field: 'business_status' },
+          right: { kind: 'literal', value: 'submitted' },
+        },
+        message: '订单状态必须为 submitted',
+      },
+    ],
+    rules: [],
+    state_transitions: [{ field_id: 'business_status', from: 'draft', to: 'submitted' }],
+    transaction_policy: { mode: 'single_transaction' },
+    concurrency_policy: { mode: 'version', field_id: 'version' },
+    idempotency_policy: {
+      required: true,
+      retention_seconds: 86400,
+      scope: 'principal',
+    },
+    effects: [
+      {
+        type: 'set_field',
+        field_id: 'business_status',
+        value: { kind: 'literal', value: 'submitted' },
+      },
+    ],
+    domain_events: [
+      { event_type: 'sales_order.submitted', payload_schema: { type: 'object' } },
+    ],
+    audit_policy: { strong: true, sensitive_fields: [] },
+    failure_policy: {
+      business_rejection: 'Rejected',
+      technical_failure: 'Failed',
+      outcome_unknown: 'OutcomeUnknown',
+      retry_on_unknown: false,
+    },
+    compensation_policy: { mode: 'none' },
+  };
+}
+
+function workflowDefinition(departmentId) {
+  return {
+    workflow_id: 'e2e_sales_approval',
+    version: 1,
+    name: 'E2E 销售订单审批',
+    steps: [
+      {
+        step_id: 'review',
+        type: 'human_task',
+        task: {
+          title: 'E2E 销售订单审批',
+          description: '由 E2E 经理认领并完成',
+          candidate_roles: ['sales_manager'],
+          candidate_departments: [departmentId],
+          due_seconds: 3600,
+          priority: 100,
+          input_schema: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['decision'],
+            properties: {
+              decision: { type: 'string', enum: ['approved', 'rejected'] },
+            },
+          },
+        },
+        transitions: [
+          {
+            to: 'done',
+            when: {
+              kind: 'binary',
+              op: 'eq',
+              left: { kind: 'field_ref', field: 'decision' },
+              right: { kind: 'literal', value: 'approved' },
+            },
+          },
+        ],
+      },
+      { step_id: 'done', type: 'end', transitions: [] },
+    ],
+  };
+}
+
+async function buildUiDefinition(root) {
+  const samplePath = path.join(
+    root,
+    'definitions',
+    'schemas',
+    'ui',
+    'samples',
+    'ui-definition.valid.json',
+  );
+  const definition = JSON.parse(await readFile(samplePath, 'utf8'));
+  definition.page_id = 'e2e_orders';
+  definition.title = 'E2E 销售订单';
+  definition.route.path = '/e2e-orders';
+  definition.route.name = 'e2e_orders';
+  definition.views[0].title = 'E2E 订单列表';
+  definition.views[0].data_source.parameters.push(
+    { name: 'entity_id', source: 'literal', value: 'sales_order' },
+    {
+      name: 'row_actions',
+      source: 'literal',
+      value: JSON.stringify([
+        {
+          action_id: 'submit',
+          label: '提交订单',
+          interaction_id: 'submit_order',
+          operation: { operation_id: 'submit_sales_order', operation_version: 1 },
+        },
+      ]),
+    },
+  );
+  const openDetailInteraction = definition.interactions[0];
+  definition.interactions = [
+    openDetailInteraction,
+    {
+      interaction_id: 'submit_order',
+      description: '通过正式 Operation 提交销售订单',
+      trigger: { type: 'row_action' },
+      input_mapping: [
+        { target: 'confirm', source: 'literal', value: true },
+        { target: 'expected_version', source: 'selection', path: 'selection.primary.version' },
+      ],
+      action: {
+        type: 'command',
+        command: {
+          operation_id: 'submit_sales_order',
+          operation_version: 1,
+          target: { entity_id: 'sales_order', record_path: 'selection.primary' },
+          idempotency: { mode: 'auto', required: true },
+          timeout_ms: 30000,
+        },
+      },
+      result_handling: {
+        success: {
+          feedback: { success: { message: '订单已提交', tone: 'success' } },
+          refresh_bindings: ['orders_binding'],
+        },
+        rejected: {
+          feedback: { error: { message: '业务条件不满足，订单未提交', tone: 'warning' } },
+        },
+        failed: {
+          feedback: { error: { message: '提交失败', tone: 'error' } },
+        },
+        outcome_unknown: {
+          feedback: { warning: { message: '结果待确认', tone: 'warning' } },
+        },
+      },
+    },
+  ];
+  definition.layout.children[0].component.props.view_id = 'order_list_view';
+  return definition;
+}
+
+async function seedAuthorization(connection) {
+  const client = await openClient(connection);
+  const ids = {
+    departmentId: randomUUID(),
+    operatorId: randomUUID(),
+    managerId: randomUUID(),
+    outsiderId: randomUUID(),
+  };
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `INSERT INTO auth.department (id, code, name) VALUES ($1, 'e2e_sales', 'E2E 销售部')`,
+      [ids.departmentId],
+    );
+    const roles = [
+      [randomUUID(), 'sales_operator'],
+      [randomUUID(), 'sales_manager'],
+      [randomUUID(), 'viewer'],
+    ];
+    for (const [id, code] of roles) {
+      await client.query(
+        `INSERT INTO auth.role (id, code, name) VALUES ($1, $2, $2)`,
+        [id, code],
+      );
+    }
+    const principals = [
+      [ids.operatorId, 'e2e.operator', credentials.operator, 'sales_operator'],
+      [ids.managerId, 'e2e.manager', credentials.manager, 'sales_manager'],
+      [ids.outsiderId, 'e2e.outsider', credentials.outsider, 'viewer'],
+    ];
+    for (const [id, username, key, role] of principals) {
+      await client.query(
+        `INSERT INTO auth.principal
+          (id, username, display_name, department_id, api_key_hash, is_active)
+         VALUES ($1, $2, $2, $3, $4, TRUE)`,
+        [id, username, ids.departmentId, apiKeyHash(key)],
+      );
+      await client.query(
+        `INSERT INTO auth.principal_role (principal_id, role_id, scope_department_id)
+         SELECT $1, id, $3 FROM auth.role WHERE code = $2`,
+        [id, role, ids.departmentId],
+      );
+      await client.query(
+        `INSERT INTO auth.principal_department
+          (principal_id, department_id, is_primary, is_manager, is_active)
+         VALUES ($1, $2, TRUE, $3, TRUE)
+         ON CONFLICT (principal_id, department_id) DO UPDATE
+         SET is_primary = EXCLUDED.is_primary,
+             is_manager = EXCLUDED.is_manager,
+             is_active = EXCLUDED.is_active`,
+        [id, ids.departmentId, role === 'sales_manager'],
+      );
+    }
+    const application = await client.query(
+      `SELECT id FROM definition.application WHERE application_code = 'sales_demo'`,
+    );
+    if (application.rowCount !== 1) {
+      throw new Error('sales_demo application was not imported.');
+    }
+    const applicationId = application.rows[0].id;
+    for (const entityCode of ['customer', 'sales_order']) {
+      for (const roleCode of ['sales_operator', 'sales_manager']) {
+        await client.query(
+          `INSERT INTO auth.access_policy
+            (id, application_id, entity_code, role_code, effect,
+             record_scope_json, field_policies_json, allow_aggregate, priority, is_active)
+           VALUES ($1, $2, $3, $4, 'permit', '{"kind":"all"}', '{}', TRUE, 100, TRUE)`,
+          [randomUUID(), applicationId, entityCode, roleCode],
+        );
+      }
+    }
+    await client.query('COMMIT');
+    return ids;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    await client.end();
+  }
+}
+
+export async function seedE2e({ root, apiBaseUrl, connection }) {
+  const packageDirectory = path.join(root, 'definitions', 'applications', 'sales-demo');
+  const files = [];
+  async function collect(directory) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory()) await collect(full);
+      else if (entry.name.endsWith('.json')) files.push(full);
+    }
+  }
+  await collect(packageDirectory);
+  files.sort();
+  const packageDocuments = await Promise.all(files.map((file) => readFile(file, 'utf8')));
+  if (packageDocuments.length !== 8) {
+    throw new Error(`Expected 8 sales-demo definitions, found ${packageDocuments.length}.`);
+  }
+  await request(apiBaseUrl, '/api/v1/management/packages/import', credentials.admin, {
+    method: 'POST',
+    body: `[${packageDocuments.join(',')}]`,
+  });
+  for (const [type, id] of [
+    ['entity', 'customer'],
+    ['entity', 'product'],
+    ['entity', 'sales_order'],
+    ['entity', 'sales_order_item'],
+    ['relationship', 'customer_orders'],
+    ['relationship', 'order_items'],
+    ['relationship', 'item_product'],
+  ]) {
+    await request(
+      apiBaseUrl,
+      `/api/v1/management/definitions/sales_demo/${type}/${id}/publish`,
+      credentials.admin,
+      { method: 'POST' },
+    );
+  }
+
+  const ids = await seedAuthorization(connection);
+  await request(apiBaseUrl, '/api/v1/management/operations', credentials.admin, {
+    method: 'POST',
+    body: { application_code: 'sales_demo', definition: operationDefinition() },
+  });
+  await request(
+    apiBaseUrl,
+    '/api/v1/management/operations/sales_demo/submit_sales_order/publish',
+    credentials.admin,
+    { method: 'POST' },
+  );
+
+  const uiDefinition = await buildUiDefinition(root);
+  await request(
+    apiBaseUrl,
+    '/api/v1/management/applications/sales_demo/ui-definitions/e2e_orders',
+    credentials.admin,
+    {
+      method: 'PUT',
+      body: { base_revision: 0, definition: uiDefinition },
+    },
+  );
+
+  const workflow = workflowDefinition(ids.departmentId);
+  await request(apiBaseUrl, '/api/v1/management/workflows', credentials.admin, {
+    method: 'POST',
+    body: { application_code: 'sales_demo', definition: workflow },
+  });
+  await request(
+    apiBaseUrl,
+    '/api/v1/management/workflows/sales_demo/e2e_sales_approval/publish',
+    credentials.admin,
+    { method: 'POST' },
+  );
+
+  const customer = await request(
+    apiBaseUrl,
+    '/api/v1/runtime/applications/sales_demo/entities/customer/records',
+    credentials.operator,
+    {
+      method: 'POST',
+      departmentId: ids.departmentId,
+      body: {
+        data: {
+          customer_code: 'E2E-CUST-001',
+          name: 'E2E 客户',
+          contact_phone: '13800138000',
+          address: 'E2E 地址',
+        },
+      },
+    },
+  );
+  const orders = [];
+  for (const [orderNo, amount] of [
+    ['E2E-SO-001', '100.00'],
+    ['E2E-SO-002', '200.00'],
+  ]) {
+    const created = await request(
+      apiBaseUrl,
+      '/api/v1/runtime/applications/sales_demo/entities/sales_order/records',
+      credentials.operator,
+      {
+        method: 'POST',
+        departmentId: ids.departmentId,
+        body: {
+          data: {
+            order_no: orderNo,
+            customer_id: customer.body.id,
+            order_date: '2026-12-28',
+            business_status: 'draft',
+            total_amount: { amount, currency: 'CNY' },
+          },
+        },
+      },
+    );
+    orders.push(created.body.id);
+  }
+
+  const started = await request(
+    apiBaseUrl,
+    '/api/v1/runtime/applications/sales_demo/workflows/e2e_sales_approval/start',
+    credentials.operator,
+    {
+      method: 'POST',
+      departmentId: ids.departmentId,
+      body: {
+        business_key: 'E2E-SO-001',
+        target_entity_id: 'sales_order',
+        target_record_id: orders[0],
+        input: { order_no: 'E2E-SO-001' },
+      },
+    },
+  );
+  const startedTasks = started.body.human_tasks ?? started.body.humanTasks;
+  if (!Array.isArray(startedTasks) || startedTasks.length !== 1) {
+    throw new Error(`Workflow start did not return one human task: ${JSON.stringify(started.body)}`);
+  }
+  const forbiddenStarted = await request(
+    apiBaseUrl,
+    '/api/v1/runtime/applications/sales_demo/workflows/e2e_sales_approval/start',
+    credentials.operator,
+    {
+      method: 'POST',
+      departmentId: ids.departmentId,
+      body: {
+        business_key: 'E2E-SO-002',
+        target_entity_id: 'sales_order',
+        target_record_id: orders[1],
+        input: { order_no: 'E2E-SO-002' },
+      },
+    },
+  );
+  const forbiddenTasks =
+    forbiddenStarted.body.human_tasks ?? forbiddenStarted.body.humanTasks;
+  if (!Array.isArray(forbiddenTasks) || forbiddenTasks.length !== 1) {
+    throw new Error(
+      `Forbidden workflow start did not return one human task: ${JSON.stringify(forbiddenStarted.body)}`,
+    );
+  }
+  return {
+    ...ids,
+    credentials,
+    orderIds: orders,
+    taskId: startedTasks[0].id,
+    instanceId: started.body.instance.id,
+    forbiddenTaskId: forbiddenTasks[0].id,
+    forbiddenInstanceId: forbiddenStarted.body.instance.id,
+  };
+}

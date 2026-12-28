@@ -357,6 +357,85 @@ public sealed class IdempotencySecurityTests : OperationApiTestBase
         Assert.Equal(0, await Database.CountOutboxAsync());
     }
 
+    [PostgresFact]
+    public async Task I09_ReplayAfterTargetSoftDelete_Returns404WithoutReturningHistoricalOutput()
+    {
+        const string key = "sec-soft-deleted-replay";
+        var body = BuildExecuteBody(OrderId, key, expectedVersion: 1);
+
+        using (var first = await ExecuteOperationAsync(SubmitOperationId, body))
+        {
+            Assert.Equal(200, (int)first.StatusCode);
+        }
+
+        await ExecuteSqlAsync(
+            """
+            UPDATE business.business_record
+            SET deleted_at = now(), deleted_by = @operator_id
+            WHERE id = @id
+            """,
+            ("operator_id", OperatorId),
+            ("id", OrderId));
+
+        using (var replay = await ExecuteOperationAsync(SubmitOperationId, body))
+        {
+            var error = await AssertErrorAsync(replay, 404, "OPERATION_TARGET_NOT_FOUND");
+            Assert.False(error.TryGetProperty("output", out _));
+        }
+
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
+    public async Task I10_ReplayWithoutTargetRecordId_Returns404WithoutReturningHistoricalOutput()
+    {
+        const string key = "sec-missing-target-replay";
+        using (var first = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(OrderId, key, expectedVersion: 1)))
+        {
+            Assert.Equal(200, (int)first.StatusCode);
+        }
+
+        var fingerprint = OperationInputHasher.ComputeRequestFingerprint(
+            ApplicationId,
+            SubmitOperationId,
+            1,
+            OperatorId,
+            DepartmentId,
+            targetRecordId: null,
+            expectedVersion: 1,
+            ParseJson("""{ "confirm": true }"""));
+        await ExecuteSqlAsync(
+            """
+            UPDATE operation.idempotency_record
+            SET target_record_id = NULL, request_fingerprint = @fingerprint
+            WHERE idempotency_key = @idempotency_key
+            """,
+            ("fingerprint", fingerprint),
+            ("idempotency_key", key));
+
+        using (var replay = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   """
+                   {
+                     "input": { "confirm": true },
+                     "idempotency_key": "sec-missing-target-replay",
+                     "expected_version": 1
+                   }
+                   """))
+        {
+            var error = await AssertErrorAsync(replay, 404, "OPERATION_TARGET_NOT_FOUND");
+            Assert.False(error.TryGetProperty("output", out _));
+        }
+
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+    }
+
     private async Task<Guid> CreateOperatorAsync(string username, string apiKey)
     {
         var id = await Database.CreatePrincipalAsync(

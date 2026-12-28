@@ -44,6 +44,7 @@ public sealed class OperationRuntime : IOperationRuntime
     private readonly IRecordIdentityResolver _identityResolver;
     private readonly IBusinessValueValidator _valueValidator;
     private readonly OperationDefinitionValidator _validator;
+    private readonly OperationReplayOutputProjector _replayOutputProjector;
     private readonly IOperationFaultInjector _faultInjector;
     private readonly TimeProvider _timeProvider;
 
@@ -55,6 +56,7 @@ public sealed class OperationRuntime : IOperationRuntime
         IRecordIdentityResolver identityResolver,
         IBusinessValueValidator valueValidator,
         OperationDefinitionValidator validator,
+        OperationReplayOutputProjector replayOutputProjector,
         IOperationFaultInjector faultInjector,
         TimeProvider timeProvider)
     {
@@ -66,6 +68,8 @@ public sealed class OperationRuntime : IOperationRuntime
         _identityResolver = identityResolver ?? throw new ArgumentNullException(nameof(identityResolver));
         _valueValidator = valueValidator ?? throw new ArgumentNullException(nameof(valueValidator));
         _validator = validator ?? throw new ArgumentNullException(nameof(validator));
+        _replayOutputProjector = replayOutputProjector
+            ?? throw new ArgumentNullException(nameof(replayOutputProjector));
         _faultInjector = faultInjector ?? throw new ArgumentNullException(nameof(faultInjector));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
     }
@@ -210,9 +214,9 @@ public sealed class OperationRuntime : IOperationRuntime
             request.ExpectedVersion,
             input);
 
-        // 6b. Record-level and declared-effect field authorization pre-check (non-locking) before
-        //     any idempotency lookup/replay. A denial returns 403 without touching the idempotency
-        //     table; a missing record continues to the original flow (404 inside the transaction).
+        // 6b. Record-level authorization pre-check (non-locking) before any idempotency
+        //     lookup/replay. Write permissions are intentionally checked only for a new
+        //     execution, so a read-authorized replay is not denied by a later policy change.
         if (request.TargetRecordId is { } precheckRecordId)
         {
             var precheckSnapshot = await _transactions.ExecuteAsync(
@@ -228,7 +232,7 @@ public sealed class OperationRuntime : IOperationRuntime
                     command.Principal,
                     authorizationDecision,
                     precheckSnapshot,
-                    CollectDeclaredEffectFields(definition));
+                    fieldsToWrite: null);
                 if (!precheckResult.Allowed)
                 {
                     throw BuildRecordAuthorizationException(precheckResult);
@@ -263,13 +267,31 @@ public sealed class OperationRuntime : IOperationRuntime
 
                 if (decision.Kind == IdempotencyDecisionKind.InProgress)
                 {
-                    return BuildInProgressResult(existing.ExecutionId, definition, correlationId);
+                    return await ResolveExistingIdempotencyAsync(
+                        applicationId,
+                        entity,
+                        idempotencyKey,
+                        definition,
+                        request,
+                        command.Principal,
+                        authorizationDecision,
+                        requestFingerprint,
+                        correlationId,
+                        cancellationToken).ConfigureAwait(false);
                 }
 
                 if (decision.IsReplay)
                 {
-                    return await _transactions.ExecuteAsync(
-                        (tx, token) => LoadReplayResultAsync(tx, existing.ExecutionId, definition, correlationId, token),
+                    return await ResolveExistingIdempotencyAsync(
+                        applicationId,
+                        entity,
+                        idempotencyKey,
+                        definition,
+                        request,
+                        command.Principal,
+                        authorizationDecision,
+                        requestFingerprint,
+                        correlationId,
                         cancellationToken).ConfigureAwait(false);
                 }
             }
@@ -316,7 +338,10 @@ public sealed class OperationRuntime : IOperationRuntime
                 applicationId,
                 idempotencyKey!,
                 definition,
-                command.Principal.PrincipalId,
+                request,
+                command.Principal,
+                entity,
+                authorizationDecision,
                 requestFingerprint,
                 correlationId,
                 cancellationToken).ConfigureAwait(false);
@@ -688,10 +713,14 @@ public sealed class OperationRuntime : IOperationRuntime
         };
         var output = JsonElementFromNode(outputObject);
         _validator.ValidateOutput(definition.OutputSchema, output);
+        var projectedOutput = _replayOutputProjector.ProjectOutput(
+            output,
+            snapshot.Id,
+            authorizationDecision.FieldPolicies);
 
         // Build domain events.
         var outboxRecords = new List<OperationOutboxRecord>();
-        var emittedEvents = new List<OperationEmittedEvent>();
+        var projectedEvents = new List<OperationEmittedEvent>();
         foreach (var domainEvent in definition.DomainEvents)
         {
             var payloadObject = new JsonObject
@@ -713,10 +742,15 @@ public sealed class OperationRuntime : IOperationRuntime
                 Payload: payload,
                 CorrelationId: correlationId,
                 CreatedAt: completedAt));
-            emittedEvents.Add(new OperationEmittedEvent
+            projectedEvents.Add(new OperationEmittedEvent
             {
                 EventType = domainEvent.EventType,
-                Payload = payload
+                Payload = _replayOutputProjector.ProjectEventPayload(
+                    payload,
+                    snapshot.Id,
+                    definition.OperationId,
+                    definition.Version,
+                    authorizationDecision.FieldPolicies)
             });
         }
 
@@ -786,12 +820,12 @@ public sealed class OperationRuntime : IOperationRuntime
             Status = OperationContractConstants.ExecutionStatusSucceeded,
             OperationId = definition.OperationId,
             OperationVersion = definition.Version,
-            Output = output,
+            Output = projectedOutput,
             Error = null,
             IdempotencyReplayed = false,
             CorrelationId = correlationId,
             AuditId = auditId,
-            Events = emittedEvents,
+            Events = projectedEvents,
             CompletedAt = completedAt
         };
     }
@@ -889,72 +923,286 @@ public sealed class OperationRuntime : IOperationRuntime
         };
     }
 
-    private async Task<OperationExecutionResult> ResolveClaimConflictAsync(
+    private Task<OperationExecutionResult> ResolveExistingIdempotencyAsync(
+        Guid applicationId,
+        ResolvedEntityDefinition entity,
+        string idempotencyKey,
+        OperationDefinition definition,
+        OperationRequest request,
+        PrincipalContext principal,
+        AuthorizationDecision authorizationDecision,
+        string requestFingerprint,
+        string correlationId,
+        CancellationToken cancellationToken) =>
+        _transactions.ExecuteAsync(
+            (tx, token) => ResolveIdempotencyInTransactionAsync(
+                tx,
+                applicationId,
+                entity,
+                idempotencyKey,
+                definition,
+                request,
+                principal,
+                authorizationDecision,
+                requestFingerprint,
+                correlationId,
+                missingRecordMessage: "The idempotency record for replay was not found.",
+                token),
+            cancellationToken);
+
+    private Task<OperationExecutionResult> ResolveClaimConflictAsync(
         Guid applicationId,
         string idempotencyKey,
         OperationDefinition definition,
-        Guid principalId,
+        OperationRequest request,
+        PrincipalContext principal,
+        ResolvedEntityDefinition entity,
+        AuthorizationDecision authorizationDecision,
         string requestFingerprint,
         string correlationId,
+        CancellationToken cancellationToken) =>
+        _transactions.ExecuteAsync(
+            (tx, token) => ResolveIdempotencyInTransactionAsync(
+                tx,
+                applicationId,
+                entity,
+                idempotencyKey,
+                definition,
+                request,
+                principal,
+                authorizationDecision,
+                requestFingerprint,
+                correlationId,
+                missingRecordMessage: "The idempotency claim conflict could not be resolved.",
+                token),
+            cancellationToken);
+
+    private async Task<OperationExecutionResult> ResolveIdempotencyInTransactionAsync(
+        IOperationTransaction tx,
+        Guid applicationId,
+        ResolvedEntityDefinition entity,
+        string idempotencyKey,
+        OperationDefinition definition,
+        OperationRequest request,
+        PrincipalContext principal,
+        AuthorizationDecision authorizationDecision,
+        string requestFingerprint,
+        string correlationId,
+        string missingRecordMessage,
         CancellationToken cancellationToken)
     {
-        return await _transactions.ExecuteAsync(
-            async (tx, token) =>
-            {
-                // Only ever re-read within the same principal scope; never read another principal's record.
-                var existing = await tx
-                    .FindIdempotencyByKeyAsync(
-                        applicationId,
-                        definition.OperationId,
-                        definition.Version,
-                        principalId,
-                        idempotencyKey,
-                        token)
-                    .ConfigureAwait(false);
-                if (existing is null)
-                {
-                    throw new OperationException(
-                        OperationErrorCodes.Failed,
-                        "The idempotency claim conflict could not be resolved.",
-                        500);
-                }
+        var existing = await FindOwnedIdempotencyAsync(
+            tx,
+            applicationId,
+            definition,
+            principal.PrincipalId,
+            idempotencyKey,
+            missingRecordMessage,
+            cancellationToken).ConfigureAwait(false);
+        var initialDecision = EvaluateIdempotency(
+            existing,
+            definition,
+            idempotencyKey,
+            requestFingerprint);
+        if (initialDecision.IsConflict)
+        {
+            throw new OperationException(initialDecision.ErrorCode!, initialDecision.Reason!, 409);
+        }
 
-                var decision = OperationIdempotencyEvaluator.Evaluate(
-                    ToIdempotencySnapshot(existing),
-                    definition.OperationId,
-                    definition.Version,
-                    idempotencyKey,
-                    requestFingerprint);
-                if (decision.IsConflict)
-                {
-                    throw new OperationException(decision.ErrorCode!, decision.Reason!, 409);
-                }
+        if (request.TargetRecordId is not { } targetRecordId
+            || existing.TargetRecordId != targetRecordId)
+        {
+            throw new OperationException(
+                OperationErrorCodes.TargetNotFound,
+                "target_record_id is missing or does not identify the replay target.",
+                404);
+        }
 
-                if (decision.Kind == IdempotencyDecisionKind.InProgress)
-                {
-                    return BuildInProgressResult(existing.ExecutionId, definition, correlationId);
-                }
+        var snapshot = await tx
+            .LockRecordAsync(applicationId, entity.EntityDbId, targetRecordId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new OperationException(
+                OperationErrorCodes.TargetNotFound,
+                $"Target record '{targetRecordId:D}' was not found.",
+                404);
 
-                return await LoadReplayResultAsync(tx, existing.ExecutionId, definition, correlationId, token)
-                    .ConfigureAwait(false);
-            },
+        var lockedAuthorization = EvaluateRecordAuthorization(
+            principal,
+            authorizationDecision,
+            snapshot,
+            fieldsToWrite: null);
+        if (!lockedAuthorization.Allowed)
+        {
+            throw BuildRecordAuthorizationException(lockedAuthorization);
+        }
+
+        // Re-read after the target lock: if this transaction followed a concurrent winner,
+        // the idempotency status may have changed while it waited for the record lock.
+        existing = await FindOwnedIdempotencyAsync(
+            tx,
+            applicationId,
+            definition,
+            principal.PrincipalId,
+            idempotencyKey,
+            missingRecordMessage,
+            cancellationToken).ConfigureAwait(false);
+        var finalDecision = EvaluateIdempotency(
+            existing,
+            definition,
+            idempotencyKey,
+            requestFingerprint);
+        if (finalDecision.IsConflict)
+        {
+            throw new OperationException(finalDecision.ErrorCode!, finalDecision.Reason!, 409);
+        }
+
+        if (existing.TargetRecordId != targetRecordId)
+        {
+            throw new OperationException(
+                OperationErrorCodes.TargetNotFound,
+                "The idempotency record no longer identifies the locked target.",
+                404);
+        }
+
+        if (finalDecision.Kind == IdempotencyDecisionKind.InProgress)
+        {
+            return BuildInProgressResult(existing.ExecutionId, definition, correlationId);
+        }
+
+        return await LoadReplayResultAsync(
+            tx,
+            existing,
+            applicationId,
+            entity,
+            principal,
+            authorizationDecision,
+            targetRecordId,
+            definition,
+            correlationId,
             cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<OperationExecutionResult> LoadReplayResultAsync(
+    private static async Task<OperationIdempotencyRecord> FindOwnedIdempotencyAsync(
         IOperationTransaction tx,
-        Guid executionId,
+        Guid applicationId,
+        OperationDefinition definition,
+        Guid principalId,
+        string idempotencyKey,
+        string missingRecordMessage,
+        CancellationToken cancellationToken) =>
+        await tx.FindIdempotencyByKeyAsync(
+            applicationId,
+            definition.OperationId,
+            definition.Version,
+            principalId,
+            idempotencyKey,
+            cancellationToken).ConfigureAwait(false)
+        ?? throw new OperationException(OperationErrorCodes.Failed, missingRecordMessage, 500);
+
+    private static IdempotencyDecision EvaluateIdempotency(
+        OperationIdempotencyRecord existing,
+        OperationDefinition definition,
+        string idempotencyKey,
+        string requestFingerprint) =>
+        OperationIdempotencyEvaluator.Evaluate(
+            ToIdempotencySnapshot(existing),
+            definition.OperationId,
+            definition.Version,
+            idempotencyKey,
+            requestFingerprint);
+
+    private async Task<OperationExecutionResult> LoadReplayResultAsync(
+        IOperationTransaction tx,
+        OperationIdempotencyRecord idempotency,
+        Guid applicationId,
+        ResolvedEntityDefinition entity,
+        PrincipalContext principal,
+        AuthorizationDecision authorizationDecision,
+        Guid targetRecordId,
         OperationDefinition definition,
         string correlationId,
         CancellationToken cancellationToken)
     {
-        var execution = await tx.GetExecutionAsync(executionId, cancellationToken).ConfigureAwait(false)
+        var execution = await tx.GetExecutionAsync(idempotency.ExecutionId, cancellationToken).ConfigureAwait(false)
             ?? throw new OperationException(
                 OperationErrorCodes.Failed,
                 "The execution record for idempotency replay was not found.",
                 500);
-        var auditId = await tx.GetAuditIdForExecutionAsync(executionId, cancellationToken).ConfigureAwait(false);
-        var events = await tx.ListOutboxEventsAsync(executionId, cancellationToken).ConfigureAwait(false);
+        if (execution.ApplicationId != applicationId
+            || execution.PrincipalId != principal.PrincipalId
+            || execution.OperationId != definition.OperationId
+            || execution.OperationVersion != definition.Version
+            || execution.TargetEntityId != definition.Target.EntityId
+            || execution.TargetRecordId != targetRecordId
+            || idempotency.ApplicationId != applicationId
+            || idempotency.TargetRecordId != targetRecordId
+            || entity.EntityDbId == Guid.Empty)
+        {
+            throw UnsafeReplayException();
+        }
+
+        JsonElement? projectedOutput;
+        try
+        {
+            if (execution.Output is { } output)
+            {
+                if (execution.Status != OperationContractConstants.ExecutionStatusSucceeded)
+                {
+                    throw new OperationReplayOutputProjectionException(
+                        "A non-successful execution unexpectedly contains output.");
+                }
+
+                projectedOutput = _replayOutputProjector.ProjectOutput(
+                    output,
+                    targetRecordId,
+                    authorizationDecision.FieldPolicies);
+            }
+            else
+            {
+                if (execution.Status == OperationContractConstants.ExecutionStatusSucceeded)
+                {
+                    throw new OperationReplayOutputProjectionException(
+                        "A successful execution is missing output.");
+                }
+
+                projectedOutput = null;
+            }
+        }
+        catch (Exception exception) when (exception is OperationReplayOutputProjectionException)
+        {
+            throw UnsafeReplayException(exception);
+        }
+
+        var storedEvents = await tx.ListOutboxEventsAsync(execution.Id, cancellationToken).ConfigureAwait(false);
+        var events = new List<OperationEmittedEvent>(storedEvents.Count);
+        try
+        {
+            foreach (var storedEvent in storedEvents)
+            {
+                if (storedEvent.Payload is not { } payload)
+                {
+                    throw new OperationReplayOutputProjectionException(
+                        "A persisted operation event is missing its payload.");
+                }
+
+                events.Add(new OperationEmittedEvent
+                {
+                    EventType = storedEvent.EventType,
+                    Payload = _replayOutputProjector.ProjectEventPayload(
+                        payload,
+                        targetRecordId,
+                        definition.OperationId,
+                        definition.Version,
+                        authorizationDecision.FieldPolicies)
+                });
+            }
+        }
+        catch (Exception exception) when (exception is OperationReplayOutputProjectionException)
+        {
+            throw UnsafeReplayException(exception);
+        }
+
+        var auditId = await tx.GetAuditIdForExecutionAsync(execution.Id, cancellationToken).ConfigureAwait(false);
 
         OperationExecutionError? error = null;
         if (!string.IsNullOrEmpty(execution.ResultCode))
@@ -972,7 +1220,7 @@ public sealed class OperationRuntime : IOperationRuntime
             Status = execution.Status,
             OperationId = execution.OperationId,
             OperationVersion = execution.OperationVersion,
-            Output = execution.Output,
+            Output = projectedOutput,
             Error = error,
             IdempotencyReplayed = true,
             CorrelationId = correlationId,
@@ -981,6 +1229,13 @@ public sealed class OperationRuntime : IOperationRuntime
             CompletedAt = execution.CompletedAt
         };
     }
+
+    private static OperationException UnsafeReplayException(Exception? innerException = null) =>
+        new(
+            OperationErrorCodes.Failed,
+            "The historical operation result could not be safely projected.",
+            500,
+            innerException: innerException);
 
     private static OperationExecutionResult BuildInProgressResult(
         Guid executionId,

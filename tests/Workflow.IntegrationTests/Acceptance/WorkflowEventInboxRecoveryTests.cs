@@ -1,0 +1,379 @@
+using LowCodePlatform.Operation.Application.Abstractions;
+using LowCodePlatform.Operation.Contracts;
+using LowCodePlatform.Workflow.Application.Abstractions;
+using LowCodePlatform.Workflow.Contracts;
+using LowCodePlatform.Workflow.IntegrationTests.Support;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
+using Xunit;
+
+namespace LowCodePlatform.Workflow.IntegrationTests.Acceptance;
+
+public sealed class WorkflowEventInboxRecoveryTests : WorkflowIntegrationTestBase
+{
+    [PostgresFact]
+    public async Task CrashAfterReceipt_ReusesOriginalDurablePayload()
+    {
+        var started = await StartEventWorkflowAsync("wf_inbox_after_receipt");
+        var fault = new ThrowOnceFaultInjector(WorkflowEventFaultPoint.AfterReceipt);
+        var faultFactory = CreateFactory(services =>
+            services.AddSingleton<IWorkflowEventFaultInjector>(fault));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => WithRuntimeAsync(
+            runtime => runtime.DeliverEventAsync(
+                started.Instance.Id,
+                "payment_event",
+                "evt-receipt",
+                Json("""{"paid":true,"receipt":"original"}""")),
+            faultFactory));
+
+        Assert.Equal(
+            WorkflowContractConstants.EventInboxStatusReceived,
+            await GetInboxStatusAsync(started.Instance.Id));
+
+        var recovered = await WithRuntimeAsync(runtime => runtime.DeliverEventAsync(
+            started.Instance.Id,
+            "payment_event",
+            "evt-receipt",
+            Json("""{"paid":false,"receipt":"replacement"}""")));
+
+        Assert.False(recovered.Duplicate);
+        Assert.True(recovered.Advanced);
+        Assert.Equal(WorkflowContractConstants.EventInboxStatusCompleted, recovered.Status);
+        Assert.True(recovered.Instance.Instance.Context!.Value.GetProperty("paid").GetBoolean());
+        Assert.Equal("original", recovered.Instance.Instance.Context!.Value.GetProperty("receipt").GetString());
+    }
+
+    [PostgresFact]
+    public async Task CrashAfterWaitUpdate_ResumeReconstructsEventAndAdvancesOnce()
+    {
+        var started = await StartEventWorkflowAsync("wf_inbox_after_wait");
+        var fault = new ThrowOnceFaultInjector(WorkflowEventFaultPoint.AfterWaitUpdate);
+        var faultFactory = CreateFactory(services =>
+            services.AddSingleton<IWorkflowEventFaultInjector>(fault));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => WithRuntimeAsync(
+            runtime => runtime.DeliverEventAsync(
+                started.Instance.Id,
+                "payment_event",
+                "evt-wait",
+                Json("""{"paid":true,"token":"persisted"}""")),
+            faultFactory));
+
+        Assert.Equal(
+            WorkflowContractConstants.EventInboxStatusWaitUpdated,
+            await GetInboxStatusAsync(started.Instance.Id));
+        Assert.Equal(
+            WorkflowContractConstants.WaitStatusCompleted,
+            (await GetInboxAndWaitStateAsync(started.Instance.Id)).WaitStatus);
+        await ExpireInboxLeaseAsync(started.Instance.Id);
+
+        var principal = await GetPrincipalAsync(OperatorId);
+        var resumed = await WithRuntimeAsync(
+            runtime => runtime.ResumeAsync(started.Instance.Id, principal));
+
+        Assert.Equal(WorkflowContractConstants.InstanceStatusCompleted, resumed.Instance.Status);
+        Assert.Equal("persisted", resumed.Instance.Context!.Value.GetProperty("token").GetString());
+        Assert.Equal(
+            WorkflowContractConstants.EventInboxStatusCompleted,
+            await GetInboxStatusAsync(started.Instance.Id));
+    }
+
+    [PostgresFact]
+    public async Task CrashDuringAdvancement_ResumeSafelyCompletesInbox()
+    {
+        var started = await StartEventWorkflowAsync("wf_inbox_during_advance");
+        var fault = new ThrowOnceFaultInjector(WorkflowEventFaultPoint.AfterAdvancement);
+        var faultFactory = CreateFactory(services =>
+            services.AddSingleton<IWorkflowEventFaultInjector>(fault));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => WithRuntimeAsync(
+            runtime => runtime.DeliverEventAsync(
+                started.Instance.Id,
+                "payment_event",
+                "evt-advance",
+                Json("""{"paid":true}""")),
+            faultFactory));
+
+        Assert.Equal(
+            WorkflowContractConstants.EventInboxStatusAdvancing,
+            await GetInboxStatusAsync(started.Instance.Id));
+        await ExpireInboxLeaseAsync(started.Instance.Id);
+
+        var principal = await GetPrincipalAsync(OperatorId);
+        var recovered = await WithRuntimeAsync(runtime => runtime.ResumeAsync(started.Instance.Id, principal));
+
+        Assert.Equal(WorkflowContractConstants.InstanceStatusCompleted, recovered.Instance.Status);
+        Assert.True(recovered.Instance.Context!.Value.GetProperty("paid").GetBoolean());
+        Assert.Equal(
+            WorkflowContractConstants.EventInboxStatusCompleted,
+            await GetInboxStatusAsync(started.Instance.Id));
+    }
+
+    [PostgresFact]
+    public async Task CrashDuringAdvancement_ResumeUsesWorkflowOwnerForOperationStep()
+    {
+        await RegisterWorkflowAsync(new WorkflowDefinitionDocument
+        {
+            WorkflowId = "wf_inbox_owner_recovery",
+            Version = 1,
+            Name = "wf_inbox_owner_recovery",
+            Steps =
+            [
+                new WorkflowStep
+                {
+                    StepId = "payment_event",
+                    Type = WorkflowContractConstants.StepTypeEventWait,
+                    Wait = new WorkflowWaitDefinition
+                    {
+                        EventName = "payment.confirmed",
+                        TimeoutSeconds = 3600
+                    },
+                    Transitions = [new WorkflowTransition { To = "operation" }]
+                },
+                new WorkflowStep
+                {
+                    StepId = "operation",
+                    Type = WorkflowContractConstants.StepTypeOperation,
+                    OperationId = "capture",
+                    OperationVersion = 1,
+                    Transitions = [new WorkflowTransition { To = "done" }]
+                },
+                new WorkflowStep
+                {
+                    StepId = "done",
+                    Type = WorkflowContractConstants.StepTypeEnd,
+                    Transitions = []
+                }
+            ]
+        });
+        var started = await StartWorkflowAsync("wf_inbox_owner_recovery");
+        var fault = new ThrowOnceFaultInjector(WorkflowEventFaultPoint.DuringAdvancement);
+        var capturing = new CapturingOperationRuntime();
+        var factory = CreateFactory(services =>
+        {
+            services.AddSingleton<IWorkflowEventFaultInjector>(fault);
+            services.RemoveAll<IOperationRuntime>();
+            services.AddSingleton<IOperationRuntime>(capturing);
+        });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => WithRuntimeAsync(
+            runtime => runtime.DeliverEventAsync(
+                started.Instance.Id,
+                "payment_event",
+                "evt-owner",
+                Json("""{"paid":true}""")),
+            factory));
+        await ExpireInboxLeaseAsync(started.Instance.Id);
+
+        await Database.CreateRoleAsync("workflow_admin", "Workflow Admin");
+        await Database.AssignRoleAsync(ManagerId, "workflow_admin");
+        var admin = await GetPrincipalAsync(ManagerId);
+        var recovered = await WithRuntimeAsync(
+            runtime => runtime.ResumeAsync(started.Instance.Id, admin),
+            factory);
+
+        Assert.Equal(WorkflowContractConstants.InstanceStatusCompleted, recovered.Instance.Status);
+        Assert.Equal(OperatorId, Assert.Single(capturing.PrincipalIds));
+        Assert.Equal(
+            WorkflowContractConstants.EventInboxStatusCompleted,
+            await GetInboxStatusAsync(started.Instance.Id));
+    }
+
+    [PostgresFact]
+    public async Task ConcurrentWorkers_OnlyOneAdvances_CompletedOnlyIsDuplicate()
+    {
+        var started = await StartEventWorkflowAsync("wf_inbox_concurrent");
+        var blocker = new BlockingFaultInjector(WorkflowEventFaultPoint.DuringAdvancement);
+        var blockingFactory = CreateFactory(services =>
+            services.AddSingleton<IWorkflowEventFaultInjector>(blocker));
+
+        var first = WithRuntimeAsync(
+            runtime => runtime.DeliverEventAsync(
+                started.Instance.Id,
+                "payment_event",
+                "evt-concurrent",
+                Json("""{"paid":true}""")),
+            blockingFactory);
+        await blocker.Entered.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var second = await WithRuntimeAsync(runtime => runtime.DeliverEventAsync(
+            started.Instance.Id,
+            "payment_event",
+            "evt-concurrent",
+            Json("""{"paid":false}""")));
+
+        Assert.False(second.Duplicate);
+        Assert.False(second.Advanced);
+        Assert.Equal(WorkflowContractConstants.EventInboxStatusAdvancing, second.Status);
+
+        blocker.Release();
+        var completed = await first;
+        Assert.True(completed.Advanced);
+
+        var duplicate = await WithRuntimeAsync(runtime => runtime.DeliverEventAsync(
+            started.Instance.Id,
+            "payment_event",
+            "evt-concurrent",
+            Json("""{"paid":false}""")));
+        Assert.True(duplicate.Duplicate);
+        Assert.False(duplicate.Advanced);
+        Assert.Equal(1, await Database.CountProcessedEventsAsync(started.Instance.Id));
+    }
+
+    [PostgresFact]
+    public async Task ForwardMigration_IsIdempotent()
+    {
+        var migrations = Path.Combine(FindRepositoryRoot(), "database", "migrations");
+        var sql = await File.ReadAllTextAsync(
+            Path.Combine(migrations, "010_bc_fix_workflow_event_inbox.sql"));
+
+        await Database.ExecuteSqlAsync(sql);
+        await Database.ExecuteSqlAsync(sql);
+    }
+
+    private async Task<WorkflowInstanceDetail> StartEventWorkflowAsync(string workflowId)
+    {
+        await RegisterWorkflowAsync(new WorkflowDefinitionDocument
+        {
+            WorkflowId = workflowId,
+            Version = 1,
+            Name = workflowId,
+            Steps =
+            [
+                new WorkflowStep
+                {
+                    StepId = "payment_event",
+                    Type = WorkflowContractConstants.StepTypeEventWait,
+                    Wait = new WorkflowWaitDefinition
+                    {
+                        EventName = "payment.confirmed",
+                        TimeoutSeconds = 3600
+                    },
+                    Transitions = [new WorkflowTransition { To = "done" }]
+                },
+                new WorkflowStep
+                {
+                    StepId = "done",
+                    Type = WorkflowContractConstants.StepTypeEnd,
+                    Transitions = []
+                }
+            ]
+        });
+        return await StartWorkflowAsync(workflowId);
+    }
+
+    private async Task<string> GetInboxStatusAsync(Guid instanceId)
+    {
+        await using var connection = await Database.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT status FROM workflow.event_inbox WHERE instance_id = @id",
+            connection);
+        command.Parameters.AddWithValue("id", instanceId);
+        return (string)(await command.ExecuteScalarAsync()
+            ?? throw new InvalidOperationException("Inbox event was not found."));
+    }
+
+    private async Task<(string WaitStatus, Guid? CompletedBy)> GetInboxAndWaitStateAsync(Guid instanceId)
+    {
+        await using var connection = await Database.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT status, completed_by_event_id FROM workflow.wait_state WHERE instance_id = @id",
+            connection);
+        command.Parameters.AddWithValue("id", instanceId);
+        await using var reader = await command.ExecuteReaderAsync();
+        Assert.True(await reader.ReadAsync());
+        return (
+            reader.GetString(0),
+            reader.IsDBNull(1) ? null : reader.GetGuid(1));
+    }
+
+    private async Task ExpireInboxLeaseAsync(Guid instanceId) =>
+        await Database.ExecuteSqlAsync(
+            $"UPDATE workflow.event_inbox SET lease_until = now() - INTERVAL '1 second' WHERE instance_id = '{instanceId:D}'");
+
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (Directory.Exists(Path.Combine(directory.FullName, "database", "migrations")))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Repository root was not found.");
+    }
+
+    private sealed class ThrowOnceFaultInjector(WorkflowEventFaultPoint point) : IWorkflowEventFaultInjector
+    {
+        private int _thrown;
+
+        public Task OnPhaseAsync(
+            WorkflowEventFaultPoint phase,
+            WorkflowInboxEventRecord eventRecord,
+            CancellationToken cancellationToken = default)
+        {
+            if (phase == point && Interlocked.Exchange(ref _thrown, 1) == 0)
+            {
+                throw new InvalidOperationException($"Injected crash at {phase}.");
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class BlockingFaultInjector(WorkflowEventFaultPoint point) : IWorkflowEventFaultInjector
+    {
+        private readonly TaskCompletionSource _entered =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Entered => _entered.Task;
+
+        public async Task OnPhaseAsync(
+            WorkflowEventFaultPoint phase,
+            WorkflowInboxEventRecord eventRecord,
+            CancellationToken cancellationToken = default)
+        {
+            if (phase != point)
+            {
+                return;
+            }
+
+            _entered.TrySetResult();
+            await _release.Task.WaitAsync(cancellationToken);
+        }
+
+        public void Release() => _release.TrySetResult();
+    }
+
+    private sealed class CapturingOperationRuntime : IOperationRuntime
+    {
+        public List<Guid> PrincipalIds { get; } = [];
+
+        public Task<OperationExecutionResult> ExecuteAsync(
+            OperationExecuteCommand command,
+            CancellationToken cancellationToken = default)
+        {
+            PrincipalIds.Add(command.Principal.PrincipalId);
+            return Task.FromResult(new OperationExecutionResult
+            {
+                ExecutionId = Guid.NewGuid(),
+                Status = OperationContractConstants.ExecutionStatusSucceeded,
+                OperationId = command.OperationRequest.OperationId,
+                OperationVersion = command.OperationRequest.OperationVersion ?? 1,
+                Output = Json("""{"captured":true}"""),
+                IdempotencyReplayed = false,
+                CorrelationId = command.CorrelationId ?? Guid.NewGuid().ToString("N"),
+                Events = [],
+                CompletedAt = DateTimeOffset.UtcNow
+            });
+        }
+    }
+}

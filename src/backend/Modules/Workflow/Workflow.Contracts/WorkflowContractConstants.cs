@@ -44,6 +44,14 @@ public static class WorkflowContractConstants
     public const string WaitStatusExpired = "Expired";
     public const string WaitStatusCancelled = "Cancelled";
 
+    // Durable event inbox statuses (workflow.event_inbox.status).
+    public const string EventInboxStatusReceived = "Received";
+    public const string EventInboxStatusProcessing = "Processing";
+    public const string EventInboxStatusWaitUpdated = "WaitUpdated";
+    public const string EventInboxStatusAdvancing = "Advancing";
+    public const string EventInboxStatusRetry = "Retry";
+    public const string EventInboxStatusCompleted = "Completed";
+
     public const int DefaultTaskPriority = 100;
 
     public static readonly IReadOnlyList<string> InstanceStatuses =
@@ -82,5 +90,15 @@ public static class WorkflowContractConstants
         WaitStatusCompleted,
         WaitStatusExpired,
         WaitStatusCancelled
+    ];
+
+    public static readonly IReadOnlyList<string> EventInboxStatuses =
+    [
+        EventInboxStatusReceived,
+        EventInboxStatusProcessing,
+        EventInboxStatusWaitUpdated,
+        EventInboxStatusAdvancing,
+        EventInboxStatusRetry,
+        EventInboxStatusCompleted
     ];
 }

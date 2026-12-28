@@ -9,7 +9,7 @@ namespace LowCodePlatform.Workflow.Infrastructure.Persistence;
 
 /// <summary>
 /// PostgreSQL implementation of <see cref="IWorkflowStore"/> over <c>workflow.instance</c>,
-/// <c>workflow.human_task</c>, <c>workflow.wait_state</c> and <c>workflow.processed_event</c>.
+/// <c>workflow.human_task</c>, <c>workflow.wait_state</c> and <c>workflow.event_inbox</c>.
 /// Every statement is parameterized; concurrency-sensitive transitions use conditional UPDATEs
 /// so only one caller can win a claim/complete/expire/event race.
 /// </summary>
@@ -491,51 +491,313 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             },
             cancellationToken);
 
-    public Task<bool> TryRecordProcessedEventAsync(
+    public async Task<WorkflowEventReceipt> ReceiveEventAsync(
         Guid instanceId,
+        Guid waitId,
         string stepId,
+        string source,
         string eventId,
-        DateTimeOffset processedAt,
+        JsonElement? payload,
+        DateTimeOffset receivedAt,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        var created = false;
+        await using (var command = new NpgsqlCommand(
+            """
+            INSERT INTO workflow.event_inbox
+                (id, instance_id, wait_id, step_id, source, event_id, payload,
+                 status, next_attempt_at, received_at, updated_at)
+            VALUES
+                (@id, @instance_id, @wait_id, @step_id, @source, @event_id, @payload,
+                 'Received', @received_at, @received_at, @received_at)
+            ON CONFLICT (instance_id, step_id, source, event_id) DO NOTHING
+            RETURNING id
+            """,
+            connection))
+        {
+            var newId = Guid.NewGuid();
+            command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = newId });
+            command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = instanceId });
+            command.Parameters.Add(new NpgsqlParameter("wait_id", NpgsqlDbType.Uuid) { Value = waitId });
+            command.Parameters.Add(new NpgsqlParameter("step_id", NpgsqlDbType.Varchar) { Value = stepId });
+            command.Parameters.Add(new NpgsqlParameter("source", NpgsqlDbType.Varchar) { Value = source });
+            command.Parameters.Add(new NpgsqlParameter("event_id", NpgsqlDbType.Varchar) { Value = eventId });
+            AddNullableJson(command, "payload", payload);
+            command.Parameters.Add(new NpgsqlParameter("received_at", NpgsqlDbType.TimestampTz) { Value = receivedAt });
+            created = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is Guid;
+        }
+
+        await using var select = new NpgsqlCommand(
+            EventInboxSelect
+            + " WHERE instance_id = @instance_id AND step_id = @step_id AND source = @source AND event_id = @event_id",
+            connection);
+        select.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = instanceId });
+        select.Parameters.Add(new NpgsqlParameter("step_id", NpgsqlDbType.Varchar) { Value = stepId });
+        select.Parameters.Add(new NpgsqlParameter("source", NpgsqlDbType.Varchar) { Value = source });
+        select.Parameters.Add(new NpgsqlParameter("event_id", NpgsqlDbType.Varchar) { Value = eventId });
+        await using var reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException("The received workflow event could not be reloaded.");
+        }
+
+        var record = ReadEventInbox(reader);
+        return new WorkflowEventReceipt(record, created);
+    }
+
+    public async Task<WorkflowInboxEventRecord?> GetEventAsync(
+        Guid eventRecordId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(EventInboxSelect + " WHERE id = @id", connection);
+        command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = eventRecordId });
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
+            ? ReadEventInbox(reader)
+            : null;
+    }
+
+    public async Task<WorkflowInboxEventRecord?> TryClaimEventAsync(
+        Guid eventRecordId,
+        string owner,
+        DateTimeOffset now,
+        DateTimeOffset leaseUntil,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            """
+            UPDATE workflow.event_inbox
+            SET lease_owner = @owner,
+                lease_until = @lease_until,
+                status = CASE
+                    WHEN status IN ('Received', 'Retry') THEN 'Processing'
+                    ELSE status
+                END,
+                attempt_count = attempt_count + CASE
+                    WHEN status IN ('Received', 'Retry') THEN 1
+                    ELSE 0
+                END,
+                updated_at = @now
+            WHERE id = @id
+              AND status <> 'Completed'
+              AND (
+                    lease_owner = @owner
+                    OR lease_until IS NULL
+                    OR lease_until <= @now
+                  )
+              AND (
+                    status IN ('Processing', 'WaitUpdated', 'Advancing')
+                    OR (
+                        status IN ('Received', 'Retry')
+                        AND next_attempt_at <= @now
+                    )
+                  )
+            RETURNING
+            """ + " " + EventInboxColumns,
+            connection);
+        command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = eventRecordId });
+        command.Parameters.Add(new NpgsqlParameter("owner", NpgsqlDbType.Varchar) { Value = owner });
+        command.Parameters.Add(new NpgsqlParameter("now", NpgsqlDbType.TimestampTz) { Value = now });
+        command.Parameters.Add(new NpgsqlParameter("lease_until", NpgsqlDbType.TimestampTz) { Value = leaseUntil });
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
+            ? ReadEventInbox(reader)
+            : null;
+    }
+
+    public async Task<bool> TryCompleteWaitForEventAsync(
+        Guid eventRecordId,
+        Guid waitId,
+        string owner,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await using var eventLock = new NpgsqlCommand(
+                "SELECT lease_owner, status FROM workflow.event_inbox WHERE id = @id FOR UPDATE",
+                connection,
+                transaction);
+            eventLock.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = eventRecordId });
+            await using var eventReader = await eventLock.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            var hasEvent = await eventReader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var eventOwner = hasEvent && !eventReader.IsDBNull(0) ? eventReader.GetString(0) : null;
+            var eventStatus = hasEvent ? eventReader.GetString(1) : null;
+            await eventReader.DisposeAsync();
+            if (!hasEvent
+                || eventOwner != owner
+                || eventStatus == WorkflowContractConstants.EventInboxStatusCompleted)
+            {
+                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                return false;
+            }
+
+            await using var waitLock = new NpgsqlCommand(
+                "SELECT status, completed_by_event_id FROM workflow.wait_state WHERE id = @id FOR UPDATE",
+                connection,
+                transaction);
+            waitLock.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = waitId });
+            await using var waitReader = await waitLock.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            var hasWait = await waitReader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            var waitStatus = hasWait ? waitReader.GetString(0) : null;
+            var completedBy = hasWait && !waitReader.IsDBNull(1) ? waitReader.GetGuid(1) : (Guid?)null;
+            await waitReader.DisposeAsync();
+            if (!hasWait)
+            {
+                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                return false;
+            }
+
+            if (waitStatus == WorkflowContractConstants.WaitStatusWaiting)
+            {
+                await using var completeWait = new NpgsqlCommand(
+                    """
+                    UPDATE workflow.wait_state
+                    SET status = 'Completed',
+                        completed_at = @completed_at,
+                        completed_by_event_id = @event_id
+                    WHERE id = @id AND status = 'Waiting'
+                    """,
+                    connection,
+                    transaction);
+                completeWait.Parameters.Add(new NpgsqlParameter("completed_at", NpgsqlDbType.TimestampTz) { Value = completedAt });
+                completeWait.Parameters.Add(new NpgsqlParameter("event_id", NpgsqlDbType.Uuid) { Value = eventRecordId });
+                completeWait.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = waitId });
+                if (await completeWait.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
+                {
+                    await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                    return false;
+                }
+            }
+            else if (waitStatus != WorkflowContractConstants.WaitStatusCompleted || completedBy != eventRecordId)
+            {
+                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                return false;
+            }
+
+            await using var updateEvent = new NpgsqlCommand(
+                """
+                UPDATE workflow.event_inbox
+                SET status = 'WaitUpdated', updated_at = @updated_at, last_error = NULL
+                WHERE id = @id AND lease_owner = @owner AND status <> 'Completed'
+                """,
+                connection,
+                transaction);
+            updateEvent.Parameters.Add(new NpgsqlParameter("updated_at", NpgsqlDbType.TimestampTz) { Value = completedAt });
+            updateEvent.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = eventRecordId });
+            updateEvent.Parameters.Add(new NpgsqlParameter("owner", NpgsqlDbType.Varchar) { Value = owner });
+            if (await updateEvent.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
+            {
+                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                return false;
+            }
+
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public Task<bool> TryTransitionEventAsync(
+        Guid eventRecordId,
+        string owner,
+        string fromStatus,
+        string toStatus,
+        DateTimeOffset updatedAt,
         CancellationToken cancellationToken = default) =>
         ExecuteConditionalAsync(
             """
-            INSERT INTO workflow.processed_event (id, instance_id, step_id, event_id, processed_at)
-            VALUES (@id, @instance_id, @step_id, @event_id, @processed_at)
-            ON CONFLICT (instance_id, step_id, event_id) DO NOTHING
+            UPDATE workflow.event_inbox
+            SET status = @to_status, updated_at = @updated_at, last_error = NULL
+            WHERE id = @id AND lease_owner = @owner AND status = @from_status
             """,
             command =>
             {
-                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = Guid.NewGuid() });
-                command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = instanceId });
-                command.Parameters.Add(new NpgsqlParameter("step_id", NpgsqlDbType.Varchar) { Value = stepId });
-                command.Parameters.Add(new NpgsqlParameter("event_id", NpgsqlDbType.Varchar) { Value = eventId });
-                command.Parameters.Add(new NpgsqlParameter("processed_at", NpgsqlDbType.TimestampTz) { Value = processedAt });
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = eventRecordId });
+                command.Parameters.Add(new NpgsqlParameter("owner", NpgsqlDbType.Varchar) { Value = owner });
+                command.Parameters.Add(new NpgsqlParameter("from_status", NpgsqlDbType.Varchar) { Value = fromStatus });
+                command.Parameters.Add(new NpgsqlParameter("to_status", NpgsqlDbType.Varchar) { Value = toStatus });
+                command.Parameters.Add(new NpgsqlParameter("updated_at", NpgsqlDbType.TimestampTz) { Value = updatedAt });
             },
             cancellationToken);
 
-    public async Task<IReadOnlyList<ProcessedEventRecord>> ListProcessedEventsAsync(
+    public Task<bool> TryCompleteEventAsync(
+        Guid eventRecordId,
+        string owner,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            UPDATE workflow.event_inbox
+            SET status = 'Completed',
+                completed_at = @completed_at,
+                updated_at = @completed_at,
+                lease_owner = NULL,
+                lease_until = NULL,
+                last_error = NULL
+            WHERE id = @id
+              AND lease_owner = @owner
+              AND status <> 'Completed'
+            """,
+            command =>
+            {
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = eventRecordId });
+                command.Parameters.Add(new NpgsqlParameter("owner", NpgsqlDbType.Varchar) { Value = owner });
+                command.Parameters.Add(new NpgsqlParameter("completed_at", NpgsqlDbType.TimestampTz) { Value = completedAt });
+            },
+            cancellationToken);
+
+    public Task<bool> TryMarkEventForRetryAsync(
+        Guid eventRecordId,
+        string owner,
+        string error,
+        DateTimeOffset nextAttemptAt,
+        DateTimeOffset updatedAt,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            UPDATE workflow.event_inbox
+            SET status = 'Retry',
+                last_error = @error,
+                next_attempt_at = @next_attempt_at,
+                updated_at = @updated_at,
+                lease_owner = NULL,
+                lease_until = NULL
+            WHERE id = @id AND lease_owner = @owner AND status <> 'Completed'
+            """,
+            command =>
+            {
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = eventRecordId });
+                command.Parameters.Add(new NpgsqlParameter("owner", NpgsqlDbType.Varchar) { Value = owner });
+                command.Parameters.Add(new NpgsqlParameter("error", NpgsqlDbType.Text) { Value = error });
+                command.Parameters.Add(new NpgsqlParameter("next_attempt_at", NpgsqlDbType.TimestampTz) { Value = nextAttemptAt });
+                command.Parameters.Add(new NpgsqlParameter("updated_at", NpgsqlDbType.TimestampTz) { Value = updatedAt });
+            },
+            cancellationToken);
+
+    public async Task<IReadOnlyList<WorkflowInboxEventRecord>> ListInboxEventsAsync(
         Guid instanceId,
         CancellationToken cancellationToken = default)
     {
-        const string sql = """
-            SELECT id, instance_id, step_id, event_id, processed_at
-            FROM workflow.processed_event
-            WHERE instance_id = @instance_id
-            ORDER BY processed_at ASC, id ASC
-            """;
+        const string sql = EventInboxSelect
+            + " WHERE instance_id = @instance_id ORDER BY received_at ASC, id ASC";
         await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = instanceId });
-        var rows = new List<ProcessedEventRecord>();
+        var rows = new List<WorkflowInboxEventRecord>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            rows.Add(new ProcessedEventRecord(
-                reader.GetGuid(0),
-                reader.GetGuid(1),
-                reader.GetString(2),
-                reader.GetString(3),
-                reader.GetFieldValue<DateTimeOffset>(4)));
+            rows.Add(ReadEventInbox(reader));
         }
 
         return rows;
@@ -550,9 +812,18 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         """;
 
     private const string WaitStateSelect = """
-        SELECT id, instance_id, step_id, wait_type, event_name, due_at, status, created_at, completed_at
+        SELECT id, instance_id, step_id, wait_type, event_name, due_at, status, created_at,
+               completed_at, completed_by_event_id
         FROM workflow.wait_state
         """;
+
+    private const string EventInboxColumns = """
+        id, instance_id, wait_id, step_id, source, event_id, payload::text, status,
+        attempt_count, next_attempt_at, lease_owner, lease_until, last_error,
+        received_at, updated_at, completed_at
+        """;
+
+    private const string EventInboxSelect = "SELECT " + EventInboxColumns + " FROM workflow.event_inbox";
 
     private async Task<bool> ExecuteConditionalAsync(
         string sql,
@@ -647,8 +918,27 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         DueAt = reader.IsDBNull(5) ? null : reader.GetFieldValue<DateTimeOffset>(5),
         Status = reader.GetString(6),
         CreatedAt = reader.GetFieldValue<DateTimeOffset>(7),
-        CompletedAt = reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8)
+        CompletedAt = reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8),
+        CompletedByEventId = reader.IsDBNull(9) ? null : reader.GetGuid(9)
     };
+
+    private static WorkflowInboxEventRecord ReadEventInbox(NpgsqlDataReader reader) => new(
+        reader.GetGuid(0),
+        reader.GetGuid(1),
+        reader.IsDBNull(2) ? null : reader.GetGuid(2),
+        reader.GetString(3),
+        reader.GetString(4),
+        reader.GetString(5),
+        reader.IsDBNull(6) ? null : ParseJson(reader.GetString(6)),
+        reader.GetString(7),
+        reader.GetInt32(8),
+        reader.GetFieldValue<DateTimeOffset>(9),
+        reader.IsDBNull(10) ? null : reader.GetString(10),
+        reader.IsDBNull(11) ? null : reader.GetFieldValue<DateTimeOffset>(11),
+        reader.IsDBNull(12) ? null : reader.GetString(12),
+        reader.GetFieldValue<DateTimeOffset>(13),
+        reader.GetFieldValue<DateTimeOffset>(14),
+        reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15));
 
     private static IReadOnlyList<string> DeserializeStringArray(string json)
     {

@@ -16,6 +16,17 @@ import PlaceholderView from './views/PlaceholderView.vue';
 import RuntimeRouteView from './views/RuntimeRouteView.vue';
 import TasksRouteView from './views/TasksRouteView.vue';
 
+const isE2eIdentityEnabled = import.meta.env.VITE_E2E === '1';
+const e2eDepartmentId =
+  typeof import.meta.env.VITE_E2E_DEPARTMENT_ID === 'string'
+    ? import.meta.env.VITE_E2E_DEPARTMENT_ID.trim()
+    : '';
+const e2eDepartmentLabel =
+  typeof import.meta.env.VITE_E2E_DEPARTMENT_LABEL === 'string' &&
+  import.meta.env.VITE_E2E_DEPARTMENT_LABEL.trim().length > 0
+    ? import.meta.env.VITE_E2E_DEPARTMENT_LABEL.trim()
+    : e2eDepartmentId;
+
 const props = defineProps<{
   apiClient?: ApiClient | null;
   uiDefinitionApiClient?: UiDefinitionApiClient | null;
@@ -51,6 +62,29 @@ const runtimeTarget = computed(() => {
 });
 
 let defaultApiClient: ApiClient | null = null;
+const e2eApiKeyInput = ref('');
+const e2eDepartmentInput = ref('');
+const e2eIdentity = ref({
+  apiKey: e2eApiKeyInput.value,
+  departmentId: e2eDepartmentInput.value,
+});
+const e2eIdentitySaved = ref(
+  e2eIdentity.value.apiKey.length > 0 && e2eIdentity.value.departmentId.length > 0,
+);
+
+function activeApiKey(): string | null {
+  if (isE2eIdentityEnabled && e2eIdentity.value.apiKey.length > 0) {
+    return e2eIdentity.value.apiKey;
+  }
+  return props.apiKey ?? null;
+}
+
+function activeDepartmentId(): string | null {
+  if (isE2eIdentityEnabled && e2eIdentity.value.departmentId.length > 0) {
+    return e2eIdentity.value.departmentId;
+  }
+  return null;
+}
 
 function resolveApiClient(): ApiClient | null {
   if (props.apiClient) {
@@ -68,7 +102,8 @@ function resolveApiClient(): ApiClient | null {
       (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5000');
     defaultApiClient = createApiClient({
       baseUrl,
-      ...(props.apiKey ? { getApiKey: () => props.apiKey ?? null } : {}),
+      getBearerToken: activeApiKey,
+      getActiveDepartmentId: activeDepartmentId,
     });
   }
   return defaultApiClient;
@@ -86,6 +121,40 @@ const uiDefinitionClient = computed<UiDefinitionApiClient | null>(() => {
 
 const theme = ref<ThemeName>('light');
 const shellError = ref<string | null>(null);
+const runtimePrincipal = computed<RuntimePagePrincipal | null>(() => {
+  if (props.runtimePrincipal) {
+    return props.runtimePrincipal;
+  }
+  if (!isE2eIdentityEnabled || !e2eIdentitySaved.value) {
+    return null;
+  }
+  return {
+    user: { id: 'e2e-user', name: 'E2E identity' },
+    department: { id: e2eIdentity.value.departmentId, name: e2eDepartmentLabel },
+  };
+});
+
+function saveE2eIdentity(): void {
+  const apiKey = e2eApiKeyInput.value.trim();
+  const departmentId = e2eDepartmentInput.value.trim();
+  if (
+    apiKey.length === 0 ||
+    departmentId.length === 0 ||
+    (e2eDepartmentId.length > 0 && departmentId !== e2eDepartmentId)
+  ) {
+    e2eIdentitySaved.value = false;
+    return;
+  }
+  e2eIdentity.value = { apiKey, departmentId };
+  e2eIdentitySaved.value = true;
+}
+
+function clearE2eIdentity(): void {
+  e2eIdentity.value = { apiKey: '', departmentId: '' };
+  e2eApiKeyInput.value = '';
+  e2eDepartmentInput.value = '';
+  e2eIdentitySaved.value = false;
+}
 
 function toggleTheme(): void {
   theme.value = theme.value === 'light' ? 'dark' : 'light';
@@ -145,6 +214,57 @@ onErrorCaptured((error) => {
       </button>
     </header>
     <main class="f9-main">
+      <section
+        v-if="isE2eIdentityEnabled"
+        class="f9-e2e-identity"
+        data-testid="e2e-identity"
+        aria-labelledby="f9-e2e-identity-title"
+      >
+        <div>
+          <strong id="f9-e2e-identity-title">E2E 测试身份</strong>
+          <span>仅在 VITE_E2E=1 构建中可见，不修改生产身份模型。</span>
+        </div>
+        <label>
+          API Key
+          <input
+            v-model="e2eApiKeyInput"
+            type="password"
+            autocomplete="off"
+            data-testid="e2e-api-key"
+          />
+        </label>
+        <label>
+          有效部门
+          <select v-model="e2eDepartmentInput" data-testid="e2e-department">
+            <option value="" disabled>请选择部门</option>
+            <option v-if="e2eDepartmentId" :value="e2eDepartmentId">
+              {{ e2eDepartmentLabel }}
+            </option>
+          </select>
+        </label>
+        <button type="button" data-testid="e2e-use-identity" @click="saveE2eIdentity">
+          使用该身份
+        </button>
+        <button
+          v-if="e2eIdentitySaved"
+          type="button"
+          data-testid="e2e-clear-identity"
+          @click="clearE2eIdentity"
+        >
+          清除
+        </button>
+        <output v-if="e2eIdentitySaved" data-testid="e2e-identity-status">
+          身份已注入当前页面会话
+        </output>
+        <a
+          v-if="e2eIdentitySaved"
+          href="#/runtime/sales_demo/e2e_orders"
+          data-testid="e2e-open-module"
+        >
+          进入已保存的销售订单模块
+        </a>
+      </section>
+
       <div v-if="shellError" class="f9-shell-error" role="alert" data-shell-error="true">
         <strong>页面渲染异常：</strong>
         <span>{{ shellError }}</span>
@@ -173,7 +293,7 @@ onErrorCaptured((error) => {
         :page-id="runtimeTarget.pageId"
         :api-client="runtimeApiClient"
         :ui-definition-api-client="uiDefinitionClient"
-        :principal="props.runtimePrincipal ?? null"
+        :principal="runtimePrincipal"
         :context="props.runtimeContext ?? null"
         :data-sources="props.runtimeDataSources ?? null"
         :status-checker="props.runtimeStatusChecker"
@@ -260,6 +380,55 @@ body {
 .f9-main {
   flex: 1;
   padding: var(--f9-space-xl);
+}
+
+.f9-e2e-identity {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: var(--f9-space-sm);
+  margin-bottom: var(--f9-space-md);
+  padding: var(--f9-space-md);
+  border: 2px dashed var(--f9-color-primary);
+  border-radius: var(--f9-radius-md);
+  background: var(--f9-color-primary-soft);
+}
+
+.f9-e2e-identity > div {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+}
+
+.f9-e2e-identity > div span,
+.f9-e2e-identity output {
+  color: var(--f9-color-text-secondary);
+  font-size: var(--f9-font-size-sm);
+}
+
+.f9-e2e-identity label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--f9-font-size-sm);
+}
+
+.f9-e2e-identity input,
+.f9-e2e-identity select,
+.f9-e2e-identity button,
+.f9-e2e-identity a {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--f9-color-border-strong);
+  border-radius: var(--f9-radius-sm);
+  background: var(--f9-color-bg-surface);
+  color: var(--f9-color-text-primary);
+}
+
+.f9-e2e-identity a {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
 }
 
 .f9-shell-error {

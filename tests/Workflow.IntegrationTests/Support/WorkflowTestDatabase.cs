@@ -68,7 +68,7 @@ public sealed record WorkflowTaskRow(
 
 /// <summary>
 /// Isolated temporary PostgreSQL database for Workflow integration tests. Creates
-/// <c>lowcode_test_b4_&lt;guid&gt;</c>, applies migrations 001 -> 006 in order and drops the
+/// <c>lowcode_test_b4_&lt;guid&gt;</c>, applies the supported migrations through 010 and drops the
 /// database WITH (FORCE) on dispose.
 /// </summary>
 public sealed class WorkflowTestDatabase : IAsyncLifetime
@@ -84,7 +84,8 @@ public sealed class WorkflowTestDatabase : IAsyncLifetime
         "005_principal_department.sql",
         "006_operation_workflow_runtime.sql",
         "008_bc_fix_operation_idempotency.sql",
-        "009_bep_workflow_definition_immutability.sql"
+        "009_bep_workflow_definition_immutability.sql",
+        "010_bc_fix_workflow_event_inbox.sql"
     ];
 
     private readonly string _adminConnectionString;
@@ -389,7 +390,7 @@ public sealed class WorkflowTestDatabase : IAsyncLifetime
     {
         await using var connection = await OpenConnectionAsync().ConfigureAwait(false);
         await using var command = new NpgsqlCommand(
-            "SELECT COUNT(*) FROM workflow.processed_event WHERE instance_id = @instance_id",
+            "SELECT COUNT(*) FROM workflow.event_inbox WHERE instance_id = @instance_id",
             connection);
         command.Parameters.AddWithValue("instance_id", instanceId);
         return Convert.ToInt32(await command.ExecuteScalarAsync().ConfigureAwait(false), CultureInfo.InvariantCulture);

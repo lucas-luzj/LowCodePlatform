@@ -24,6 +24,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
     private readonly IOperationDefinitionRepository _operationDefinitions;
     private readonly IPrincipalDirectory _principalDirectory;
     private readonly TimeProvider _timeProvider;
+    private readonly IWorkflowEventFaultInjector _eventFaultInjector;
 
     public WorkflowRuntime(
         IWorkflowDefinitionRepository definitions,
@@ -31,7 +32,8 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         IOperationRuntime operations,
         IOperationDefinitionRepository operationDefinitions,
         IPrincipalDirectory principalDirectory,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IWorkflowEventFaultInjector eventFaultInjector)
     {
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _store = store ?? throw new ArgumentNullException(nameof(store));
@@ -39,6 +41,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         _operationDefinitions = operationDefinitions ?? throw new ArgumentNullException(nameof(operationDefinitions));
         _principalDirectory = principalDirectory ?? throw new ArgumentNullException(nameof(principalDirectory));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        _eventFaultInjector = eventFaultInjector ?? throw new ArgumentNullException(nameof(eventFaultInjector));
     }
 
     public async Task<WorkflowInstanceDetail> StartAsync(
@@ -130,6 +133,42 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
             ?? throw InstanceNotFound(instanceId);
         EnsureInstanceAccess(principal, instance);
+
+        foreach (var pendingEvent in await _store
+                     .ListInboxEventsAsync(instance.Id, cancellationToken)
+                     .ConfigureAwait(false))
+        {
+            if (string.Equals(
+                    pendingEvent.Status,
+                    WorkflowContractConstants.EventInboxStatusCompleted,
+                    StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var eventWait = await _store
+                .GetWaitStateAsync(instance.Id, pendingEvent.StepId, cancellationToken)
+                .ConfigureAwait(false)
+                ?? throw new WorkflowException(
+                    WorkflowErrorCodes.WaitTransitionInvalid,
+                    $"The durable event inbox record '{pendingEvent.Id:D}' has no matching wait state.",
+                    409);
+            if (pendingEvent.WaitId != eventWait.Id)
+            {
+                throw new WorkflowException(
+                    WorkflowErrorCodes.Failed,
+                    $"The durable event inbox record '{pendingEvent.Id:D}' does not match its wait state.",
+                    500);
+            }
+
+            var recovered = await ProcessEventAsync(
+                instance,
+                eventWait,
+                pendingEvent,
+                actingPrincipal: null,
+                cancellationToken).ConfigureAwait(false);
+            return recovered.Instance;
+        }
 
         if (WorkflowStateMachine.IsTerminalInstanceStatus(instance.Status)
             || string.Equals(instance.Status, WorkflowContractConstants.InstanceStatusFailed, StringComparison.Ordinal))
@@ -748,41 +787,220 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         }
 
         var now = _timeProvider.GetUtcNow();
-        var firstDelivery = await _store
-            .TryRecordProcessedEventAsync(instanceId, stepId, eventId, now, cancellationToken)
+        var receipt = await _store
+            .ReceiveEventAsync(
+                instanceId,
+                wait.Id,
+                stepId,
+                "integration.endpoint",
+                eventId,
+                payload,
+                now,
+                cancellationToken)
             .ConfigureAwait(false);
-        if (!firstDelivery)
+        if (receipt.Created)
+        {
+            await _eventFaultInjector
+                .OnPhaseAsync(WorkflowEventFaultPoint.AfterReceipt, receipt.Event, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (string.Equals(receipt.Event.Status, WorkflowContractConstants.EventInboxStatusCompleted, StringComparison.Ordinal))
         {
             var detail = await BuildDetailAsync(instance, cancellationToken).ConfigureAwait(false);
-            return new WorkflowEventDeliveryResult(Duplicate: true, Advanced: false, detail);
+            return new WorkflowEventDeliveryResult(
+                Duplicate: true,
+                Advanced: false,
+                receipt.Event.Status,
+                detail);
         }
 
-        if (!string.Equals(wait.Status, WorkflowContractConstants.WaitStatusWaiting, StringComparison.Ordinal))
+        return await ProcessEventAsync(instance, wait, receipt.Event, null, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<WorkflowEventDeliveryResult> ProcessEventAsync(
+        WorkflowInstance instance,
+        WaitState wait,
+        WorkflowInboxEventRecord eventRecord,
+        PrincipalContext? actingPrincipal,
+        CancellationToken cancellationToken)
+    {
+        if (string.Equals(eventRecord.Status, WorkflowContractConstants.EventInboxStatusCompleted, StringComparison.Ordinal))
         {
-            throw new WorkflowException(
-                WorkflowErrorCodes.WaitTransitionInvalid,
-                $"Event wait state for step '{stepId}' is not waiting (status '{wait.Status}').",
-                409);
+            var completedDetail = await BuildDetailAsync(instance, cancellationToken).ConfigureAwait(false);
+            return new WorkflowEventDeliveryResult(
+                Duplicate: true,
+                Advanced: false,
+                eventRecord.Status,
+                completedDetail);
         }
 
-        var completed = await _store.TryCompleteWaitStateAsync(wait.Id, now, cancellationToken).ConfigureAwait(false);
-        if (!completed)
+        var owner = $"{Environment.MachineName}:{Guid.NewGuid():N}";
+        var now = _timeProvider.GetUtcNow();
+        var claimed = await _store
+            .TryClaimEventAsync(eventRecord.Id, owner, now, now.AddMinutes(1), cancellationToken)
+            .ConfigureAwait(false);
+        if (claimed is null)
+        {
+            var current = await _store.GetEventAsync(eventRecord.Id, cancellationToken).ConfigureAwait(false)
+                ?? eventRecord;
+            var currentInstance = await _store.GetInstanceAsync(instance.Id, cancellationToken).ConfigureAwait(false)
+                ?? instance;
+            var detail = await BuildDetailAsync(currentInstance, cancellationToken).ConfigureAwait(false);
+            return new WorkflowEventDeliveryResult(
+                Duplicate: string.Equals(
+                    current.Status,
+                    WorkflowContractConstants.EventInboxStatusCompleted,
+                    StringComparison.Ordinal),
+                Advanced: false,
+                current.Status,
+                detail);
+        }
+
+        if (string.Equals(claimed.Status, WorkflowContractConstants.EventInboxStatusProcessing, StringComparison.Ordinal))
+        {
+            var waitUpdated = await _store
+                .TryCompleteWaitForEventAsync(eventRecord.Id, wait.Id, owner, now, cancellationToken)
+                .ConfigureAwait(false);
+            if (!waitUpdated)
+            {
+                await _store.TryMarkEventForRetryAsync(
+                    eventRecord.Id,
+                    owner,
+                    "The event wait was completed by another event or no longer exists.",
+                    now.AddSeconds(5),
+                    now,
+                    cancellationToken).ConfigureAwait(false);
+                throw new WorkflowException(
+                    WorkflowErrorCodes.ConcurrencyConflict,
+                    "The event wait state was completed concurrently.",
+                    409);
+            }
+
+            claimed = claimed with
+            {
+                Status = WorkflowContractConstants.EventInboxStatusWaitUpdated
+            };
+            await _eventFaultInjector
+                .OnPhaseAsync(WorkflowEventFaultPoint.AfterWaitUpdate, claimed, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (string.Equals(claimed.Status, WorkflowContractConstants.EventInboxStatusWaitUpdated, StringComparison.Ordinal))
+        {
+            now = _timeProvider.GetUtcNow();
+            if (!await _store.TryTransitionEventAsync(
+                    eventRecord.Id,
+                    owner,
+                    WorkflowContractConstants.EventInboxStatusWaitUpdated,
+                    WorkflowContractConstants.EventInboxStatusAdvancing,
+                    now,
+                    cancellationToken).ConfigureAwait(false))
+            {
+                throw new WorkflowException(
+                    WorkflowErrorCodes.ConcurrencyConflict,
+                    "The event inbox transition was lost concurrently.",
+                    409);
+            }
+
+            claimed = claimed with
+            {
+                Status = WorkflowContractConstants.EventInboxStatusAdvancing
+            };
+        }
+
+        await _eventFaultInjector
+            .OnPhaseAsync(WorkflowEventFaultPoint.DuringAdvancement, claimed, cancellationToken)
+            .ConfigureAwait(false);
+
+        WorkflowInstanceDetail advanced;
+        try
+        {
+            advanced = await AdvanceEventAsync(
+                instance,
+                wait,
+                claimed,
+                actingPrincipal,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            var retryAt = _timeProvider.GetUtcNow();
+            await _store.TryMarkEventForRetryAsync(
+                eventRecord.Id,
+                owner,
+                exception.Message,
+                retryAt.AddSeconds(5),
+                retryAt,
+                cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+
+        await _eventFaultInjector
+            .OnPhaseAsync(WorkflowEventFaultPoint.AfterAdvancement, claimed, cancellationToken)
+            .ConfigureAwait(false);
+
+        var completedAt = _timeProvider.GetUtcNow();
+        if (!await _store.TryCompleteEventAsync(eventRecord.Id, owner, completedAt, cancellationToken).ConfigureAwait(false))
         {
             throw new WorkflowException(
                 WorkflowErrorCodes.ConcurrencyConflict,
-                "The event wait state was completed concurrently.",
+                "The event inbox completion lease was lost concurrently.",
                 409);
         }
 
-        var definition = await LoadLockedDefinitionAsync(instance, cancellationToken).ConfigureAwait(false);
+        var finalDetail = await BuildDetailAsync(advanced.Instance, cancellationToken).ConfigureAwait(false);
+        return new WorkflowEventDeliveryResult(
+            Duplicate: false,
+            Advanced: true,
+            WorkflowContractConstants.EventInboxStatusCompleted,
+            finalDetail);
+    }
+
+    private async Task<WorkflowInstanceDetail> AdvanceEventAsync(
+        WorkflowInstance instance,
+        WaitState wait,
+        WorkflowInboxEventRecord eventRecord,
+        PrincipalContext? actingPrincipal,
+        CancellationToken cancellationToken)
+    {
+        var current = await _store.GetInstanceAsync(instance.Id, cancellationToken).ConfigureAwait(false)
+            ?? throw InstanceNotFound(instance.Id);
+        var definition = await LoadLockedDefinitionAsync(current, cancellationToken).ConfigureAwait(false);
+
         var completedWait = wait with
         {
             Status = WorkflowContractConstants.WaitStatusCompleted,
-            CompletedAt = now
+            CompletedAt = wait.CompletedAt ?? eventRecord.ReceivedAt,
+            CompletedByEventId = eventRecord.Id
         };
-        var updatedDetail = await AdvanceAfterWaitAsync(instance, definition, completedWait, payload, eventId, null, cancellationToken)
-            .ConfigureAwait(false);
-        return new WorkflowEventDeliveryResult(Duplicate: false, Advanced: true, updatedDetail);
+
+        if (!string.Equals(current.CurrentStepId, wait.StepId, StringComparison.Ordinal)
+            || !string.Equals(current.Status, WorkflowContractConstants.InstanceStatusWaiting, StringComparison.Ordinal))
+        {
+            if (string.Equals(current.Status, WorkflowContractConstants.InstanceStatusRunning, StringComparison.Ordinal)
+                && !string.IsNullOrWhiteSpace(current.CurrentStepId))
+            {
+                return await ContinueAsync(
+                    current,
+                    definition,
+                    current.CurrentStepId,
+                    actingPrincipal,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            return await BuildDetailAsync(current, cancellationToken).ConfigureAwait(false);
+        }
+
+        return await AdvanceAfterWaitAsync(
+            current,
+            definition,
+            completedWait,
+            eventRecord.Payload,
+            eventRecord.EventId,
+            actingPrincipal,
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<WorkflowInstanceDetail> ContinueAsync(
@@ -1638,7 +1856,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
     {
         var tasks = await _store.ListHumanTasksAsync(instance.Id, cancellationToken).ConfigureAwait(false);
         var waits = await _store.ListWaitStatesAsync(instance.Id, cancellationToken).ConfigureAwait(false);
-        var events = await _store.ListProcessedEventsAsync(instance.Id, cancellationToken).ConfigureAwait(false);
+        var events = await _store.ListInboxEventsAsync(instance.Id, cancellationToken).ConfigureAwait(false);
         return new WorkflowInstanceDetail(instance, tasks, waits, events);
     }
 

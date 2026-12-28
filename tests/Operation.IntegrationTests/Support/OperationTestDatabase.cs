@@ -52,7 +52,7 @@ public sealed record OutboxRow(
 
 /// <summary>
 /// Isolated temporary PostgreSQL database for Operation integration tests. Creates
-/// <c>lowcode_test_b1_&lt;guid&gt;</c>, applies migrations 001 -> 006 in order and drops the
+/// <c>lowcode_test_b1_&lt;guid&gt;</c>, applies all supported migrations in order and drops the
 /// database WITH (FORCE) on dispose.
 /// </summary>
 public sealed class OperationTestDatabase : IAsyncLifetime
@@ -68,7 +68,8 @@ public sealed class OperationTestDatabase : IAsyncLifetime
         "005_principal_department.sql",
         "006_operation_workflow_runtime.sql",
         "008_bc_fix_operation_idempotency.sql",
-        "009_bep_workflow_definition_immutability.sql"
+        "009_bep_workflow_definition_immutability.sql",
+        "010_bc_fix_workflow_event_inbox.sql"
     ];
 
     private readonly string _adminConnectionString;

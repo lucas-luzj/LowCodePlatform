@@ -241,6 +241,111 @@ public sealed class RecordAuthorizationSecurityTests : OperationApiTestBase
         Assert.Equal(executionId, Assert.Single(executions).Id);
     }
 
+    [PostgresFact]
+    public async Task I07_Replay_ReprojectsOutputAndEventsUsingCurrentFieldReadPolicy()
+    {
+        const string key = "rec-scope-i07-read-policy";
+        var body = BuildExecuteBody(OrderId, key, expectedVersion: 1);
+        await SaveOperatorPolicyAsync(
+            RecordScopeAst.All(),
+            new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["order_no"] = new(FieldPermissionLevel.Hidden),
+                ["customer_id"] = new(FieldPermissionLevel.WriteOnly),
+                ["total_amount"] = new(FieldPermissionLevel.Masked, "full"),
+                ["order_date"] = new(FieldPermissionLevel.Read),
+                ["business_status"] = new(FieldPermissionLevel.Edit)
+            });
+
+        using (var first = await ExecuteOperationAsync(SubmitOperationId, body))
+        {
+            Assert.Equal(200, (int)first.StatusCode);
+            var json = await ReadJsonAsync(first);
+            AssertProjectedData(json.GetProperty("output").GetProperty("data"));
+            AssertProjectedData(json.GetProperty("events")[0].GetProperty("payload").GetProperty("data"));
+        }
+
+        await SaveOperatorPolicyAsync(
+            RecordScopeAst.All(),
+            new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["order_no"] = new(FieldPermissionLevel.Hidden),
+                ["customer_id"] = new(FieldPermissionLevel.WriteOnly),
+                ["total_amount"] = new(FieldPermissionLevel.Masked, "full"),
+                ["order_date"] = new(FieldPermissionLevel.Read),
+                ["business_status"] = new(FieldPermissionLevel.Read)
+            });
+
+        using (var replay = await ExecuteOperationAsync(SubmitOperationId, body))
+        {
+            Assert.Equal(200, (int)replay.StatusCode);
+            var json = await ReadJsonAsync(replay);
+            Assert.True(json.GetProperty("idempotency_replayed").GetBoolean());
+
+            AssertProjectedData(json.GetProperty("output").GetProperty("data"));
+            var payload = json.GetProperty("events")[0].GetProperty("payload");
+            AssertProjectedData(payload.GetProperty("data"));
+        }
+
+        var persisted = Assert.Single(await Database.ListExecutionsAsync());
+        using var persistedOutput = JsonDocument.Parse(persisted.OutputJson!);
+        Assert.Equal("SO-001", persistedOutput.RootElement.GetProperty("data").GetProperty("order_no").GetString());
+        var persistedEvent = Assert.Single(await Database.ListOutboxAsync());
+        using var persistedPayload = JsonDocument.Parse(persistedEvent.PayloadJson);
+        Assert.Equal("SO-001", persistedPayload.RootElement.GetProperty("data").GetProperty("order_no").GetString());
+    }
+
+    [PostgresFact]
+    public async Task I08_Replay_TargetOwnershipChangesWhileAwaitingLock_RechecksLockedScope()
+    {
+        const string key = "rec-scope-i08-lock";
+        var body = BuildExecuteBody(OrderId, key, expectedVersion: 1);
+        using (var first = await ExecuteOperationAsync(SubmitOperationId, body))
+        {
+            Assert.Equal(200, (int)first.StatusCode);
+        }
+
+        await SaveOperatorPolicyAsync(RecordScopeAst.CurrentDepartment());
+        var otherDepartmentId = await Database.CreateDepartmentAsync("dept_record_scope_i08", "锁外部门");
+
+        await using var connection = await Database.OpenConnectionAsync();
+        await using var lockTransaction = await connection.BeginTransactionAsync();
+        await using (var lockCommand = new NpgsqlCommand(
+                   "SELECT id FROM business.business_record WHERE id = @id FOR UPDATE",
+                   connection,
+                   lockTransaction))
+        {
+            lockCommand.Parameters.AddWithValue("id", OrderId);
+            Assert.Equal(OrderId, await lockCommand.ExecuteScalarAsync());
+        }
+
+        var replayTask = ExecuteOperationAsync(SubmitOperationId, body);
+        await Task.Delay(250);
+
+        await using (var updateCommand = new NpgsqlCommand(
+                   """
+                   UPDATE business.business_record
+                   SET owner_department_id = @owner_department_id
+                   WHERE id = @id
+                   """,
+                   connection,
+                   lockTransaction))
+        {
+            updateCommand.Parameters.AddWithValue("owner_department_id", otherDepartmentId);
+            updateCommand.Parameters.AddWithValue("id", OrderId);
+            Assert.Equal(1, await updateCommand.ExecuteNonQueryAsync());
+        }
+
+        await lockTransaction.CommitAsync();
+        using var replay = await replayTask;
+        await AssertErrorAsync(replay, 403, "OPERATION_FORBIDDEN");
+
+        var record = await Database.GetRecordStateAsync(OrderId);
+        Assert.Equal(otherDepartmentId, record!.OwnerDepartmentId);
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+    }
+
     private async Task SaveOperatorPolicyAsync(
         RecordScopeAst recordScope,
         IReadOnlyDictionary<string, FieldPolicyRule>? fieldPolicies = null)
@@ -287,5 +392,15 @@ public sealed class RecordAuthorizationSecurityTests : OperationApiTestBase
     {
         using var document = JsonDocument.Parse(dataJson);
         return document.RootElement.GetProperty("business_status").GetString() ?? string.Empty;
+    }
+
+    private static void AssertProjectedData(JsonElement data)
+    {
+        Assert.False(data.TryGetProperty("order_no", out _));
+        Assert.False(data.TryGetProperty("customer_id", out _));
+        Assert.Equal(JsonValueKind.String, data.GetProperty("total_amount").ValueKind);
+        Assert.All(data.GetProperty("total_amount").GetString()!, character => Assert.Equal('*', character));
+        Assert.Equal("2026-12-28", data.GetProperty("order_date").GetString());
+        Assert.Equal("submitted", data.GetProperty("business_status").GetString());
     }
 }

@@ -191,6 +191,7 @@ public sealed record WorkflowInstance
 
     [JsonPropertyName("completed_at")]
     public DateTimeOffset? CompletedAt { get; init; }
+
 }
 
 /// <summary>Human task (workflow.human_task).</summary>
@@ -283,4 +284,7 @@ public sealed record WaitState
 
     [JsonPropertyName("completed_at")]
     public DateTimeOffset? CompletedAt { get; init; }
+
+    [JsonPropertyName("completed_by_event_id")]
+    public Guid? CompletedByEventId { get; init; }
 }

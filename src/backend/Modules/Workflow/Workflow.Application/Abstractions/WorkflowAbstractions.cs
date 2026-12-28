@@ -42,17 +42,59 @@ public interface IWorkflowDefinitionRepository
         CancellationToken cancellationToken = default);
 }
 
-/// <summary>Persistence record for a processed workflow event (workflow.processed_event).</summary>
-public sealed record ProcessedEventRecord(
+/// <summary>Durable receipt and processing record for a workflow event.</summary>
+public sealed record WorkflowInboxEventRecord(
     Guid Id,
     Guid InstanceId,
+    Guid? WaitId,
     string StepId,
+    string Source,
     string EventId,
-    DateTimeOffset ProcessedAt);
+    JsonElement? Payload,
+    string Status,
+    int AttemptCount,
+    DateTimeOffset NextAttemptAt,
+    string? LeaseOwner,
+    DateTimeOffset? LeaseUntil,
+    string? LastError,
+    DateTimeOffset ReceivedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? CompletedAt)
+{
+    public DateTimeOffset ProcessedAt => CompletedAt ?? ReceivedAt;
+}
+
+public sealed record WorkflowEventReceipt(WorkflowInboxEventRecord Event, bool Created);
+
+public enum WorkflowEventFaultPoint
+{
+    AfterReceipt,
+    AfterWaitUpdate,
+    DuringAdvancement,
+    AfterAdvancement
+}
+
+/// <summary>Optional fault hook used by integration tests to emulate process termination.</summary>
+public interface IWorkflowEventFaultInjector
+{
+    Task OnPhaseAsync(
+        WorkflowEventFaultPoint phase,
+        WorkflowInboxEventRecord eventRecord,
+        CancellationToken cancellationToken = default);
+}
+
+public sealed class NoopWorkflowEventFaultInjector : IWorkflowEventFaultInjector
+{
+    public Task OnPhaseAsync(
+        WorkflowEventFaultPoint phase,
+        WorkflowInboxEventRecord eventRecord,
+        CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+}
 
 /// <summary>
 /// Persistence abstraction over <c>workflow.instance</c>, <c>workflow.human_task</c>,
-/// <c>workflow.wait_state</c> and <c>workflow.processed_event</c>. PostgreSQL is always the
+/// <c>workflow.wait_state</c> and <c>workflow.event_inbox</c>. PostgreSQL is always the
 /// source of truth; no instance state is cached in memory by the runtime.
 /// </summary>
 public interface IWorkflowStore
@@ -150,14 +192,57 @@ public interface IWorkflowStore
         DateTimeOffset cancelledAt,
         CancellationToken cancellationToken = default);
 
-    Task<bool> TryRecordProcessedEventAsync(
+    Task<WorkflowEventReceipt> ReceiveEventAsync(
         Guid instanceId,
+        Guid waitId,
         string stepId,
+        string source,
         string eventId,
-        DateTimeOffset processedAt,
+        JsonElement? payload,
+        DateTimeOffset receivedAt,
         CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<ProcessedEventRecord>> ListProcessedEventsAsync(
+    Task<WorkflowInboxEventRecord?> GetEventAsync(
+        Guid eventRecordId,
+        CancellationToken cancellationToken = default);
+
+    Task<WorkflowInboxEventRecord?> TryClaimEventAsync(
+        Guid eventRecordId,
+        string owner,
+        DateTimeOffset now,
+        DateTimeOffset leaseUntil,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> TryCompleteWaitForEventAsync(
+        Guid eventRecordId,
+        Guid waitId,
+        string owner,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> TryTransitionEventAsync(
+        Guid eventRecordId,
+        string owner,
+        string fromStatus,
+        string toStatus,
+        DateTimeOffset updatedAt,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> TryCompleteEventAsync(
+        Guid eventRecordId,
+        string owner,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> TryMarkEventForRetryAsync(
+        Guid eventRecordId,
+        string owner,
+        string error,
+        DateTimeOffset nextAttemptAt,
+        DateTimeOffset updatedAt,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<WorkflowInboxEventRecord>> ListInboxEventsAsync(
         Guid instanceId,
         CancellationToken cancellationToken = default);
 }
@@ -175,17 +260,18 @@ public sealed record WorkflowStartCommand(
     PrincipalContext Principal,
     string? CorrelationId);
 
-/// <summary>Workflow instance aggregate with its associated tasks, waits and processed events.</summary>
+/// <summary>Workflow instance aggregate with its associated tasks, waits and durable inbox events.</summary>
 public sealed record WorkflowInstanceDetail(
     WorkflowInstance Instance,
     IReadOnlyList<HumanTask> HumanTasks,
     IReadOnlyList<WaitState> WaitStates,
-    IReadOnlyList<ProcessedEventRecord> ProcessedEvents);
+    IReadOnlyList<WorkflowInboxEventRecord> ProcessedEvents);
 
 /// <summary>Result of delivering an external event to a waiting workflow step.</summary>
 public sealed record WorkflowEventDeliveryResult(
     bool Duplicate,
     bool Advanced,
+    string Status,
     WorkflowInstanceDetail Instance);
 
 /// <summary>

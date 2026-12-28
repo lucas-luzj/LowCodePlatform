@@ -90,7 +90,7 @@ LowCodePlatform/
 │       ├── shared/                    # API 客户端、契约类型与校验器、设计令牌
 │       ├── ui-runtime/                # 渲染器、组件注册表、数据适配器、交互运行时、页面宿主
 │       └── designer/                  # 工作台、结构树、画布、属性面板、命令历史、校验、预览
-├── database/migrations/               # 001~009 幂等 SQL 迁移
+├── database/migrations/               # 001~010 幂等 SQL 迁移
 ├── definitions/
 │   ├── schemas/                       # 各领域 JSON Schema 与正反样例
 │   └── applications/sales-demo/       # 销售演示应用定义
@@ -135,8 +135,8 @@ $env:QUERY_CURSOR_SIGNING_KEY = "CHANGE_ME_AT_LEAST_32_BYTES_RANDOM_SECRET"
 # 创建 lowcode_dev 并执行 001~005 幂等迁移；-SeedDemoAuth 额外种子演示主体
 ./scripts/init-dev-db.ps1 -SeedDemoAuth
 
-# 脚本当前只覆盖 001~005，继续按序执行 006~009（均幂等）
-Get-ChildItem database/migrations/006_*.sql, database/migrations/007_*.sql, database/migrations/008_*.sql, database/migrations/009_*.sql |
+# 脚本当前只覆盖 001~005，继续按序执行 006~010（均幂等）
+Get-ChildItem database/migrations/006_*.sql, database/migrations/007_*.sql, database/migrations/008_*.sql, database/migrations/009_*.sql, database/migrations/010_*.sql |
   ForEach-Object { psql -h localhost -p 5432 -U postgres -d lowcode_dev -v ON_ERROR_STOP=1 -f $_.FullName }
 ```
 

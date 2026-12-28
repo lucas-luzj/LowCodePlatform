@@ -1,13 +1,8 @@
 using System.Text.Json;
+using LowCodePlatform.Query.Application.Abstractions;
 using LowCodePlatform.Query.Contracts;
 
 namespace LowCodePlatform.Query.Application.Compilation;
-
-/// <summary>
-/// Decoded cursor payload: the sort signature the cursor was produced for and the canonical
-/// string values of the sort keys of the last returned row.
-/// </summary>
-public sealed record QueryCursorPayload(IReadOnlyList<string> SortKeys, IReadOnlyList<string?> Values);
 
 /// <summary>
 /// Opaque cursor codec used by keyset pagination. The payload is a base64url encoded JSON object
@@ -120,7 +115,7 @@ public static class QueryCursorCodec
                 throw Invalid();
             }
 
-            return new QueryCursorPayload(sortKeys, values);
+            return new QueryCursorPayload(sortKeys, values, Binding: string.Empty);
         }
         catch (QueryException)
         {

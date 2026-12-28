@@ -7,9 +7,9 @@ status: READY
 priority: P2
 
 base:
-  repository: lucas-dxg/form9
-  branch: master
-  baseline_commit: "5713d6d"
+  repository: lucas-luzj/LowCodePlatform
+  branch: main
+  baseline_commit: "b6918452d0df3a2d5ab2a40c42611bf6e330f10e"
   required_contracts:
     - definition-contract/1.0.0
     - operation-contract/1.0.0 (amendment A)

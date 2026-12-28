@@ -122,6 +122,7 @@ public sealed class BepAcceptanceTests : OperationApiTestBase
                 sp.GetRequiredService<IRecordIdentityResolver>(),
                 sp.GetRequiredService<IBusinessValueValidator>(),
                 sp.GetRequiredService<OperationDefinitionValidator>(),
+                sp.GetRequiredService<OperationReplayOutputProjector>(),
                 sp.GetRequiredService<IOperationFaultInjector>(),
                 sp.GetRequiredService<TimeProvider>()),
             delay,

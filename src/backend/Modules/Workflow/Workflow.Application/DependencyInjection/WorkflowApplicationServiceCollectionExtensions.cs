@@ -17,6 +17,7 @@ public static class WorkflowApplicationServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         services.TryAddSingleton<TimeProvider>(_ => TimeProvider.System);
+        services.TryAddSingleton<IWorkflowEventFaultInjector, NoopWorkflowEventFaultInjector>();
         services.TryAddScoped<IWorkflowRuntime, WorkflowRuntime>();
 
         return services;
