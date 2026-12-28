@@ -118,6 +118,7 @@ public sealed class BepAcceptanceTests : OperationApiTestBase
                 sp.GetRequiredService<IOperationDefinitionRepository>(),
                 sp.GetRequiredService<IOperationTransactionRunner>(),
                 sp.GetRequiredService<IAuthorizationPdp>(),
+                sp.GetRequiredService<IRecordAuthorizationEvaluator>(),
                 sp.GetRequiredService<IRecordIdentityResolver>(),
                 sp.GetRequiredService<IBusinessValueValidator>(),
                 sp.GetRequiredService<OperationDefinitionValidator>(),
@@ -740,7 +741,7 @@ public sealed class BepAcceptanceTests : OperationApiTestBase
             Assert.Equal("Skipped", result.Nodes.Single(node => node.NodeId == "n_end").Status);
 
             var runtime = services.GetRequiredService<IBepRuntime>();
-            var resumed = await runtime.ResumeAsync(result.InstanceId);
+            var resumed = await runtime.ResumeAsync(result.InstanceId, OperatorPrincipal());
             Assert.Equal("Failed", resumed.Status);
             Assert.Equal("Succeeded", resumed.Nodes.Single(node => node.NodeId == "n_a").Status);
             Assert.Equal(1, resumed.Nodes.Single(node => node.NodeId == "n_a").Attempt);
@@ -944,7 +945,7 @@ public sealed class BepAcceptanceTests : OperationApiTestBase
         var resumed = await WithBepServicesAsync(async services =>
         {
             var runtime = services.GetRequiredService<IBepRuntime>();
-            return await runtime.ResumeAsync(instanceId);
+            return await runtime.ResumeAsync(instanceId, OperatorPrincipal());
         });
 
         Assert.Equal("Succeeded", resumed.Status);
@@ -1041,7 +1042,7 @@ public sealed class BepAcceptanceTests : OperationApiTestBase
         var interrupted = await WithBepServicesAsync(async services =>
         {
             var runtime = services.GetRequiredService<IBepRuntime>();
-            return await runtime.GetInstanceAsync(instanceId);
+            return await runtime.GetInstanceAsync(instanceId, OperatorPrincipal());
         });
         Assert.NotNull(interrupted);
         Assert.Equal("Running", interrupted!.Status);
@@ -1052,7 +1053,7 @@ public sealed class BepAcceptanceTests : OperationApiTestBase
         var resumed = await WithBepServicesAsync(async services =>
         {
             var runtime = services.GetRequiredService<IBepRuntime>();
-            return await runtime.ResumeAsync(instanceId);
+            return await runtime.ResumeAsync(instanceId, OperatorPrincipal());
         });
         Assert.Equal("Succeeded", resumed.Status);
         Assert.Equal("Succeeded", resumed.Nodes.Single(node => node.NodeId == "n_prepare").Status);
@@ -1173,8 +1174,8 @@ public sealed class BepAcceptanceTests : OperationApiTestBase
         var trajectory = await WithBepServicesAsync(async services =>
         {
             var runtime = services.GetRequiredService<IBepRuntime>();
-            var loaded = await runtime.GetInstanceAsync(instanceId);
-            Assert.Null(await runtime.GetInstanceAsync(Guid.NewGuid()));
+            var loaded = await runtime.GetInstanceAsync(instanceId, OperatorPrincipal());
+            Assert.Null(await runtime.GetInstanceAsync(Guid.NewGuid(), OperatorPrincipal()));
             return loaded;
         });
 

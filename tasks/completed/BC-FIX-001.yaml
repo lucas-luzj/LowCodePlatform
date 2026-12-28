@@ -1,0 +1,114 @@
+task_id: BC-FIX-001
+title: Operation 幂等与授权顺序修复
+phase: BC-FIX
+wave: BC-W1
+owner: operation-agent
+status: READY
+priority: P1
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "50f015f"
+  required_contracts:
+    - operation-contract/1.0.0 (amendment A: docs/contracts/operation-contract-idempotency-amendment.md)
+    - authorization-contract/1.0.0
+    - business-data-contract/1.0.0
+
+read_first:
+  - "docs/BC-FIX_审查整改任务书.md"
+  - "docs/contracts/operation-contract-idempotency-amendment.md"
+  - "src/backend/Modules/Operation/Operation.Application/Services/OperationRuntime.cs"
+  - "src/backend/Modules/Operation/Operation.Application/Services/OperationInputHasher.cs"
+  - "src/backend/Modules/Operation/Operation.Domain/Operations/OperationIdempotency.cs"
+  - "src/backend/Modules/Operation/Operation.Application/Abstractions/OperationRuntimeAbstractions.cs"
+  - "src/backend/Modules/Operation/Operation.Infrastructure/Persistence/PostgresOperationTransactionRunner.cs"
+  - "database/migrations/006_operation_workflow_runtime.sql"
+
+dependencies: []
+
+scope:
+  allowed_paths:
+    - "database/migrations/008_bc_fix_operation_idempotency.sql"
+    - "src/backend/Modules/Operation/Operation.Application/Services/OperationRuntime.cs"
+    - "src/backend/Modules/Operation/Operation.Application/Services/OperationInputHasher.cs"
+    - "src/backend/Modules/Operation/Operation.Domain/Operations/OperationIdempotency.cs"
+    - "src/backend/Modules/Operation/Operation.Application/Abstractions/OperationRuntimeAbstractions.cs"
+    - "src/backend/Modules/Operation/Operation.Infrastructure/Persistence/PostgresOperationTransactionRunner.cs"
+    - "tests/Operation.UnitTests/**"
+    - "tests/Operation.IntegrationTests/**"
+    - "tests/Workflow.IntegrationTests/**"
+    - "tests/Ui.IntegrationTests/Support/UiTestDatabase.cs"
+  forbidden_changes:
+    - "definitions/schemas/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "database/migrations/009*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+    - "src/backend/Modules/Workflow/**"
+    - "src/backend/Platform.Api/**"
+    - "src/frontend/**"
+
+requirements:
+  - "迁移 008_bc_fix_operation_idempotency.sql：operation.idempotency_record 新增 principal_id / active_department_id / target_record_id / expected_version / request_fingerprint；从 operation.execution 回填既有行，request_fingerprint = 'legacy:' || input_hash；删除 uq_operation_idempotency，创建唯一索引 uq_operation_idempotency_principal (application_id, operation_id, operation_version, principal_id, idempotency_key)；幂等可重复执行。"
+  - "OperationIdempotencyRecord 增加 PrincipalId / ActiveDepartmentId / TargetRecordId / ExpectedVersion / RequestFingerprint；PostgresOperationTransactionRunner 参数化 SQL 同步 insert/select/update。"
+  - "IOperationTransaction.FindIdempotencyByKeyAsync 签名改为 (applicationId, operationId, operationVersion, principalId, idempotencyKey, ct)，同步所有调用方与测试 fake。"
+  - "OperationInputHasher 新增 ComputeRequestFingerprint(...)，按契约冻结字段生成 canonical JSON 后 SHA-256（小写 hex）。"
+  - "IdempotencyRecordSnapshot 与 OperationIdempotencyEvaluator 改为比对 request_fingerprint（不一致 -> ConflictRequestFingerprintMismatch / OPERATION_IDEMPOTENCY_CONFLICT），再判断 InProgress / Replay。"
+  - "OperationRuntime.ExecuteAsync 执行顺序：解析定义 -> 输入校验 -> 幂等键策略校验 -> PDP 授权（Deny 403 且不读幂等表）-> 解析目标实体 -> 计算指纹 -> 按 principal 作用域查幂等 -> 判定 -> 事务（claim -> 锁记录 -> 业务管线）。"
+  - "事务内 claim 唯一约束冲突时，ResolveClaimConflictAsync 仅按同一 principal 作用域重新读取并判定，绝不读取其他 principal 的记录。"
+  - "测试数据库迁移清单：OperationTestDatabase、WorkflowTestDatabase 追加 008；UiTestDatabase 追加 008（如尚未包含）。"
+
+required_tests:
+  - "U-01 指纹对 target_record_id / expected_version / principal_id / active_department_id / input 敏感，键顺序无关"
+  - "U-02 评估器矩阵（Replay / Conflict / InProgress / operation/version 不一致）"
+  - "I-01 无权限用户使用已有幂等键 -> 403，无业务变更，无新增 execution/idempotency 行"
+  - "I-02 用户 B 使用与 A 相同幂等键 -> 不获得 A 的结果"
+  - "I-03 同用户同输入不同 target_record_id -> 409 OPERATION_IDEMPOTENCY_CONFLICT"
+  - "I-04 同用户不同有效部门 -> 409 冲突不重放"
+  - "I-05 同用户不同 expected_version -> 409 冲突"
+  - "I-06 同用户完全一致 -> IdempotencyReplayed=true 且仅一次业务副作用"
+  - "I-07 并发同 key 同 principal -> 仅一次业务副作用"
+  - "I-08 legacy 指纹历史行 -> 409 不重放"
+
+acceptance:
+  - id: BC-FIX-001-AC-01
+    given: "无权限用户使用已有幂等键"
+    when: "执行 Operation"
+    then: "返回 403，且不读取/不重放幂等记录"
+  - id: BC-FIX-001-AC-02
+    given: "不同用户使用相同幂等键"
+    when: "执行 Operation"
+    then: "不会获得其他用户的执行结果"
+  - id: BC-FIX-001-AC-03
+    given: "相同输入但不同目标记录或不同有效部门或不同 expected_version"
+    when: "执行 Operation"
+    then: "返回 409 冲突，不重放、不产生第二次副作用"
+  - id: BC-FIX-001-AC-04
+    given: "同用户、同部门、同目标、同版本、同输入的并发重试"
+    when: "执行 Operation"
+    then: "仅产生一次业务副作用，其余为重放或 InProgress"
+  - id: BC-FIX-001-AC-05
+    given: "迁移 008 在空库与含历史幂等数据的库上重复执行"
+    when: "应用迁移"
+    then: "幂等成功且不破坏已有数据"
+
+verification_commands:
+  - "dotnet build LowCodePlatform.sln --no-incremental"
+  - "dotnet test tests/Operation.UnitTests/Operation.UnitTests.csproj --no-build"
+  - "dotnet test tests/Operation.IntegrationTests/Operation.IntegrationTests.csproj --no-build"
+  - "dotnet test tests/Workflow.IntegrationTests/Workflow.IntegrationTests.csproj --no-build"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: "Phase 0 契约增补（scope 字段 / IdempotencyScopePrincipal / 解析器校验）已由主控完成，不得再改 definitions/schemas/** 与 Operation.Contracts 以外已冻结契约。"

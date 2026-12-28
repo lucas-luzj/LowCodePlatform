@@ -51,9 +51,6 @@ public sealed record RejectWorkflowTaskRequest(
 public sealed record TransferWorkflowTaskRequest(
     [property: JsonPropertyName("to_principal_id")] Guid ToPrincipalId);
 
-public sealed record ProcessDueTimersRequest(
-    [property: JsonPropertyName("now")] DateTimeOffset? Now);
-
 public sealed record ProcessDueTimersResponse(
     [property: JsonPropertyName("processed")] int Processed);
 
@@ -100,6 +97,13 @@ public static class WorkflowEndpoints
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
             .RequireAuthorization();
 
+        management.MapPost("/process-due-timers", ProcessDueTimersAsync)
+            .WithName("ProcessDueWorkflowTimers")
+            .Produces<ProcessDueTimersResponse>(StatusCodes.Status200OK)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
+            .RequireAuthorization();
+
         var runtimeApplications = endpoints.MapGroup(RuntimeApplicationsBasePath).WithTags("Runtime - Workflows");
 
         runtimeApplications.MapPost("/{workflowId}/start", StartWorkflowAsync)
@@ -139,16 +143,6 @@ public static class WorkflowEndpoints
             .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
-            .RequireAuthorization();
-
-        runtimeInstances.MapPost("/{instanceId}/events", DeliverWorkflowEventAsync)
-            .WithName("DeliverWorkflowEvent")
-            .Produces<WorkflowEventDeliveryResult>(StatusCodes.Status200OK)
-            .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
-            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
-            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
-            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
-            .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
             .RequireAuthorization();
 
         var runtimeTasks = endpoints.MapGroup(RuntimeTasksBasePath).WithTags("Runtime - Workflow Tasks");
@@ -195,15 +189,6 @@ public static class WorkflowEndpoints
             .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
             .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
-            .RequireAuthorization();
-
-        var runtimeWorkflows = endpoints.MapGroup("/api/v1/runtime/workflows").WithTags("Runtime - Workflows");
-
-        runtimeWorkflows.MapPost("/process-due-timers", ProcessDueTimersAsync)
-            .WithName("ProcessDueWorkflowTimers")
-            .Produces<ProcessDueTimersResponse>(StatusCodes.Status200OK)
-            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
-            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
             .RequireAuthorization();
 
         return endpoints;
@@ -339,8 +324,8 @@ public static class WorkflowEndpoints
         IWorkflowRuntime runtime,
         CancellationToken cancellationToken)
     {
-        _ = AdminIdentity.RequireBusinessPrincipalContext(context);
-        var detail = await runtime.ResumeAsync(instanceId, cancellationToken).ConfigureAwait(false);
+        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
+        var detail = await runtime.ResumeAsync(instanceId, principal, cancellationToken).ConfigureAwait(false);
         return Results.Ok(detail);
     }
 
@@ -361,31 +346,9 @@ public static class WorkflowEndpoints
         IWorkflowRuntime runtime,
         CancellationToken cancellationToken)
     {
-        _ = AdminIdentity.RequireBusinessPrincipalContext(context);
-        var detail = await runtime.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false);
+        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
+        var detail = await runtime.GetInstanceAsync(instanceId, principal, cancellationToken).ConfigureAwait(false);
         return Results.Ok(detail);
-    }
-
-    private static async Task<IResult> DeliverWorkflowEventAsync(
-        Guid instanceId,
-        DeliverWorkflowEventRequest? request,
-        HttpContext context,
-        IWorkflowRuntime runtime,
-        CancellationToken cancellationToken)
-    {
-        _ = AdminIdentity.RequireBusinessPrincipalContext(context);
-        if (request is null || string.IsNullOrWhiteSpace(request.StepId) || string.IsNullOrWhiteSpace(request.EventId))
-        {
-            throw new WorkflowException(
-                WorkflowErrorCodes.InvalidRequest,
-                "step_id and event_id are required.",
-                400);
-        }
-
-        var result = await runtime
-            .DeliverEventAsync(instanceId, request.StepId, request.EventId, request.Payload, cancellationToken)
-            .ConfigureAwait(false);
-        return Results.Ok(result);
     }
 
     private static async Task<IResult> ListWorkflowTasksAsync(
@@ -461,14 +424,12 @@ public static class WorkflowEndpoints
     }
 
     private static async Task<IResult> ProcessDueTimersAsync(
-        ProcessDueTimersRequest? request,
         HttpContext context,
         IWorkflowRuntime runtime,
         CancellationToken cancellationToken)
     {
-        _ = AdminIdentity.RequireBusinessPrincipalContext(context);
-        var now = request?.Now ?? DateTimeOffset.UtcNow;
-        var processed = await runtime.ProcessDueTimersAsync(now, cancellationToken).ConfigureAwait(false);
+        _ = AdminIdentity.RequireBootstrapServiceContext(context);
+        var processed = await runtime.ProcessDueTimersAsync(cancellationToken).ConfigureAwait(false);
         return Results.Ok(new ProcessDueTimersResponse(processed));
     }
 }

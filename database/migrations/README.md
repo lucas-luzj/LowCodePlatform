@@ -12,6 +12,10 @@
 - `003_record_relation_and_mapping.sql`：A-2 多对多关系表 `business.record_relation`、不可变存储映射表 `business.storage_mapping`（含不可变触发器）与受控索引注册表 `business.storage_index`。
 - `004_authorization_schema.sql`：A-3 轻量授权模型（`auth.department`、`auth.principal` 仅存 API Key SHA-256 哈希、`auth.role`、`auth.principal_role`、`auth.access_policy` 记录范围与字段策略 JSONB）。
 - `005_principal_department.sql`：多部门成员关系（`auth.principal_department`，含主部门/负责人/有效期/启停）、`auth.principal_role` 支持同一角色多部门作用域（`NULLS NOT DISTINCT` 唯一索引）、旧 `auth.principal.department_id` 回填与同步触发器、只追加审计表 `auth.audit_event`（含防改删触发器）。
+- `006_operation_workflow_runtime.sql`：B 阶段运行时模型（`operation` 定义/执行/幂等/审计/Outbox、`operation.bep_definition` 与实例/节点执行、`workflow` 定义/实例/人工任务/等待/已处理事件），含 Operation 定义版本与审计表的不可变/只追加触发器。
+- `007_ui_definition.sql`：C 阶段 UI 定义持久化（`ui.ui_definition`，基于 revision 的乐观并发控制）。
+- `008_bc_fix_operation_idempotency.sql`：BC-FIX-001 Operation 幂等作用域（principal）与请求指纹：为 `operation.idempotency_record` 增加作用域/指纹列并从 `operation.execution` 回填历史行，替换全局唯一约束为按 principal 作用域唯一索引。
+- `009_bep_workflow_definition_immutability.sql`：BC-FIX-005 `operation.bep_definition` 与 `workflow.definition` 已发布/废弃版本数据库级不可变保护（`trg_bep_definition_immutable`、`trg_workflow_definition_immutable`：published 仅允许转为 deprecated 且业务字段不变，deprecated 拒绝任何更新，published/deprecated 拒绝删除，draft 行允许编辑与删除）。
 
 ## 本地开发库初始化
 - 一键建库并按序执行 `001` → `002` → `003` → `004` → `005`（可选种子基础授权数据）：

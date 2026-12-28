@@ -1,12 +1,12 @@
-import { defineComponent, h } from 'vue';
+import { defineComponent, h, type Component } from 'vue';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { ComponentManifest, PropsSchema } from '../src/shared/contracts';
+import type { ComponentManifest, PropsSchema, ValidationResult } from '../src/shared/contracts';
 import {
   clearRegistry,
   isAbiCompatible,
   listComponents,
   registerBuiltinComponents,
-  registerComponent,
+  registerComponentPackage,
   resolveComponent,
   validateProps,
 } from '../src/ui-runtime/component-registry';
@@ -45,6 +45,17 @@ const DummyWidget = defineComponent({
   },
 });
 
+/**
+ * BC-FIX-006：registerComponent 仅接受内置白名单组件，非内置测试组件改由
+ * registerComponentPackage 的 verified_package 通道注册（测试桩 verifier 恒通过）。
+ */
+function registerTestComponent(manifest: ComponentManifest, component: Component): ValidationResult {
+  return registerComponentPackage(
+    { source: 'verified_package', manifest, component },
+    { verify: () => true },
+  );
+}
+
 describe('Component Registry 注册与解析', () => {
   beforeEach(() => {
     clearRegistry();
@@ -52,7 +63,7 @@ describe('Component Registry 注册与解析', () => {
 
   it('注册合法 Manifest 后可解析并出现在 listComponents 中', () => {
     const manifest = createManifest();
-    const result = registerComponent(manifest, DummyWidget);
+    const result = registerTestComponent(manifest, DummyWidget);
     expect(result.valid).toBe(true);
     expect(result.diagnostics).toEqual([]);
 
@@ -76,7 +87,7 @@ describe('Component Registry 注册与解析', () => {
       expect(unknown.diagnostics[0]?.severity).toBe('error');
     }
 
-    registerComponent(createManifest(), DummyWidget);
+    registerTestComponent(createManifest(), DummyWidget);
     const wrongVersion = resolveComponent('test.widget', '2.0.0', '1.0');
     expect(wrongVersion.ok).toBe(false);
     if (!wrongVersion.ok) {
@@ -86,12 +97,12 @@ describe('Component Registry 注册与解析', () => {
 
   it('ABI 版本不匹配的组件被拒绝注册与解析', () => {
     const manifest = createManifest({ supported_runtime_abi: '2.0' });
-    const result = registerComponent(manifest, DummyWidget);
+    const result = registerTestComponent(manifest, DummyWidget);
     expect(result.valid).toBe(false);
     expect(result.diagnostics.some((d) => d.code === 'UNSUPPORTED_RUNTIME_ABI')).toBe(true);
     expect(listComponents()).toHaveLength(0);
 
-    registerComponent(createManifest(), DummyWidget);
+    registerTestComponent(createManifest(), DummyWidget);
     const resolved = resolveComponent('test.widget', '1.0.0', '2.0');
     expect(resolved.ok).toBe(false);
     if (!resolved.ok) {
@@ -102,13 +113,13 @@ describe('Component Registry 注册与解析', () => {
   });
 
   it('拒绝重复注册与非法组件实现', () => {
-    registerComponent(createManifest(), DummyWidget);
-    const duplicate = registerComponent(createManifest(), DummyWidget);
+    registerTestComponent(createManifest(), DummyWidget);
+    const duplicate = registerTestComponent(createManifest(), DummyWidget);
     expect(duplicate.valid).toBe(false);
     expect(duplicate.diagnostics.some((d) => d.code === 'DUPLICATE_COMPONENT')).toBe(true);
 
     clearRegistry();
-    const badImpl = registerComponent(
+    const badImpl = registerTestComponent(
       createManifest({ component_id: 'test.bad' }),
       null as unknown as typeof DummyWidget,
     );
@@ -117,18 +128,18 @@ describe('Component Registry 注册与解析', () => {
   });
 
   it('校验 Manifest 字段完整性、hash/signature 格式、权限与 props_schema', () => {
-    const missing = registerComponent({} as ComponentManifest, DummyWidget);
+    const missing = registerTestComponent({} as ComponentManifest, DummyWidget);
     expect(missing.valid).toBe(false);
     expect(missing.diagnostics.some((d) => d.code === 'MISSING_FIELD')).toBe(true);
 
-    const badHash = registerComponent(
+    const badHash = registerTestComponent(
       createManifest({ component_id: 'test.bad_hash', package_hash: 'md5:123' }),
       DummyWidget,
     );
     expect(badHash.valid).toBe(false);
     expect(badHash.diagnostics.some((d) => d.code === 'INVALID_FORMAT')).toBe(true);
 
-    const badSignature = registerComponent(
+    const badSignature = registerTestComponent(
       createManifest({
         component_id: 'test.bad_sig',
         signature: { algorithm: 'ed25519', key_id: 'k', value: 'short' },
@@ -138,7 +149,7 @@ describe('Component Registry 注册与解析', () => {
     expect(badSignature.valid).toBe(false);
     expect(badSignature.diagnostics.some((d) => d.code === 'INVALID_FORMAT')).toBe(true);
 
-    const badPermission = registerComponent(
+    const badPermission = registerTestComponent(
       createManifest({
         component_id: 'test.bad_perm',
         permissions: ['render', 'root_access' as unknown as 'render'],
@@ -148,7 +159,7 @@ describe('Component Registry 注册与解析', () => {
     expect(badPermission.valid).toBe(false);
     expect(badPermission.diagnostics.some((d) => d.code === 'INVALID_ENUM')).toBe(true);
 
-    const badSchema = registerComponent(
+    const badSchema = registerTestComponent(
       createManifest({
         component_id: 'test.bad_schema',
         props_schema: {
@@ -161,7 +172,7 @@ describe('Component Registry 注册与解析', () => {
     expect(badSchema.valid).toBe(false);
     expect(badSchema.diagnostics.some((d) => d.code === 'MISSING_FIELD')).toBe(true);
 
-    const unknownField = registerComponent(
+    const unknownField = registerTestComponent(
       createManifest({
         component_id: 'test.extra',
         ...({ source_code: 'export default {}' } as unknown as Partial<ComponentManifest>),
@@ -173,7 +184,7 @@ describe('Component Registry 注册与解析', () => {
   });
 
   it('拒绝 network_access.allowed=true 与非法 endpoints 声明', () => {
-    const allowed = registerComponent(
+    const allowed = registerTestComponent(
       createManifest({
         component_id: 'test.network',
         network_access: { allowed: true, endpoints: ['https://example.com'] },
@@ -183,7 +194,7 @@ describe('Component Registry 注册与解析', () => {
     expect(allowed.valid).toBe(false);
     expect(allowed.diagnostics.some((d) => d.code === 'NETWORK_ACCESS_FORBIDDEN')).toBe(true);
 
-    const violation = registerComponent(
+    const violation = registerTestComponent(
       createManifest({
         component_id: 'test.network2',
         network_access: { allowed: false, endpoints: ['https://example.com'] },

@@ -45,13 +45,16 @@ public interface IOperationDefinitionRepository
         CancellationToken cancellationToken = default);
 }
 
-/// <summary>Snapshot of a locked <c>business.business_record</c> row.</summary>
+/// <summary>Snapshot of a <c>business.business_record</c> row (locked or non-locking).</summary>
 public sealed record OperationRecordSnapshot(
     Guid Id,
     Guid ApplicationId,
     Guid EntityId,
     long Version,
-    JsonElement Data);
+    JsonElement Data,
+    Guid? OwnerDepartmentId,
+    Guid? OwnerUserId,
+    Guid CreatedBy);
 
 /// <summary>Persistence model for <c>operation.execution</c>.</summary>
 public sealed record OperationExecutionRecord(
@@ -80,8 +83,13 @@ public sealed record OperationIdempotencyRecord(
     Guid ApplicationId,
     string OperationId,
     int OperationVersion,
+    Guid PrincipalId,
     string IdempotencyKey,
     string InputHash,
+    Guid? ActiveDepartmentId,
+    Guid? TargetRecordId,
+    long? ExpectedVersion,
+    string RequestFingerprint,
     string Status,
     Guid ExecutionId,
     DateTimeOffset CreatedAt,
@@ -125,6 +133,16 @@ public sealed record OperationOutboxRecord(
 /// </summary>
 public interface IOperationTransaction
 {
+    /// <summary>
+    /// Non-locking snapshot of a non-deleted business record, used for record-authorization
+    /// pre-checks before any idempotency read or replay.
+    /// </summary>
+    Task<OperationRecordSnapshot?> GetRecordSnapshotAsync(
+        Guid applicationId,
+        Guid entityId,
+        Guid recordId,
+        CancellationToken cancellationToken = default);
+
     Task<OperationRecordSnapshot?> LockRecordAsync(
         Guid applicationId,
         Guid entityId,
@@ -160,6 +178,9 @@ public interface IOperationTransaction
 
     Task<OperationIdempotencyRecord?> FindIdempotencyByKeyAsync(
         Guid applicationId,
+        string operationId,
+        int operationVersion,
+        Guid principalId,
         string idempotencyKey,
         CancellationToken cancellationToken = default);
 
@@ -232,8 +253,8 @@ public sealed class NoOpOperationFaultInjector : IOperationFaultInjector
 }
 
 /// <summary>
-/// Raised by the transaction implementation when the database unique constraint
-/// <c>uq_operation_idempotency</c> rejects a concurrent idempotency claim.
+/// Raised by the transaction implementation when the database unique index
+/// <c>uq_operation_idempotency_principal</c> rejects a concurrent idempotency claim.
 /// </summary>
 public sealed class IdempotencyClaimConflictException : Exception
 {

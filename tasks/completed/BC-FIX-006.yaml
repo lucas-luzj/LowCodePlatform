@@ -1,0 +1,88 @@
+task_id: BC-FIX-006
+title: 组件扩展体系边界
+phase: BC-FIX
+wave: BC-W1
+owner: frontend-agent
+status: READY
+priority: P2
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "50f015f"
+  required_contracts:
+    - component-manifest/1.0.0
+    - component-abi/1.0
+
+read_first:
+  - "docs/BC-FIX_审查整改任务书.md"
+  - "src/frontend/src/ui-runtime/component-registry/registry.ts"
+  - "src/frontend/src/ui-runtime/component-registry/builtins.ts"
+  - "src/frontend/src/ui-runtime/component-registry/manifest-helpers.ts"
+  - "src/frontend/src/ui-runtime/component-registry/index.ts"
+  - "definitions/schemas/ui/component-manifest.schema.json"
+  - "src/frontend/tests/c1-registry.test.ts"
+  - "src/frontend/tests/c1-security.test.ts"
+
+dependencies: []
+
+scope:
+  allowed_paths:
+    - "src/frontend/src/ui-runtime/component-registry/**"
+    - "src/frontend/tests/c8-component-extension-boundary.test.ts"
+    - "docs/architecture/component-extension-boundary.md"
+  forbidden_changes:
+    - "definitions/schemas/**"
+    - "database/**"
+    - "src/backend/**"
+    - "src/frontend/package.json"
+    - "src/frontend/package-lock.json"
+    - "src/frontend/src/shared/contracts/**"
+    - "src/frontend/src/ui-runtime/components/**"
+
+requirements:
+  - "ComponentRegistryEntry 增加 source: 'builtin' | 'verified_package' 与 integrity: 'builtin-allowlist' | 'verified-package'。"
+  - "新增 ComponentPackageDescriptor、ComponentPackageVerifier 与 registerComponentPackage(pkg, verifier?)：builtin 仅允许内置白名单 component_id + author.organization === 'form9' + package_hash 匹配内置期望值，否则 COMPONENT_PACKAGE_UNVERIFIED；verified_package 必须由 verifier 校验通过（缺省/无 verifier -> COMPONENT_PACKAGE_UNVERIFIED，校验失败 -> COMPONENT_PACKAGE_SIGNATURE_INVALID）；external 或未知 source 一律 EXTERNAL_COMPONENT_NOT_ALLOWED。"
+  - "保留 registerComponent(manifest, component) 兼容入口，但内部必须走 builtin 白名单校验，非内置 component_id 拒绝。"
+  - "resolveComponent 保持 fail-closed：未知/ABI 不匹配/未校验组件拒绝渲染。"
+  - "manifest-helpers.ts：明确 deterministicPackageHash 为非密码学内置摘要（保留导出名兼容既有测试），createBuiltinManifest 使用固定 key_id 'form9-builtin'；注释说明内置完整性由白名单保证、signature 不对内置组件做密码学验证。"
+  - "新增 docs/architecture/component-extension-boundary.md：Contract / Package / Runtime 三层职责、v1 仅内置白名单策略、禁止服务端上传任意 Vue/JS 执行、UI Definition 仅作数据、诊断码清单。"
+  - "不得修改 Manifest JSON Schema 或新增 npm 依赖。"
+
+required_tests:
+  - "内置组件注册与解析正常；ABI 不匹配拒绝"
+  - "registerComponent 非内置 component_id -> 拒绝，注册表不变"
+  - "registerComponentPackage：external -> EXTERNAL_COMPONENT_NOT_ALLOWED；verified_package 无 verifier -> COMPONENT_PACKAGE_UNVERIFIED；verifier 返回 false -> COMPONENT_PACKAGE_SIGNATURE_INVALID；verifier 返回 true 且 ABI 兼容 -> 注册并可解析；ABI 不兼容 -> 拒绝"
+  - "builtin 包 author.organization 非 form9 或 package_hash 不匹配 -> COMPONENT_PACKAGE_UNVERIFIED"
+  - "network_access.allowed=true 仍被拒绝"
+  - "既有 35 个前端测试文件零回归"
+
+acceptance:
+  - id: BC-FIX-006-AC-01
+    given: "外部或未校验组件包"
+    when: "尝试注册"
+    then: "被拒绝并返回结构化诊断，注册表不包含该组件"
+  - id: BC-FIX-006-AC-02
+    given: "内置组件"
+    when: "通过白名单注册并解析"
+    then: "正常注册与渲染，integrity=builtin-allowlist"
+  - id: BC-FIX-006-AC-03
+    given: "已通过 verifier 的 verified_package 且 ABI 兼容"
+    when: "注册并解析"
+    then: "可解析；ABI 不兼容时仍拒绝"
+  - id: BC-FIX-006-AC-04
+    given: "前端全量门禁"
+    when: "执行 typecheck / lint / test / build"
+    then: "全部通过"
+
+verification_commands:
+  - "npm --prefix src/frontend run typecheck"
+  - "npm --prefix src/frontend run lint"
+  - "npm --prefix src/frontend run test"
+  - "npm --prefix src/frontend run build"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: "只做组件边界与文档，不引入任何远程代码加载能力。"

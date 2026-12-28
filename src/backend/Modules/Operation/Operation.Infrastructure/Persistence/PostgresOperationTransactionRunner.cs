@@ -81,6 +81,35 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction
         _transaction = transaction ?? throw new ArgumentNullException(nameof(transaction));
     }
 
+    public async Task<OperationRecordSnapshot?> GetRecordSnapshotAsync(
+        Guid applicationId,
+        Guid entityId,
+        Guid recordId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT id, application_id, entity_id, version, data::text,
+                   owner_department_id, owner_user_id, created_by
+            FROM business.business_record
+            WHERE id = @id
+              AND application_id = @application_id
+              AND entity_id = @entity_id
+              AND deleted_at IS NULL
+            """;
+
+        await using var command = CreateCommand(sql);
+        command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = recordId });
+        command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = applicationId });
+        command.Parameters.Add(new NpgsqlParameter("entity_id", NpgsqlDbType.Uuid) { Value = entityId });
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        return ReadSnapshot(reader);
+    }
+
     public async Task<OperationRecordSnapshot?> LockRecordAsync(
         Guid applicationId,
         Guid entityId,
@@ -88,7 +117,8 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction
         CancellationToken cancellationToken = default)
     {
         const string sql = """
-            SELECT id, application_id, entity_id, version, data::text
+            SELECT id, application_id, entity_id, version, data::text,
+                   owner_department_id, owner_user_id, created_by
             FROM business.business_record
             WHERE id = @id
               AND application_id = @application_id
@@ -107,13 +137,19 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction
             return null;
         }
 
-        return new OperationRecordSnapshot(
+        return ReadSnapshot(reader);
+    }
+
+    private static OperationRecordSnapshot ReadSnapshot(NpgsqlDataReader reader) =>
+        new(
             Id: reader.GetGuid(0),
             ApplicationId: reader.GetGuid(1),
             EntityId: reader.GetGuid(2),
             Version: reader.GetInt64(3),
-            Data: ParseJson(reader.GetString(4)));
-    }
+            Data: ParseJson(reader.GetString(4)),
+            OwnerDepartmentId: reader.IsDBNull(5) ? null : reader.GetGuid(5),
+            OwnerUserId: reader.IsDBNull(6) ? null : reader.GetGuid(6),
+            CreatedBy: reader.GetGuid(7));
 
     public async Task<bool> UpdateRecordAsync(
         Guid recordId,
@@ -268,14 +304,22 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction
 
     public async Task<OperationIdempotencyRecord?> FindIdempotencyByKeyAsync(
         Guid applicationId,
+        string operationId,
+        int operationVersion,
+        Guid principalId,
         string idempotencyKey,
         CancellationToken cancellationToken = default)
     {
         const string sql = """
-            SELECT id, application_id, operation_id, operation_version, idempotency_key,
-                   input_hash, status, execution_id, created_at, updated_at, expires_at
+            SELECT id, application_id, operation_id, operation_version, principal_id,
+                   idempotency_key, input_hash, active_department_id, target_record_id,
+                   expected_version, request_fingerprint, status, execution_id,
+                   created_at, updated_at, expires_at
             FROM operation.idempotency_record
             WHERE application_id = @application_id
+              AND operation_id = @operation_id
+              AND operation_version = @operation_version
+              AND principal_id = @principal_id
               AND idempotency_key = @idempotency_key
             ORDER BY created_at ASC, id ASC
             LIMIT 1
@@ -283,6 +327,9 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction
 
         await using var command = CreateCommand(sql);
         command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = applicationId });
+        command.Parameters.Add(new NpgsqlParameter("operation_id", NpgsqlDbType.Varchar) { Value = operationId });
+        command.Parameters.Add(new NpgsqlParameter("operation_version", NpgsqlDbType.Integer) { Value = operationVersion });
+        command.Parameters.Add(new NpgsqlParameter("principal_id", NpgsqlDbType.Uuid) { Value = principalId });
         command.Parameters.Add(new NpgsqlParameter("idempotency_key", NpgsqlDbType.Varchar) { Value = idempotencyKey });
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -295,13 +342,18 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction
             ApplicationId: reader.GetGuid(1),
             OperationId: reader.GetString(2),
             OperationVersion: reader.GetInt32(3),
-            IdempotencyKey: reader.GetString(4),
-            InputHash: reader.GetString(5),
-            Status: reader.GetString(6),
-            ExecutionId: reader.GetGuid(7),
-            CreatedAt: reader.GetFieldValue<DateTimeOffset>(8),
-            UpdatedAt: reader.GetFieldValue<DateTimeOffset>(9),
-            ExpiresAt: reader.IsDBNull(10) ? null : reader.GetFieldValue<DateTimeOffset>(10));
+            PrincipalId: reader.GetGuid(4),
+            IdempotencyKey: reader.GetString(5),
+            InputHash: reader.GetString(6),
+            ActiveDepartmentId: reader.IsDBNull(7) ? null : reader.GetGuid(7),
+            TargetRecordId: reader.IsDBNull(8) ? null : reader.GetGuid(8),
+            ExpectedVersion: reader.IsDBNull(9) ? null : reader.GetInt64(9),
+            RequestFingerprint: reader.GetString(10),
+            Status: reader.GetString(11),
+            ExecutionId: reader.GetGuid(12),
+            CreatedAt: reader.GetFieldValue<DateTimeOffset>(13),
+            UpdatedAt: reader.GetFieldValue<DateTimeOffset>(14),
+            ExpiresAt: reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15));
     }
 
     public async Task InsertIdempotencyAsync(
@@ -311,11 +363,15 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction
         ArgumentNullException.ThrowIfNull(record);
         const string sql = """
             INSERT INTO operation.idempotency_record
-                (id, application_id, operation_id, operation_version, idempotency_key, input_hash,
-                 status, execution_id, created_at, updated_at, expires_at)
+                (id, application_id, operation_id, operation_version, principal_id,
+                 idempotency_key, input_hash, active_department_id, target_record_id,
+                 expected_version, request_fingerprint, status, execution_id,
+                 created_at, updated_at, expires_at)
             VALUES
-                (@id, @application_id, @operation_id, @operation_version, @idempotency_key, @input_hash,
-                 @status, @execution_id, @created_at, @updated_at, @expires_at)
+                (@id, @application_id, @operation_id, @operation_version, @principal_id,
+                 @idempotency_key, @input_hash, @active_department_id, @target_record_id,
+                 @expected_version, @request_fingerprint, @status, @execution_id,
+                 @created_at, @updated_at, @expires_at)
             """;
 
         await using var command = CreateCommand(sql);
@@ -323,8 +379,13 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction
         command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = record.ApplicationId });
         command.Parameters.Add(new NpgsqlParameter("operation_id", NpgsqlDbType.Varchar) { Value = record.OperationId });
         command.Parameters.Add(new NpgsqlParameter("operation_version", NpgsqlDbType.Integer) { Value = record.OperationVersion });
+        command.Parameters.Add(new NpgsqlParameter("principal_id", NpgsqlDbType.Uuid) { Value = record.PrincipalId });
         command.Parameters.Add(new NpgsqlParameter("idempotency_key", NpgsqlDbType.Varchar) { Value = record.IdempotencyKey });
         command.Parameters.Add(new NpgsqlParameter("input_hash", NpgsqlDbType.Varchar) { Value = record.InputHash });
+        AddNullableUuid(command, "active_department_id", record.ActiveDepartmentId);
+        AddNullableUuid(command, "target_record_id", record.TargetRecordId);
+        AddNullableBigint(command, "expected_version", record.ExpectedVersion);
+        command.Parameters.Add(new NpgsqlParameter("request_fingerprint", NpgsqlDbType.Varchar) { Value = record.RequestFingerprint });
         command.Parameters.Add(new NpgsqlParameter("status", NpgsqlDbType.Varchar) { Value = record.Status });
         command.Parameters.Add(new NpgsqlParameter("execution_id", NpgsqlDbType.Uuid) { Value = record.ExecutionId });
         command.Parameters.Add(new NpgsqlParameter("created_at", NpgsqlDbType.TimestampTz) { Value = record.CreatedAt });
@@ -339,7 +400,8 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (PostgresException exception) when (exception.SqlState == "23505"
-            && string.Equals(exception.ConstraintName, "uq_operation_idempotency", StringComparison.Ordinal))
+            && (string.Equals(exception.ConstraintName, "uq_operation_idempotency_principal", StringComparison.Ordinal)
+                || string.Equals(exception.ConstraintName, "uq_operation_idempotency", StringComparison.Ordinal)))
         {
             throw new IdempotencyClaimConflictException(exception);
         }
@@ -490,6 +552,12 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction
         command.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Varchar)
         {
             Value = value is null ? DBNull.Value : value
+        });
+
+    private static void AddNullableBigint(NpgsqlCommand command, string name, long? value) =>
+        command.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Bigint)
+        {
+            Value = value.HasValue ? value.Value : DBNull.Value
         });
 
     private static void AddNullableText(NpgsqlCommand command, string name, string? value) =>

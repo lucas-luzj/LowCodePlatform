@@ -1,0 +1,97 @@
+task_id: BC-FIX-003
+title: BEP / Workflow 实例级授权
+phase: BC-FIX
+wave: BC-W1
+owner: workflow-agent
+status: READY
+priority: P1
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "50f015f"
+  required_contracts:
+    - operation-contract/1.0.0
+    - workflow-contract/1.0.0
+    - authorization-contract/1.0.0
+
+read_first:
+  - "docs/BC-FIX_审查整改任务书.md"
+  - "src/backend/Platform.Api/Endpoints/BepEndpoints.cs"
+  - "src/backend/Platform.Api/Endpoints/WorkflowEndpoints.cs"
+  - "src/backend/Modules/Operation/Operation.Application/Bep/BepRuntime.cs"
+  - "src/backend/Modules/Operation/Operation.Application/Abstractions/BepAbstractions.cs"
+  - "src/backend/Modules/Workflow/Workflow.Application/Services/WorkflowRuntime.cs"
+  - "src/backend/Modules/Workflow/Workflow.Application/Abstractions/WorkflowAbstractions.cs"
+
+dependencies: []
+
+scope:
+  allowed_paths:
+    - "src/backend/Modules/Operation/Operation.Application/Abstractions/BepAbstractions.cs"
+    - "src/backend/Modules/Operation/Operation.Application/Bep/BepRuntime.cs"
+    - "src/backend/Modules/Workflow/Workflow.Application/Abstractions/WorkflowAbstractions.cs"
+    - "src/backend/Modules/Workflow/Workflow.Application/Services/WorkflowRuntime.cs"
+    - "src/backend/Platform.Api/Endpoints/BepEndpoints.cs"
+    - "src/backend/Platform.Api/Endpoints/WorkflowEndpoints.cs"
+    - "tests/Operation.UnitTests/**"
+    - "tests/Operation.IntegrationTests/**"
+    - "tests/Workflow.UnitTests/**"
+    - "tests/Workflow.IntegrationTests/**"
+  forbidden_changes:
+    - "definitions/schemas/**"
+    - "database/migrations/**"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+    - "src/backend/Platform.Api/Program.cs"
+    - "src/backend/Platform.Api/Auth/**"
+    - "src/frontend/**"
+
+requirements:
+  - "接口签名：IBepRuntime.ResumeAsync(Guid instanceId, PrincipalContext principal, ct) 与 GetInstanceAsync(Guid instanceId, PrincipalContext principal, ct)；IWorkflowRuntime.ResumeAsync(Guid instanceId, PrincipalContext principal, ct) 与 GetInstanceAsync(Guid instanceId, PrincipalContext principal, ct)。DeliverEventAsync / ProcessDueTimersAsync 本任务不改（归 BC-FIX-004）。"
+  - "按任务书 1.3 实现实例访问判定：调用者必须是非 bootstrap 业务主体；允许条件任一：instance.PrincipalId == caller、instance.ActiveDepartmentId 在 caller.ManagedDepartmentIds 中、caller.RoleCodes 含管理角色（BEP: bep_admin/platform_admin；Workflow: workflow_admin/platform_admin）；否则 403。"
+  - "BepRuntimeErrorCodes 新增 Forbidden = BEP_FORBIDDEN；Workflow 复用 WorkflowErrorCodes.Forbidden。实例不存在 404，存在但无权 403。"
+  - "BepRuntime.ResumeAsync 不再通过 ReadResumeMetadata 重建原始 Principal，改用调用者 principal 作为 RunAsync 执行身份（budget/businessKey 仍取自实例 context）；GetInstanceAsync 授权后再返回。"
+  - "WorkflowRuntime.GetInstanceAsync / ResumeAsync / CancelAsync 统一执行实例访问判定；ResumeAsync 将调用者 principal 作为 actingPrincipal 传给 AdvanceAfterTaskAsync / AdvanceAfterWaitAsync / ContinueAsync，使 Operation 步骤以调用者身份执行。"
+  - "BepEndpoints / WorkflowEndpoints 的 Get / Resume / Cancel 将 RequireBusinessPrincipalContext(context) 结果传入运行时，禁止丢弃。"
+  - "同步更新既有测试与测试支撑（BepAcceptanceTests、B4AcceptanceTests、B5PhaseBEndToEndTests 等）匹配新签名。"
+
+required_tests:
+  - "I-01 BEP 发起人 GET / resume 成功"
+  - "I-02 BEP 无关用户 GET -> 403 BEP_FORBIDDEN；resume -> 403 且实例状态/节点无变化"
+  - "I-03 BEP 实例部门负责人（ManagedDepartmentIds 含实例部门）GET / resume 成功"
+  - "I-04 BEP bep_admin / platform_admin 可 GET / resume"
+  - "I-05 BEP 负责人 resume 时后续 Operation 节点以调用者身份执行（execution/audit principal_id = 调用者）"
+  - "I-06 Workflow 发起人 GET / resume / cancel 成功"
+  - "I-07 Workflow 无关用户 GET / resume / cancel -> 403 WORKFLOW_FORBIDDEN，实例无变化"
+  - "I-08 Workflow 实例部门负责人 / workflow_admin / platform_admin 可 GET / resume"
+  - "I-09 HTTP 层：实例接口未认证 401；Admin bootstrap key 被拒绝 403"
+
+acceptance:
+  - id: BC-FIX-003-AC-01
+    given: "其他已认证用户获得 BEP 或 Workflow 实例 ID"
+    when: "调用实例 GET / resume / cancel"
+    then: "403，不返回实例数据，不推进实例"
+  - id: BC-FIX-003-AC-02
+    given: "实例所属部门负责人或对应管理角色"
+    when: "调用实例 GET / resume"
+    then: "允许访问，且恢复后的 Operation 步骤以当前调用者身份执行"
+  - id: BC-FIX-003-AC-03
+    given: "Admin bootstrap 共享凭据"
+    when: "调用实例接口"
+    then: "403 被拒绝"
+
+verification_commands:
+  - "dotnet build LowCodePlatform.sln --no-incremental"
+  - "dotnet test tests/Operation.UnitTests/Operation.UnitTests.csproj --no-build"
+  - "dotnet test tests/Operation.IntegrationTests/Operation.IntegrationTests.csproj --no-build"
+  - "dotnet test tests/Workflow.UnitTests/Workflow.UnitTests.csproj --no-build"
+  - "dotnet test tests/Workflow.IntegrationTests/Workflow.IntegrationTests.csproj --no-build"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: "只做实例读取/恢复/取消授权；事件与定时器边界由 BC-FIX-004 处理，避免两任务重复改同一方法。"

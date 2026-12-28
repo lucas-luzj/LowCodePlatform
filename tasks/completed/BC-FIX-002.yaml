@@ -1,0 +1,105 @@
+task_id: BC-FIX-002
+title: Operation 记录级与字段级授权执行
+phase: BC-FIX
+wave: BC-W2
+owner: operation-agent
+status: READY
+priority: P1
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "50f015f"
+  required_contracts:
+    - operation-contract/1.0.0
+    - authorization-contract/1.0.0
+
+read_first:
+  - "docs/BC-FIX_审查整改任务书.md"
+  - "src/backend/Modules/Authorization/Authorization.Application/Abstractions/AuthorizationAbstractions.cs"
+  - "src/backend/Modules/Authorization/Authorization.Contracts/AuthorizationModels.cs"
+  - "src/backend/Modules/Authorization/Authorization.Application/Services/DefaultAuthorizationPdp.cs"
+  - "src/backend/Modules/Query/Query.Application/Compilation/RecordScopeSqlCompiler.cs"
+  - "src/backend/Modules/Operation/Operation.Application/Services/OperationRuntime.cs"
+  - "src/backend/Modules/Operation/Operation.Infrastructure/Persistence/PostgresOperationTransactionRunner.cs"
+
+dependencies:
+  - "BC-FIX-001"
+
+scope:
+  allowed_paths:
+    - "src/backend/Modules/Authorization/Authorization.Application/Abstractions/RecordAuthorizationAbstractions.cs"
+    - "src/backend/Modules/Authorization/Authorization.Application/Services/RecordAuthorizationEvaluator.cs"
+    - "src/backend/Modules/Authorization/Authorization.Application/DependencyInjection/AuthorizationApplicationServiceCollectionExtensions.cs"
+    - "src/backend/Modules/Operation/Operation.Contracts/OperationErrorCodes.cs"
+    - "src/backend/Modules/Operation/Operation.Application/Abstractions/OperationRuntimeAbstractions.cs"
+    - "src/backend/Modules/Operation/Operation.Application/Services/OperationRuntime.cs"
+    - "src/backend/Modules/Operation/Operation.Infrastructure/Persistence/PostgresOperationTransactionRunner.cs"
+    - "tests/Authorization.UnitTests/**"
+    - "tests/Operation.UnitTests/**"
+    - "tests/Operation.IntegrationTests/**"
+  forbidden_changes:
+    - "definitions/schemas/**"
+    - "database/migrations/**"
+    - "src/backend/Modules/Authorization/Authorization.Contracts/**"
+    - "src/backend/Modules/Authorization/Authorization.Application/Abstractions/AuthorizationAbstractions.cs"
+    - "src/backend/Modules/Authorization/Authorization.Application/Services/DefaultAuthorizationPdp.cs"
+    - "src/backend/Modules/Authorization/Authorization.Application/Services/DefaultFieldMasker.cs"
+    - "src/backend/Modules/Authorization/Authorization.Infrastructure/**"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Query/**"
+    - "src/backend/Modules/Workflow/**"
+    - "src/backend/Platform.Api/**"
+    - "src/frontend/**"
+
+requirements:
+  - "按任务书 1.2 在 Authorization.Application 新增 RecordAuthorizationAbstractions.cs（RecordAuthorizationResource / RecordAuthorizationContext / RecordAuthorizationResult / IRecordAuthorizationEvaluator），不得修改 AuthorizationAbstractions.cs。"
+  - "新增 DefaultRecordAuthorizationEvaluator：纯函数、无 IO、fail-closed；RecordScopeAst 语义与 Query 侧 RecordScopeSqlCompiler 一致（空 union/intersection 子项拒绝、未知 kind 拒绝、current_department 无有效部门拒绝）；字段写策略：无规则允许，Edit/WriteOnly 允许，Read/Masked/Hidden/未知拒绝，Decision != Permit 拒绝。"
+  - "在 AuthorizationApplicationServiceCollectionExtensions 以 TryAddSingleton 注册 IRecordAuthorizationEvaluator。"
+  - "OperationRecordSnapshot 增加 OwnerDepartmentId / OwnerUserId / CreatedBy；LockRecordAsync 的 SELECT 增加 owner_department_id, owner_user_id, created_by，保持 FOR UPDATE 与 deleted_at IS NULL。"
+  - "IOperationTransaction 新增非锁定 GetRecordSnapshotAsync(applicationId, entityId, recordId, ct)（deleted_at IS NULL），同步实现与测试 fake。"
+  - "OperationErrorCodes 新增 FieldForbidden = OPERATION_FIELD_FORBIDDEN（默认 403）。"
+  - "OperationRuntime 注入 IRecordAuthorizationEvaluator；PDP Permit 且指纹计算后、查询/重放幂等记录之前，用非锁定快照评估记录范围 + 声明效果字段策略，拒绝即 403 且不读写幂等表；记录不存在继续原流程。"
+  - "事务内 LockRecordAsync 后再次评估记录范围（防 TOCTOU），拒绝抛 403 使整个事务回滚（无 execution/idempotency/audit/outbox 记录）。"
+  - "effects 计算得到 changedFieldIds 后、UpdateRecordAsync 前评估字段写策略，拒绝抛 403 OPERATION_FIELD_FORBIDDEN，无部分写入。"
+
+required_tests:
+  - "U-01 评估器覆盖 8 种 scope kind、嵌套 union/intersection、未知 kind、无有效部门"
+  - "U-02 字段策略矩阵（无规则 / Edit / WriteOnly / Read / Masked / Hidden / 未知 / Decision != Permit）"
+  - "I-01 record_scope=current_department 且记录属于其他部门 -> 403 OPERATION_FORBIDDEN，无业务变更、无 execution/idempotency/audit 行"
+  - "I-02 同策略且记录属于当前部门 -> 成功"
+  - "I-03 owned_by_self / created_by_self 允许与拒绝分支"
+  - "I-04 字段策略 Read/Hidden 且 Operation 修改该字段 -> 403 OPERATION_FIELD_FORBIDDEN，记录未变"
+  - "I-05 字段策略 Edit/WriteOnly -> 成功"
+  - "I-06 已存在幂等记录但当前记录范围不再允许 -> 重放被拒 403"
+
+acceptance:
+  - id: BC-FIX-002-AC-01
+    given: "PDP Permit 但记录不在 RecordScope 内"
+    when: "执行 Operation"
+    then: "403，记录未修改，无 execution/idempotency/audit/outbox 记录"
+  - id: BC-FIX-002-AC-02
+    given: "PDP Permit 且记录在 RecordScope 内，但 Operation 修改的字段策略为 Read/Hidden"
+    when: "执行 Operation"
+    then: "403 OPERATION_FIELD_FORBIDDEN，无部分写入"
+  - id: BC-FIX-002-AC-03
+    given: "记录范围与字段策略均允许"
+    when: "执行 Operation"
+    then: "正常成功"
+  - id: BC-FIX-002-AC-04
+    given: "存在历史幂等记录但当前记录范围已不允许"
+    when: "重放请求"
+    then: "403，不返回旧结果"
+
+verification_commands:
+  - "dotnet build LowCodePlatform.sln --no-incremental"
+  - "dotnet test tests/Authorization.UnitTests/Authorization.UnitTests.csproj --no-build"
+  - "dotnet test tests/Operation.UnitTests/Operation.UnitTests.csproj --no-build"
+  - "dotnet test tests/Operation.IntegrationTests/Operation.IntegrationTests.csproj --no-build"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: "依赖 BC-FIX-001 的 OperationRuntime 新执行顺序与 IOperationTransaction 变更；仅允许新增授权文件，禁止修改已冻结授权契约与 PDP。"

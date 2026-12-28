@@ -128,13 +128,16 @@ public sealed class BepRuntime : IBepRuntime
 
     public async Task<BepInstanceResult> ResumeAsync(
         Guid instanceId,
+        PrincipalContext principal,
         CancellationToken cancellationToken = default)
     {
+        EnsureBusinessPrincipal(principal);
         var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
             ?? throw new OperationException(
                 BepRuntimeErrorCodes.InstanceNotFound,
                 $"BEP instance '{instanceId:D}' was not found.",
                 404);
+        EnsureInstanceAccess(principal, instance);
 
         var nodeRecords = await _store.ListNodeExecutionsAsync(instanceId, cancellationToken).ConfigureAwait(false);
         var states = new Dictionary<string, NodeExecutionState>(StringComparer.Ordinal);
@@ -157,7 +160,7 @@ public sealed class BepRuntime : IBepRuntime
                 404);
 
         var runtimeContext = ParseObject(instance.Context) ?? new JsonObject();
-        var (budget, businessKey, principal) = ReadResumeMetadata(instance, runtimeContext);
+        var (budget, businessKey) = ReadResumeMetadata(runtimeContext);
         _ = businessKey;
         return await RunAsync(instance, document, runtimeContext, states, principal, budget, cancellationToken)
             .ConfigureAwait(false);
@@ -165,13 +168,17 @@ public sealed class BepRuntime : IBepRuntime
 
     public async Task<BepInstanceResult?> GetInstanceAsync(
         Guid instanceId,
+        PrincipalContext principal,
         CancellationToken cancellationToken = default)
     {
+        EnsureBusinessPrincipal(principal);
         var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false);
         if (instance is null)
         {
             return null;
         }
+
+        EnsureInstanceAccess(principal, instance);
 
         var nodeRecords = await _store.ListNodeExecutionsAsync(instanceId, cancellationToken).ConfigureAwait(false);
         var states = new Dictionary<string, NodeExecutionState>(StringComparer.Ordinal);
@@ -1719,19 +1726,57 @@ public sealed class BepRuntime : IBepRuntime
         };
     }
 
-    private static (BepExecutionBudget Budget, string? BusinessKey, PrincipalContext Principal) ReadResumeMetadata(
-        BepInstanceRecord instance,
+    private static void EnsureBusinessPrincipal(PrincipalContext? principal)
+    {
+        if (principal is null)
+        {
+            throw new OperationException(
+                BepRuntimeErrorCodes.Forbidden,
+                "A business principal is required for BEP runtime operations.",
+                403);
+        }
+
+        if (!principal.IsActive || principal.IsBootstrapCredential)
+        {
+            throw new OperationException(
+                BepRuntimeErrorCodes.Forbidden,
+                "An active non-bootstrap business principal is required for BEP runtime operations.",
+                403);
+        }
+    }
+
+    private static void EnsureInstanceAccess(PrincipalContext principal, BepInstanceRecord instance)
+    {
+        if (principal.PrincipalId == instance.PrincipalId)
+        {
+            return;
+        }
+
+        if (instance.ActiveDepartmentId is { } departmentId
+            && principal.ManagedDepartmentIds.Contains(departmentId))
+        {
+            return;
+        }
+
+        var roleCodes = principal.RoleCodes ?? [];
+        if (roleCodes.Contains("bep_admin", StringComparer.Ordinal)
+            || roleCodes.Contains("platform_admin", StringComparer.Ordinal))
+        {
+            return;
+        }
+
+        throw new OperationException(
+            BepRuntimeErrorCodes.Forbidden,
+            "The principal is not authorized to access this BEP instance.",
+            403);
+    }
+
+    private static (BepExecutionBudget Budget, string? BusinessKey) ReadResumeMetadata(
         JsonObject runtimeContext)
     {
         var maxDuration = DefaultMaxDurationSeconds;
         var maxNodes = DefaultMaxNodes;
         string? businessKey = null;
-        var username = "bep";
-        var displayName = "bep";
-        var roles = new List<string>();
-        var managedDepartments = new List<Guid>();
-        var isActive = true;
-        var isBootstrap = false;
 
         if (runtimeContext[MetaKey] is JsonObject meta)
         {
@@ -1749,66 +1794,9 @@ public sealed class BepRuntime : IBepRuntime
             {
                 businessKey = storedKey;
             }
-
-            if (meta["principal"] is JsonObject principalMeta)
-            {
-                if (principalMeta["username"] is JsonValue userValue && userValue.TryGetValue<string>(out var storedUser))
-                {
-                    username = storedUser;
-                }
-
-                if (principalMeta["display_name"] is JsonValue displayValue && displayValue.TryGetValue<string>(out var storedDisplay))
-                {
-                    displayName = storedDisplay;
-                }
-
-                if (principalMeta["role_codes"] is JsonArray roleArray)
-                {
-                    foreach (var role in roleArray)
-                    {
-                        if (role is JsonValue roleValue && roleValue.TryGetValue<string>(out var roleCode))
-                        {
-                            roles.Add(roleCode);
-                        }
-                    }
-                }
-
-                if (principalMeta["managed_department_ids"] is JsonArray departmentArray)
-                {
-                    foreach (var department in departmentArray)
-                    {
-                        if (department is JsonValue departmentValue
-                            && departmentValue.TryGetValue<string>(out var departmentText)
-                            && Guid.TryParse(departmentText, out var departmentId))
-                        {
-                            managedDepartments.Add(departmentId);
-                        }
-                    }
-                }
-
-                if (principalMeta["is_active"] is JsonValue activeValue && activeValue.TryGetValue<bool>(out var storedActive))
-                {
-                    isActive = storedActive;
-                }
-
-                if (principalMeta["is_bootstrap"] is JsonValue bootstrapValue && bootstrapValue.TryGetValue<bool>(out var storedBootstrap))
-                {
-                    isBootstrap = storedBootstrap;
-                }
-            }
         }
 
-        var principal = new PrincipalContext(
-            instance.PrincipalId,
-            username,
-            displayName,
-            instance.ActiveDepartmentId,
-            roles,
-            managedDepartments,
-            isActive,
-            [],
-            isBootstrap);
-        return (new BepExecutionBudget(maxDuration, maxNodes), businessKey, principal);
+        return (new BepExecutionBudget(maxDuration, maxNodes), businessKey);
     }
 
     private static JsonObject? ParseObject(JsonElement? element)

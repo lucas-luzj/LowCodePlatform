@@ -79,3 +79,45 @@
 - 拼接任意 SQL / 表名 / 未校验 JSON 路径 → 直接打回。
 - `TreatWarningsAsErrors=true` 下存在任何编译警告或错误 → 直接打回。
 - 本机没有 Docker，集成测试**统一直连本机 PostgreSQL 18**，读取环境变量 `PG_TEST_CONNECTION_STRING`（每个测试类创建独立临时库并在结束时删除）。
+
+---
+
+## B / C 阶段审查整改调度（BC-FIX-001 ~ BC-FIX-007）
+
+- **任务书**：`docs/BC-FIX_审查整改任务书.md`（含契约冻结裁决、实现要求、必测用例、验收标准与已知取舍）。
+- **Phase 0 契约增补（主控已完成）**：`docs/contracts/operation-contract-idempotency-amendment.md`；`operation-definition.schema.json` 增加 `idempotency_policy.scope`，`OperationIdempotencyPolicy.Scope` + `IdempotencyScopePrincipal` + 解析器校验已落地，`dotnet build` 0/0、`Operation.UnitTests` 288/288。
+- **迁移编号冻结**：`008_bc_fix_operation_idempotency.sql`（BC-FIX-001）、`009_bep_workflow_definition_immutability.sql`（BC-FIX-005）；禁止修改 001–007。
+- **任务包**：已全部验收并归档至 `tasks/completed/BC-FIX-001.yaml` ~ `BC-FIX-007.yaml`。
+- **W1 完成状态（2026-12-28）**：
+  - `BC-FIX-001` ✅ 合并 `b76a1ad`（分支提交 `62d1c51`）：迁移 008 + principal 作用域幂等 + 请求指纹 + 授权先于重放；Operation.UnitTests 307、Operation.IntegrationTests 72、Workflow.IntegrationTests 20 通过。
+  - `BC-FIX-003` ✅ 合并 `4750b95`（分支提交 `903f3d4`）：BEP/Workflow 实例访问判定（发起人/部门负责人/管理角色）+ 恢复以调用者身份执行。
+  - `BC-FIX-006` ✅ 合并 `91d8fa9`（分支提交 `ef6da7a`）：组件来源分类 + builtin 白名单 + verifier + 边界文档；前端 36 文件 333 测试通过。
+  - W1 合并后后端全量 **1801 通过 / 0 失败 / 0 跳过**（逐项目串行，PG 18；并行跑全量会在 PG 连接/删库清理上偶发抖动，门禁建议串行或提高 PG 连接上限）。
+- **W2 完成状态（2026-12-28）**：
+  - `BC-FIX-002` ✅ 合并 `216616a`（分支提交 `fa51674`）：新增 `IRecordAuthorizationEvaluator` + 默认评估器；OperationRuntime 预检/锁后复检/写前字段策略三处校验；`OPERATION_FIELD_FORBIDDEN`；Authorization 单测 162、Operation 单测 308、集成 85。
+  - `BC-FIX-004` ✅ 合并 `1721b59`（分支提交 `6206850`）：移除 runtime events/timers；集成网关 `/api/v1/integration/workflows/instances/{id}/events` 仅 bootstrap；`RequireBootstrapServiceContext`；`ProcessDueTimersAsync(ct)` 用 TimeProvider；`WorkflowTimerWorker`（`Workflow:Timers:BackgroundEnabled` 启用，scope 内解析 Scoped runtime）；Workflow 集成 30。
+  - `BC-FIX-005` ✅ 合并 `dc1418f`（分支提交 `809f5a9`）：迁移 009 为 `operation.bep_definition` / `workflow.definition` 增加 published/deprecated 不可变触发器；BEP/Workflow 不可变测试各 4 项。
+  - W2 合并后后端全量 **1863 通过 / 0 失败 / 0 跳过**（逐项目串行，PG 18；`lowcode_test_%` 残留 0）；前端 typecheck/lint/test 通过（36 文件 333 测试）。
+- **W3 完成状态（2026-12-28）**：
+  - `BC-FIX-007` ✅ 合并 `3a378c3`（分支提交 `fad187d`）：新增 `.github/workflows/ci.yml`（backend 串行跑 13 个测试工程 + PG 18 service；frontend typecheck/lint/test/build；merge-gate）与 `docs/ci-gates.md`。
+- **W4 终审完成（2026-12-28）**：验收报告 `docs/acceptance/BC-FIX-acceptance-report.md`；任务包已归档至 `tasks/completed/BC-FIX-001..007.yaml`；最终 master `3a378c3` 已推送；`lowcode_test_%` 残留 0；临时 `.pgtest.env` 与 worktree 已清理。
+
+| 波次 | 并行任务 | 说明 |
+|---|---|---|
+| W1 | `BC-FIX-001`（Operation 幂等与授权顺序）、`BC-FIX-003`（BEP/Workflow 实例授权）、`BC-FIX-006`（组件扩展边界） | 目录互不重叠，可同时派发 |
+| W2 | `BC-FIX-002`（记录级/字段级授权，依赖 001）、`BC-FIX-004`（Workflow 系统级隔离，依赖 003）、`BC-FIX-005`（定义不可变，依赖 001） | 可并行；002/005 若在 `OperationTestDatabase.cs` 迁移清单冲突，按 002 先合入、005 再处理 |
+| W3 | `BC-FIX-007`（CI 门禁，依赖 001–006） | 全部代码合入后执行 |
+| W4 | 主控终审 | 全量构建/测试、diff 与安全审计、`docs/acceptance/BC-FIX-acceptance-report.md`、分任务提交推送 |
+
+**BC-FIX 派发 Prompt**：
+
+```text
+你是 form9 低代码平台 B/C 阶段整改的受约束开发 Agent。
+请严格按任务包 `<TASK_FILE>` 执行：
+1. 先读任务包 read_first 列出的文件与 docs/BC-FIX_审查整改任务书.md 对应章节，不要扫描无关文档。
+2. 只允许修改 scope.allowed_paths 列出的路径，严禁触碰 scope.forbidden_changes。
+3. 严格遵守任务书第 1 节“契约冻结与设计裁决”，不得自行更改幂等作用域/指纹字段、错误码、迁移编号、实例授权规则。
+4. 禁止修改 database/migrations/001~007、definitions/schemas/**、已冻结 A1/A2/A3 文件；禁止跳过/删除既有测试。
+5. 完成后必须真实运行 verification_commands 并贴出完整结果；集成测试必须直连本机 PostgreSQL 18（PG_TEST_CONNECTION_STRING），禁止 Mock 替代。
+6. 按 tasks/change-manifest-template.md 输出 Change Manifest。
+```

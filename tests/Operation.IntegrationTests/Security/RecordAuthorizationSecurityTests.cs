@@ -1,0 +1,291 @@
+using System.Text.Json;
+using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Operation.IntegrationTests.Support;
+using Npgsql;
+using Xunit;
+
+namespace LowCodePlatform.Operation.IntegrationTests.Security;
+
+public sealed class RecordAuthorizationSecurityTests : OperationApiTestBase
+{
+    [PostgresFact]
+    public async Task I01_CurrentDepartment_RecordOwnedByOtherDepartment_Returns403WithoutSideEffects()
+    {
+        var otherDepartmentId = await Database.CreateDepartmentAsync("dept_record_scope_other", "其他部门");
+        await UpdateRecordOwnershipAsync(OrderId, ownerDepartmentId: otherDepartmentId);
+        await SaveOperatorPolicyAsync(RecordScopeAst.CurrentDepartment());
+
+        using (var response = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(OrderId, "rec-scope-i01", expectedVersion: 1)))
+        {
+            await AssertErrorAsync(response, 403, "OPERATION_FORBIDDEN");
+        }
+
+        var record = await Database.GetRecordStateAsync(OrderId);
+        Assert.NotNull(record);
+        Assert.Equal(1, record!.Version);
+        Assert.Equal("draft", ReadBusinessStatus(record.DataJson));
+        Assert.Equal(otherDepartmentId, record.OwnerDepartmentId);
+        Assert.Equal(0, await Database.CountExecutionAsync());
+        Assert.Equal(0, await Database.CountIdempotencyAsync());
+        Assert.Equal(0, await Database.CountAuditAsync());
+        Assert.Equal(0, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
+    public async Task I02_CurrentDepartment_RecordOwnedByActiveDepartment_Succeeds()
+    {
+        await SaveOperatorPolicyAsync(RecordScopeAst.CurrentDepartment());
+
+        using (var response = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(OrderId, "rec-scope-i02", expectedVersion: 1)))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var json = await ReadJsonAsync(response);
+            Assert.Equal("Succeeded", json.GetProperty("status").GetString());
+            Assert.False(json.GetProperty("idempotency_replayed").GetBoolean());
+        }
+
+        var record = await Database.GetRecordStateAsync(OrderId);
+        Assert.NotNull(record);
+        Assert.Equal(2, record!.Version);
+        Assert.Equal("submitted", ReadBusinessStatus(record.DataJson));
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
+    public async Task I03_OwnedBySelf_AllowsOwnerAndDeniesOtherOwner()
+    {
+        await SaveOperatorPolicyAsync(RecordScopeAst.OwnedBySelf());
+
+        var deniedOrderId = await CreateOrderAsync("SO-I03-OWNED-DENY", "draft");
+        using (var denied = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(deniedOrderId, "rec-scope-i03-owned-deny", expectedVersion: 1)))
+        {
+            await AssertErrorAsync(denied, 403, "OPERATION_FORBIDDEN");
+        }
+
+        var deniedRecord = await Database.GetRecordStateAsync(deniedOrderId);
+        Assert.Equal(1, deniedRecord!.Version);
+        Assert.Equal("draft", ReadBusinessStatus(deniedRecord.DataJson));
+        Assert.Equal(0, await Database.CountExecutionAsync());
+        Assert.Equal(0, await Database.CountIdempotencyAsync());
+        Assert.Equal(0, await Database.CountAuditAsync());
+        Assert.Equal(0, await Database.CountOutboxAsync());
+
+        var allowedOrderId = await CreateOrderAsync("SO-I03-OWNED-ALLOW", "draft");
+        await UpdateRecordOwnershipAsync(allowedOrderId, ownerUserId: OperatorId);
+        using (var allowed = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(allowedOrderId, "rec-scope-i03-owned-allow", expectedVersion: 1)))
+        {
+            Assert.Equal(200, (int)allowed.StatusCode);
+            var json = await ReadJsonAsync(allowed);
+            Assert.Equal("Succeeded", json.GetProperty("status").GetString());
+        }
+
+        var allowedRecord = await Database.GetRecordStateAsync(allowedOrderId);
+        Assert.Equal(2, allowedRecord!.Version);
+        Assert.Equal("submitted", ReadBusinessStatus(allowedRecord.DataJson));
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
+    public async Task I03_CreatedBySelf_AllowsCreatorAndDeniesOtherCreator()
+    {
+        await SaveOperatorPolicyAsync(RecordScopeAst.CreatedBySelf());
+
+        var deniedOrderId = await CreateOrderAsync("SO-I03-CREATED-DENY", "draft");
+        using (var denied = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(deniedOrderId, "rec-scope-i03-created-deny", expectedVersion: 1)))
+        {
+            await AssertErrorAsync(denied, 403, "OPERATION_FORBIDDEN");
+        }
+
+        var deniedRecord = await Database.GetRecordStateAsync(deniedOrderId);
+        Assert.Equal(1, deniedRecord!.Version);
+        Assert.Equal("draft", ReadBusinessStatus(deniedRecord.DataJson));
+        Assert.Equal(0, await Database.CountExecutionAsync());
+        Assert.Equal(0, await Database.CountIdempotencyAsync());
+        Assert.Equal(0, await Database.CountAuditAsync());
+        Assert.Equal(0, await Database.CountOutboxAsync());
+
+        var allowedOrderId = await CreateOrderAsync("SO-I03-CREATED-ALLOW", "draft");
+        await UpdateRecordOwnershipAsync(allowedOrderId, createdBy: OperatorId);
+        using (var allowed = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(allowedOrderId, "rec-scope-i03-created-allow", expectedVersion: 1)))
+        {
+            Assert.Equal(200, (int)allowed.StatusCode);
+            var json = await ReadJsonAsync(allowed);
+            Assert.Equal("Succeeded", json.GetProperty("status").GetString());
+        }
+
+        var allowedRecord = await Database.GetRecordStateAsync(allowedOrderId);
+        Assert.Equal(2, allowedRecord!.Version);
+        Assert.Equal("submitted", ReadBusinessStatus(allowedRecord.DataJson));
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+    }
+
+    [PostgresTheory]
+    [InlineData(FieldPermissionLevel.Read)]
+    [InlineData(FieldPermissionLevel.Hidden)]
+    public async Task I04_FieldPolicyReadOrHidden_ModifyingField_Returns403FieldForbiddenWithoutPartialWrite(
+        FieldPermissionLevel level)
+    {
+        await SaveOperatorPolicyAsync(
+            RecordScopeAst.All(),
+            new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["business_status"] = new FieldPolicyRule(level)
+            });
+
+        using (var response = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(OrderId, $"rec-scope-i04-{level}", expectedVersion: 1)))
+        {
+            await AssertErrorAsync(response, 403, "OPERATION_FIELD_FORBIDDEN");
+        }
+
+        var record = await Database.GetRecordStateAsync(OrderId);
+        Assert.NotNull(record);
+        Assert.Equal(1, record!.Version);
+        Assert.Equal("draft", ReadBusinessStatus(record.DataJson));
+        Assert.Equal(0, await Database.CountExecutionAsync());
+        Assert.Equal(0, await Database.CountIdempotencyAsync());
+        Assert.Equal(0, await Database.CountAuditAsync());
+        Assert.Equal(0, await Database.CountOutboxAsync());
+    }
+
+    [PostgresTheory]
+    [InlineData(FieldPermissionLevel.Edit)]
+    [InlineData(FieldPermissionLevel.WriteOnly)]
+    public async Task I05_FieldPolicyEditOrWriteOnly_ModifyingField_Succeeds(FieldPermissionLevel level)
+    {
+        await SaveOperatorPolicyAsync(
+            RecordScopeAst.All(),
+            new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["business_status"] = new FieldPolicyRule(level)
+            });
+
+        using (var response = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(OrderId, $"rec-scope-i05-{level}", expectedVersion: 1)))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var json = await ReadJsonAsync(response);
+            Assert.Equal("Succeeded", json.GetProperty("status").GetString());
+            Assert.False(json.GetProperty("idempotency_replayed").GetBoolean());
+        }
+
+        var record = await Database.GetRecordStateAsync(OrderId);
+        Assert.NotNull(record);
+        Assert.Equal(2, record!.Version);
+        Assert.Equal("submitted", ReadBusinessStatus(record.DataJson));
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
+    public async Task I06_ExistingIdempotencyRecord_RecordScopeNoLongerAllowed_ReplayDenied403()
+    {
+        const string key = "rec-scope-i06-replay";
+        var body = BuildExecuteBody(OrderId, key, expectedVersion: 1);
+
+        Guid executionId;
+        using (var first = await ExecuteOperationAsync(SubmitOperationId, body))
+        {
+            Assert.Equal(200, (int)first.StatusCode);
+            var json = await ReadJsonAsync(first);
+            Assert.Equal("Succeeded", json.GetProperty("status").GetString());
+            Assert.False(json.GetProperty("idempotency_replayed").GetBoolean());
+            executionId = json.GetProperty("execution_id").GetGuid();
+        }
+
+        var otherDepartmentId = await Database.CreateDepartmentAsync("dept_record_scope_i06", "其他部门");
+        await UpdateRecordOwnershipAsync(OrderId, ownerDepartmentId: otherDepartmentId);
+        await SaveOperatorPolicyAsync(RecordScopeAst.CurrentDepartment());
+
+        using (var replay = await ExecuteOperationAsync(SubmitOperationId, body))
+        {
+            var error = await AssertErrorAsync(replay, 403, "OPERATION_FORBIDDEN");
+            Assert.False(error.TryGetProperty("execution_id", out _));
+        }
+
+        var record = await Database.GetRecordStateAsync(OrderId);
+        Assert.NotNull(record);
+        Assert.Equal(2, record!.Version);
+        Assert.Equal("submitted", ReadBusinessStatus(record.DataJson));
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+
+        var executions = await Database.ListExecutionsAsync();
+        Assert.Equal(executionId, Assert.Single(executions).Id);
+    }
+
+    private async Task SaveOperatorPolicyAsync(
+        RecordScopeAst recordScope,
+        IReadOnlyDictionary<string, FieldPolicyRule>? fieldPolicies = null)
+    {
+        var policy = new EntityAccessPolicy(
+            Id: Guid.NewGuid(),
+            ApplicationId: ApplicationId,
+            EntityCode: "sales_order",
+            RoleCode: SalesOperatorRole,
+            Effect: AuthorizationContractConstants.EffectPermit,
+            RecordScope: recordScope,
+            FieldPolicies: fieldPolicies ?? new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal),
+            AllowAggregate: false,
+            Priority: 100,
+            IsActive: true);
+        await Database.Policies.SavePolicyAsync(policy);
+    }
+
+    private async Task UpdateRecordOwnershipAsync(
+        Guid recordId,
+        Guid? ownerDepartmentId = null,
+        Guid? ownerUserId = null,
+        Guid? createdBy = null)
+    {
+        await using var connection = await Database.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            UPDATE business.business_record
+            SET owner_department_id = COALESCE(@owner_department_id, owner_department_id),
+                owner_user_id = COALESCE(@owner_user_id, owner_user_id),
+                created_by = COALESCE(@created_by, created_by)
+            WHERE id = @id
+            """,
+            connection);
+        command.Parameters.AddWithValue("owner_department_id", (object?)ownerDepartmentId ?? DBNull.Value);
+        command.Parameters.AddWithValue("owner_user_id", (object?)ownerUserId ?? DBNull.Value);
+        command.Parameters.AddWithValue("created_by", (object?)createdBy ?? DBNull.Value);
+        command.Parameters.AddWithValue("id", recordId);
+        var affected = await command.ExecuteNonQueryAsync();
+        Assert.Equal(1, affected);
+    }
+
+    private static string ReadBusinessStatus(string dataJson)
+    {
+        using var document = JsonDocument.Parse(dataJson);
+        return document.RootElement.GetProperty("business_status").GetString() ?? string.Empty;
+    }
+}

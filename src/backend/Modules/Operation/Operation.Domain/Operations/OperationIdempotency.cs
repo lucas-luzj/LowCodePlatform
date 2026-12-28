@@ -9,14 +9,19 @@ public sealed record IdempotencyRecordSnapshot(
     string IdempotencyKey,
     string InputHash,
     string Status,
-    Guid ExecutionId);
+    Guid ExecutionId,
+    Guid PrincipalId,
+    Guid? ActiveDepartmentId,
+    Guid? TargetRecordId,
+    long? ExpectedVersion,
+    string RequestFingerprint);
 
 public enum IdempotencyDecisionKind
 {
     ExecuteNew,
     ReplayExisting,
     ConflictOperationMismatch,
-    ConflictInputHashMismatch,
+    ConflictRequestFingerprintMismatch,
     InProgress
 }
 
@@ -26,13 +31,14 @@ public sealed record IdempotencyDecision(IdempotencyDecisionKind Kind, string? E
 
     public bool IsReplay => Kind == IdempotencyDecisionKind.ReplayExisting;
 
-    public bool IsConflict => Kind is IdempotencyDecisionKind.ConflictOperationMismatch or IdempotencyDecisionKind.ConflictInputHashMismatch;
+    public bool IsConflict => Kind is IdempotencyDecisionKind.ConflictOperationMismatch
+        or IdempotencyDecisionKind.ConflictRequestFingerprintMismatch;
 }
 
 /// <summary>
-/// Evaluates idempotency semantics using the unique record as source of truth:
-/// same key + same operation/version + same input hash replays the existing execution;
-/// same key with different operation/version or different input hash is a conflict;
+/// Evaluates idempotency semantics using the principal-scoped record as source of truth:
+/// same key + same operation/version + same request fingerprint replays the existing execution;
+/// same key with different operation/version or different request fingerprint is a conflict;
 /// an execution still in progress returns InProgress.
 /// </summary>
 public static class OperationIdempotencyEvaluator
@@ -42,7 +48,7 @@ public static class OperationIdempotencyEvaluator
         string operationId,
         int operationVersion,
         string idempotencyKey,
-        string inputHash)
+        string requestFingerprint)
     {
         if (existing is null)
         {
@@ -59,12 +65,12 @@ public static class OperationIdempotencyEvaluator
                 "Idempotency key was already used for a different operation or operation version.");
         }
 
-        if (!string.Equals(existing.InputHash, inputHash, StringComparison.Ordinal))
+        if (!string.Equals(existing.RequestFingerprint, requestFingerprint, StringComparison.Ordinal))
         {
             return new IdempotencyDecision(
-                IdempotencyDecisionKind.ConflictInputHashMismatch,
+                IdempotencyDecisionKind.ConflictRequestFingerprintMismatch,
                 OperationErrorCodes.IdempotencyConflict,
-                "Idempotency key was already used with a different input hash.");
+                "Idempotency key was already used with a different request fingerprint.");
         }
 
         if (string.Equals(existing.Status, OperationContractConstants.IdempotencyStatusInProgress, StringComparison.Ordinal))

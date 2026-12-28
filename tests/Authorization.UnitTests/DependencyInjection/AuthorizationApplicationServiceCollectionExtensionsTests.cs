@@ -16,11 +16,15 @@ public sealed class AuthorizationApplicationServiceCollectionExtensionsTests
         var returned = services.AddAuthorizationApplication();
 
         Assert.Same(services, returned);
-        Assert.Equal(2, services.Count);
+        Assert.Equal(3, services.Count);
 
         var masker = Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IFieldMasker));
         Assert.Equal(ServiceLifetime.Singleton, masker.Lifetime);
         Assert.Equal(typeof(DefaultFieldMasker), masker.ImplementationType);
+
+        var evaluator = Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IRecordAuthorizationEvaluator));
+        Assert.Equal(ServiceLifetime.Singleton, evaluator.Lifetime);
+        Assert.Equal(typeof(DefaultRecordAuthorizationEvaluator), evaluator.ImplementationType);
 
         var pdp = Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IAuthorizationPdp));
         Assert.Equal(ServiceLifetime.Scoped, pdp.Lifetime);
@@ -35,7 +39,7 @@ public sealed class AuthorizationApplicationServiceCollectionExtensionsTests
         services.AddAuthorizationApplication();
         services.AddAuthorizationApplication();
 
-        Assert.Equal(2, services.Count);
+        Assert.Equal(3, services.Count);
     }
 
     [Fact]

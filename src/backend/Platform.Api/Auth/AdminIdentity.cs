@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Definition.Contracts;
+using LowCodePlatform.Workflow.Contracts;
 
 namespace LowCodePlatform.Api.Auth;
 
@@ -68,6 +69,26 @@ public static class AdminIdentity
             throw AuthorizationException.Forbidden(
                 AuthorizationErrorCodes.BootstrapCredentialForbidden,
                 "The shared Admin API key is restricted to bootstrap/operations endpoints and cannot be used as a business principal. Use a principal API key.");
+        }
+
+        return principal;
+    }
+
+    /// <summary>
+    /// Returns the server-resolved principal for platform service endpoints (integration event
+    /// gateway and operations timer trigger). Only the shared bootstrap Admin API key carries
+    /// <see cref="PrincipalContext.IsBootstrapCredential"/>; business principal credentials are
+    /// rejected with 403 <c>WORKFLOW_FORBIDDEN</c>.
+    /// </summary>
+    public static PrincipalContext RequireBootstrapServiceContext(HttpContext context)
+    {
+        var principal = RequirePrincipalContext(context);
+        if (!principal.IsBootstrapCredential)
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.Forbidden,
+                "This endpoint requires the platform bootstrap service credential (Admin API key).",
+                403);
         }
 
         return principal;

@@ -4,6 +4,7 @@ using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Workflow.Application.Abstractions;
 using LowCodePlatform.Workflow.Contracts;
 using LowCodePlatform.Workflow.IntegrationTests.Support;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace LowCodePlatform.Workflow.IntegrationTests.Acceptance;
@@ -387,22 +388,25 @@ public sealed class B4AcceptanceTests : WorkflowIntegrationTestBase
             HumanTaskStep("review", "due review fail", [SalesManagerRole], [], 1, null, To("end_done")),
             EndStep("end_done")));
 
-        var withTimeoutPath = await StartWorkflowAsync("wf_due_task");
-        var failPath = await StartWorkflowAsync("wf_due_task_fail");
+        var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        var factory = CreateFactory(services => services.AddSingleton<TimeProvider>(clock));
+        var operatorPrincipal = await GetPrincipalAsync(OperatorId, factory);
+        var withTimeoutPath = await StartWorkflowAsync("wf_due_task", factory: factory);
+        var failPath = await StartWorkflowAsync("wf_due_task_fail", factory: factory);
 
-        var processed = await WithRuntimeAsync(runtime =>
-            runtime.ProcessDueTimersAsync(DateTimeOffset.UtcNow.AddSeconds(60)));
+        clock.Advance(TimeSpan.FromSeconds(60));
+        var processed = await WithRuntimeAsync(runtime => runtime.ProcessDueTimersAsync(), factory);
         Assert.True(processed >= 2);
 
         var timeoutRow = await Database.GetWorkflowTaskRowAsync(Assert.Single(withTimeoutPath.HumanTasks).Id);
         Assert.Equal(WorkflowContractConstants.TaskStatusExpired, timeoutRow!.Status);
-        var timeoutDetail = await WithRuntimeAsync(runtime => runtime.GetInstanceAsync(withTimeoutPath.Instance.Id));
+        var timeoutDetail = await WithRuntimeAsync(runtime => runtime.GetInstanceAsync(withTimeoutPath.Instance.Id, operatorPrincipal), factory);
         Assert.Equal(WorkflowContractConstants.InstanceStatusCompleted, timeoutDetail.Instance.Status);
         Assert.Equal("timeout_end", timeoutDetail.Instance.CurrentStepId);
 
         var failRow = await Database.GetWorkflowTaskRowAsync(Assert.Single(failPath.HumanTasks).Id);
         Assert.Equal(WorkflowContractConstants.TaskStatusExpired, failRow!.Status);
-        var failDetail = await WithRuntimeAsync(runtime => runtime.GetInstanceAsync(failPath.Instance.Id));
+        var failDetail = await WithRuntimeAsync(runtime => runtime.GetInstanceAsync(failPath.Instance.Id, operatorPrincipal), factory);
         Assert.Equal(WorkflowContractConstants.InstanceStatusFailed, failDetail.Instance.Status);
     }
 
@@ -425,19 +429,22 @@ public sealed class B4AcceptanceTests : WorkflowIntegrationTestBase
                 To("timeout_end", Json("""{"kind":"binary","op":"eq","left":{"kind":"field_ref","field":"wait_status"},"right":{"kind":"literal","value":"Expired"}}"""))),
             EndStep("timeout_end")));
 
-        var timerStarted = await StartWorkflowAsync("wf_timer");
-        var eventStarted = await StartWorkflowAsync("wf_event_timeout");
+        var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        var factory = CreateFactory(services => services.AddSingleton<TimeProvider>(clock));
+        var operatorPrincipal = await GetPrincipalAsync(OperatorId, factory);
+        var timerStarted = await StartWorkflowAsync("wf_timer", factory: factory);
+        var eventStarted = await StartWorkflowAsync("wf_event_timeout", factory: factory);
 
-        var processed = await WithRuntimeAsync(runtime =>
-            runtime.ProcessDueTimersAsync(DateTimeOffset.UtcNow.AddSeconds(60)));
+        clock.Advance(TimeSpan.FromSeconds(60));
+        var processed = await WithRuntimeAsync(runtime => runtime.ProcessDueTimersAsync(), factory);
         Assert.True(processed >= 2);
 
-        var timerDetail = await WithRuntimeAsync(runtime => runtime.GetInstanceAsync(timerStarted.Instance.Id));
+        var timerDetail = await WithRuntimeAsync(runtime => runtime.GetInstanceAsync(timerStarted.Instance.Id, operatorPrincipal), factory);
         Assert.Equal(WorkflowContractConstants.InstanceStatusCompleted, timerDetail.Instance.Status);
         Assert.Equal("end_done", timerDetail.Instance.CurrentStepId);
         Assert.Equal(WorkflowContractConstants.WaitStatusCompleted, Assert.Single(timerDetail.WaitStates).Status);
 
-        var eventDetail = await WithRuntimeAsync(runtime => runtime.GetInstanceAsync(eventStarted.Instance.Id));
+        var eventDetail = await WithRuntimeAsync(runtime => runtime.GetInstanceAsync(eventStarted.Instance.Id, operatorPrincipal), factory);
         Assert.Equal(WorkflowContractConstants.InstanceStatusCompleted, eventDetail.Instance.Status);
         Assert.Equal("timeout_end", eventDetail.Instance.CurrentStepId);
         Assert.Equal(WorkflowContractConstants.WaitStatusExpired, Assert.Single(eventDetail.WaitStates).Status);
@@ -453,7 +460,9 @@ public sealed class B4AcceptanceTests : WorkflowIntegrationTestBase
             EventWaitStep("payment_event", "payment.confirmed", 3600, To("end_done")),
             EndStep("end_done")));
 
-        var started = await StartWorkflowAsync("wf_restart");
+        var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        var operatorPrincipal = await GetPrincipalAsync(OperatorId);
+        var started = await StartWorkflowAsync("wf_restart", factory: CreateFactory(services => services.AddSingleton<TimeProvider>(clock)));
         Assert.Equal(WorkflowContractConstants.InstanceStatusWaiting, started.Instance.Status);
         Assert.Equal("wait_timer", started.Instance.CurrentStepId);
         var timerWait = Assert.Single(started.WaitStates);
@@ -461,28 +470,27 @@ public sealed class B4AcceptanceTests : WorkflowIntegrationTestBase
         Assert.Equal(WorkflowContractConstants.WaitStatusWaiting, timerWait.Status);
 
         // Simulate a service restart with a brand-new DI container over the same database.
-        var restarted1 = CreateFactory();
-        var afterRestart = await WithRuntimeAsync(runtime => runtime.GetInstanceAsync(started.Instance.Id), restarted1);
+        var restarted1 = CreateFactory(services => services.AddSingleton<TimeProvider>(clock));
+        var afterRestart = await WithRuntimeAsync(runtime => runtime.GetInstanceAsync(started.Instance.Id, operatorPrincipal), restarted1);
         Assert.Equal(WorkflowContractConstants.InstanceStatusWaiting, afterRestart.Instance.Status);
         Assert.Equal(timerWait.Id, Assert.Single(afterRestart.WaitStates).Id);
 
-        var processed = await WithRuntimeAsync(
-            runtime => runtime.ProcessDueTimersAsync(DateTimeOffset.UtcNow.AddSeconds(120)),
-            restarted1);
+        clock.Advance(TimeSpan.FromSeconds(120));
+        var processed = await WithRuntimeAsync(runtime => runtime.ProcessDueTimersAsync(), restarted1);
         Assert.Equal(1, processed);
 
-        var afterTimer = await WithRuntimeAsync(runtime => runtime.GetInstanceAsync(started.Instance.Id), restarted1);
+        var afterTimer = await WithRuntimeAsync(runtime => runtime.GetInstanceAsync(started.Instance.Id, operatorPrincipal), restarted1);
         Assert.Equal(WorkflowContractConstants.InstanceStatusWaiting, afterTimer.Instance.Status);
         Assert.Equal("payment_event", afterTimer.Instance.CurrentStepId);
         Assert.Equal(2, afterTimer.WaitStates.Count);
         Assert.Contains(afterTimer.WaitStates, wait => wait.WaitType == WorkflowContractConstants.WaitTypeTimer && wait.Status == WorkflowContractConstants.WaitStatusCompleted);
         Assert.Contains(afterTimer.WaitStates, wait => wait.WaitType == WorkflowContractConstants.WaitTypeEvent && wait.Status == WorkflowContractConstants.WaitStatusWaiting);
 
-        var resumed = await WithRuntimeAsync(runtime => runtime.ResumeAsync(started.Instance.Id), restarted1);
+        var resumed = await WithRuntimeAsync(runtime => runtime.ResumeAsync(started.Instance.Id, operatorPrincipal), restarted1);
         Assert.Equal(WorkflowContractConstants.InstanceStatusWaiting, resumed.Instance.Status);
         Assert.Equal(2, resumed.WaitStates.Count);
 
-        var restarted2 = CreateFactory();
+        var restarted2 = CreateFactory(services => services.AddSingleton<TimeProvider>(clock));
         var delivery = await WithRuntimeAsync(
             runtime => runtime.DeliverEventAsync(
                 started.Instance.Id,
@@ -590,6 +598,7 @@ public sealed class B4AcceptanceTests : WorkflowIntegrationTestBase
             HumanTaskStep("review", "v1 review", [SalesManagerRole], [], 3600, null, To("end_v1")),
             EndStep("end_v1")));
         var started = await StartWorkflowAsync("wf_migrate");
+        var operatorPrincipal = await GetPrincipalAsync(OperatorId);
 
         await RegisterWorkflowAsync(BuildDoc(
             "wf_migrate",
@@ -614,7 +623,7 @@ public sealed class B4AcceptanceTests : WorkflowIntegrationTestBase
             Assert.Equal(WorkflowErrorCodes.MigrationIncompatible, incompatible.Code);
             Assert.Equal(409, incompatible.HttpStatusCode);
 
-            var stillLocked = await runtime.GetInstanceAsync(started.Instance.Id);
+            var stillLocked = await runtime.GetInstanceAsync(started.Instance.Id, operatorPrincipal);
             Assert.Equal(1, stillLocked.Instance.WorkflowVersion);
 
             var migrated = await runtime.MigrateInstanceAsync(started.Instance.Id, 2, "sales.manager", "approved upgrade");

@@ -21,7 +21,9 @@ public sealed class UiTestDatabase : IAsyncLifetime
         "004_authorization_schema.sql",
         "005_principal_department.sql",
         "006_operation_workflow_runtime.sql",
-        "007_ui_definition.sql"
+        "007_ui_definition.sql",
+        "008_bc_fix_operation_idempotency.sql",
+        "009_bep_workflow_definition_immutability.sql"
     ];
 
     private readonly string _adminConnectionString;

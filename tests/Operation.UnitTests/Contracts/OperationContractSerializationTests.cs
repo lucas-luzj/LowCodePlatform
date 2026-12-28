@@ -23,6 +23,7 @@ public sealed class OperationContractSerializationTests
     [InlineData(OperationErrorCodes.NotPublished, 409)]
     [InlineData(OperationErrorCodes.InputInvalid, 400)]
     [InlineData(OperationErrorCodes.Forbidden, 403)]
+    [InlineData(OperationErrorCodes.FieldForbidden, 403)]
     [InlineData(OperationErrorCodes.PreconditionFailed, 409)]
     [InlineData(OperationErrorCodes.InvariantViolated, 422)]
     [InlineData(OperationErrorCodes.StateTransitionInvalid, 409)]

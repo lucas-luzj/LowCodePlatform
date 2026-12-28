@@ -201,6 +201,7 @@ public interface IWorkflowRuntime
 
     Task<WorkflowInstanceDetail> ResumeAsync(
         Guid instanceId,
+        PrincipalContext principal,
         CancellationToken cancellationToken = default);
 
     Task<WorkflowInstanceDetail> CancelAsync(
@@ -210,6 +211,7 @@ public interface IWorkflowRuntime
 
     Task<WorkflowInstanceDetail> GetInstanceAsync(
         Guid instanceId,
+        PrincipalContext principal,
         CancellationToken cancellationToken = default);
 
     Task<WorkflowInstanceDetail> MigrateInstanceAsync(
@@ -253,7 +255,6 @@ public interface IWorkflowRuntime
         CancellationToken cancellationToken = default);
 
     Task<int> ProcessDueTimersAsync(
-        DateTimeOffset now,
         CancellationToken cancellationToken = default);
 
     Task<WorkflowEventDeliveryResult> DeliverEventAsync(

@@ -1,0 +1,100 @@
+task_id: BC-FIX-004
+title: Workflow 系统级调度与事件网关隔离
+phase: BC-FIX
+wave: BC-W2
+owner: workflow-agent
+status: READY
+priority: P1
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "50f015f"
+  required_contracts:
+    - workflow-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "docs/BC-FIX_审查整改任务书.md"
+  - "src/backend/Platform.Api/Endpoints/WorkflowEndpoints.cs"
+  - "src/backend/Platform.Api/Auth/AdminIdentity.cs"
+  - "src/backend/Platform.Api/Auth/AdminAuthenticationHandler.cs"
+  - "src/backend/Platform.Api/Program.cs"
+  - "src/backend/Modules/Workflow/Workflow.Application/Services/WorkflowRuntime.cs"
+  - "src/backend/Modules/Workflow/Workflow.Application/Abstractions/WorkflowAbstractions.cs"
+  - "src/backend/Platform.Api/Endpoints/OperationOutboxEndpoints.cs"
+
+dependencies:
+  - "BC-FIX-003"
+
+scope:
+  allowed_paths:
+    - "src/backend/Platform.Api/Endpoints/WorkflowEndpoints.cs"
+    - "src/backend/Platform.Api/Endpoints/IntegrationWorkflowEndpoints.cs"
+    - "src/backend/Platform.Api/Workers/WorkflowTimerWorker.cs"
+    - "src/backend/Platform.Api/Auth/AdminIdentity.cs"
+    - "src/backend/Platform.Api/Program.cs"
+    - "src/backend/Platform.Api/appsettings.json"
+    - "src/backend/Platform.Api/appsettings.Development.json"
+    - "src/backend/Modules/Workflow/Workflow.Application/Abstractions/WorkflowAbstractions.cs"
+    - "src/backend/Modules/Workflow/Workflow.Application/Services/WorkflowRuntime.cs"
+    - "tests/Workflow.UnitTests/**"
+    - "tests/Workflow.IntegrationTests/**"
+    - "tests/Operation.IntegrationTests/**"
+  forbidden_changes:
+    - "definitions/schemas/**"
+    - "database/migrations/**"
+    - "src/backend/Modules/Operation/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Query/**"
+    - "src/backend/Platform.Api/Endpoints/BepEndpoints.cs"
+    - "src/frontend/**"
+
+requirements:
+  - "WorkflowEndpoints 移除 POST /api/v1/runtime/workflows/instances/{instanceId}/events 与 POST /api/v1/runtime/workflows/process-due-timers 的路由映射与处理器。"
+  - "AdminIdentity 新增 RequireBootstrapServiceContext(HttpContext)：返回 PrincipalContext，IsBootstrapCredential != true 时抛 403 WORKFLOW_FORBIDDEN（用于集成网关与运维端点）。"
+  - "新增集成网关 POST /api/v1/integration/workflows/instances/{instanceId}/events（IntegrationWorkflowEndpoints.cs 并在 Program.cs 映射），仅 RequireBootstrapServiceContext；请求体 {step_id, event_id, payload}；保持 400/404/409 与重复 event_id 幂等语义。"
+  - "IWorkflowRuntime.ProcessDueTimersAsync(CancellationToken) 移除 now 参数；WorkflowRuntime 内部使用 _timeProvider.GetUtcNow()，不接受调用者时间。"
+  - "新增 WorkflowTimerWorker : BackgroundService（Platform.Api/Workers），按 Workflow:Timers:PollIntervalSeconds（默认 30，最小 1）循环调用 ProcessDueTimersAsync，异常记录日志后继续；Program.cs 仅当 Workflow:Timers:BackgroundEnabled == true 时 AddHostedService（与 Outbox 同模式）。"
+  - "新增运维手工触发 POST /api/v1/management/workflows/process-due-timers，仅 RequireBootstrapServiceContext，忽略客户端时间（或拒绝携带 now 的请求），使用服务端时间，返回 {processed}。"
+  - "appsettings.json 可增加 Workflow:Timers 默认配置节；同步更新既有测试（ProcessDueTimersAsync 调用改为可控 TimeProvider 推进时间 + 无参调用）。"
+
+required_tests:
+  - "I-01 HTTP：旧 runtime events 与 process-due-timers 路由对业务主体返回 404/405"
+  - "I-02 HTTP：集成网关未认证 401；业务主体 key 403 WORKFLOW_FORBIDDEN；Admin key 200 推进等待节点；重复 event_id duplicate=true；错误 step 409"
+  - "I-03 HTTP：管理端 process-due-timers 业务主体 key 403；Admin key 200；请求体携带远未来 now 不影响结果（服务端时间生效）"
+  - "I-04 运行时：ProcessDueTimersAsync 仅按注入 TimeProvider 时间处理到期 HumanTask / Timer / EventWait"
+  - "I-05 Worker：WorkflowTimerWorker 按间隔调用 ProcessDueTimersAsync，异常不终止循环"
+  - "I-06 既有 Workflow 集成测试与 B5 E2E 零回归"
+
+acceptance:
+  - id: BC-FIX-004-AC-01
+    given: "普通业务用户凭据"
+    when: "尝试投递 Workflow 外部事件或触发全局定时器处理"
+    then: "路由不存在（404/405）或 403，无法推进任何流程"
+  - id: BC-FIX-004-AC-02
+    given: "平台服务凭据（Admin API key）"
+    when: "调用集成网关事件投递或管理端定时器触发"
+    then: "成功执行并记录审计（http.request，bootstrap=true）"
+  - id: BC-FIX-004-AC-03
+    given: "客户端在请求中提供远未来时间"
+    when: "调用定时器处理"
+    then: "服务端时间生效，不提前过期任务或等待状态"
+  - id: BC-FIX-004-AC-04
+    given: "Workflow:Timers:BackgroundEnabled=true"
+    when: "应用启动"
+    then: "WorkflowTimerWorker 作为 HostedService 注册并按间隔处理到期项"
+
+verification_commands:
+  - "dotnet build LowCodePlatform.sln --no-incremental"
+  - "dotnet test tests/Workflow.UnitTests/Workflow.UnitTests.csproj --no-build"
+  - "dotnet test tests/Workflow.IntegrationTests/Workflow.IntegrationTests.csproj --no-build"
+  - "dotnet test tests/Operation.IntegrationTests/Operation.IntegrationTests.csproj --no-build"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: "依赖 BC-FIX-003 的实例授权改动；只改 Workflow 运行时系统边界，不触碰 BEP/Operation。"

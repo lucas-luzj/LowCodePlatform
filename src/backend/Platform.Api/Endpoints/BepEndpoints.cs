@@ -249,8 +249,8 @@ public static class BepEndpoints
         IBepRuntime runtime,
         CancellationToken cancellationToken)
     {
-        _ = AdminIdentity.RequireBusinessPrincipalContext(context);
-        var result = await runtime.ResumeAsync(instanceId, cancellationToken).ConfigureAwait(false);
+        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
+        var result = await runtime.ResumeAsync(instanceId, principal, cancellationToken).ConfigureAwait(false);
         return Results.Ok(result);
     }
 
@@ -260,8 +260,8 @@ public static class BepEndpoints
         IBepRuntime runtime,
         CancellationToken cancellationToken)
     {
-        _ = AdminIdentity.RequireBusinessPrincipalContext(context);
-        var result = await runtime.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
+        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
+        var result = await runtime.GetInstanceAsync(instanceId, principal, cancellationToken).ConfigureAwait(false)
             ?? throw new OperationException(
                 BepRuntimeErrorCodes.InstanceNotFound,
                 $"BEP instance '{instanceId:D}' was not found.",

@@ -211,7 +211,13 @@
       "properties": {
         "required": { "type": "boolean" },
         "key_field": { "$ref": "#/$defs/field_id" },
-        "retention_seconds": { "type": "integer", "minimum": 1 }
+        "retention_seconds": { "type": "integer", "minimum": 1 },
+        "scope": {
+          "type": "string",
+          "enum": ["principal"],
+          "default": "principal",
+          "description": "Idempotency key scope. 'principal' means the key is unique per (application, operation, version, principal); active department, target record, expected version and input are bound into the request fingerprint."
+        }
       }
     },
     "effects": {

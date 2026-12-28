@@ -10,6 +10,7 @@ public static class OperationErrorCodes
     public const string InputInvalid = "OPERATION_INPUT_INVALID";
     public const string OutputInvalid = "OPERATION_OUTPUT_INVALID";
     public const string Forbidden = "OPERATION_FORBIDDEN";
+    public const string FieldForbidden = "OPERATION_FIELD_FORBIDDEN";
     public const string PreconditionFailed = "OPERATION_PRECONDITION_FAILED";
     public const string InvariantViolated = "OPERATION_INVARIANT_VIOLATED";
     public const string StateTransitionInvalid = "OPERATION_STATE_TRANSITION_INVALID";
@@ -33,6 +34,7 @@ public static class OperationErrorCodes
         NotFound => 404,
         TargetNotFound => 404,
         Forbidden => 403,
+        FieldForbidden => 403,
         InputInvalid => 400,
         PreconditionFailed => 409,
         StateTransitionInvalid => 409,

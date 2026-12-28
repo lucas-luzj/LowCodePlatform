@@ -123,10 +123,13 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
 
     public async Task<WorkflowInstanceDetail> ResumeAsync(
         Guid instanceId,
+        PrincipalContext principal,
         CancellationToken cancellationToken = default)
     {
+        EnsureBusinessPrincipal(principal);
         var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
             ?? throw InstanceNotFound(instanceId);
+        EnsureInstanceAccess(principal, instance);
 
         if (WorkflowStateMachine.IsTerminalInstanceStatus(instance.Status)
             || string.Equals(instance.Status, WorkflowContractConstants.InstanceStatusFailed, StringComparison.Ordinal))
@@ -154,7 +157,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
                     return await BuildDetailAsync(instance, cancellationToken).ConfigureAwait(false);
                 }
 
-                return await AdvanceAfterTaskAsync(instance, definition, task, null, cancellationToken)
+                return await AdvanceAfterTaskAsync(instance, definition, task, principal, cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -169,7 +172,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
                     return await BuildDetailAsync(instance, cancellationToken).ConfigureAwait(false);
                 }
 
-                return await AdvanceAfterWaitAsync(instance, definition, wait, null, null, null, cancellationToken)
+                return await AdvanceAfterWaitAsync(instance, definition, wait, null, null, principal, cancellationToken)
                     .ConfigureAwait(false);
             }
         }
@@ -177,7 +180,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         var startStepId = string.IsNullOrWhiteSpace(instance.CurrentStepId)
             ? entryStepId
             : instance.CurrentStepId;
-        return await ContinueAsync(instance, definition, startStepId, null, cancellationToken)
+        return await ContinueAsync(instance, definition, startStepId, principal, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -189,6 +192,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         EnsureBusinessPrincipal(principal);
         var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
             ?? throw InstanceNotFound(instanceId);
+        EnsureInstanceAccess(principal, instance);
 
         if (WorkflowStateMachine.IsTerminalInstanceStatus(instance.Status))
         {
@@ -230,10 +234,13 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
 
     public async Task<WorkflowInstanceDetail> GetInstanceAsync(
         Guid instanceId,
+        PrincipalContext principal,
         CancellationToken cancellationToken = default)
     {
+        EnsureBusinessPrincipal(principal);
         var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
             ?? throw InstanceNotFound(instanceId);
+        EnsureInstanceAccess(principal, instance);
         return await BuildDetailAsync(instance, cancellationToken).ConfigureAwait(false);
     }
 
@@ -636,9 +643,9 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
     }
 
     public async Task<int> ProcessDueTimersAsync(
-        DateTimeOffset now,
         CancellationToken cancellationToken = default)
     {
+        var now = _timeProvider.GetUtcNow();
         var processed = 0;
 
         var dueTasks = await _store.ListDueHumanTasksAsync(now, cancellationToken).ConfigureAwait(false);
@@ -1747,6 +1754,32 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
                 "An active non-bootstrap business principal is required for workflow runtime operations.",
                 403);
         }
+    }
+
+    private static void EnsureInstanceAccess(PrincipalContext principal, WorkflowInstance instance)
+    {
+        if (principal.PrincipalId == instance.PrincipalId)
+        {
+            return;
+        }
+
+        if (instance.ActiveDepartmentId is { } departmentId
+            && principal.ManagedDepartmentIds.Contains(departmentId))
+        {
+            return;
+        }
+
+        var roleCodes = principal.RoleCodes ?? [];
+        if (roleCodes.Contains("workflow_admin", StringComparer.Ordinal)
+            || roleCodes.Contains("platform_admin", StringComparer.Ordinal))
+        {
+            return;
+        }
+
+        throw new WorkflowException(
+            WorkflowErrorCodes.Forbidden,
+            "The principal is not authorized to access this workflow instance.",
+            403);
     }
 
     private static void EnsureCanHandleTask(PrincipalContext principal, HumanTask task)

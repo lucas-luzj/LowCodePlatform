@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { defineComponent, h, nextTick } from 'vue';
+import { defineComponent, h, nextTick, type Component } from 'vue';
 import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ComponentManifest, Diagnostic, LayoutNode, RenderPlan } from '../src/shared/contracts';
 import {
   clearRegistry,
   registerBuiltinComponents,
-  registerComponent,
+  registerComponentPackage,
 } from '../src/ui-runtime/component-registry';
 import {
   createPageContext,
@@ -47,6 +47,17 @@ function createTestManifest(
     supported_runtime_abi: '1.0',
     props_schema: propsSchema,
   };
+}
+
+/**
+ * BC-FIX-006：registerComponent 仅接受内置白名单组件，非内置测试组件改由
+ * registerComponentPackage 的 verified_package 通道注册（测试桩 verifier 恒通过）。
+ */
+function registerTestComponent(manifest: ComponentManifest, component: Component): void {
+  registerComponentPackage(
+    { source: 'verified_package', manifest, component },
+    { verify: () => true },
+  );
 }
 
 function resolvedRef(componentId: string, abiVersion = '1.0'): RenderPlan['components'][number] {
@@ -217,8 +228,8 @@ describe('RenderPlanRenderer 从固定 JSON Render Plan 渲染页面', () => {
   });
 
   it('单个组件抛错被局部错误边界捕获，不影响其他组件与整页', async () => {
-    registerComponent(createTestManifest('test.thrower'), ThrowerWidget);
-    registerComponent(createTestManifest('test.ok'), OkWidget);
+    registerTestComponent(createTestManifest('test.thrower'), ThrowerWidget);
+    registerTestComponent(createTestManifest('test.ok'), OkWidget);
 
     const plan = createPlan(
       {
@@ -261,7 +272,7 @@ describe('RenderPlanRenderer 从固定 JSON Render Plan 渲染页面', () => {
   });
 
   it('页面上下文通过 provide/inject 传递给组件', async () => {
-    registerComponent(createTestManifest('test.context_probe'), ContextProbeWidget);
+    registerTestComponent(createTestManifest('test.context_probe'), ContextProbeWidget);
     const plan = createPlan(
       {
         type: 'component',

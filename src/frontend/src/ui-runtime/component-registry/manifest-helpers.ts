@@ -8,7 +8,14 @@ import { SUPPORTED_RUNTIME_ABI } from '../../shared/contracts';
 
 const HEX = '0123456789abcdef';
 
-/** 为内置组件生成确定性的 sha256 形状包哈希（非加密用途，仅满足 Manifest 完整性字段格式）。 */
+/**
+ * 内置组件确定性摘要（非密码学哈希）。
+ *
+ * 仅用于为内置组件生成满足 Manifest 完整性字段格式的稳定 `sha256:` 形状字符串，
+ * 便于快照/比对；**不是** SHA-256，也不提供任何密码学抗碰撞或防篡改保证。
+ * 内置组件的完整性由 `component-registry/builtin-allowlist.ts` 中的白名单保证，
+ * 而非由本函数或 Manifest 的 `signature` 字段保证。保留导出名以兼容既有测试。
+ */
 export function deterministicPackageHash(seed: string): string {
   let hash = '';
   for (let index = 0; index < 64; index += 1) {
@@ -31,6 +38,10 @@ export interface BuiltinManifestInput {
 
 /**
  * 构造内置组件的合法 Manifest：无网络访问、受限权限、固定 ABI 1.0。
+ *
+ * 安全声明：`signature` 字段仅为满足 Manifest Schema 的结构要求，固定使用
+ * `key_id: 'form9-builtin'`，**不对内置组件做密码学签名验证**；内置组件的完整性
+ * 由注册表的内置白名单（component_id + author.organization='form9' + 期望 package_hash）保证。
  */
 export function createBuiltinManifest(input: BuiltinManifestInput): ComponentManifest {
   const version = input.version ?? '1.0.0';
@@ -46,7 +57,7 @@ export function createBuiltinManifest(input: BuiltinManifestInput): ComponentMan
     package_hash: input.package_hash ?? deterministicPackageHash(`${input.component_id}@${version}`),
     signature: {
       algorithm: 'ed25519',
-      key_id: 'form9-core-2026',
+      key_id: 'form9-builtin',
       value: 'c2lnbmF0dXJlLWRlbW8tdmFsdWUtMDAwMDAwMDAwMDAw',
     },
     permissions: input.permissions ?? ['render'],

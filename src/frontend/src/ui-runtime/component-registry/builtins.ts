@@ -1,5 +1,4 @@
 import type { Component } from 'vue';
-import type { ComponentManifest } from '../../shared/contracts';
 import Alert from '../components/l1/Alert.vue';
 import Button from '../components/l1/Button.vue';
 import Checkbox from '../components/l1/Checkbox.vue';
@@ -11,15 +10,20 @@ import Radio from '../components/l1/Radio.vue';
 import Select from '../components/l1/Select.vue';
 import Tabs from '../components/l1/Tabs.vue';
 import Text from '../components/l1/Text.vue';
-import { L1_MANIFESTS } from '../components/l1/manifests';
 import DataList from '../components/l2/DataList.vue';
 import EmptyState from '../components/l2/EmptyState.vue';
 import ErrorState from '../components/l2/ErrorState.vue';
 import FieldDisplay from '../components/l2/FieldDisplay.vue';
 import LoadingState from '../components/l2/LoadingState.vue';
 import Pagination from '../components/l2/Pagination.vue';
-import { L2_MANIFESTS } from '../components/l2/manifests';
+import { listBuiltinManifests } from './builtin-allowlist';
 import { registerComponent } from './registry';
+
+export {
+  BUILTIN_COMPONENT_IDS,
+  expectedBuiltinPackageHash,
+  listBuiltinManifests,
+} from './builtin-allowlist';
 
 const IMPLEMENTATIONS: Record<string, Component> = {
   'core.text': Text,
@@ -41,12 +45,8 @@ const IMPLEMENTATIONS: Record<string, Component> = {
   'data.error_state': ErrorState,
 };
 
-export function listBuiltinManifests(): ComponentManifest[] {
-  return [...L1_MANIFESTS, ...L2_MANIFESTS];
-}
-
 /**
- * 通过正式 Manifest 注册全部内置 L1/L2 组件。
+ * 通过正式 Manifest 注册全部内置 L1/L2 组件（走内置白名单校验）。
  */
 export function registerBuiltinComponents(): void {
   for (const manifest of listBuiltinManifests()) {

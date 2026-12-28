@@ -48,6 +48,11 @@ public static class OperationContractConstants
     public const string IdempotencyStatusCompleted = "Completed";
     public const string IdempotencyStatusFailed = "Failed";
 
+    // Idempotency key scope (operation-contract/1.0.0 amendment A).
+    // "principal": key uniqueness is (application_id, operation_id, operation_version, principal_id, idempotency_key);
+    // active_department_id, target_record_id, expected_version and input are bound into the request fingerprint.
+    public const string IdempotencyScopePrincipal = "principal";
+
     // Effect types.
     public const string EffectTypeSetField = "set_field";
 

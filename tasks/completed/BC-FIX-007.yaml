@@ -1,0 +1,88 @@
+task_id: BC-FIX-007
+title: 自动化 CI 门禁
+phase: BC-FIX
+wave: BC-W3
+owner: ci-agent
+status: READY
+priority: P2
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "50f015f"
+  required_contracts:
+    - definition-contract/1.0.0
+    - operation-contract/1.0.0 (amendment A)
+    - workflow-contract/1.0.0
+
+read_first:
+  - "docs/BC-FIX_审查整改任务书.md"
+  - "global.json"
+  - "LowCodePlatform.sln"
+  - "src/frontend/package.json"
+  - "src/frontend/package-lock.json"
+  - "docs/acceptance/B-acceptance-report.md"
+  - "docs/acceptance/C-acceptance-report.md"
+
+dependencies:
+  - "BC-FIX-001"
+  - "BC-FIX-002"
+  - "BC-FIX-003"
+  - "BC-FIX-004"
+  - "BC-FIX-005"
+  - "BC-FIX-006"
+
+scope:
+  allowed_paths:
+    - ".github/workflows/ci.yml"
+    - "docs/ci-gates.md"
+  forbidden_changes:
+    - "definitions/**"
+    - "database/**"
+    - "src/**"
+    - "tests/**"
+    - "global.json"
+    - "LowCodePlatform.sln"
+
+requirements:
+  - "新增 .github/workflows/ci.yml：触发 push(master/main)、pull_request(master/main)、workflow_dispatch；顶层 permissions: contents: read、concurrency 按 ref 取消进行中任务、job timeout。"
+  - "backend job（ubuntu-latest）：services.postgres 使用 postgres:18（POSTGRES_PASSWORD=postgres、POSTGRES_DB=postgres、5432:5432、pg_isready 健康检查）；checkout@v4；setup-dotnet@v4 使用 global-json-file: global.json（回退 11.0.x）；dotnet build LowCodePlatform.sln --no-incremental -v q。"
+  - "后端测试必须按测试工程串行执行（对 tests/*/*.csproj 逐个 dotnet test --no-build --logger trx，任一失败即失败），不得并行跑多个集成测试工程：本机实测并发跑全量时多工程同时建库/删库会导致 Definition/BusinessData/Workflow 集成测试偶发 DisposeAsync 失败（单跑均通过）。env PG_TEST_CONNECTION_STRING=Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=postgres；上传 TestResults（if: always()）。"
+  - "frontend job（ubuntu-latest）：setup-node@v4 node 22 + npm cache（src/frontend/package-lock.json）；npm ci --prefix src/frontend；依次 typecheck、lint、test、build。"
+  - "merge-gate job：needs [backend, frontend]，仅两者成功时通过，作为分支保护必选检查。"
+  - "安全回归与架构边界测试随全量 dotnet test 执行（BC-FIX-001~005 新增 Security/Architecture 测试无需额外配置，但需在 docs/ci-gates.md 列明）。"
+  - "新增 docs/ci-gates.md：门禁清单、分支保护建议、本地等价命令、已知限制（真实浏览器 E2E 未接入）。"
+  - "不引入任何真实密钥；不添加部署/发布步骤。"
+
+required_tests:
+  - "YAML 语法校验通过（python yaml.safe_load 或等效）"
+  - "工作流引用的本地命令均可执行且与 package.json scripts / 解决方案一致"
+  - "global.json 与 setup-dotnet 配置匹配；src/frontend/package-lock.json 存在"
+
+acceptance:
+  - id: BC-FIX-007-AC-01
+    given: "PR 或 push 到 master"
+    when: "CI 触发"
+    then: "backend 构建 + 全量测试（含 PG 18 集成与安全回归）与 frontend 四项门禁均执行"
+  - id: BC-FIX-007-AC-02
+    given: "任一 job 失败"
+    when: "merge-gate 汇总"
+    then: "merge-gate 失败，阻止合并"
+  - id: BC-FIX-007-AC-03
+    given: "CI 配置"
+    when: "静态审查"
+    then: "无真实密钥、最小权限、YAML 合法"
+
+verification_commands:
+  - "python -c \"import yaml; yaml.safe_load(open('.github/workflows/ci.yml', encoding='utf-8')); print('ok')\""
+  - "dotnet build LowCodePlatform.sln --no-incremental -v q"
+  - "npm --prefix src/frontend run typecheck"
+  - "npm --prefix src/frontend run lint"
+  - "npm --prefix src/frontend run test"
+  - "npm --prefix src/frontend run build"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: "GitHub Actions 真实运行需推送后在仓库 Actions 页面确认；本任务以 YAML 校验 + 命令存在性核验为验收依据。"

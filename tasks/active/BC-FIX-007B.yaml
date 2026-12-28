@@ -1,0 +1,108 @@
+task_id: BC-FIX-007B
+title: 真实浏览器 E2E 闭环（真实 Backend + PostgreSQL 18）
+phase: BC-FIX
+wave: BC-W5
+owner: e2e-agent
+status: READY
+priority: P2
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "5713d6d"
+  required_contracts:
+    - definition-contract/1.0.0
+    - operation-contract/1.0.0 (amendment A)
+    - business-data-contract/1.0.0
+    - workflow-contract/1.0.0
+    - ui-definition-contract/1.0.0
+
+read_first:
+  - "docs/BC阶段审查整改任务书/00-总控任务书.md"
+  - "docs/BC阶段审查整改任务书/07-BC-FIX-007.md"
+  - "docs/ci-gates.md"
+  - "docs/acceptance/BC-FIX-acceptance-report.md"
+  - "docs/acceptance/C-acceptance-report.md"
+  - "src/frontend/src/app-shell/App.vue"
+  - "src/frontend/src/app-shell/main.ts"
+  - "src/frontend/src/shared/api-client/api-client.ts"
+  - "src/frontend/src/app-shell/views/TasksRouteView.vue"
+  - "src/frontend/tests/c7-data-bindings.test.ts"
+  - "tests/Operation.IntegrationTests/Support/OperationApiTestBase.cs"
+  - "tests/Workflow.IntegrationTests/Support/WorkflowIntegrationTestBase.cs"
+
+dependencies:
+  - "BC-FIX-001"
+  - "BC-FIX-002"
+  - "BC-FIX-003"
+  - "BC-FIX-004"
+  - "BC-FIX-005"
+  - "BC-FIX-006"
+  - "BC-FIX-007"
+
+scope:
+  allowed_paths:
+    - "e2e/**"
+    - "src/frontend/src/app-shell/**"
+    - "src/frontend/vite.config.ts"
+    - ".github/workflows/ci.yml"
+    - "docs/ci-gates.md"
+    - "docs/testing/e2e-local.md"
+    - "docs/acceptance/BC-FIX-007B-e2e-report.md"
+    - "docs/acceptance/BC-FIX-acceptance-report.md"
+  forbidden_changes:
+    - "definitions/**"
+    - "database/migrations/**"
+    - "src/backend/**"
+    - "tests/**"
+    - "global.json"
+    - "LowCodePlatform.sln"
+
+requirements:
+  - "E2E 必须使用真实浏览器（Playwright）+ 真实 Platform.Api 进程 + 真实 PostgreSQL 18 数据库；禁止 Mock/Stub/内存替代后端或数据库。"
+  - "新增 e2e/ 独立工程（@playwright/test + pg），提供一条命令完成：创建临时 E2E 库 → 顺序执行 001–009 迁移 → 启动真实 Backend → HTTP/SQL 种子数据 → 启动前端 → 运行 Playwright → 清理库与进程。"
+  - "前端最小测试身份入口（VITE_E2E=1 时启用；未启用时生产行为不变）：输入 API Key、选择有效部门，会话内保存并注入 App；使用后端现有认证契约（Authorization: Bearer 或 X-Admin-Api-Key + X-Active-Department-Id），不得修改后端认证/身份模型/API。"
+  - "解决前端 ApiClient 发送 X-Api-Key 与后端不匹配问题（前端侧对齐），并通过 Vite dev/preview 代理 /api 到 Backend（不依赖后端 CORS 改动）。"
+  - "覆盖 007 要求场景：测试身份登录；选择有效部门；进入已发布模块；创建记录；执行有权限 Operation；无权限用户不能越权读取/修改；合法审批成功、非法流程操作拒绝；PC 与移动视口关键交互可用。"
+  - "所有拒绝场景断言后端状态无副作用；至少一条并发/重复场景或说明由既有后端集成测试覆盖。"
+  - "CI 增加 e2e job（postgres:18 service、node 22、dotnet 11、chromium），并纳入 merge-gate needs 与成功判定；YAML 合法；无 secrets 注入。"
+  - "文档：docs/testing/e2e-local.md（本地运行指南）、docs/acceptance/BC-FIX-007B-e2e-report.md（实施报告与真实结果）、更新 docs/ci-gates.md 与 docs/acceptance/BC-FIX-acceptance-report.md 已知限制。"
+
+required_tests:
+  - "本地真实运行 Playwright E2E 全绿（给出命令、用例数、耗时）。"
+  - "npm --prefix src/frontend run typecheck / lint / test（36 文件 333 测试）/ build 全部通过。"
+  - "dotnet build LowCodePlatform.sln --no-incremental -v q 0 警告 0 错误（未改后端）。"
+  - "E2E 结束后临时库已清理，无残留进程。"
+
+acceptance:
+  - id: BC-FIX-007B-AC-01
+    given: "真实 Backend + PostgreSQL 18 + 浏览器"
+    when: "执行 E2E 套件"
+    then: "登录/部门选择/进入已发布模块/创建记录/执行 Operation 全链路通过"
+  - id: BC-FIX-007B-AC-02
+    given: "无权限用户或非法流程操作"
+    when: "通过 UI 或 API 尝试越权"
+    then: "被拒绝且后端状态无副作用"
+  - id: BC-FIX-007B-AC-03
+    given: "审批任务"
+    when: "合法审批人认领并完成；非受理人/非法状态操作"
+    then: "合法路径成功推进实例，非法路径拒绝"
+  - id: BC-FIX-007B-AC-04
+    given: "PC 与移动视口"
+    when: "关键交互执行"
+    then: "均可用"
+  - id: BC-FIX-007B-AC-05
+    given: "CI 配置"
+    when: "静态审查与本地等价运行"
+    then: "e2e job 存在且纳入 merge-gate，YAML 合法，无 secrets"
+
+verification_commands:
+  - "cd e2e && npm ci"
+  - "node e2e/scripts/run-e2e.mjs"
+  - "npm --prefix src/frontend run typecheck"
+  - "npm --prefix src/frontend run lint"
+  - "npm --prefix src/frontend run test"
+  - "npm --prefix src/frontend run build"
+  - "dotnet build LowCodePlatform.sln --no-incremental -v q"
+
+notes: "GitHub Actions 真实运行仍受远端（Gitee）限制，待用户提供 GitHub 远端/凭据；本地等价执行作为本轮验收证据。"

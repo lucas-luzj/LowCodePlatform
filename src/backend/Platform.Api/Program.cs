@@ -1,6 +1,7 @@
 using LowCodePlatform.Api.Auth;
 using LowCodePlatform.Api.Endpoints;
 using LowCodePlatform.Api.Middleware;
+using LowCodePlatform.Api.Workers;
 using LowCodePlatform.Authorization.Application.DependencyInjection;
 using LowCodePlatform.Authorization.Infrastructure.DependencyInjection;
 using LowCodePlatform.BusinessData.Application.DependencyInjection;
@@ -58,6 +59,8 @@ if (string.Equals(
     builder.Services.AddHostedService<OutboxDispatcherHostedService>();
 }
 
+builder.Services.AddWorkflowTimerWorkerIfEnabled(builder.Configuration);
+
 builder.Services
     .AddAuthentication(AdminAuthenticationDefaults.Scheme)
     .AddScheme<AdminAuthenticationOptions, AdminAuthenticationHandler>(
@@ -98,6 +101,7 @@ app.MapOperationAuditEndpoints();
 app.MapOperationOutboxEndpoints();
 app.MapBepEndpoints();
 app.MapWorkflowEndpoints();
+app.MapIntegrationWorkflowEndpoints();
 app.MapUiDefinitionEndpoints();
 
 app.Run();

@@ -13,6 +13,7 @@ public static class BepRuntimeErrorCodes
     public const string PublishConflict = "BEP_PUBLISH_CONFLICT";
     public const string DefinitionVersionExists = "BEP_DEFINITION_VERSION_EXISTS";
     public const string InstanceNotFound = "BEP_INSTANCE_NOT_FOUND";
+    public const string Forbidden = "BEP_FORBIDDEN";
     public const string InputInvalid = "BEP_INPUT_INVALID";
     public const string NodeTimeout = "BEP_NODE_TIMEOUT";
     public const string BudgetExceeded = "BEP_BUDGET_EXCEEDED";
@@ -238,9 +239,11 @@ public interface IBepRuntime
 
     Task<BepInstanceResult> ResumeAsync(
         Guid instanceId,
+        PrincipalContext principal,
         CancellationToken cancellationToken = default);
 
     Task<BepInstanceResult?> GetInstanceAsync(
         Guid instanceId,
+        PrincipalContext principal,
         CancellationToken cancellationToken = default);
 }

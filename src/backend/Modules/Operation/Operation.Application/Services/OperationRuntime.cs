@@ -15,10 +15,12 @@ namespace LowCodePlatform.Operation.Application.Services;
 
 /// <summary>
 /// Synchronous single-aggregate operation runtime. Executes the fixed pipeline:
-/// resolve published definition -> validate input -> idempotency check -> server-side
-/// authorization -> single transaction (claim idempotency, lock record, concurrency check,
-/// preconditions, state transitions, rules, effects, invariants, update business record,
-/// execution, idempotency, audit, outbox) -> commit -> structured result.
+/// resolve published definition -> validate input -> idempotency policy validation ->
+/// server-side authorization (deny returns 403 before any idempotency read) -> resolve target
+/// entity -> compute request fingerprint -> principal-scoped idempotency lookup -> single
+/// transaction (claim idempotency, lock record, concurrency check, preconditions, state
+/// transitions, rules, effects, invariants, update business record, execution, idempotency,
+/// audit, outbox) -> commit -> structured result.
 /// </summary>
 public sealed class OperationRuntime : IOperationRuntime
 {
@@ -38,6 +40,7 @@ public sealed class OperationRuntime : IOperationRuntime
     private readonly IOperationDefinitionRepository _definitions;
     private readonly IOperationTransactionRunner _transactions;
     private readonly IAuthorizationPdp _pdp;
+    private readonly IRecordAuthorizationEvaluator _recordAuthorizationEvaluator;
     private readonly IRecordIdentityResolver _identityResolver;
     private readonly IBusinessValueValidator _valueValidator;
     private readonly OperationDefinitionValidator _validator;
@@ -48,6 +51,7 @@ public sealed class OperationRuntime : IOperationRuntime
         IOperationDefinitionRepository definitions,
         IOperationTransactionRunner transactions,
         IAuthorizationPdp pdp,
+        IRecordAuthorizationEvaluator recordAuthorizationEvaluator,
         IRecordIdentityResolver identityResolver,
         IBusinessValueValidator valueValidator,
         OperationDefinitionValidator validator,
@@ -57,6 +61,8 @@ public sealed class OperationRuntime : IOperationRuntime
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _transactions = transactions ?? throw new ArgumentNullException(nameof(transactions));
         _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
+        _recordAuthorizationEvaluator = recordAuthorizationEvaluator
+            ?? throw new ArgumentNullException(nameof(recordAuthorizationEvaluator));
         _identityResolver = identityResolver ?? throw new ArgumentNullException(nameof(identityResolver));
         _valueValidator = valueValidator ?? throw new ArgumentNullException(nameof(valueValidator));
         _validator = validator ?? throw new ArgumentNullException(nameof(validator));
@@ -123,7 +129,8 @@ public sealed class OperationRuntime : IOperationRuntime
             : EmptyObject();
         _validator.ValidateInput(definition.InputSchema, input);
 
-        // 3. Idempotency policy and pre-check.
+        // 3. Idempotency policy validation (required / length). No idempotency lookup here:
+        //    authorization must be decided before any idempotency read.
         var idempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey)
             ? null
             : request.IdempotencyKey.Trim();
@@ -143,42 +150,9 @@ public sealed class OperationRuntime : IOperationRuntime
                 400);
         }
 
+        // 4. Server-side authorization (fail closed). A deny must return 403 without touching
+        //    the idempotency table (no replay, no existence leak).
         var applicationId = definitionRecord.ApplicationDbId;
-        var inputHash = OperationInputHasher.ComputeSha256Hex(input);
-
-        if (idempotencyKey is not null)
-        {
-            var existing = await _transactions.ExecuteAsync(
-                (tx, token) => tx.FindIdempotencyByKeyAsync(applicationId, idempotencyKey, token),
-                cancellationToken).ConfigureAwait(false);
-            if (existing is not null)
-            {
-                var decision = OperationIdempotencyEvaluator.Evaluate(
-                    ToIdempotencySnapshot(existing),
-                    definition.OperationId,
-                    definition.Version,
-                    idempotencyKey,
-                    inputHash);
-                if (decision.IsConflict)
-                {
-                    throw new OperationException(decision.ErrorCode!, decision.Reason!, 409);
-                }
-
-                if (decision.Kind == IdempotencyDecisionKind.InProgress)
-                {
-                    return BuildInProgressResult(existing.ExecutionId, definition, correlationId);
-                }
-
-                if (decision.IsReplay)
-                {
-                    return await _transactions.ExecuteAsync(
-                        (tx, token) => LoadReplayResultAsync(tx, existing.ExecutionId, definition, correlationId, token),
-                        cancellationToken).ConfigureAwait(false);
-                }
-            }
-        }
-
-        // 4. Server-side authorization (fail closed).
         var action = string.IsNullOrWhiteSpace(definition.Authorization.Action)
             ? "execute"
             : definition.Authorization.Action;
@@ -224,6 +198,83 @@ public sealed class OperationRuntime : IOperationRuntime
                 innerException: exception);
         }
 
+        // 6. Compute the audit input hash and the frozen request fingerprint.
+        var inputHash = OperationInputHasher.ComputeSha256Hex(input);
+        var requestFingerprint = OperationInputHasher.ComputeRequestFingerprint(
+            applicationId,
+            definition.OperationId,
+            definition.Version,
+            command.Principal.PrincipalId,
+            command.Principal.ActiveDepartmentId,
+            request.TargetRecordId,
+            request.ExpectedVersion,
+            input);
+
+        // 6b. Record-level and declared-effect field authorization pre-check (non-locking) before
+        //     any idempotency lookup/replay. A denial returns 403 without touching the idempotency
+        //     table; a missing record continues to the original flow (404 inside the transaction).
+        if (request.TargetRecordId is { } precheckRecordId)
+        {
+            var precheckSnapshot = await _transactions.ExecuteAsync(
+                (tx, token) => tx.GetRecordSnapshotAsync(
+                    applicationId,
+                    entity.EntityDbId,
+                    precheckRecordId,
+                    token),
+                cancellationToken).ConfigureAwait(false);
+            if (precheckSnapshot is not null)
+            {
+                var precheckResult = EvaluateRecordAuthorization(
+                    command.Principal,
+                    authorizationDecision,
+                    precheckSnapshot,
+                    CollectDeclaredEffectFields(definition));
+                if (!precheckResult.Allowed)
+                {
+                    throw BuildRecordAuthorizationException(precheckResult);
+                }
+            }
+        }
+
+        // 7. Principal-scoped idempotency lookup and decision (replay / conflict / in-progress).
+        if (idempotencyKey is not null)
+        {
+            var existing = await _transactions.ExecuteAsync(
+                (tx, token) => tx.FindIdempotencyByKeyAsync(
+                    applicationId,
+                    definition.OperationId,
+                    definition.Version,
+                    command.Principal.PrincipalId,
+                    idempotencyKey,
+                    token),
+                cancellationToken).ConfigureAwait(false);
+            if (existing is not null)
+            {
+                var decision = OperationIdempotencyEvaluator.Evaluate(
+                    ToIdempotencySnapshot(existing),
+                    definition.OperationId,
+                    definition.Version,
+                    idempotencyKey,
+                    requestFingerprint);
+                if (decision.IsConflict)
+                {
+                    throw new OperationException(decision.ErrorCode!, decision.Reason!, 409);
+                }
+
+                if (decision.Kind == IdempotencyDecisionKind.InProgress)
+                {
+                    return BuildInProgressResult(existing.ExecutionId, definition, correlationId);
+                }
+
+                if (decision.IsReplay)
+                {
+                    return await _transactions.ExecuteAsync(
+                        (tx, token) => LoadReplayResultAsync(tx, existing.ExecutionId, definition, correlationId, token),
+                        cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
         var ruleContext = BuildRuleContext(
             command.Principal,
             correlationId,
@@ -247,8 +298,10 @@ public sealed class OperationRuntime : IOperationRuntime
                     applicationCode,
                     applicationId,
                     entity,
+                    authorizationDecision,
                     input,
                     inputHash,
+                    requestFingerprint,
                     idempotencyKey,
                     correlationId,
                     ruleContext,
@@ -258,12 +311,13 @@ public sealed class OperationRuntime : IOperationRuntime
         }
         catch (IdempotencyClaimConflictException)
         {
-            // A concurrent transaction won the unique constraint uq_operation_idempotency.
+            // A concurrent transaction won the unique index uq_operation_idempotency_principal.
             return await ResolveClaimConflictAsync(
                 applicationId,
                 idempotencyKey!,
                 definition,
-                inputHash,
+                command.Principal.PrincipalId,
+                requestFingerprint,
                 correlationId,
                 cancellationToken).ConfigureAwait(false);
         }
@@ -291,8 +345,10 @@ public sealed class OperationRuntime : IOperationRuntime
         string applicationCode,
         Guid applicationId,
         ResolvedEntityDefinition entity,
+        AuthorizationDecision authorizationDecision,
         JsonElement input,
         string inputHash,
+        string requestFingerprint,
         string? idempotencyKey,
         string correlationId,
         IReadOnlyDictionary<string, RuleValue> ruleContext,
@@ -333,15 +389,20 @@ public sealed class OperationRuntime : IOperationRuntime
                 ApplicationId: applicationId,
                 OperationId: definition.OperationId,
                 OperationVersion: definition.Version,
+                PrincipalId: principal.PrincipalId,
                 IdempotencyKey: idempotencyKey,
                 InputHash: inputHash,
+                ActiveDepartmentId: principal.ActiveDepartmentId,
+                TargetRecordId: targetRecordId,
+                ExpectedVersion: request.ExpectedVersion,
+                RequestFingerprint: requestFingerprint,
                 Status: OperationContractConstants.IdempotencyStatusInProgress,
                 ExecutionId: executionId,
                 CreatedAt: startedAt,
                 UpdatedAt: startedAt,
                 ExpiresAt: expiresAt);
 
-            // Throws IdempotencyClaimConflictException on uq_operation_idempotency violation.
+            // Throws IdempotencyClaimConflictException on uq_operation_idempotency_principal violation.
             await tx.InsertIdempotencyAsync(idempotencyRecord, cancellationToken).ConfigureAwait(false);
         }
 
@@ -363,6 +424,19 @@ public sealed class OperationRuntime : IOperationRuntime
                 OperationErrorCodes.TargetNotFound,
                 $"Target record '{targetRecordId.Value:D}' was not found.",
                 404);
+        }
+
+        // Re-check record scope on the locked snapshot to close the TOCTOU window between the
+        // non-locking pre-check and this transaction. A denial rolls back the whole transaction
+        // (no execution / idempotency / audit / outbox rows persist).
+        var lockedAuthorization = EvaluateRecordAuthorization(
+            principal,
+            authorizationDecision,
+            snapshot,
+            fieldsToWrite: null);
+        if (!lockedAuthorization.Allowed)
+        {
+            throw BuildRecordAuthorizationException(lockedAuthorization);
         }
 
         // Concurrency check.
@@ -491,6 +565,17 @@ public sealed class OperationRuntime : IOperationRuntime
             var value = RuleEvaluator.Evaluate(effect.Value, evaluation);
             mutableData[effect.FieldId] = RuleValueToJsonNode(value);
             changedFieldIds.Add(effect.FieldId);
+        }
+
+        // Field write-policy authorization on the fields actually modified, before any write.
+        var fieldAuthorization = EvaluateRecordAuthorization(
+            principal,
+            authorizationDecision,
+            snapshot,
+            changedFieldIds);
+        if (!fieldAuthorization.Allowed)
+        {
+            throw BuildRecordAuthorizationException(fieldAuthorization);
         }
 
         var updatedData = JsonElementFromNode(mutableData);
@@ -808,15 +893,23 @@ public sealed class OperationRuntime : IOperationRuntime
         Guid applicationId,
         string idempotencyKey,
         OperationDefinition definition,
-        string inputHash,
+        Guid principalId,
+        string requestFingerprint,
         string correlationId,
         CancellationToken cancellationToken)
     {
         return await _transactions.ExecuteAsync(
             async (tx, token) =>
             {
+                // Only ever re-read within the same principal scope; never read another principal's record.
                 var existing = await tx
-                    .FindIdempotencyByKeyAsync(applicationId, idempotencyKey, token)
+                    .FindIdempotencyByKeyAsync(
+                        applicationId,
+                        definition.OperationId,
+                        definition.Version,
+                        principalId,
+                        idempotencyKey,
+                        token)
                     .ConfigureAwait(false);
                 if (existing is null)
                 {
@@ -831,7 +924,7 @@ public sealed class OperationRuntime : IOperationRuntime
                     definition.OperationId,
                     definition.Version,
                     idempotencyKey,
-                    inputHash);
+                    requestFingerprint);
                 if (decision.IsConflict)
                 {
                     throw new OperationException(decision.ErrorCode!, decision.Reason!, 409);
@@ -1048,7 +1141,12 @@ public sealed class OperationRuntime : IOperationRuntime
             record.IdempotencyKey,
             record.InputHash,
             record.Status,
-            record.ExecutionId);
+            record.ExecutionId,
+            record.PrincipalId,
+            record.ActiveDepartmentId,
+            record.TargetRecordId,
+            record.ExpectedVersion,
+            record.RequestFingerprint);
 
     private static IReadOnlyDictionary<string, RuleValue> BuildRuleContext(
         PrincipalContext principal,
@@ -1220,6 +1318,41 @@ public sealed class OperationRuntime : IOperationRuntime
         {
             MaskNode(node, sensitive);
         }
+    }
+
+    private RecordAuthorizationResult EvaluateRecordAuthorization(
+        PrincipalContext principal,
+        AuthorizationDecision decision,
+        OperationRecordSnapshot snapshot,
+        IReadOnlyCollection<string>? fieldsToWrite) =>
+        _recordAuthorizationEvaluator.Evaluate(new RecordAuthorizationContext(
+            principal,
+            decision,
+            new RecordAuthorizationResource(
+                snapshot.Id,
+                snapshot.OwnerDepartmentId,
+                snapshot.OwnerUserId,
+                snapshot.CreatedBy),
+            fieldsToWrite));
+
+    private static IReadOnlyCollection<string> CollectDeclaredEffectFields(OperationDefinition definition) =>
+        definition.Effects
+            .Select(static effect => effect.FieldId)
+            .Where(static fieldId => !string.IsNullOrWhiteSpace(fieldId))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+    private static OperationException BuildRecordAuthorizationException(RecordAuthorizationResult result)
+    {
+        var fieldDenied = result.DeniedFields.Count > 0
+            || string.Equals(result.DenyCode, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal);
+        var code = fieldDenied ? OperationErrorCodes.FieldForbidden : OperationErrorCodes.Forbidden;
+        var message = string.IsNullOrWhiteSpace(result.DenyMessage)
+            ? (fieldDenied
+                ? "The principal is not authorized to write one or more target fields."
+                : "The principal is not authorized to access the target record.")
+            : result.DenyMessage;
+        return new OperationException(code, message, 403);
     }
 
     private static JsonNode? RuleValueToJsonNode(RuleValue value) => value.Kind switch

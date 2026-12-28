@@ -103,6 +103,10 @@ public sealed record OperationIdempotencyPolicy
 
     [JsonPropertyName("retention_seconds")]
     public int? RetentionSeconds { get; init; }
+
+    /// <summary>Idempotency key scope; only <c>principal</c> is supported (operation-contract/1.0.0 amendment A).</summary>
+    [JsonPropertyName("scope")]
+    public string Scope { get; init; } = OperationContractConstants.IdempotencyScopePrincipal;
 }
 
 /// <summary>Declared domain effect. Only controlled effect types are allowed; no external side effect

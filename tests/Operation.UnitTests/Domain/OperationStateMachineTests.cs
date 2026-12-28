@@ -87,7 +87,7 @@ public sealed class OperationStateMachineTests
     [Fact]
     public void Idempotency_ShouldExecuteWhenNoExistingRecord()
     {
-        var decision = OperationIdempotencyEvaluator.Evaluate(null, "submit_sales_order", 1, "key-1", "hash-a");
+        var decision = OperationIdempotencyEvaluator.Evaluate(null, "submit_sales_order", 1, "key-1", "fp-a");
 
         Assert.Equal(IdempotencyDecisionKind.ExecuteNew, decision.Kind);
         Assert.True(decision.ShouldExecute);
@@ -99,9 +99,9 @@ public sealed class OperationStateMachineTests
     [InlineData(OperationContractConstants.IdempotencyStatusFailed)]
     public void Idempotency_ShouldReplayExistingFinishedExecution(string status)
     {
-        var existing = new IdempotencyRecordSnapshot("submit_sales_order", 1, "key-1", "hash-a", status, Guid.NewGuid());
+        var existing = CreateSnapshot(status: status, fingerprint: "fp-a");
 
-        var decision = OperationIdempotencyEvaluator.Evaluate(existing, "submit_sales_order", 1, "key-1", "hash-a");
+        var decision = OperationIdempotencyEvaluator.Evaluate(existing, "submit_sales_order", 1, "key-1", "fp-a");
 
         Assert.Equal(IdempotencyDecisionKind.ReplayExisting, decision.Kind);
         Assert.True(decision.IsReplay);
@@ -112,24 +112,26 @@ public sealed class OperationStateMachineTests
     [Fact]
     public void Idempotency_ShouldReturnInProgressForRunningExecution()
     {
-        var existing = new IdempotencyRecordSnapshot(
-            "submit_sales_order", 1, "key-1", "hash-a", OperationContractConstants.IdempotencyStatusInProgress, Guid.NewGuid());
+        var existing = CreateSnapshot(
+            status: OperationContractConstants.IdempotencyStatusInProgress,
+            fingerprint: "fp-a");
 
-        var decision = OperationIdempotencyEvaluator.Evaluate(existing, "submit_sales_order", 1, "key-1", "hash-a");
+        var decision = OperationIdempotencyEvaluator.Evaluate(existing, "submit_sales_order", 1, "key-1", "fp-a");
 
         Assert.Equal(IdempotencyDecisionKind.InProgress, decision.Kind);
         Assert.Equal(OperationErrorCodes.IdempotencyInProgress, decision.ErrorCode);
     }
 
     [Fact]
-    public void Idempotency_ShouldRejectDifferentInputHash()
+    public void Idempotency_ShouldRejectDifferentRequestFingerprint()
     {
-        var existing = new IdempotencyRecordSnapshot(
-            "submit_sales_order", 1, "key-1", "hash-a", OperationContractConstants.IdempotencyStatusInProgress, Guid.NewGuid());
+        var existing = CreateSnapshot(
+            status: OperationContractConstants.IdempotencyStatusInProgress,
+            fingerprint: "fp-a");
 
-        var decision = OperationIdempotencyEvaluator.Evaluate(existing, "submit_sales_order", 1, "key-1", "hash-b");
+        var decision = OperationIdempotencyEvaluator.Evaluate(existing, "submit_sales_order", 1, "key-1", "fp-b");
 
-        Assert.Equal(IdempotencyDecisionKind.ConflictInputHashMismatch, decision.Kind);
+        Assert.Equal(IdempotencyDecisionKind.ConflictRequestFingerprintMismatch, decision.Kind);
         Assert.True(decision.IsConflict);
         Assert.Equal(OperationErrorCodes.IdempotencyConflict, decision.ErrorCode);
     }
@@ -137,15 +139,35 @@ public sealed class OperationStateMachineTests
     [Fact]
     public void Idempotency_ShouldRejectDifferentOperationOrVersion()
     {
-        var existing = new IdempotencyRecordSnapshot(
-            "submit_sales_order", 1, "key-1", "hash-a", OperationContractConstants.IdempotencyStatusCompleted, Guid.NewGuid());
+        var existing = CreateSnapshot(
+            status: OperationContractConstants.IdempotencyStatusCompleted,
+            fingerprint: "fp-a");
 
-        var differentOperation = OperationIdempotencyEvaluator.Evaluate(existing, "approve_sales_order", 1, "key-1", "hash-a");
+        var differentOperation = OperationIdempotencyEvaluator.Evaluate(existing, "approve_sales_order", 1, "key-1", "fp-a");
         Assert.Equal(IdempotencyDecisionKind.ConflictOperationMismatch, differentOperation.Kind);
         Assert.Equal(OperationErrorCodes.IdempotencyConflict, differentOperation.ErrorCode);
 
-        var differentVersion = OperationIdempotencyEvaluator.Evaluate(existing, "submit_sales_order", 2, "key-1", "hash-a");
+        var differentVersion = OperationIdempotencyEvaluator.Evaluate(existing, "submit_sales_order", 2, "key-1", "fp-a");
         Assert.Equal(IdempotencyDecisionKind.ConflictOperationMismatch, differentVersion.Kind);
         Assert.Equal(OperationErrorCodes.IdempotencyConflict, differentVersion.ErrorCode);
     }
+
+    private static IdempotencyRecordSnapshot CreateSnapshot(
+        string status,
+        string fingerprint,
+        string operationId = "submit_sales_order",
+        int operationVersion = 1,
+        string idempotencyKey = "key-1") =>
+        new(
+            operationId,
+            operationVersion,
+            idempotencyKey,
+            "hash-a",
+            status,
+            Guid.NewGuid(),
+            Guid.Parse("11111111-1111-4111-8111-111111111111"),
+            Guid.Parse("22222222-2222-4222-8222-222222222222"),
+            Guid.Parse("33333333-3333-4333-8333-333333333333"),
+            1,
+            fingerprint);
 }

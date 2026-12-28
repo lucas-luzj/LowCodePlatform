@@ -1,0 +1,86 @@
+task_id: BC-FIX-005
+title: BEP / Workflow 已发布定义不可变保护
+phase: BC-FIX
+wave: BC-W2
+owner: operation-agent
+status: READY
+priority: P2
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "50f015f"
+  required_contracts:
+    - operation-contract/1.0.0
+    - workflow-contract/1.0.0
+
+read_first:
+  - "docs/BC-FIX_审查整改任务书.md"
+  - "database/migrations/006_operation_workflow_runtime.sql"
+  - "database/migrations/README.md"
+  - "tests/Operation.IntegrationTests/Support/OperationTestDatabase.cs"
+  - "tests/Workflow.IntegrationTests/Support/WorkflowTestDatabase.cs"
+  - "tests/Ui.IntegrationTests/Support/UiTestDatabase.cs"
+
+dependencies:
+  - "BC-FIX-001"
+
+scope:
+  allowed_paths:
+    - "database/migrations/009_bep_workflow_definition_immutability.sql"
+    - "database/migrations/README.md"
+    - "tests/Operation.IntegrationTests/Security/**"
+    - "tests/Operation.IntegrationTests/Support/OperationTestDatabase.cs"
+    - "tests/Workflow.IntegrationTests/Security/**"
+    - "tests/Workflow.IntegrationTests/Support/WorkflowTestDatabase.cs"
+    - "tests/Ui.IntegrationTests/Support/UiTestDatabase.cs"
+  forbidden_changes:
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "database/migrations/008*"
+    - "definitions/schemas/**"
+    - "src/backend/**"
+    - "src/frontend/**"
+
+requirements:
+  - "新增迁移 009_bep_workflow_definition_immutability.sql（幂等：CREATE OR REPLACE FUNCTION、DROP TRIGGER IF EXISTS 后重建）。"
+  - "operation.bep_definition 触发器：DELETE 时 OLD.status IN ('published','deprecated') 拒绝；UPDATE 时 OLD.status='published' 仅允许 NEW.status='deprecated' 且 id/application_id/bep_id/version/schema_version/content/content_hash/created_at/created_by/published_at 全部不变，否则 integrity_constraint_violation；OLD.status='deprecated' 任何 UPDATE 拒绝；draft 行允许更新/删除。"
+  - "workflow.definition 触发器规则同上，字段为 id/application_id/workflow_id/version/schema_version/content/content_hash/created_at/created_by/published_at。"
+  - "测试数据库迁移清单追加 008（若 BC-FIX-001 未加）与 009；database/migrations/README.md 记录 008、009。"
+  - "不修改仓储与运行时生产代码；如既有发布路径触发新触发器，记录在 Change Manifest 并仅做最小修正（需主控确认）。"
+
+required_tests:
+  - "BEP：published 后 UPDATE content / content_hash / version / bep_id / created_by / published_at 均报错；UPDATE status='deprecated' 成功；deprecated 后 UPDATE content 报错；DELETE published/deprecated 报错；draft UPDATE content 成功"
+  - "Workflow：同一矩阵（workflow.definition）"
+  - "既有 BEP / Workflow 发布与运行集成测试零回归"
+  - "迁移 009 重复执行幂等成功"
+
+acceptance:
+  - id: BC-FIX-005-AC-01
+    given: "已发布 BEP 定义"
+    when: "直接执行 SQL 修改 content / content_hash / version / 创建者 / 发布时间或删除"
+    then: "数据库拒绝（integrity_constraint_violation）"
+  - id: BC-FIX-005-AC-02
+    given: "已发布 BEP 或 Workflow 定义"
+    when: "仅将 status 从 published 改为 deprecated"
+    then: "允许；此后任何修改或删除均被拒绝"
+  - id: BC-FIX-005-AC-03
+    given: "draft 状态的 BEP / Workflow 定义"
+    when: "更新内容"
+    then: "允许（不破坏草稿编辑）"
+
+verification_commands:
+  - "dotnet build LowCodePlatform.sln --no-incremental"
+  - "dotnet test tests/Operation.IntegrationTests/Operation.IntegrationTests.csproj --no-build"
+  - "dotnet test tests/Workflow.IntegrationTests/Workflow.IntegrationTests.csproj --no-build"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: "依赖 BC-FIX-001 先把迁移 008 写入测试数据库迁移清单；只新增迁移 009 与测试，不改生产代码。"

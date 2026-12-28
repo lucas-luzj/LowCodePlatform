@@ -182,6 +182,11 @@ public static class OperationDefinitionParser
             {
                 AddError(diagnostics, "$.idempotency_policy.retention_seconds", "idempotency_policy.retention_seconds must be >= 1.");
             }
+
+            if (!string.Equals(document.IdempotencyPolicy.Scope, OperationContractConstants.IdempotencyScopePrincipal, StringComparison.Ordinal))
+            {
+                AddError(diagnostics, "$.idempotency_policy.scope", $"idempotency_policy.scope must be '{OperationContractConstants.IdempotencyScopePrincipal}'.");
+            }
         }
 
         if (document.AuditPolicy is null)

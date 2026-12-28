@@ -82,7 +82,9 @@ public sealed class WorkflowTestDatabase : IAsyncLifetime
         "003_record_relation_and_mapping.sql",
         "004_authorization_schema.sql",
         "005_principal_department.sql",
-        "006_operation_workflow_runtime.sql"
+        "006_operation_workflow_runtime.sql",
+        "008_bc_fix_operation_idempotency.sql",
+        "009_bep_workflow_definition_immutability.sql"
     ];
 
     private readonly string _adminConnectionString;
@@ -478,6 +480,30 @@ public sealed class WorkflowTestDatabase : IAsyncLifetime
                 reader.GetGuid(1),
                 reader.GetString(2),
                 reader.GetString(3)));
+        }
+
+        return rows;
+    }
+
+    public async Task<IReadOnlyList<(string Result, string DetailsJson)>> ListHttpRequestAuditsAsync(string resourceId)
+    {
+        var rows = new List<(string Result, string DetailsJson)>();
+        await using var connection = await OpenConnectionAsync().ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT result, details::text
+            FROM auth.audit_event
+            WHERE action = 'http.request' AND resource_id = @resource_id
+            ORDER BY occurred_at ASC, id ASC
+            """,
+            connection);
+        command.Parameters.AddWithValue("resource_id", resourceId);
+        await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+        while (await reader.ReadAsync().ConfigureAwait(false))
+        {
+            rows.Add((
+                reader.IsDBNull(0) ? string.Empty : reader.GetString(0),
+                reader.GetString(1)));
         }
 
         return rows;
