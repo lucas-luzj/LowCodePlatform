@@ -8,6 +8,7 @@ public static class AdminAuthenticationDefaults
 {
     public const string Scheme = "AdminApiKey";
     public const string ApiKeyHeader = "X-Admin-Api-Key";
+    public const string ActiveDepartmentHeader = "X-Active-Department-Id";
     public const string OperatorIdItemKey = "lowcode.admin.operator_id";
     public const string PrincipalContextItemKey = "lowcode.principal_context";
 }
@@ -52,5 +53,23 @@ public static class AdminIdentity
         }
 
         throw AuthorizationException.Unauthorized("The authenticated principal context is missing.");
+    }
+
+    /// <summary>
+    /// Returns the server-resolved business principal for runtime endpoints. The shared bootstrap
+    /// Admin API key is an operations credential and is explicitly rejected here; business calls
+    /// must authenticate with an independent principal API key.
+    /// </summary>
+    public static PrincipalContext RequireBusinessPrincipalContext(HttpContext context)
+    {
+        var principal = RequirePrincipalContext(context);
+        if (principal.IsBootstrapCredential)
+        {
+            throw AuthorizationException.Forbidden(
+                AuthorizationErrorCodes.BootstrapCredentialForbidden,
+                "The shared Admin API key is restricted to bootstrap/operations endpoints and cannot be used as a business principal. Use a principal API key.");
+        }
+
+        return principal;
     }
 }

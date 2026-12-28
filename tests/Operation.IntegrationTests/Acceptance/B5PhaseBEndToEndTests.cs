@@ -1,0 +1,1426 @@
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Authorization.Infrastructure.Security;
+using LowCodePlatform.Operation.IntegrationTests.Support;
+using Npgsql;
+using Xunit;
+
+namespace LowCodePlatform.Operation.IntegrationTests.Acceptance;
+
+/// <summary>
+/// B5-01 Phase B end-to-end acceptance over a real PostgreSQL 18 database (migrations 001 -> 006):
+/// admin imports/publishes sales-demo definitions, seeds auth departments/roles/principals/policies,
+/// business principal creates customer and draft sales orders through runtime records API, admin
+/// registers and publishes Operation / BEP / Workflow definitions over HTTP, and the full chain
+/// create -> submit (BEP) -> approval workflow (HumanTask + approve Operation) is exercised with
+/// idempotency, concurrency, authorization, admin-key bootstrap rejection and database consistency
+/// assertions.
+/// </summary>
+public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
+{
+    private const string AdminApiKey = "b5-phase-b-admin-key-0123456789abcdef";
+    private const string RepApiKey = "sk-b5-sales-rep-key";
+    private const string ManagerApiKey = "sk-b5-sales-manager-key";
+    private const string OutsiderApiKey = "sk-b5-outsider-key";
+    private const string SalesDemoApplication = "sales_demo";
+    private const string SalesRepRole = "sales_rep";
+    private const string SalesManagerRole = "sales_manager";
+    private const string ViewerRole = "viewer";
+    private const string SubmitOperationId = "submit_sales_order";
+    private const string ApproveOperationId = "approve_sales_order";
+    private const string BepId = "bep_sales_order_submit";
+    private const string WorkflowId = "sales_order_approval";
+    private const string BootstrapForbiddenCode = "AUTH_BOOTSTRAP_CREDENTIAL_FORBIDDEN";
+    private static readonly Guid AdminOperatorId = Guid.Parse("55555555-5555-4555-8555-555555555555");
+
+    private readonly OperationTestDatabase _database = new();
+    private OperationApiFactory? _factory;
+    private HttpClient _client = null!;
+
+    private Guid ApplicationId { get; set; }
+
+    private Guid DepartmentId { get; set; }
+
+    private Guid RepId { get; set; }
+
+    private Guid ManagerId { get; set; }
+
+    private Guid OutsiderId { get; set; }
+
+    private OperationTestDatabase Database => _database;
+
+    public async Task InitializeAsync()
+    {
+        await _database.InitializeAsync();
+        _factory = new OperationApiFactory(_database.ConnectionString, AdminApiKey, AdminOperatorId);
+        _client = _factory.CreateClient();
+    }
+
+    public async Task DisposeAsync()
+    {
+        _client?.Dispose();
+        if (_factory is not null)
+        {
+            await _factory.DisposeAsync();
+        }
+
+        await _database.DisposeAsync();
+    }
+
+    [PostgresFact]
+    public async Task B5_SalesOrder_EndToEnd_Import_Records_Operation_Bep_Workflow_And_Guards()
+    {
+        // (a) Admin imports and publishes the sales-demo definition package.
+        await ImportAndPublishSalesDemoAsync();
+
+        // (b) Seed auth.* department, roles, business principals, memberships and access policies.
+        await SeedAuthorizationAsync();
+
+        // (c) Business principal creates customer and draft sales orders via runtime records API.
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """
+            {
+              "customer_code": "C-B5-001",
+              "name": "B5 验收客户",
+              "contact_phone": "13800138001",
+              "address": "上海市浦东新区验收路 1 号"
+            }
+            """,
+            RepApiKey);
+        var order1Id = await CreateOrderAsync("SO-B5-001", customerId, RepApiKey);
+        var order2Id = await CreateOrderAsync("SO-B5-002", customerId, RepApiKey);
+        var order3Id = await CreateOrderAsync("SO-B5-003", customerId, RepApiKey);
+
+        // (d) Admin registers and publishes the submit and approve operations over HTTP.
+        await RegisterAndPublishOperationAsync(SubmitOperationId, BuildSubmitSalesOrderDefinition());
+        await RegisterAndPublishOperationAsync(ApproveOperationId, BuildApproveSalesOrderDefinition());
+
+        // (e) Admin registers and publishes the BEP; business principal executes it over HTTP.
+        await RegisterAndPublishBepAsync(BepId, BuildSalesOrderBepDefinition());
+
+        using (var adminExecuteBep = await ExecuteBepAsync(
+                   BepId,
+                   $$"""{ "context": { "target_record_id": "{{order1Id:D}}", "expected_version": 1 } }""",
+                   AdminApiKey))
+        {
+            await AssertErrorAsync(adminExecuteBep, 403, BootstrapForbiddenCode);
+        }
+
+        Guid bepInstanceId;
+        using (var executeBep = await ExecuteBepAsync(
+                   BepId,
+                   $$"""{ "context": { "target_record_id": "{{order1Id:D}}", "expected_version": 1 } }""",
+                   RepApiKey))
+        {
+            Assert.Equal(200, (int)executeBep.StatusCode);
+            var bep = await ReadJsonAsync(executeBep);
+            bepInstanceId = bep.GetProperty("instance_id").GetGuid();
+            Assert.NotEqual(Guid.Empty, bepInstanceId);
+            Assert.Equal("Succeeded", bep.GetProperty("status").GetString());
+            Assert.Equal(BepId, bep.GetProperty("bep_id").GetString());
+            Assert.Equal(1, bep.GetProperty("bep_version").GetInt32());
+            Assert.Equal(RepId, bep.GetProperty("principal_id").GetGuid());
+            Assert.Equal(DepartmentId, bep.GetProperty("active_department_id").GetGuid());
+            Assert.Equal("submitted", bep.GetProperty("output").GetProperty("business_status").GetString());
+
+            var nodes = bep.GetProperty("nodes");
+            Assert.Equal(9, nodes.GetArrayLength());
+            var nodeIds = nodes.EnumerateArray().Select(node => node.GetProperty("node_id").GetString()!).ToArray();
+            Assert.Equal(
+                new[]
+                {
+                    "n_read_order", "n_prepare", "n_decision", "n_split", "n_check_amount",
+                    "n_check_customer", "n_join", "n_submit_order", "n_end"
+                }.OrderBy(id => id, StringComparer.Ordinal),
+                nodeIds.OrderBy(id => id, StringComparer.Ordinal));
+            Assert.All(nodes.EnumerateArray(), node =>
+            {
+                Assert.Equal("Succeeded", node.GetProperty("status").GetString());
+                Assert.Equal(1, node.GetProperty("attempt").GetInt32());
+                Assert.NotEqual(JsonValueKind.Null, node.GetProperty("started_at").ValueKind);
+                Assert.NotEqual(JsonValueKind.Null, node.GetProperty("completed_at").ValueKind);
+            });
+            Assert.Equal(
+                "SO-B5-001",
+                nodes.EnumerateArray()
+                    .Single(node => node.GetProperty("node_id").GetString() == "n_read_order")
+                    .GetProperty("output").GetProperty("data").GetProperty("order_no").GetString());
+            Assert.True(
+                nodes.EnumerateArray()
+                    .Single(node => node.GetProperty("node_id").GetString() == "n_prepare")
+                    .GetProperty("output").GetProperty("ready").GetBoolean());
+        }
+
+        using (var adminGetBep = await SendAsync(
+                   HttpMethod.Get,
+                   $"/api/v1/runtime/bep-instances/{bepInstanceId:D}",
+                   apiKey: AdminApiKey))
+        {
+            await AssertErrorAsync(adminGetBep, 403, BootstrapForbiddenCode);
+        }
+
+        using (var getBep = await SendAsync(
+                   HttpMethod.Get,
+                   $"/api/v1/runtime/bep-instances/{bepInstanceId:D}",
+                   apiKey: RepApiKey))
+        {
+            Assert.Equal(200, (int)getBep.StatusCode);
+            var loaded = await ReadJsonAsync(getBep);
+            Assert.Equal(bepInstanceId, loaded.GetProperty("instance_id").GetGuid());
+            Assert.Equal("Succeeded", loaded.GetProperty("status").GetString());
+            Assert.Equal(9, loaded.GetProperty("nodes").GetArrayLength());
+        }
+
+        // (f) Admin registers and publishes the approval workflow; business principal submits
+        // order 2 and starts the workflow over HTTP; manager claims and completes the HumanTask.
+        await RegisterAndPublishWorkflowAsync(WorkflowId, BuildSalesOrderApprovalWorkflow());
+
+        using (var submitOrder2 = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(order2Id, "b5-order2-submit", expectedVersion: 1),
+                   RepApiKey))
+        {
+            Assert.Equal(200, (int)submitOrder2.StatusCode);
+            var result = await ReadJsonAsync(submitOrder2);
+            Assert.Equal("Succeeded", result.GetProperty("status").GetString());
+            Assert.Equal(2, result.GetProperty("output").GetProperty("version").GetInt32());
+            Assert.Equal("submitted", result.GetProperty("output").GetProperty("data").GetProperty("business_status").GetString());
+        }
+
+        using (var adminStartWorkflow = await StartWorkflowAsync(order2Id, AdminApiKey))
+        {
+            await AssertErrorAsync(adminStartWorkflow, 403, BootstrapForbiddenCode);
+        }
+
+        Guid workflowInstanceId;
+        Guid taskId;
+        using (var startWorkflow = await StartWorkflowAsync(order2Id, RepApiKey))
+        {
+            Assert.Equal(200, (int)startWorkflow.StatusCode);
+            var detail = await ReadJsonAsync(startWorkflow);
+            var instance = GetPropertyIgnoreCase(detail, "instance");
+            workflowInstanceId = instance.GetProperty("id").GetGuid();
+            Assert.NotEqual(Guid.Empty, workflowInstanceId);
+            Assert.Equal(1, instance.GetProperty("workflow_version").GetInt32());
+            Assert.Equal("Waiting", instance.GetProperty("status").GetString());
+            Assert.Equal("manager_approval", instance.GetProperty("current_step_id").GetString());
+            Assert.Equal(order2Id, instance.GetProperty("target_record_id").GetGuid());
+            Assert.Equal(RepId, instance.GetProperty("principal_id").GetGuid());
+
+            var tasks = GetPropertyIgnoreCase(detail, "humanTasks");
+            Assert.Equal(1, tasks.GetArrayLength());
+            var task = tasks[0];
+            taskId = task.GetProperty("id").GetGuid();
+            Assert.NotEqual(Guid.Empty, taskId);
+            Assert.Equal("manager_approval", task.GetProperty("step_id").GetString());
+            Assert.Equal("Pending", task.GetProperty("status").GetString());
+            Assert.Contains(
+                SalesManagerRole,
+                task.GetProperty("candidate_roles").EnumerateArray().Select(item => item.GetString()));
+            Assert.NotEqual(JsonValueKind.Null, task.GetProperty("due_at").ValueKind);
+        }
+
+        using (var adminClaim = await SendAsync(
+                   HttpMethod.Post,
+                   $"/api/v1/runtime/workflow-tasks/{taskId:D}/claim",
+                   apiKey: AdminApiKey))
+        {
+            await AssertErrorAsync(adminClaim, 403, BootstrapForbiddenCode);
+        }
+
+        using (var outsiderClaim = await SendAsync(
+                   HttpMethod.Post,
+                   $"/api/v1/runtime/workflow-tasks/{taskId:D}/claim",
+                   apiKey: OutsiderApiKey))
+        {
+            await AssertErrorAsync(outsiderClaim, 403, "WORKFLOW_FORBIDDEN");
+        }
+
+        using (var claimTask = await SendAsync(
+                   HttpMethod.Post,
+                   $"/api/v1/runtime/workflow-tasks/{taskId:D}/claim",
+                   apiKey: ManagerApiKey))
+        {
+            Assert.Equal(200, (int)claimTask.StatusCode);
+            var claimed = await ReadJsonAsync(claimTask);
+            Assert.Equal("Claimed", claimed.GetProperty("status").GetString());
+            Assert.Equal(ManagerId, claimed.GetProperty("claimed_by").GetGuid());
+        }
+
+        using (var completeTask = await SendAsync(
+                   HttpMethod.Post,
+                   $"/api/v1/runtime/workflow-tasks/{taskId:D}/complete",
+                   """{ "input": { "decision": "approved", "comment": "同意提交" } }""",
+                   ManagerApiKey))
+        {
+            Assert.Equal(200, (int)completeTask.StatusCode);
+            var detail = await ReadJsonAsync(completeTask);
+            var instance = GetPropertyIgnoreCase(detail, "instance");
+            Assert.Equal("Completed", instance.GetProperty("status").GetString());
+            Assert.Equal("done", instance.GetProperty("current_step_id").GetString());
+            Assert.NotEqual(JsonValueKind.Null, instance.GetProperty("completed_at").ValueKind);
+
+            var tasks = GetPropertyIgnoreCase(detail, "humanTasks");
+            Assert.Equal(1, tasks.GetArrayLength());
+            Assert.Equal("Completed", tasks[0].GetProperty("status").GetString());
+            Assert.Equal(ManagerId, tasks[0].GetProperty("completed_by").GetGuid());
+            Assert.Equal("approved", tasks[0].GetProperty("result").GetProperty("decision").GetString());
+        }
+
+        using (var getWorkflow = await SendAsync(
+                   HttpMethod.Get,
+                   $"/api/v1/runtime/workflows/instances/{workflowInstanceId:D}",
+                   apiKey: ManagerApiKey))
+        {
+            Assert.Equal(200, (int)getWorkflow.StatusCode);
+            var detail = await ReadJsonAsync(getWorkflow);
+            Assert.Equal("Completed", GetPropertyIgnoreCase(detail, "instance").GetProperty("status").GetString());
+        }
+
+        // (g) Idempotency / concurrency / authorization checks on order 3 via direct runtime API.
+        using (var unauthorized = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(order3Id, "b5-order3-unauthorized", expectedVersion: 1),
+                   OutsiderApiKey))
+        {
+            await AssertErrorAsync(unauthorized, 403, "OPERATION_FORBIDDEN");
+        }
+
+        using (var concurrencyConflict = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(order3Id, "b5-order3-concurrency", expectedVersion: 2),
+                   RepApiKey))
+        {
+            await AssertErrorAsync(concurrencyConflict, 409, "OPERATION_CONCURRENCY_CONFLICT");
+        }
+
+        using (var adminExecuteOperation = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(order3Id, "b5-order3-admin", expectedVersion: 1),
+                   AdminApiKey))
+        {
+            await AssertErrorAsync(adminExecuteOperation, 403, BootstrapForbiddenCode);
+        }
+
+        Guid order3ExecutionId;
+        using (var firstSubmit = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(order3Id, "b5-order3-idem", expectedVersion: 1, inputJson: """{ "confirm": true, "note": "first" }"""),
+                   RepApiKey))
+        {
+            Assert.Equal(200, (int)firstSubmit.StatusCode);
+            var result = await ReadJsonAsync(firstSubmit);
+            Assert.Equal("Succeeded", result.GetProperty("status").GetString());
+            Assert.False(result.GetProperty("idempotency_replayed").GetBoolean());
+            order3ExecutionId = result.GetProperty("execution_id").GetGuid();
+        }
+
+        using (var replay = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(order3Id, "b5-order3-idem", expectedVersion: 1, inputJson: """{ "confirm": true, "note": "first" }"""),
+                   RepApiKey))
+        {
+            Assert.Equal(200, (int)replay.StatusCode);
+            var result = await ReadJsonAsync(replay);
+            Assert.Equal("Succeeded", result.GetProperty("status").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(order3ExecutionId, result.GetProperty("execution_id").GetGuid());
+        }
+
+        using (var conflict = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(order3Id, "b5-order3-idem", expectedVersion: 1, inputJson: """{ "confirm": true, "note": "different" }"""),
+                   RepApiKey))
+        {
+            await AssertErrorAsync(conflict, 409, "OPERATION_IDEMPOTENCY_CONFLICT");
+        }
+
+        using (var invalidTransition = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(order3Id, "b5-order3-rejected", expectedVersion: 2),
+                   RepApiKey))
+        {
+            Assert.Equal(200, (int)invalidTransition.StatusCode);
+            var result = await ReadJsonAsync(invalidTransition);
+            Assert.Equal("Rejected", result.GetProperty("status").GetString());
+            Assert.Equal("OPERATION_STATE_TRANSITION_INVALID", result.GetProperty("error").GetProperty("code").GetString());
+            Assert.Equal(0, result.GetProperty("events").GetArrayLength());
+        }
+
+        // (h) Database consistency across business data, Operation, BEP and Workflow tables.
+        await AssertBusinessRecordStateAsync(order1Id, expectedVersion: 2, expectedStatus: "submitted");
+        await AssertBusinessRecordStateAsync(order2Id, expectedVersion: 3, expectedStatus: "approved");
+        await AssertBusinessRecordStateAsync(order3Id, expectedVersion: 2, expectedStatus: "submitted");
+
+        Assert.Equal(5, await Database.CountExecutionAsync());
+        Assert.Equal(5, await Database.CountIdempotencyAsync());
+        Assert.Equal(5, await Database.CountAuditAsync());
+        Assert.Equal(4, await Database.CountOutboxAsync());
+
+        // BEP instance + node execution trajectory persisted.
+        var bepInstance = await GetBepInstanceRowAsync(bepInstanceId);
+        Assert.NotNull(bepInstance);
+        Assert.Equal("Succeeded", bepInstance!.Status);
+        Assert.Equal(BepId, bepInstance.BepId);
+        Assert.Equal(1, bepInstance.BepVersion);
+        Assert.Equal(RepId, bepInstance.PrincipalId);
+        Assert.Null(bepInstance.ErrorCode);
+        Assert.False(string.IsNullOrWhiteSpace(bepInstance.CorrelationId));
+
+        var bepNodes = await ListBepNodeRowsAsync(bepInstanceId);
+        Assert.Equal(9, bepNodes.Count);
+        Assert.All(bepNodes, node =>
+        {
+            Assert.Equal("Succeeded", node.Status);
+            Assert.Equal(1, node.Attempt);
+            Assert.NotNull(node.StartedAt);
+            Assert.NotNull(node.CompletedAt);
+        });
+
+        var bepExecution = await GetExecutionByKeyAsync($"bep:{bepInstanceId:D}:n_submit_order");
+        Assert.NotNull(bepExecution);
+        Assert.Equal(SubmitOperationId, bepExecution!.OperationId);
+        Assert.Equal("Succeeded", bepExecution.Status);
+        Assert.Equal(RepId, bepExecution.PrincipalId);
+        Assert.Equal(order1Id, bepExecution.TargetRecordId);
+        await AssertExecutionAuditAndOutboxAsync(bepExecution.Id, expectedEventType: "sales_order.submitted", expectOutbox: true);
+
+        // Workflow instance + HumanTask rows persisted, with traceable Operation execution/audit.
+        var workflowInstance = await GetWorkflowInstanceRowAsync(workflowInstanceId);
+        Assert.NotNull(workflowInstance);
+        Assert.Equal("Completed", workflowInstance!.Status);
+        Assert.Equal(WorkflowId, workflowInstance.WorkflowId);
+        Assert.Equal(1, workflowInstance.WorkflowVersion);
+        Assert.Equal("done", workflowInstance.CurrentStepId);
+        Assert.Equal(RepId, workflowInstance.PrincipalId);
+        Assert.Equal(order2Id, workflowInstance.TargetRecordId);
+
+        var humanTask = await GetHumanTaskRowAsync(taskId);
+        Assert.NotNull(humanTask);
+        Assert.Equal("Completed", humanTask!.Status);
+        Assert.Equal("manager_approval", humanTask.StepId);
+        Assert.Equal(ManagerId, humanTask.ClaimedBy);
+        Assert.Equal(ManagerId, humanTask.CompletedBy);
+        Assert.NotNull(humanTask.DueAt);
+        Assert.Contains(SalesManagerRole, humanTask.CandidateRolesJson);
+        Assert.Contains("approved", humanTask.ResultJson);
+
+        var workflowContext = ParseJson(workflowInstance.ContextJson);
+        var trace = workflowContext.GetProperty("_workflow")
+            .GetProperty("operation_executions")
+            .GetProperty("approve_order");
+        var approveExecutionId = trace.GetProperty("execution_id").GetGuid();
+        var approveAuditId = trace.GetProperty("audit_id").GetGuid();
+        Assert.Equal("Succeeded", trace.GetProperty("status").GetString());
+
+        var approveExecution = await GetExecutionByIdAsync(approveExecutionId);
+        Assert.NotNull(approveExecution);
+        Assert.Equal(ApproveOperationId, approveExecution!.OperationId);
+        Assert.Equal("Succeeded", approveExecution.Status);
+        Assert.Equal(ManagerId, approveExecution.PrincipalId);
+        Assert.Equal(order2Id, approveExecution.TargetRecordId);
+        Assert.Equal($"workflow:{workflowInstanceId:D}:approve_order", approveExecution.IdempotencyKey);
+        await AssertExecutionAuditAndOutboxAsync(
+            approveExecutionId,
+            expectedEventType: "sales_order.approved",
+            expectOutbox: true,
+            expectedAuditId: approveAuditId);
+
+        // Direct order-2 submit and order-3 executions are persisted with expected outcomes.
+        var order2SubmitExecution = await GetExecutionByKeyAsync("b5-order2-submit");
+        Assert.NotNull(order2SubmitExecution);
+        Assert.Equal("Succeeded", order2SubmitExecution!.Status);
+        Assert.Equal(RepId, order2SubmitExecution.PrincipalId);
+
+        var order3Execution = await GetExecutionByIdAsync(order3ExecutionId);
+        Assert.NotNull(order3Execution);
+        Assert.Equal("Succeeded", order3Execution!.Status);
+        Assert.Equal("b5-order3-idem", order3Execution.IdempotencyKey);
+        await AssertExecutionAuditAndOutboxAsync(order3Execution.Id, expectedEventType: "sales_order.submitted", expectOutbox: true);
+
+        var rejectedExecution = await GetExecutionByKeyAsync("b5-order3-rejected");
+        Assert.NotNull(rejectedExecution);
+        Assert.Equal("Rejected", rejectedExecution!.Status);
+        Assert.Equal("OPERATION_STATE_TRANSITION_INVALID", rejectedExecution.ResultCode);
+        await AssertExecutionAuditAndOutboxAsync(
+            rejectedExecution.Id,
+            expectedEventType: null,
+            expectOutbox: false,
+            expectedAuditId: null,
+            expectedResult: "Rejected");
+
+        Assert.Null(await GetExecutionByKeyAsync("b5-order3-unauthorized"));
+        Assert.Null(await GetExecutionByKeyAsync("b5-order3-concurrency"));
+        Assert.Null(await GetExecutionByKeyAsync("b5-order3-admin"));
+
+        // Sensitive fields are masked in audit payloads.
+        var audits = await Database.ListAuditsAsync();
+        foreach (var audit in audits)
+        {
+            Assert.DoesNotContain(customerId.ToString("D"), audit.PayloadJson, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("100.00", audit.PayloadJson, StringComparison.Ordinal);
+            Assert.Contains("***", audit.PayloadJson, StringComparison.Ordinal);
+        }
+
+        // Outbox rows are pending under the default NoOp dispatcher (no background worker enabled).
+        var outboxRows = await Database.ListOutboxAsync();
+        Assert.Equal(4, outboxRows.Count);
+        Assert.All(outboxRows, row => Assert.Equal("pending", row.Status));
+        Assert.Equal(3, outboxRows.Count(row => row.EventType == "sales_order.submitted"));
+        Assert.Equal(1, outboxRows.Count(row => row.EventType == "sales_order.approved"));
+    }
+
+    private async Task ImportAndPublishSalesDemoAsync()
+    {
+        var packageDirectory = Path.Combine(
+            FindRepositoryRoot(),
+            "definitions",
+            "applications",
+            "sales-demo");
+        var files = Directory
+            .EnumerateFiles(packageDirectory, "*.json", SearchOption.AllDirectories)
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToList();
+        Assert.Equal(8, files.Count);
+
+        var body = "[" + string.Join(",", files.Select(File.ReadAllText)) + "]";
+        using (var importResponse = await SendAsync(
+                   HttpMethod.Post,
+                   "/api/v1/management/packages/import",
+                   body,
+                   AdminApiKey))
+        {
+            Assert.Equal(201, (int)importResponse.StatusCode);
+        }
+
+        foreach (var entity in new[] { "customer", "product", "sales_order", "sales_order_item" })
+        {
+            await PublishDefinitionAsync("entity", entity);
+        }
+
+        foreach (var relationship in new[] { "customer_orders", "order_items", "item_product" })
+        {
+            await PublishDefinitionAsync("relationship", relationship);
+        }
+    }
+
+    private async Task PublishDefinitionAsync(string definitionType, string definitionId)
+    {
+        using var response = await SendAsync(
+            HttpMethod.Post,
+            $"/api/v1/management/definitions/{SalesDemoApplication}/{definitionType}/{Uri.EscapeDataString(definitionId)}/publish",
+            apiKey: AdminApiKey);
+        Assert.Equal(200, (int)response.StatusCode);
+    }
+
+    private async Task SeedAuthorizationAsync()
+    {
+        var applicationId = await Database.GetApplicationDbIdAsync(SalesDemoApplication)
+            ?? throw new InvalidOperationException("sales_demo application was not seeded.");
+        ApplicationId = applicationId;
+
+        DepartmentId = await Database.CreateDepartmentAsync("dept_b5_sales", "B5 销售部");
+        await Database.CreateRoleAsync(SalesRepRole, "销售代表");
+        await Database.CreateRoleAsync(SalesManagerRole, "销售经理");
+        await Database.CreateRoleAsync(ViewerRole, "只读观察者");
+
+        RepId = await Database.CreatePrincipalAsync(
+            "b5.sales.rep",
+            ApiKeyHasher.ComputeSha256Hex(RepApiKey),
+            isActive: true,
+            departmentId: DepartmentId,
+            displayName: "B5 Sales Rep");
+        await Database.AssignRoleAsync(RepId, SalesRepRole);
+        await Database.UpsertMembershipAsync(RepId, DepartmentId, isPrimary: true, isManager: false);
+
+        ManagerId = await Database.CreatePrincipalAsync(
+            "b5.sales.manager",
+            ApiKeyHasher.ComputeSha256Hex(ManagerApiKey),
+            isActive: true,
+            departmentId: DepartmentId,
+            displayName: "B5 Sales Manager");
+        await Database.AssignRoleAsync(ManagerId, SalesManagerRole);
+        await Database.UpsertMembershipAsync(ManagerId, DepartmentId, isPrimary: true, isManager: true);
+
+        OutsiderId = await Database.CreatePrincipalAsync(
+            "b5.outsider",
+            ApiKeyHasher.ComputeSha256Hex(OutsiderApiKey),
+            isActive: true,
+            departmentId: DepartmentId,
+            displayName: "B5 Outsider");
+        await Database.AssignRoleAsync(OutsiderId, ViewerRole);
+        await Database.UpsertMembershipAsync(OutsiderId, DepartmentId, isPrimary: true, isManager: false);
+
+        foreach (var roleCode in new[] { SalesRepRole, SalesManagerRole })
+        {
+            var policy = new EntityAccessPolicy(
+                Id: Guid.NewGuid(),
+                ApplicationId: ApplicationId,
+                EntityCode: "sales_order",
+                RoleCode: roleCode,
+                Effect: AuthorizationContractConstants.EffectPermit,
+                RecordScope: RecordScopeAst.All(),
+                FieldPolicies: new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal),
+                AllowAggregate: false,
+                Priority: 100,
+                IsActive: true);
+            await Database.Policies.SavePolicyAsync(policy);
+        }
+    }
+
+    private async Task<Guid> CreateRecordAsync(string entityCode, string dataJson, string apiKey)
+    {
+        using var response = await SendAsync(
+            HttpMethod.Post,
+            $"/api/v1/runtime/applications/{SalesDemoApplication}/entities/{entityCode}/records",
+            $$"""{ "data": {{dataJson}} }""",
+            apiKey);
+        Assert.Equal(201, (int)response.StatusCode);
+        var body = await ReadJsonAsync(response);
+        return body.GetProperty("id").GetGuid();
+    }
+
+    private Task<Guid> CreateOrderAsync(string orderNo, Guid customerId, string apiKey) =>
+        CreateRecordAsync(
+            "sales_order",
+            $$"""
+            {
+              "order_no": "{{orderNo}}",
+              "customer_id": "{{customerId:D}}",
+              "order_date": "2026-12-28",
+              "business_status": "draft",
+              "total_amount": { "amount": "100.00", "currency": "CNY" }
+            }
+            """,
+            apiKey);
+
+    private async Task RegisterAndPublishOperationAsync(string operationId, JsonObject definition)
+    {
+        using (var registerResponse = await SendAsync(
+                   HttpMethod.Post,
+                   "/api/v1/management/operations",
+                   $$"""{ "application_code": "{{SalesDemoApplication}}", "definition": {{definition.ToJsonString()}} }""",
+                   AdminApiKey))
+        {
+            Assert.Equal(201, (int)registerResponse.StatusCode);
+        }
+
+        using var publishResponse = await SendAsync(
+            HttpMethod.Post,
+            $"/api/v1/management/operations/{SalesDemoApplication}/{operationId}/publish",
+            apiKey: AdminApiKey);
+        Assert.Equal(200, (int)publishResponse.StatusCode);
+    }
+
+    private async Task RegisterAndPublishBepAsync(string bepId, string definitionJson)
+    {
+        using (var registerResponse = await SendAsync(
+                   HttpMethod.Post,
+                   "/api/v1/management/beps",
+                   $$"""{ "application_code": "{{SalesDemoApplication}}", "definition": {{definitionJson}} }""",
+                   AdminApiKey))
+        {
+            Assert.Equal(201, (int)registerResponse.StatusCode);
+        }
+
+        using var publishResponse = await SendAsync(
+            HttpMethod.Post,
+            $"/api/v1/management/beps/{SalesDemoApplication}/{bepId}/publish",
+            apiKey: AdminApiKey);
+        Assert.Equal(200, (int)publishResponse.StatusCode);
+    }
+
+    private async Task RegisterAndPublishWorkflowAsync(string workflowId, string definitionJson)
+    {
+        using (var registerResponse = await SendAsync(
+                   HttpMethod.Post,
+                   "/api/v1/management/workflows",
+                   $$"""{ "application_code": "{{SalesDemoApplication}}", "definition": {{definitionJson}} }""",
+                   AdminApiKey))
+        {
+            Assert.Equal(201, (int)registerResponse.StatusCode);
+        }
+
+        using var publishResponse = await SendAsync(
+            HttpMethod.Post,
+            $"/api/v1/management/workflows/{SalesDemoApplication}/{workflowId}/publish",
+            apiKey: AdminApiKey);
+        Assert.Equal(200, (int)publishResponse.StatusCode);
+    }
+
+    private Task<HttpResponseMessage> ExecuteOperationAsync(
+        string operationId,
+        string bodyJson,
+        string apiKey) =>
+        SendAsync(
+            HttpMethod.Post,
+            $"/api/v1/runtime/applications/{SalesDemoApplication}/operations/{operationId}/execute",
+            bodyJson,
+            apiKey);
+
+    private Task<HttpResponseMessage> ExecuteBepAsync(string bepId, string bodyJson, string apiKey) =>
+        SendAsync(
+            HttpMethod.Post,
+            $"/api/v1/runtime/applications/{SalesDemoApplication}/beps/{bepId}/execute",
+            bodyJson,
+            apiKey);
+
+    private Task<HttpResponseMessage> StartWorkflowAsync(Guid targetRecordId, string apiKey) =>
+        SendAsync(
+            HttpMethod.Post,
+            $"/api/v1/runtime/applications/{SalesDemoApplication}/workflows/{WorkflowId}/start",
+            $$"""
+            {
+              "version": 1,
+              "business_key": "SO-B5-002",
+              "target_entity_id": "sales_order",
+              "target_record_id": "{{targetRecordId:D}}",
+              "input": { "note": "please approve" },
+              "context": { "requested_by": "sales_rep" }
+            }
+            """,
+            apiKey);
+
+    private Task<HttpResponseMessage> SendAsync(
+        HttpMethod method,
+        string path,
+        string? json = null,
+        string? apiKey = null)
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (apiKey is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        }
+
+        if (json is not null)
+        {
+            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+        }
+
+        return _client.SendAsync(request);
+    }
+
+    private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        using var document = JsonDocument.Parse(text);
+        return document.RootElement.Clone();
+    }
+
+    private static async Task<JsonElement> AssertErrorAsync(
+        HttpResponseMessage response,
+        int expectedStatusCode,
+        string expectedCode)
+    {
+        var body = await ReadJsonAsync(response);
+        Assert.Equal(expectedStatusCode, (int)response.StatusCode);
+        Assert.Equal(expectedCode, body.GetProperty("code").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("message").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("correlation_id").GetString()));
+        Assert.False(body.TryGetProperty("stackTrace", out _));
+        return body;
+    }
+
+    private static JsonElement GetPropertyIgnoreCase(JsonElement element, string name)
+    {
+        if (element.TryGetProperty(name, out var exact))
+        {
+            return exact;
+        }
+
+        foreach (var property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return property.Value;
+            }
+        }
+
+        throw new InvalidOperationException($"Property '{name}' was not found in JSON response.");
+    }
+
+    private static string BuildExecuteBody(
+        Guid targetRecordId,
+        string idempotencyKey,
+        int? expectedVersion,
+        string inputJson = """{ "confirm": true }""")
+    {
+        var node = new JsonObject
+        {
+            ["input"] = JsonNode.Parse(inputJson),
+            ["target_record_id"] = targetRecordId.ToString("D"),
+            ["idempotency_key"] = idempotencyKey
+        };
+        if (expectedVersion is { } expected)
+        {
+            node["expected_version"] = expected;
+        }
+
+        return node.ToJsonString();
+    }
+
+    private static JsonObject BuildSubmitSalesOrderDefinition() =>
+        new()
+        {
+            ["operation_id"] = SubmitOperationId,
+            ["version"] = 1,
+            ["name"] = "提交销售订单",
+            ["description"] = "将草稿销售订单提交审批",
+            ["target"] = new JsonObject
+            {
+                ["entity_id"] = "sales_order"
+            },
+            ["input_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("confirm"),
+                ["properties"] = new JsonObject
+                {
+                    ["confirm"] = new JsonObject { ["type"] = "boolean" },
+                    ["note"] = new JsonObject { ["type"] = "string" }
+                }
+            },
+            ["output_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("record_id", "version", "data"),
+                ["properties"] = new JsonObject
+                {
+                    ["record_id"] = new JsonObject { ["type"] = "string" },
+                    ["version"] = new JsonObject { ["type"] = "integer" },
+                    ["data"] = new JsonObject { ["type"] = "object" }
+                }
+            },
+            ["preconditions"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["precondition_id"] = "confirm_submit",
+                    ["expression"] = new JsonObject
+                    {
+                        ["kind"] = "binary",
+                        ["op"] = "eq",
+                        ["left"] = new JsonObject { ["kind"] = "input_ref", ["path"] = "confirm" },
+                        ["right"] = new JsonObject { ["kind"] = "literal", ["value"] = true }
+                    },
+                    ["message"] = "提交需要确认"
+                }
+            },
+            ["authorization"] = new JsonObject
+            {
+                ["action"] = "sales_order.submit"
+            },
+            ["invariants"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["invariant_id"] = "status_becomes_submitted",
+                    ["expression"] = new JsonObject
+                    {
+                        ["kind"] = "binary",
+                        ["op"] = "eq",
+                        ["left"] = new JsonObject { ["kind"] = "field_ref", ["field"] = "business_status" },
+                        ["right"] = new JsonObject { ["kind"] = "literal", ["value"] = "submitted" }
+                    },
+                    ["message"] = "订单状态必须为 submitted"
+                }
+            },
+            ["rules"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["rule_id"] = "status_not_cancelled",
+                    ["version"] = 1,
+                    ["phase"] = "validation",
+                    ["expression"] = new JsonObject
+                    {
+                        ["kind"] = "binary",
+                        ["op"] = "ne",
+                        ["left"] = new JsonObject { ["kind"] = "field_ref", ["field"] = "business_status" },
+                        ["right"] = new JsonObject { ["kind"] = "literal", ["value"] = "cancelled" }
+                    }
+                }
+            },
+            ["state_transitions"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["field_id"] = "business_status",
+                    ["from"] = "draft",
+                    ["to"] = "submitted"
+                }
+            },
+            ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
+            ["concurrency_policy"] = new JsonObject
+            {
+                ["mode"] = "version",
+                ["field_id"] = "version"
+            },
+            ["idempotency_policy"] = new JsonObject
+            {
+                ["required"] = true,
+                ["retention_seconds"] = 86400
+            },
+            ["effects"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["type"] = "set_field",
+                    ["field_id"] = "business_status",
+                    ["value"] = new JsonObject { ["kind"] = "literal", ["value"] = "submitted" }
+                }
+            },
+            ["domain_events"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["event_type"] = "sales_order.submitted",
+                    ["payload_schema"] = new JsonObject { ["type"] = "object" }
+                }
+            },
+            ["audit_policy"] = new JsonObject
+            {
+                ["strong"] = true,
+                ["sensitive_fields"] = new JsonArray("customer_id", "total_amount")
+            },
+            ["failure_policy"] = new JsonObject
+            {
+                ["business_rejection"] = "Rejected",
+                ["technical_failure"] = "Failed",
+                ["outcome_unknown"] = "OutcomeUnknown",
+                ["retry_on_unknown"] = false
+            },
+            ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
+        };
+
+    private static JsonObject BuildApproveSalesOrderDefinition() =>
+        new()
+        {
+            ["operation_id"] = ApproveOperationId,
+            ["version"] = 1,
+            ["name"] = "批准销售订单",
+            ["description"] = "将已提交销售订单标记为已批准",
+            ["target"] = new JsonObject
+            {
+                ["entity_id"] = "sales_order"
+            },
+            ["input_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["properties"] = new JsonObject
+                {
+                    ["note"] = new JsonObject { ["type"] = "string" }
+                }
+            },
+            ["output_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("record_id", "version", "data"),
+                ["properties"] = new JsonObject
+                {
+                    ["record_id"] = new JsonObject { ["type"] = "string" },
+                    ["version"] = new JsonObject { ["type"] = "integer" },
+                    ["data"] = new JsonObject { ["type"] = "object" }
+                }
+            },
+            ["preconditions"] = new JsonArray(),
+            ["authorization"] = new JsonObject
+            {
+                ["action"] = "sales_order.approve"
+            },
+            ["invariants"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["invariant_id"] = "status_becomes_approved",
+                    ["expression"] = new JsonObject
+                    {
+                        ["kind"] = "binary",
+                        ["op"] = "eq",
+                        ["left"] = new JsonObject { ["kind"] = "field_ref", ["field"] = "business_status" },
+                        ["right"] = new JsonObject { ["kind"] = "literal", ["value"] = "approved" }
+                    },
+                    ["message"] = "订单状态必须为 approved"
+                }
+            },
+            ["rules"] = new JsonArray(),
+            ["state_transitions"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["field_id"] = "business_status",
+                    ["from"] = "submitted",
+                    ["to"] = "approved"
+                }
+            },
+            ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
+            ["concurrency_policy"] = new JsonObject { ["mode"] = "none" },
+            ["idempotency_policy"] = new JsonObject
+            {
+                ["required"] = true,
+                ["retention_seconds"] = 86400
+            },
+            ["effects"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["type"] = "set_field",
+                    ["field_id"] = "business_status",
+                    ["value"] = new JsonObject { ["kind"] = "literal", ["value"] = "approved" }
+                }
+            },
+            ["domain_events"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["event_type"] = "sales_order.approved",
+                    ["payload_schema"] = new JsonObject { ["type"] = "object" }
+                }
+            },
+            ["audit_policy"] = new JsonObject
+            {
+                ["strong"] = true,
+                ["sensitive_fields"] = new JsonArray("customer_id", "total_amount")
+            },
+            ["failure_policy"] = new JsonObject
+            {
+                ["business_rejection"] = "Rejected",
+                ["technical_failure"] = "Failed",
+                ["outcome_unknown"] = "OutcomeUnknown",
+                ["retry_on_unknown"] = false
+            },
+            ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
+        };
+
+    private static string BuildSalesOrderBepDefinition() =>
+        """
+        {
+          "bep_id": "bep_sales_order_submit",
+          "version": 1,
+          "name": "销售订单提交执行计划",
+          "description": "读取订单、决策校验、并行检查、提交订单并结束。",
+          "nodes": [
+            {
+              "node_id": "n_read_order",
+              "type": "read",
+              "name": "读取销售订单",
+              "outputs": [ { "name": "order", "type": "object" } ],
+              "config": {
+                "entity_id": "sales_order",
+                "record_id": { "kind": "context_ref", "name": "target_record_id" }
+              }
+            },
+            {
+              "node_id": "n_prepare",
+              "type": "compute",
+              "name": "准备提交标志",
+              "config": {
+                "assignments": [
+                  { "name": "ready", "expression": { "kind": "literal", "value": true } }
+                ]
+              }
+            },
+            {
+              "node_id": "n_decision",
+              "type": "decision",
+              "name": "校验是否可提交",
+              "config": { "condition": { "kind": "field_ref", "field": "ready" } }
+            },
+            {
+              "node_id": "n_split",
+              "type": "parallel",
+              "name": "并行检查"
+            },
+            {
+              "node_id": "n_check_amount",
+              "type": "compute",
+              "name": "金额检查",
+              "config": {
+                "assignments": [
+                  { "name": "amount_ok", "expression": { "kind": "literal", "value": true } }
+                ]
+              }
+            },
+            {
+              "node_id": "n_check_customer",
+              "type": "compute",
+              "name": "客户检查",
+              "config": {
+                "assignments": [
+                  { "name": "customer_ok", "expression": { "kind": "literal", "value": true } }
+                ]
+              }
+            },
+            {
+              "node_id": "n_join",
+              "type": "join",
+              "name": "汇总检查结果",
+              "join_policy": "all"
+            },
+            {
+              "node_id": "n_submit_order",
+              "type": "operation",
+              "name": "提交订单",
+              "config": {
+                "operation_id": "submit_sales_order",
+                "operation_version": 1,
+                "input_mapping": { "confirm": { "kind": "literal", "value": true } }
+              }
+            },
+            {
+              "node_id": "n_end",
+              "type": "end",
+              "name": "结束"
+            }
+          ],
+          "edges": [
+            { "from": "n_read_order", "to": "n_prepare" },
+            { "from": "n_prepare", "to": "n_decision" },
+            {
+              "from": "n_decision",
+              "to": "n_split",
+              "when": { "kind": "literal", "value": true }
+            },
+            { "from": "n_split", "to": "n_check_amount" },
+            { "from": "n_split", "to": "n_check_customer" },
+            { "from": "n_check_amount", "to": "n_join" },
+            { "from": "n_check_customer", "to": "n_join" },
+            { "from": "n_join", "to": "n_submit_order" },
+            { "from": "n_submit_order", "to": "n_end" }
+          ],
+          "output_mapping": {
+            "business_status": { "kind": "field_ref", "field": "business_status" }
+          }
+        }
+        """;
+
+    private static string BuildSalesOrderApprovalWorkflow() =>
+        """
+        {
+          "workflow_id": "sales_order_approval",
+          "version": 1,
+          "name": "销售订单审批流程",
+          "description": "销售经理审批通过后执行批准订单操作。",
+          "steps": [
+            {
+              "step_id": "manager_approval",
+              "type": "human_task",
+              "name": "经理审批",
+              "task": {
+                "title": "销售订单审批",
+                "description": "请确认订单金额与客户信息。",
+                "candidate_roles": [ "sales_manager" ],
+                "candidate_departments": [],
+                "due_seconds": 3600,
+                "priority": 100,
+                "input_schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [ "decision" ],
+                  "properties": {
+                    "decision": { "type": "string", "enum": [ "approved", "rejected" ] },
+                    "comment": { "type": "string" }
+                  }
+                }
+              },
+              "transitions": [
+                { "to": "approve_order" }
+              ]
+            },
+            {
+              "step_id": "approve_order",
+              "type": "operation",
+              "name": "批准订单",
+              "operation_id": "approve_sales_order",
+              "operation_version": 1,
+              "transitions": [
+                { "to": "done" }
+              ]
+            },
+            {
+              "step_id": "done",
+              "type": "end",
+              "name": "结束",
+              "transitions": []
+            }
+          ]
+        }
+        """;
+
+    private async Task AssertBusinessRecordStateAsync(Guid recordId, long expectedVersion, string expectedStatus)
+    {
+        var record = await Database.GetRecordStateAsync(recordId);
+        Assert.NotNull(record);
+        Assert.Equal(expectedVersion, record!.Version);
+        var data = ParseJson(record.DataJson);
+        Assert.Equal(expectedStatus, data.GetProperty("business_status").GetString());
+    }
+
+    private async Task AssertExecutionAuditAndOutboxAsync(
+        Guid executionId,
+        string? expectedEventType,
+        bool expectOutbox,
+        Guid? expectedAuditId = null,
+        string expectedResult = "Succeeded")
+    {
+        var audits = await Database.ListAuditsAsync();
+        var audit = Assert.Single(audits, row => row.ExecutionId == executionId);
+        Assert.Equal(expectedResult, audit.Result);
+        if (expectedAuditId is { } auditId)
+        {
+            Assert.Equal(auditId, audit.Id);
+        }
+
+        var outbox = (await Database.ListOutboxAsync()).Where(row => row.ExecutionId == executionId).ToList();
+        if (!expectOutbox)
+        {
+            Assert.Empty(outbox);
+            return;
+        }
+
+        var emitted = Assert.Single(outbox);
+        Assert.Equal(expectedEventType, emitted.EventType);
+        Assert.Equal("sales_order", emitted.AggregateType);
+    }
+
+    private async Task<BepInstanceRow?> GetBepInstanceRowAsync(Guid instanceId)
+    {
+        await using var connection = await Database.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT id, status, bep_id, bep_version, principal_id, error_code, correlation_id
+            FROM operation.bep_instance
+            WHERE id = @id
+            """,
+            connection);
+        command.Parameters.AddWithValue("id", instanceId);
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+        {
+            return null;
+        }
+
+        return new BepInstanceRow(
+            reader.GetGuid(0),
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetInt32(3),
+            reader.GetGuid(4),
+            reader.IsDBNull(5) ? null : reader.GetString(5),
+            reader.GetString(6));
+    }
+
+    private async Task<IReadOnlyList<BepNodeRow>> ListBepNodeRowsAsync(Guid instanceId)
+    {
+        var rows = new List<BepNodeRow>();
+        await using var connection = await Database.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT node_id, node_type, status, attempt, started_at, completed_at
+            FROM operation.bep_node_execution
+            WHERE instance_id = @instance_id
+            ORDER BY node_id ASC
+            """,
+            connection);
+        command.Parameters.AddWithValue("instance_id", instanceId);
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            rows.Add(new BepNodeRow(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetInt32(3),
+                reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4),
+                reader.IsDBNull(5) ? null : reader.GetFieldValue<DateTimeOffset>(5)));
+        }
+
+        return rows;
+    }
+
+    private async Task<WorkflowInstanceRow?> GetWorkflowInstanceRowAsync(Guid instanceId)
+    {
+        await using var connection = await Database.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT id, status, workflow_id, workflow_version, current_step_id, principal_id,
+                   target_record_id, context::text
+            FROM workflow.instance
+            WHERE id = @id
+            """,
+            connection);
+        command.Parameters.AddWithValue("id", instanceId);
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+        {
+            return null;
+        }
+
+        return new WorkflowInstanceRow(
+            reader.GetGuid(0),
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetInt32(3),
+            reader.IsDBNull(4) ? null : reader.GetString(4),
+            reader.GetGuid(5),
+            reader.IsDBNull(6) ? null : reader.GetGuid(6),
+            reader.GetString(7));
+    }
+
+    private async Task<HumanTaskRow?> GetHumanTaskRowAsync(Guid taskId)
+    {
+        await using var connection = await Database.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT id, step_id, status, candidate_roles::text, claimed_by, completed_by,
+                   due_at, result::text
+            FROM workflow.human_task
+            WHERE id = @id
+            """,
+            connection);
+        command.Parameters.AddWithValue("id", taskId);
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+        {
+            return null;
+        }
+
+        return new HumanTaskRow(
+            reader.GetGuid(0),
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            reader.IsDBNull(4) ? null : reader.GetGuid(4),
+            reader.IsDBNull(5) ? null : reader.GetGuid(5),
+            reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6),
+            reader.IsDBNull(7) ? null : reader.GetString(7));
+    }
+
+    private Task<OperationExecutionDetail?> GetExecutionByKeyAsync(string idempotencyKey) =>
+        QuerySingleExecutionAsync(
+            """
+            SELECT id, operation_id, operation_version, status, idempotency_key, principal_id,
+                   target_record_id, correlation_id, result_code
+            FROM operation.execution
+            WHERE idempotency_key = @key
+            ORDER BY started_at DESC, id ASC
+            LIMIT 1
+            """,
+            ("key", idempotencyKey));
+
+    private Task<OperationExecutionDetail?> GetExecutionByIdAsync(Guid executionId) =>
+        QuerySingleExecutionAsync(
+            """
+            SELECT id, operation_id, operation_version, status, idempotency_key, principal_id,
+                   target_record_id, correlation_id, result_code
+            FROM operation.execution
+            WHERE id = @id
+            """,
+            ("id", executionId));
+
+    private async Task<OperationExecutionDetail?> QuerySingleExecutionAsync(
+        string sql,
+        (string Name, object? Value) parameter)
+    {
+        await using var connection = await Database.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue(parameter.Name, parameter.Value ?? DBNull.Value);
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync())
+        {
+            return null;
+        }
+
+        return new OperationExecutionDetail(
+            reader.GetGuid(0),
+            reader.GetString(1),
+            reader.GetInt32(2),
+            reader.GetString(3),
+            reader.IsDBNull(4) ? null : reader.GetString(4),
+            reader.GetGuid(5),
+            reader.IsDBNull(6) ? null : reader.GetGuid(6),
+            reader.GetString(7),
+            reader.IsDBNull(8) ? null : reader.GetString(8));
+    }
+
+    private static JsonElement ParseJson(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "global.json"))
+                && Directory.Exists(Path.Combine(directory.FullName, "definitions", "applications", "sales-demo")))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new DirectoryNotFoundException(
+            "Repository root containing 'definitions/applications/sales-demo' was not found.");
+    }
+
+    private sealed record BepInstanceRow(
+        Guid Id,
+        string Status,
+        string BepId,
+        int BepVersion,
+        Guid PrincipalId,
+        string? ErrorCode,
+        string CorrelationId);
+
+    private sealed record BepNodeRow(
+        string NodeId,
+        string NodeType,
+        string Status,
+        int Attempt,
+        DateTimeOffset? StartedAt,
+        DateTimeOffset? CompletedAt);
+
+    private sealed record WorkflowInstanceRow(
+        Guid Id,
+        string Status,
+        string WorkflowId,
+        int WorkflowVersion,
+        string? CurrentStepId,
+        Guid PrincipalId,
+        Guid? TargetRecordId,
+        string ContextJson);
+
+    private sealed record HumanTaskRow(
+        Guid Id,
+        string StepId,
+        string Status,
+        string CandidateRolesJson,
+        Guid? ClaimedBy,
+        Guid? CompletedBy,
+        DateTimeOffset? DueAt,
+        string? ResultJson);
+
+    private sealed record OperationExecutionDetail(
+        Guid Id,
+        string OperationId,
+        int OperationVersion,
+        string Status,
+        string? IdempotencyKey,
+        Guid PrincipalId,
+        Guid? TargetRecordId,
+        string CorrelationId,
+        string? ResultCode);
+}

@@ -1,0 +1,72 @@
+task_id: B1-01
+title: Operation Domain Model and Rule AST
+phase: B
+wave: B-W1
+owner: operation-domain-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "src/backend/Modules/Operation/Operation.Contracts/**"
+
+dependencies:
+  - "B0-06"
+
+scope:
+  allowed_paths:
+    - "src/backend/Modules/Operation/Operation.Domain/**"
+    - "tests/Operation.UnitTests/Domain/**"
+    - "tests/Operation.UnitTests/Rules/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "Operation 定义模型/解析/版本引用"
+  - "受限类型化规则 AST、解析、类型检查、三值逻辑与预算求值器"
+  - "单测"
+
+acceptance:
+  - id: B1-01-AC-01
+    given: "类型不匹配表达式"
+    when: "编译/求值"
+    then: "诊断失败"
+  - id: B1-01-AC-02
+    given: "Null/Missing/Unknown"
+    when: "求值"
+    then: "三值逻辑真值表一致"
+  - id: B1-01-AC-03
+    given: "超深/超节点表达式"
+    when: "求值"
+    then: "返回预算错误码"
+
+verification_commands:
+  - "dotnet test tests/Operation.UnitTests/Operation.UnitTests.csproj"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

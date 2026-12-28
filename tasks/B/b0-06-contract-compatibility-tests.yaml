@@ -1,0 +1,66 @@
+task_id: B0-06
+title: Contract Compatibility Tests
+phase: B
+wave: B-W0
+owner: test-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "definitions/schemas/**"
+
+dependencies:
+  - "B0-01"
+  - "B0-02"
+  - "B0-03"
+  - "B0-04"
+  - "B0-05"
+
+scope:
+  allowed_paths:
+    - "tests/Operation.UnitTests/Contract/**"
+    - "tests/Workflow.UnitTests/Contract/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "正反样例与跨模块契约测试"
+
+acceptance:
+  - id: B0-06-AC-01
+    given: "Schema 样例"
+    when: "正反样例校验"
+    then: "语义一致"
+
+verification_commands:
+  - "dotnet test tests/Operation.UnitTests/Operation.UnitTests.csproj"
+  - "dotnet test tests/Workflow.UnitTests/Workflow.UnitTests.csproj"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

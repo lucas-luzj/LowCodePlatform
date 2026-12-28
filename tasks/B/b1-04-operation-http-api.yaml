@@ -1,0 +1,73 @@
+task_id: B1-04
+title: Operation HTTP API
+phase: B
+wave: B-W2
+owner: api-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "src/backend/Platform.Api/Program.cs"
+  - "src/backend/Platform.Api/Auth/AdminIdentity.cs"
+
+dependencies:
+  - "B1-02"
+
+scope:
+  allowed_paths:
+    - "src/backend/Platform.Api/Endpoints/OperationEndpoints.cs"
+    - "src/backend/Platform.Api/Program.cs"
+    - "tests/Operation.IntegrationTests/Api/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "管理端 Operation 定义注册/发布 API"
+  - "运行时执行 API 与错误映射"
+  - "集成测试"
+
+acceptance:
+  - id: B1-04-AC-01
+    given: "未认证请求"
+    when: "调用 API"
+    then: "401"
+  - id: B1-04-AC-02
+    given: "Admin Key 调用运行时 Operation"
+    when: "调用 API"
+    then: "403"
+  - id: B1-04-AC-03
+    given: "业务主体调用"
+    when: "调用 API"
+    then: "按结果返回 200/409/422"
+
+verification_commands:
+  - "dotnet test tests/Operation.IntegrationTests/Operation.IntegrationTests.csproj"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

@@ -1,0 +1,65 @@
+{
+  "bep_id": "sales_order_loop_plan",
+  "version": 1,
+  "name": "显式有界循环执行计划",
+  "nodes": [
+    {
+      "node_id": "n_read",
+      "type": "read",
+      "outputs": [{ "name": "order", "type": "object" }],
+      "config": { "entity_id": "SalesOrder" }
+    },
+    {
+      "node_id": "n_prepare",
+      "type": "compute",
+      "inputs": [{ "name": "order", "type": "object" }],
+      "outputs": [{ "name": "order", "type": "object" }],
+      "config": {
+        "assignments": [
+          { "name": "attempts", "expression": { "kind": "literal", "value": 0 } }
+        ]
+      },
+      "loop": {
+        "max_iterations": 3,
+        "exit_condition": {
+          "kind": "binary",
+          "op": "eq",
+          "left": { "kind": "field_ref", "field": "ready" },
+          "right": { "kind": "literal", "value": true }
+        }
+      }
+    },
+    {
+      "node_id": "n_verify",
+      "type": "decision",
+      "inputs": [{ "name": "order", "type": "object" }],
+      "config": {
+        "condition": {
+          "kind": "binary",
+          "op": "eq",
+          "left": { "kind": "field_ref", "field": "ready" },
+          "right": { "kind": "literal", "value": true }
+        }
+      },
+      "loop": {
+        "max_iterations": 3,
+        "exit_condition": {
+          "kind": "binary",
+          "op": "eq",
+          "left": { "kind": "field_ref", "field": "ready" },
+          "right": { "kind": "literal", "value": true }
+        }
+      }
+    },
+    {
+      "node_id": "n_end",
+      "type": "end"
+    }
+  ],
+  "edges": [
+    { "from": "n_read", "to": "n_prepare", "from_port": "order", "to_port": "order" },
+    { "from": "n_prepare", "to": "n_verify", "from_port": "order", "to_port": "order" },
+    { "from": "n_verify", "to": "n_prepare" },
+    { "from": "n_verify", "to": "n_end" }
+  ]
+}

@@ -1,4 +1,4 @@
-# 多 Agent 任务包调度指南（当前阶段：A-3）
+# 多 Agent 任务包调度指南（当前阶段：B / C）
 
 ## 阶段状态
 - **A-1（定义契约与定义仓库，DOC-018）**：已通过终审并归档至 `tasks/completed/A04..A12*.yaml`（642/642 通过，报告见 `docs/acceptance/A-1-acceptance-report.md`）。
@@ -10,6 +10,36 @@
   - BQM Schema：`definitions/schemas/query/bqm-query.schema.json`（Draft 2020-12，`additionalProperties: false`）
   - 冻结契约：`authorization-contract/1.0.0`、`bqm-query-contract/1.0.0`
 - **当前基线契约版本**：`definition-contract/1.0.0` / `business-data-contract/1.0.0` / `authorization-contract/1.0.0` / `bqm-query-contract/1.0.0`
+
+
+## B / C 阶段调度（FORM9-ROADMAP-BC-001）
+
+- 基线提交：`8e926a7`（含审查修复 `a13859b` 与 B/C 任务规范文档）。
+- Phase 0 脚手架：新增 `Modules/Operation/*`、`Modules/Workflow/*` 共 8 个工程与 4 个测试工程；新增 `database/migrations/006_operation_workflow_runtime.sql`、`007_ui_definition.sql`；任务包位于 `tasks/B/*.yaml`、`tasks/C/*.yaml`。
+- 调度原则：主控负责契约冻结、DI/Program.cs 集成、验收、提交推送；子 Agent 只改各自 `scope.allowed_paths`，不得触碰冻结的 A1/A2/A3 文件与 `006/007` 迁移。
+- 提交纪律：每个任务包独立验收后单独 `git commit && git push`，禁止多个任务混合提交。
+
+
+## B / C 阶段完成状态（已推送 master）
+
+- **Phase B（Operation / BEP / Workflow）已完成**：
+  - B0 `5ee5fd3`（契约/Schema/规则 AST/状态机/图校验，Operation.UnitTests 171 + Workflow.UnitTests 78）
+  - B1 `17b086c`（Operation Runtime：幂等/审计/Outbox/HTTP API，PG 集成测试 20）
+  - B2 `976c2ce`（规则补强/审计查询脱敏/Outbox Dispatcher 可靠性，Operation.UnitTests 288 + 集成 40）
+  - B3 `37e50ff`（BEP 执行图/Parallel/Join/检查点恢复，集成 55）
+  - B4 `ba28b36`（Workflow/HumanTask/Timer/EventWait/授权/ManualRecovery，Workflow.UnitTests 83 + 集成 15）
+  - B5 `7e05ba7`（销售订单贯穿 E2E + `docs/acceptance/B-acceptance-report.md`，全量后端 1761 通过）
+- **Phase C（Vue3 UI Runtime / Designer）已完成**：
+  - C0 `33363ba`（UI 协议 Schema + Vue3/TS 工程基线，前端 64 测试）
+  - C1 `9bb6b50`（RenderPlanRenderer/Registry/L1/L2 组件）
+  - C2 `200c634`（BQM Adapter/List/Form/Detail）
+  - C3 `f4b96ad`（Interaction Runtime + Operation API Adapter）
+  - C4 `d75e978`（Designer 工作台/命令/Undo-Redo/校验/预览）
+  - C5 `5908e9a`（响应式/主题 tokens/质量检查）
+  - C6 `5d828c1`（UI Definition 持久化/校验/预览 API + 前端客户端，Ui.IntegrationTests 14）
+  - C7 `cb203cf` + `1a5d655`（设计器/运行时路由、RuntimePageHost、审批任务入口、数据绑定桥接、`docs/acceptance/C-acceptance-report.md`，前端 35 文件 326 测试）
+- 其他：`02c62df` WorkflowException 统一错误信封；`a13859b` 审查报告 F9-REV-001~005 修复；`86e9594` Phase 0 脚手架（含迁移 006/007）。
+- 最终验证：后端 clean build 0/0，全量 `dotnet test LowCodePlatform.sln --no-build`（PG 18）**1761 通过 / 0 失败 / 0 跳过**；前端 `typecheck/lint/test/build` 全通过（**326 测试**）；`lowcode_test_%` 残留 **0**。
 
 ## A-3 关键架构红线（防走偏）
 1. **先授权后计算**：`RecordScope` 必须由服务端编译器注入最外层 `WHERE`（关联投影注入 `ON`），发生在过滤、聚合、排序、分页之前；严禁先查全量再内存过滤。

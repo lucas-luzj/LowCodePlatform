@@ -1,0 +1,29 @@
+{
+  "plan_version": "1.0.0",
+  "page_id": "sales_order_list",
+  "revision": 3,
+  "root_layout": {
+    "type": "stack",
+    "children": [
+      {
+        "type": "component",
+        "component": {
+          "component_id": "data.data_list",
+          "version": "1.0.0"
+        }
+      }
+    ]
+  },
+  "components": [
+    {
+      "registry_key": "data.data_list@1.0.0",
+      "component_id": "data.data_list",
+      "version": "1.0.0",
+      "abi_version": "2.0",
+      "package_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  ],
+  "bindings": [],
+  "interactions": [],
+  "diagnostics": []
+}

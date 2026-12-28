@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Initialize the local development database (default lowcode_dev): create the database,
-    apply migrations 001-004 in order, and optionally seed base authorization data.
+    apply migrations 001-005 in order, and optionally seed base authorization data.
 
 .DESCRIPTION
     The connection string is taken from -ConnectionString or the PG_CONNECTION_STRING environment
@@ -175,7 +175,8 @@ $migrationFiles = @(
     '001_definition_schema.sql',
     '002_business_record.sql',
     '003_record_relation_and_mapping.sql',
-    '004_authorization_schema.sql'
+    '004_authorization_schema.sql',
+    '005_principal_department.sql'
 )
 
 foreach ($file in $migrationFiles) {
@@ -254,6 +255,16 @@ SET display_name = EXCLUDED.display_name,
     api_key_hash = EXCLUDED.api_key_hash,
     is_active = TRUE;
 
+INSERT INTO auth.principal_department (principal_id, department_id, is_primary, is_manager, is_active)
+VALUES
+    ('30000000-0000-0000-0000-000000000001', (SELECT id FROM auth.department WHERE code = 'dept_sales'), TRUE, FALSE, TRUE),
+    ('30000000-0000-0000-0000-000000000002', (SELECT id FROM auth.department WHERE code = 'dept_sales'), TRUE, FALSE, TRUE),
+    ('30000000-0000-0000-0000-000000000003', (SELECT id FROM auth.department WHERE code = 'dept_sales'), TRUE, TRUE, TRUE)
+ON CONFLICT (principal_id, department_id) DO UPDATE
+SET is_primary = EXCLUDED.is_primary,
+    is_manager = EXCLUDED.is_manager,
+    is_active = TRUE;
+
 INSERT INTO auth.principal_role (principal_id, role_id, scope_department_id)
 VALUES
     ('30000000-0000-0000-0000-000000000001', (SELECT id FROM auth.role WHERE code = 'sales_rep'),
@@ -262,8 +273,7 @@ VALUES
      (SELECT id FROM auth.department WHERE code = 'dept_sales')),
     ('30000000-0000-0000-0000-000000000003', (SELECT id FROM auth.role WHERE code = 'sales_manager'),
      (SELECT id FROM auth.department WHERE code = 'dept_sales'))
-ON CONFLICT (principal_id, role_id) DO UPDATE
-SET scope_department_id = EXCLUDED.scope_department_id;
+ON CONFLICT DO NOTHING;
 
 COMMIT;
 '@
@@ -291,7 +301,7 @@ COMMIT;
         Write-Host 'Note: auth.access_policy rows must be configured per application/entity after importing a definition package.'
     }
 
-    Write-Host "Database '$Database' initialized (migrations 001-004 applied)."
+    Write-Host "Database '$Database' initialized (migrations 001-005 applied)."
 }
 finally {
     if ($null -eq $previousPgPassword) {

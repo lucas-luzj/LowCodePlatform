@@ -1,0 +1,19 @@
+{
+  "bep_id": "invalid_read_plan",
+  "version": 1,
+  "name": "Read 节点缺少 entity_id 样例",
+  "nodes": [
+    {
+      "node_id": "n_read",
+      "type": "read",
+      "config": {}
+    },
+    {
+      "node_id": "n_end",
+      "type": "end"
+    }
+  ],
+  "edges": [
+    { "from": "n_read", "to": "n_end" }
+  ]
+}

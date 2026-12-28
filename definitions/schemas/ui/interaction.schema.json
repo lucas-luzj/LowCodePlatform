@@ -1,0 +1,704 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/ui/interaction/1.0.0",
+  "title": "Interaction Definition",
+  "description": "Declarative, language-neutral interaction definition (interaction-contract/1.0.0). Triggers, conditions, context mappings, controlled actions, result handling and feedback. Formal business writes must reference a published Operation with an explicit version; arbitrary SQL, JavaScript, Vue source or executable fields are forbidden.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["interaction_id", "trigger", "action"],
+  "properties": {
+    "interaction_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,99}$"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "trigger": {
+      "$ref": "#/$defs/trigger"
+    },
+    "condition": {
+      "$ref": "#/$defs/condition"
+    },
+    "context": {
+      "$ref": "#/$defs/context"
+    },
+    "input_mapping": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/inputMappingEntry"
+      }
+    },
+    "action": {
+      "$ref": "#/$defs/action"
+    },
+    "result_handling": {
+      "$ref": "#/$defs/resultHandling"
+    },
+    "navigation": {
+      "$ref": "#/$defs/navigationAction"
+    },
+    "feedback": {
+      "$ref": "#/$defs/feedback"
+    },
+    "error_handling": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/errorHandlingRule"
+      }
+    },
+    "permission_requirements": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "$ref": "#/$defs/permissionRequirement"
+      }
+    }
+  },
+  "$defs": {
+    "scalar": {
+      "type": ["string", "number", "boolean", "null"]
+    },
+    "contextPath": {
+      "type": "string",
+      "pattern": "^[a-zA-Z_][a-zA-Z0-9_.]{0,199}$"
+    },
+    "whitelistedContextPath": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^(page|record|selection|form|user|department)(\\.(?!__proto__$|constructor$|prototype$|window$|globalThis$|process$|document$|eval$|require$|import$|module$|exports$|self$|top$|parent$|frames$|console$|fetch$|localStorage$|sessionStorage$|location$|navigator$|history$|alert$)[a-zA-Z_][a-zA-Z0-9_]*|\\.[0-9]{1,3}){0,7}$"
+    },
+    "trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "click",
+            "submit",
+            "change",
+            "blur",
+            "load",
+            "selection_change",
+            "row_action",
+            "key",
+            "init"
+          ]
+        },
+        "source_node_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,99}$"
+        },
+        "event_key": {
+          "type": "string",
+          "maxLength": 32
+        }
+      }
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slots"],
+      "properties": {
+        "slots": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/contextSlot"
+          }
+        }
+      }
+    },
+    "contextSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "source"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "current_user",
+            "current_department",
+            "page",
+            "route",
+            "view",
+            "record",
+            "selection",
+            "form_state",
+            "user",
+            "department",
+            "form"
+          ]
+        },
+        "path": {
+          "$ref": "#/$defs/contextPath"
+        },
+        "required": {
+          "type": "boolean"
+        }
+      }
+    },
+    "condition": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/conditionRef"
+        },
+        {
+          "$ref": "#/$defs/conditionAst"
+        }
+      ]
+    },
+    "conditionRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expression_id"],
+      "properties": {
+        "expression_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,149}$"
+        },
+        "expression_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "arguments": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/whitelistedContextPath"
+          }
+        }
+      }
+    },
+    "conditionAst": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operator", "arguments"],
+      "properties": {
+        "operator": {
+          "type": "string",
+          "enum": ["eq", "ne", "gt", "gte", "lt", "lte", "and", "or", "not", "in", "contains"]
+        },
+        "arguments": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/conditionOperand"
+          }
+        }
+      }
+    },
+    "conditionOperand": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/conditionAst"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "path"],
+          "properties": {
+            "kind": {
+              "const": "context"
+            },
+            "path": {
+              "$ref": "#/$defs/whitelistedContextPath"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "value"],
+          "properties": {
+            "kind": {
+              "const": "literal"
+            },
+            "value": {
+              "$ref": "#/$defs/scalar"
+            }
+          }
+        }
+      ]
+    },
+    "inputMappingEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "source"],
+      "properties": {
+        "target": {
+          "type": "string",
+          "pattern": "^[a-zA-Z_][a-zA-Z0-9_.]{0,99}$"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["context", "literal", "form_value", "selection"]
+        },
+        "path": {
+          "$ref": "#/$defs/whitelistedContextPath"
+        },
+        "value": {
+          "$ref": "#/$defs/scalar"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "literal"
+              }
+            }
+          },
+          "then": {
+            "required": ["value"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "enum": ["context", "form_value", "selection"]
+              }
+            }
+          },
+          "then": {
+            "required": ["path"]
+          }
+        }
+      ]
+    },
+    "navigationTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["push", "replace", "back", "dialog"]
+        },
+        "page_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,149}$"
+        },
+        "route_path": {
+          "type": "string",
+          "pattern": "^/[a-z0-9_\\-/:]*$"
+        },
+        "view_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,99}$"
+        },
+        "params": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source"],
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": ["context", "literal"]
+              },
+              "path": {
+                "$ref": "#/$defs/whitelistedContextPath"
+              },
+              "value": {
+                "$ref": "#/$defs/scalar"
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "source": {
+                      "const": "context"
+                    }
+                  }
+                },
+                "then": {
+                  "required": ["path"]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "source": {
+                      "const": "literal"
+                    }
+                  }
+                },
+                "then": {
+                  "required": ["value"]
+                }
+              }
+            ]
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "enum": ["push", "replace", "dialog"]
+              }
+            }
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": ["page_id"]
+              },
+              {
+                "required": ["route_path"]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "navigationAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target"],
+      "properties": {
+        "type": {
+          "const": "navigation"
+        },
+        "target": {
+          "$ref": "#/$defs/navigationTarget"
+        }
+      }
+    },
+    "selectionAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "operation"],
+      "properties": {
+        "type": {
+          "const": "selection"
+        },
+        "operation": {
+          "type": "string",
+          "enum": ["set", "clear", "toggle", "replace"]
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,99}$"
+        },
+        "path": {
+          "$ref": "#/$defs/whitelistedContextPath"
+        }
+      }
+    },
+    "inputAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "operation", "target"],
+      "properties": {
+        "type": {
+          "const": "input"
+        },
+        "operation": {
+          "type": "string",
+          "enum": ["set_value", "reset", "validate"]
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,99}$"
+        },
+        "path": {
+          "$ref": "#/$defs/whitelistedContextPath"
+        }
+      }
+    },
+    "commandBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operation_id", "operation_version"],
+      "properties": {
+        "operation_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,149}$"
+        },
+        "operation_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "entity_id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,149}$"
+            },
+            "record_path": {
+              "$ref": "#/$defs/whitelistedContextPath"
+            }
+          }
+        },
+        "idempotency": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": ["auto", "provided"]
+            },
+            "key_path": {
+              "$ref": "#/$defs/whitelistedContextPath"
+            },
+            "required": {
+              "type": "boolean"
+            }
+          }
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 120000
+        }
+      }
+    },
+    "commandAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "command"],
+      "properties": {
+        "type": {
+          "const": "command"
+        },
+        "command": {
+          "$ref": "#/$defs/commandBinding"
+        }
+      }
+    },
+    "presentationAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "operation"],
+      "properties": {
+        "type": {
+          "const": "presentation"
+        },
+        "operation": {
+          "type": "string",
+          "enum": [
+            "show_dialog",
+            "hide_dialog",
+            "show_toast",
+            "show_alert",
+            "refresh_view",
+            "set_visibility"
+          ]
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,99}$"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "tone": {
+          "type": "string",
+          "enum": ["info", "success", "warning", "error"]
+        }
+      }
+    },
+    "compositionAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "steps"],
+      "properties": {
+        "type": {
+          "const": "composition"
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/action"
+          }
+        }
+      }
+    },
+    "action": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/navigationAction"
+        },
+        {
+          "$ref": "#/$defs/selectionAction"
+        },
+        {
+          "$ref": "#/$defs/inputAction"
+        },
+        {
+          "$ref": "#/$defs/commandAction"
+        },
+        {
+          "$ref": "#/$defs/presentationAction"
+        },
+        {
+          "$ref": "#/$defs/compositionAction"
+        }
+      ]
+    },
+    "feedbackMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "tone": {
+          "type": "string",
+          "enum": ["info", "success", "warning", "error"]
+        },
+        "confirm_label": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "cancel_label": {
+          "type": "string",
+          "maxLength": 60
+        }
+      }
+    },
+    "feedback": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "$ref": "#/$defs/feedbackMessage"
+        },
+        "loading": {
+          "$ref": "#/$defs/feedbackMessage"
+        },
+        "success": {
+          "$ref": "#/$defs/feedbackMessage"
+        },
+        "warning": {
+          "$ref": "#/$defs/feedbackMessage"
+        },
+        "error": {
+          "$ref": "#/$defs/feedbackMessage"
+        }
+      }
+    },
+    "resultBranch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "feedback": {
+          "$ref": "#/$defs/feedback"
+        },
+        "navigation": {
+          "$ref": "#/$defs/navigationAction"
+        },
+        "refresh_bindings": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,99}$"
+          }
+        },
+        "close_dialog": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "resultHandling": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "succeeded": {
+          "$ref": "#/$defs/resultBranch"
+        },
+        "success": {
+          "$ref": "#/$defs/resultBranch"
+        },
+        "rejected": {
+          "$ref": "#/$defs/resultBranch"
+        },
+        "failed": {
+          "$ref": "#/$defs/resultBranch"
+        },
+        "in_progress": {
+          "$ref": "#/$defs/resultBranch"
+        },
+        "outcome_unknown": {
+          "$ref": "#/$defs/resultBranch"
+        }
+      }
+    },
+    "errorHandlingRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["error_code", "mode"],
+      "properties": {
+        "error_code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{1,99}$"
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["inline", "toast", "dialog", "field"]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "field_path": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "permissionRequirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["capability"],
+      "properties": {
+        "capability": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.:-]{0,149}$"
+        },
+        "resource": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    }
+  }
+}

@@ -1,5 +1,7 @@
+using System.Text;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Query.Application.Abstractions;
+using LowCodePlatform.Query.Application.Compilation;
 using LowCodePlatform.Query.Contracts;
 using LowCodePlatform.Query.Infrastructure.Persistence;
 using LowCodePlatform.Query.IntegrationTests.Support;
@@ -9,6 +11,9 @@ namespace LowCodePlatform.Query.IntegrationTests.Api;
 
 public sealed class PostgresQueryExecutorTests
 {
+    private static readonly IQueryCursorProtector CursorProtector =
+        new HmacQueryCursorProtector(Encoding.UTF8.GetBytes("query-integration-test-cursor-signing-key-012345"));
+
     private static ValidatedQueryPlan CreatePlan() => new(
         ApplicationDbId: Guid.NewGuid(),
         ApplicationCode: "sales_demo",
@@ -44,7 +49,7 @@ public sealed class PostgresQueryExecutorTests
         await database.InitializeAsync();
         try
         {
-            var executor = new PostgresQueryExecutor(database.ConnectionString);
+            var executor = new PostgresQueryExecutor(database.ConnectionString, CursorProtector);
             var command = new CompiledSqlCommand(
                 "SELECT gen_random_uuid() AS r0_id, 1::bigint AS r0_version, '{}'::jsonb AS r0_data FROM (SELECT pg_sleep(3)) AS s",
                 Parameters: [],

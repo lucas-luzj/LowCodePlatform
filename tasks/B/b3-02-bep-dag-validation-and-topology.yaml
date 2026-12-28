@@ -1,0 +1,65 @@
+task_id: B3-02
+title: BEP DAG Validation and Topology
+phase: B
+wave: B-W6
+owner: domain-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "src/backend/Modules/Operation/Operation.Domain/Bep/**"
+
+dependencies:
+  - "B3-01"
+
+scope:
+  allowed_paths:
+    - "src/backend/Modules/Operation/Operation.Domain/Bep/**"
+    - "tests/Operation.UnitTests/Bep/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "DAG 校验/拓扑顺序/Join 语义/显式循环"
+
+acceptance:
+  - id: B3-02-AC-01
+    given: "环/不可达/重复 ID"
+    when: "校验"
+    then: "拒绝"
+  - id: B3-02-AC-02
+    given: "拓扑顺序"
+    when: "多次执行"
+    then: "确定可复现"
+
+verification_commands:
+  - "dotnet test tests/Operation.UnitTests/Operation.UnitTests.csproj"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

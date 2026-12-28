@@ -176,6 +176,67 @@ internal sealed class AuthorizationTestDatabase : IAsyncLifetime
         }
     }
 
+    public async Task UpsertMembershipAsync(
+        Guid principalId,
+        Guid departmentId,
+        bool isPrimary = false,
+        bool isManager = false,
+        bool isActive = true,
+        DateTimeOffset? validFrom = null,
+        DateTimeOffset? validTo = null)
+    {
+        await using var connection = await OpenConnectionAsync().ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            """
+            INSERT INTO auth.principal_department
+                (principal_id, department_id, is_primary, is_manager, is_active, valid_from, valid_to)
+            VALUES
+                (@principal_id, @department_id, @is_primary, @is_manager, @is_active, @valid_from, @valid_to)
+            ON CONFLICT (principal_id, department_id) DO UPDATE
+            SET is_primary = EXCLUDED.is_primary,
+                is_manager = EXCLUDED.is_manager,
+                is_active = EXCLUDED.is_active,
+                valid_from = EXCLUDED.valid_from,
+                valid_to = EXCLUDED.valid_to
+            """,
+            connection);
+        command.Parameters.AddWithValue("principal_id", principalId);
+        command.Parameters.AddWithValue("department_id", departmentId);
+        command.Parameters.AddWithValue("is_primary", isPrimary);
+        command.Parameters.AddWithValue("is_manager", isManager);
+        command.Parameters.AddWithValue("is_active", isActive);
+        command.Parameters.AddWithValue("valid_from", (object?)validFrom ?? DBNull.Value);
+        command.Parameters.AddWithValue("valid_to", (object?)validTo ?? DBNull.Value);
+        await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<(Guid? PrincipalId, Guid? ActiveDepartmentId, string Action, string? Result)>>
+        ListAuditEventsAsync(string? action = null)
+    {
+        var events = new List<(Guid?, Guid?, string, string?)>();
+        await using var connection = await OpenConnectionAsync().ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT principal_id, active_department_id, action, result
+            FROM auth.audit_event
+            WHERE (@action IS NULL OR action = @action)
+            ORDER BY occurred_at ASC, id ASC
+            """,
+            connection);
+        command.Parameters.AddWithValue("action", (object?)action ?? DBNull.Value);
+        await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+        while (await reader.ReadAsync().ConfigureAwait(false))
+        {
+            events.Add((
+                reader.IsDBNull(0) ? null : reader.GetGuid(0),
+                reader.IsDBNull(1) ? null : reader.GetGuid(1),
+                reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3)));
+        }
+
+        return events;
+    }
+
     public async Task<Guid> CreateApplicationAsync(string applicationCode = "test_app", string displayName = "测试应用")
     {
         var id = Guid.NewGuid();
@@ -208,7 +269,9 @@ internal sealed class AuthorizationTestDatabase : IAsyncLifetime
             "principal" => "SELECT COUNT(*) FROM auth.principal",
             "role" => "SELECT COUNT(*) FROM auth.role",
             "principal_role" => "SELECT COUNT(*) FROM auth.principal_role",
+            "principal_department" => "SELECT COUNT(*) FROM auth.principal_department",
             "access_policy" => "SELECT COUNT(*) FROM auth.access_policy",
+            "audit_event" => "SELECT COUNT(*) FROM auth.audit_event",
             _ => throw new ArgumentOutOfRangeException(nameof(tableName))
         };
 

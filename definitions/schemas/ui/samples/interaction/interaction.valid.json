@@ -1,0 +1,159 @@
+{
+  "interaction_id": "submit_order",
+  "description": "调用正式 Operation 提交销售订单",
+  "trigger": {
+    "type": "click",
+    "source_node_id": "submit_order_button"
+  },
+  "condition": {
+    "operator": "and",
+    "arguments": [
+      {
+        "kind": "context",
+        "path": "selection.ids"
+      },
+      {
+        "operator": "eq",
+        "arguments": [
+          {
+            "kind": "context",
+            "path": "record.status"
+          },
+          {
+            "kind": "literal",
+            "value": "draft"
+          }
+        ]
+      }
+    ]
+  },
+  "context": {
+    "slots": [
+      {
+        "name": "record",
+        "source": "record",
+        "required": true
+      },
+      {
+        "name": "selection",
+        "source": "selection",
+        "required": true
+      }
+    ]
+  },
+  "input_mapping": [
+    {
+      "target": "order_id",
+      "source": "context",
+      "path": "record.id"
+    },
+    {
+      "target": "total_amount",
+      "source": "form_value",
+      "path": "form.total_amount"
+    },
+    {
+      "target": "expected_version",
+      "source": "context",
+      "path": "record.version"
+    },
+    {
+      "target": "source",
+      "source": "literal",
+      "value": "list"
+    }
+  ],
+  "action": {
+    "type": "command",
+    "command": {
+      "operation_id": "submit_sales_order",
+      "operation_version": 1,
+      "target": {
+        "entity_id": "sales_order",
+        "record_path": "record.id"
+      },
+      "idempotency": {
+        "mode": "auto",
+        "required": true
+      },
+      "timeout_ms": 30000
+    }
+  },
+  "result_handling": {
+    "succeeded": {
+      "feedback": {
+        "success": {
+          "message": "订单已提交",
+          "tone": "success"
+        }
+      },
+      "refresh_bindings": ["orders_binding"],
+      "close_dialog": true
+    },
+    "rejected": {
+      "message": "业务条件不满足，订单未提交",
+      "feedback": {
+        "error": {
+          "message": "业务条件不满足，订单未提交",
+          "tone": "warning"
+        }
+      }
+    },
+    "failed": {
+      "feedback": {
+        "error": {
+          "message": "提交失败，请稍后重试",
+          "tone": "error"
+        }
+      }
+    },
+    "in_progress": {
+      "message": "正在处理中，请稍候",
+      "feedback": {
+        "loading": {
+          "message": "正在处理中，请稍候"
+        }
+      }
+    },
+    "outcome_unknown": {
+      "message": "提交结果待确认，请先确认结果再继续",
+      "feedback": {
+        "warning": {
+          "message": "提交结果待确认，请先确认结果再继续",
+          "tone": "warning"
+        }
+      },
+      "refresh_bindings": ["orders_binding"]
+    }
+  },
+  "feedback": {
+    "confirm": {
+      "title": "提交订单",
+      "message": "确认提交选中的销售订单？",
+      "confirm_label": "确认提交",
+      "cancel_label": "取消"
+    },
+    "loading": {
+      "message": "正在提交订单..."
+    }
+  },
+  "error_handling": [
+    {
+      "error_code": "OPERATION_FORBIDDEN",
+      "mode": "dialog",
+      "message": "无权执行该操作"
+    },
+    {
+      "error_code": "OPERATION_CONCURRENCY_CONFLICT",
+      "mode": "dialog",
+      "message": "订单已被其他人修改，请刷新后重试"
+    }
+  ],
+  "permission_requirements": [
+    {
+      "capability": "sales_order.submit",
+      "resource": "sales_order",
+      "description": "仅展示提示，最终授权由服务端判定"
+    }
+  ]
+}

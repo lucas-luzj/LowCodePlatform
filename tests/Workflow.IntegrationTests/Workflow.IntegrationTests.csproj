@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>LowCodePlatform.Workflow.IntegrationTests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4">
+      <IncludeAssets>runtime; build; native; contentfiles; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.1" />
+    <PackageReference Include="Npgsql" Version="10.0.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\backend\Modules\Workflow\Workflow.Contracts\Workflow.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Workflow\Workflow.Domain\Workflow.Domain.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Workflow\Workflow.Application\Workflow.Application.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Workflow\Workflow.Infrastructure\Workflow.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Operation\Operation.Contracts\Operation.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Operation\Operation.Domain\Operation.Domain.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Operation\Operation.Application\Operation.Application.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Operation\Operation.Infrastructure\Operation.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\backend\Platform.Api\Platform.Api.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Definition\Definition.Contracts\Definition.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Definition\Definition.Application\Definition.Application.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Definition\Definition.Infrastructure\Definition.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\BusinessData\BusinessData.Contracts\BusinessData.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\BusinessData\BusinessData.Application\BusinessData.Application.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\BusinessData\BusinessData.Infrastructure\BusinessData.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Authorization\Authorization.Contracts\Authorization.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Authorization\Authorization.Application\Authorization.Application.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Authorization\Authorization.Infrastructure\Authorization.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

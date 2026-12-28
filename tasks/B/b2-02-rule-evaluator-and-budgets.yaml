@@ -1,0 +1,65 @@
+task_id: B2-02
+title: Rule Evaluator and Budgets
+phase: B
+wave: B-W4
+owner: rules-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "src/backend/Modules/Operation/Operation.Domain/Rules/**"
+
+dependencies:
+  - "B2-01"
+
+scope:
+  allowed_paths:
+    - "src/backend/Modules/Operation/Operation.Domain/Rules/**"
+    - "tests/Operation.UnitTests/Rules/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "表达式求值/函数白名单/Decimal/资源预算"
+
+acceptance:
+  - id: B2-02-AC-01
+    given: "超预算"
+    when: "求值"
+    then: "稳定错误码"
+  - id: B2-02-AC-02
+    given: "非法函数"
+    when: "求值"
+    then: "拒绝"
+
+verification_commands:
+  - "dotnet test tests/Operation.UnitTests/Operation.UnitTests.csproj"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

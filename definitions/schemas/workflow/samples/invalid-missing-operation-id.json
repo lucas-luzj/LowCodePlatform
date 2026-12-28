@@ -1,0 +1,19 @@
+{
+  "workflow_id": "invalid_workflow",
+  "version": 1,
+  "name": "操作步骤缺少 operation_id 样例",
+  "steps": [
+    {
+      "step_id": "submit",
+      "type": "operation",
+      "transitions": [
+        { "to": "done" }
+      ]
+    },
+    {
+      "step_id": "done",
+      "type": "end",
+      "transitions": []
+    }
+  ]
+}

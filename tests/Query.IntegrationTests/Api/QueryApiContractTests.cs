@@ -1,6 +1,13 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using LowCodePlatform.Authorization.Application.Abstractions;
+using LowCodePlatform.Authorization.Application.Services;
+using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Authorization.Infrastructure.Security;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
 
 namespace LowCodePlatform.Query.IntegrationTests.Api;
@@ -12,8 +19,30 @@ public sealed class QueryApiContractTests
 
     private static readonly string DefaultApiKey = "query-contract-test-key";
 
-    private static QueryApiFactory CreateFactory() =>
-        new(DummyConnectionString, DefaultApiKey, Guid.Parse("55555555-5555-4555-8555-555555555555"));
+    private static Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> CreateFactory()
+    {
+        var factory = new QueryApiFactory(
+            DummyConnectionString,
+            "contract-admin-bootstrap-key",
+            Guid.Parse("55555555-5555-4555-8555-555555555555"));
+        return factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            // Contract tests do not connect to PostgreSQL; resolve the business principal from
+            // an in-memory directory while keeping the production authentication pipeline.
+            services.RemoveAll<IPrincipalDirectory>();
+            var directory = new InMemoryPrincipalDirectory();
+            var principal = new PrincipalContext(
+                Guid.Parse("66666666-6666-4666-8666-666666666666"),
+                "contract.tester",
+                "Contract Tester",
+                ActiveDepartmentId: null,
+                RoleCodes: ["reader"],
+                ManagedDepartmentIds: [],
+                IsActive: true);
+            directory.Register(principal, ApiKeyHasher.ComputeSha256Hex(DefaultApiKey));
+            services.AddSingleton<IPrincipalDirectory>(directory);
+        }));
+    }
 
     [Fact]
     public async Task OpenApiDocument_ExposesQueryAndAggregateEndpoints()

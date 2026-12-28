@@ -11,13 +11,23 @@ using LowCodePlatform.Definition.Application.Validation;
 using LowCodePlatform.Definition.Domain.FieldTypes;
 using LowCodePlatform.Definition.Infrastructure;
 using LowCodePlatform.Infrastructure;
+using LowCodePlatform.Infrastructure.Ui;
+using LowCodePlatform.Operation.Application.DependencyInjection;
+using LowCodePlatform.Operation.Infrastructure.DependencyInjection;
+using LowCodePlatform.Query.Application.Abstractions;
+using LowCodePlatform.Query.Application.Compilation;
 using LowCodePlatform.Query.Application.DependencyInjection;
 using LowCodePlatform.Query.Infrastructure.DependencyInjection;
+using LowCodePlatform.Workflow.Application.DependencyInjection;
+using LowCodePlatform.Workflow.Infrastructure.DependencyInjection;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
+builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.MaxDepth = 256);
 builder.Services.AddSingleton<PostgresConnectionFactory>();
+builder.Services.AddSingleton(_ => UiDefinitionValidator.CreateDefault());
+builder.Services.AddSingleton<UiDefinitionStore>();
 builder.Services.AddDefinitionSchemaValidator();
 builder.Services.AddDefinitionSemanticValidators();
 builder.Services.AddDefinitionInfrastructure();
@@ -28,8 +38,25 @@ builder.Services.AddBusinessDataApplication();
 builder.Services.AddBusinessDataInfrastructure();
 builder.Services.AddAuthorizationApplication();
 builder.Services.AddAuthorizationInfrastructure();
+builder.Services.AddSingleton<IQueryCursorProtector>(sp =>
+    new HmacQueryCursorProtector(
+        StartupSecurityValidator.ResolveCursorSigningKey(
+            sp.GetRequiredService<IConfiguration>(),
+            sp.GetRequiredService<IHostEnvironment>())));
 builder.Services.AddQueryApplication();
 builder.Services.AddQueryInfrastructure();
+builder.Services.AddOperationApplication();
+builder.Services.AddOperationInfrastructure();
+builder.Services.AddWorkflowApplication();
+builder.Services.AddWorkflowInfrastructure();
+
+if (string.Equals(
+        builder.Configuration["Operation:Outbox:BackgroundEnabled"],
+        "true",
+        StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddHostedService<OutboxDispatcherHostedService>();
+}
 
 builder.Services
     .AddAuthentication(AdminAuthenticationDefaults.Scheme)
@@ -40,9 +67,13 @@ builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
+// Validate against the fully composed configuration (appsettings + environment + overrides).
+StartupSecurityValidator.Validate(app.Configuration, app.Environment);
+
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<AuditMiddleware>();
 
 app.MapOpenApi();
 
@@ -62,6 +93,12 @@ app.MapPackageImportEndpoints();
 app.MapRuntimeRecordEndpoints();
 app.MapRuntimeRelationEndpoints();
 app.MapQueryEndpoints();
+app.MapOperationEndpoints();
+app.MapOperationAuditEndpoints();
+app.MapOperationOutboxEndpoints();
+app.MapBepEndpoints();
+app.MapWorkflowEndpoints();
+app.MapUiDefinitionEndpoints();
 
 app.Run();
 

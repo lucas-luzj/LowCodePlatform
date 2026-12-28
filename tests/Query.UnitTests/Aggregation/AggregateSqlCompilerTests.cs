@@ -196,7 +196,7 @@ public sealed class AggregateSqlCompilerTests
         var (command, _) = Compile(plan);
 
         Assert.Contains("AND (r0.owner_department_id = @p1)", command.Sql);
-        Assert.Equal(AggregateSqlTestData.Principal.DepartmentId, command.Parameters[0].Value);
+        Assert.Equal(AggregateSqlTestData.Principal.ActiveDepartmentId, command.Parameters[0].Value);
     }
 
     [Fact]
@@ -212,7 +212,7 @@ public sealed class AggregateSqlCompilerTests
         var (command, _) = Compile(plan);
 
         Assert.Equal("p1", command.Parameters[0].Name);
-        Assert.Equal(AggregateSqlTestData.Principal.DepartmentId, command.Parameters[0].Value);
+        Assert.Equal(AggregateSqlTestData.Principal.ActiveDepartmentId, command.Parameters[0].Value);
         Assert.Equal("p2", command.Parameters[1].Name);
         Assert.Equal(AggregateSqlTestData.ApplicationDbId, command.Parameters[1].Value);
         Assert.Equal("p3", command.Parameters[2].Name);

@@ -2,7 +2,9 @@ using System.Text.Json;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.Definition.Contracts;
+using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Query.Contracts;
+using LowCodePlatform.Workflow.Contracts;
 
 namespace LowCodePlatform.Api.Middleware;
 
@@ -57,6 +59,24 @@ public sealed class ExceptionHandlingMiddleware
                 exception.Message,
                 exception.Diagnostics.Count > 0 ? exception.Diagnostics : null);
         }
+        catch (OperationException exception)
+        {
+            await WriteErrorAsync(
+                context,
+                exception.HttpStatusCode,
+                exception.Code,
+                exception.Message,
+                ToOperationDiagnostics(exception.Diagnostics));
+        }
+        catch (WorkflowException exception)
+        {
+            await WriteErrorAsync(
+                context,
+                exception.HttpStatusCode,
+                exception.Code,
+                exception.Message,
+                ToWorkflowDiagnostics(exception.Diagnostics));
+        }
         catch (DefinitionDomainException exception)
         {
             await WriteErrorAsync(context, exception.HttpStatusCode, exception.Code, exception.Message);
@@ -85,6 +105,50 @@ public sealed class ExceptionHandlingMiddleware
                 "INTERNAL_ERROR",
                 "An unexpected error occurred while processing the request.");
         }
+    }
+
+    private static IReadOnlyList<Diagnostic>? ToWorkflowDiagnostics(IReadOnlyList<WorkflowDiagnostic> diagnostics)
+    {
+        if (diagnostics.Count == 0)
+        {
+            return null;
+        }
+
+        return diagnostics
+            .Select(static diagnostic => new Diagnostic(
+                diagnostic.Code,
+                diagnostic.Severity switch
+                {
+                    WorkflowDiagnosticSeverity.Warning => DiagnosticSeverity.Warning,
+                    WorkflowDiagnosticSeverity.Info => DiagnosticSeverity.Info,
+                    _ => DiagnosticSeverity.Error
+                },
+                null,
+                diagnostic.Path,
+                diagnostic.Message))
+            .ToList();
+    }
+
+    private static IReadOnlyList<Diagnostic>? ToOperationDiagnostics(IReadOnlyList<OperationDiagnostic> diagnostics)
+    {
+        if (diagnostics.Count == 0)
+        {
+            return null;
+        }
+
+        return diagnostics
+            .Select(static diagnostic => new Diagnostic(
+                diagnostic.Code,
+                diagnostic.Severity switch
+                {
+                    OperationDiagnosticSeverity.Warning => DiagnosticSeverity.Warning,
+                    OperationDiagnosticSeverity.Info => DiagnosticSeverity.Info,
+                    _ => DiagnosticSeverity.Error
+                },
+                null,
+                diagnostic.Path,
+                diagnostic.Message))
+            .ToList();
     }
 
     private static async Task WriteErrorAsync(

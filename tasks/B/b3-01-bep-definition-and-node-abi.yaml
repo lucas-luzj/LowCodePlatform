@@ -1,0 +1,61 @@
+task_id: B3-01
+title: BEP Definition and Node ABI
+phase: B
+wave: B-W6
+owner: protocol-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "definitions/schemas/bep/**"
+
+dependencies:
+  - "B0-04"
+
+scope:
+  allowed_paths:
+    - "definitions/schemas/bep/**"
+    - "src/backend/Modules/Operation/Operation.Contracts/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "BEP Schema/节点 ABI/图约束"
+
+acceptance:
+  - id: B3-01-AC-01
+    given: "非法图"
+    when: "校验"
+    then: "诊断"
+
+verification_commands:
+  - "dotnet test tests/Operation.UnitTests/Operation.UnitTests.csproj"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

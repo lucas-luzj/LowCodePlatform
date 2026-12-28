@@ -1,0 +1,1846 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using LowCodePlatform.Authorization.Application.Abstractions;
+using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Operation.Application.Abstractions;
+using LowCodePlatform.Operation.Contracts;
+using LowCodePlatform.Workflow.Application.Abstractions;
+using LowCodePlatform.Workflow.Contracts;
+using LowCodePlatform.Workflow.Domain;
+
+namespace LowCodePlatform.Workflow.Application.Services;
+
+/// <summary>
+/// Database-backed workflow runtime. Every advancement reloads the instance and the exact
+/// locked definition version from persistence, so restarts never lose timer/wait/event state.
+/// </summary>
+public sealed class WorkflowRuntime : IWorkflowRuntime
+{
+    private const int MaxStepIterations = 1000;
+
+    private readonly IWorkflowDefinitionRepository _definitions;
+    private readonly IWorkflowStore _store;
+    private readonly IOperationRuntime _operations;
+    private readonly IOperationDefinitionRepository _operationDefinitions;
+    private readonly IPrincipalDirectory _principalDirectory;
+    private readonly TimeProvider _timeProvider;
+
+    public WorkflowRuntime(
+        IWorkflowDefinitionRepository definitions,
+        IWorkflowStore store,
+        IOperationRuntime operations,
+        IOperationDefinitionRepository operationDefinitions,
+        IPrincipalDirectory principalDirectory,
+        TimeProvider timeProvider)
+    {
+        _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
+        _store = store ?? throw new ArgumentNullException(nameof(store));
+        _operations = operations ?? throw new ArgumentNullException(nameof(operations));
+        _operationDefinitions = operationDefinitions ?? throw new ArgumentNullException(nameof(operationDefinitions));
+        _principalDirectory = principalDirectory ?? throw new ArgumentNullException(nameof(principalDirectory));
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+    }
+
+    public async Task<WorkflowInstanceDetail> StartAsync(
+        WorkflowStartCommand command,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        EnsureBusinessPrincipal(command.Principal);
+
+        if (string.IsNullOrWhiteSpace(command.ApplicationCode) || string.IsNullOrWhiteSpace(command.WorkflowId))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.InvalidRequest,
+                "application_code and workflow_id are required.",
+                400);
+        }
+
+        var applicationCode = command.ApplicationCode.Trim();
+        var workflowId = command.WorkflowId.Trim();
+        var record = await _definitions
+            .GetPublishedAsync(applicationCode, workflowId, command.Version, cancellationToken)
+            .ConfigureAwait(false);
+        if (record?.Document is null)
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.DefinitionNotFound,
+                $"Published workflow '{workflowId}' was not found in application '{applicationCode}'.",
+                404);
+        }
+
+        var definition = record.Document;
+        WorkflowDefinitionValidator.EnsureValid(definition);
+        var versionLock = WorkflowVersionPolicy.LockOnStart(definition);
+        var now = _timeProvider.GetUtcNow();
+        var correlationId = string.IsNullOrWhiteSpace(command.CorrelationId)
+            ? Guid.NewGuid().ToString("N")
+            : command.CorrelationId.Trim();
+
+        var context = new WorkflowContext(command.Context);
+        if (command.Input is { } input && input.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null))
+        {
+            context.Set("input", JsonNode.Parse(input.GetRawText()));
+        }
+
+        context.SetMetadata("application_code", applicationCode);
+        context.SetMetadata("workflow_id", versionLock.WorkflowId);
+        context.SetMetadata("workflow_version", versionLock.Version);
+        context.SetMetadata("principal_id", command.Principal.PrincipalId.ToString("D"));
+        context.SetMetadata(
+            "active_department_id",
+            command.Principal.ActiveDepartmentId?.ToString("D"));
+        context.SetMetadata("correlation_id", correlationId);
+        context.SetMetadata("target_entity_id", command.TargetEntityId);
+        context.SetMetadata("target_record_id", command.TargetRecordId?.ToString("D"));
+        context.SetMetadata("started_at", now.ToString("O"));
+
+        var instance = new WorkflowInstance
+        {
+            Id = Guid.NewGuid(),
+            ApplicationDbId = record.ApplicationDbId,
+            WorkflowId = versionLock.WorkflowId,
+            WorkflowVersion = versionLock.Version,
+            BusinessKey = command.BusinessKey,
+            TargetEntityId = command.TargetEntityId,
+            TargetRecordId = command.TargetRecordId,
+            Status = WorkflowContractConstants.InstanceStatusRunning,
+            CurrentStepId = null,
+            Context = context.ToElement(),
+            PrincipalId = command.Principal.PrincipalId,
+            ActiveDepartmentId = command.Principal.ActiveDepartmentId,
+            CorrelationId = correlationId,
+            CreatedAt = now,
+            UpdatedAt = now,
+            CompletedAt = null
+        };
+        await _store.CreateInstanceAsync(instance, cancellationToken).ConfigureAwait(false);
+
+        var entryStepId = ResolveEntryStepId(definition);
+        return await ContinueAsync(instance, definition, entryStepId, command.Principal, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<WorkflowInstanceDetail> ResumeAsync(
+        Guid instanceId,
+        CancellationToken cancellationToken = default)
+    {
+        var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
+            ?? throw InstanceNotFound(instanceId);
+
+        if (WorkflowStateMachine.IsTerminalInstanceStatus(instance.Status)
+            || string.Equals(instance.Status, WorkflowContractConstants.InstanceStatusFailed, StringComparison.Ordinal))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.InstanceTransitionInvalid,
+                $"Workflow instance in status '{instance.Status}' cannot be resumed.",
+                409);
+        }
+
+        var definition = await LoadLockedDefinitionAsync(instance, cancellationToken).ConfigureAwait(false);
+        var entryStepId = ResolveEntryStepId(definition);
+
+        if (string.Equals(instance.Status, WorkflowContractConstants.InstanceStatusWaiting, StringComparison.Ordinal)
+            && !string.IsNullOrWhiteSpace(instance.CurrentStepId)
+            && definition.Steps.FirstOrDefault(step => step.StepId == instance.CurrentStepId) is { } waitingStep)
+        {
+            if (string.Equals(waitingStep.Type, WorkflowContractConstants.StepTypeHumanTask, StringComparison.Ordinal))
+            {
+                var task = await _store
+                    .GetHumanTaskByStepAsync(instance.Id, waitingStep.StepId, cancellationToken)
+                    .ConfigureAwait(false);
+                if (task is null || !WorkflowStateMachine.IsTerminalTaskStatus(task.Status))
+                {
+                    return await BuildDetailAsync(instance, cancellationToken).ConfigureAwait(false);
+                }
+
+                return await AdvanceAfterTaskAsync(instance, definition, task, null, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            if (string.Equals(waitingStep.Type, WorkflowContractConstants.StepTypeTimer, StringComparison.Ordinal)
+                || string.Equals(waitingStep.Type, WorkflowContractConstants.StepTypeEventWait, StringComparison.Ordinal))
+            {
+                var wait = await _store
+                    .GetWaitStateAsync(instance.Id, waitingStep.StepId, cancellationToken)
+                    .ConfigureAwait(false);
+                if (wait is null || string.Equals(wait.Status, WorkflowContractConstants.WaitStatusWaiting, StringComparison.Ordinal))
+                {
+                    return await BuildDetailAsync(instance, cancellationToken).ConfigureAwait(false);
+                }
+
+                return await AdvanceAfterWaitAsync(instance, definition, wait, null, null, null, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        var startStepId = string.IsNullOrWhiteSpace(instance.CurrentStepId)
+            ? entryStepId
+            : instance.CurrentStepId;
+        return await ContinueAsync(instance, definition, startStepId, null, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<WorkflowInstanceDetail> CancelAsync(
+        Guid instanceId,
+        PrincipalContext principal,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureBusinessPrincipal(principal);
+        var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
+            ?? throw InstanceNotFound(instanceId);
+
+        if (WorkflowStateMachine.IsTerminalInstanceStatus(instance.Status))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.InstanceTransitionInvalid,
+                $"Workflow instance in terminal status '{instance.Status}' cannot be cancelled.",
+                409);
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        foreach (var task in await _store.ListHumanTasksAsync(instance.Id, cancellationToken).ConfigureAwait(false))
+        {
+            if (task.Status is WorkflowContractConstants.TaskStatusPending or WorkflowContractConstants.TaskStatusClaimed)
+            {
+                await _store.TryCancelHumanTaskAsync(task.Id, now, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        foreach (var wait in await _store.ListWaitStatesAsync(instance.Id, cancellationToken).ConfigureAwait(false))
+        {
+            if (string.Equals(wait.Status, WorkflowContractConstants.WaitStatusWaiting, StringComparison.Ordinal))
+            {
+                await _store.TryCancelWaitStateAsync(wait.Id, now, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        var context = new WorkflowContext(instance.Context);
+        context.RecordCancellation(principal.PrincipalId, now);
+        var cancelled = await SetInstanceAsync(
+            instance with { Context = context.ToElement() },
+            WorkflowContractConstants.InstanceStatusCancelled,
+            instance.CurrentStepId,
+            now,
+            context.ToElement(),
+            now,
+            cancellationToken).ConfigureAwait(false);
+        return await BuildDetailAsync(cancelled, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<WorkflowInstanceDetail> GetInstanceAsync(
+        Guid instanceId,
+        CancellationToken cancellationToken = default)
+    {
+        var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
+            ?? throw InstanceNotFound(instanceId);
+        return await BuildDetailAsync(instance, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<WorkflowInstanceDetail> MigrateInstanceAsync(
+        Guid instanceId,
+        int targetVersion,
+        string approvedBy,
+        string? approvalNote,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(approvedBy))
+        {
+            WorkflowVersionPolicy.EnsureMigrationAllowed(explicitlyApproved: false, compatible: true);
+        }
+
+        var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
+            ?? throw InstanceNotFound(instanceId);
+
+        if (WorkflowStateMachine.IsTerminalInstanceStatus(instance.Status))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.InstanceTransitionInvalid,
+                $"Workflow instance in terminal status '{instance.Status}' cannot be migrated.",
+                409);
+        }
+
+        if (targetVersion == instance.WorkflowVersion)
+        {
+            return await BuildDetailAsync(instance, cancellationToken).ConfigureAwait(false);
+        }
+
+        var compatible = targetVersion > instance.WorkflowVersion;
+        string? reason = compatible
+            ? null
+            : $"Target version {targetVersion} must be newer than the locked version {instance.WorkflowVersion}.";
+
+        WorkflowDefinitionDocument? targetDefinition = null;
+        if (compatible)
+        {
+            var targetRecord = await _definitions
+                .GetPublishedByApplicationIdAsync(instance.ApplicationDbId, instance.WorkflowId, targetVersion, cancellationToken)
+                .ConfigureAwait(false);
+            if (targetRecord?.Document is null)
+            {
+                compatible = false;
+                reason = $"Target workflow version {targetVersion} is not published.";
+            }
+            else
+            {
+                targetDefinition = targetRecord.Document;
+                try
+                {
+                    WorkflowDefinitionValidator.EnsureValid(targetDefinition);
+                }
+                catch (WorkflowException exception)
+                {
+                    compatible = false;
+                    reason = $"Target workflow version {targetVersion} is invalid: {exception.Message}";
+                }
+            }
+        }
+
+        if (compatible && targetDefinition is not null)
+        {
+            var sourceDefinition = await LoadLockedDefinitionAsync(instance, cancellationToken).ConfigureAwait(false);
+            var targetSteps = targetDefinition.Steps.ToDictionary(step => step.StepId, StringComparer.Ordinal);
+            var sourceSteps = sourceDefinition.Steps.ToDictionary(step => step.StepId, StringComparer.Ordinal);
+
+            if (!string.IsNullOrWhiteSpace(instance.CurrentStepId))
+            {
+                if (!targetSteps.TryGetValue(instance.CurrentStepId, out var targetStep))
+                {
+                    compatible = false;
+                    reason = $"Current step '{instance.CurrentStepId}' does not exist in target version {targetVersion}.";
+                }
+                else if (sourceSteps.TryGetValue(instance.CurrentStepId, out var sourceStep)
+                    && !string.Equals(sourceStep.Type, targetStep.Type, StringComparison.Ordinal))
+                {
+                    compatible = false;
+                    reason = $"Step '{instance.CurrentStepId}' changed type from '{sourceStep.Type}' to '{targetStep.Type}'.";
+                }
+            }
+
+            if (compatible)
+            {
+                foreach (var task in await _store.ListHumanTasksAsync(instance.Id, cancellationToken).ConfigureAwait(false))
+                {
+                    if (task.Status is not (WorkflowContractConstants.TaskStatusPending or WorkflowContractConstants.TaskStatusClaimed))
+                    {
+                        continue;
+                    }
+
+                    if (!targetSteps.TryGetValue(task.StepId, out var targetStep)
+                        || !string.Equals(targetStep.Type, WorkflowContractConstants.StepTypeHumanTask, StringComparison.Ordinal))
+                    {
+                        compatible = false;
+                        reason = $"Pending task step '{task.StepId}' is not compatible with target version {targetVersion}.";
+                        break;
+                    }
+                }
+            }
+
+            if (compatible)
+            {
+                foreach (var wait in await _store.ListWaitStatesAsync(instance.Id, cancellationToken).ConfigureAwait(false))
+                {
+                    if (!string.Equals(wait.Status, WorkflowContractConstants.WaitStatusWaiting, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var expectedType = string.Equals(wait.WaitType, WorkflowContractConstants.WaitTypeTimer, StringComparison.Ordinal)
+                        ? WorkflowContractConstants.StepTypeTimer
+                        : WorkflowContractConstants.StepTypeEventWait;
+                    if (!targetSteps.TryGetValue(wait.StepId, out var targetStep)
+                        || !string.Equals(targetStep.Type, expectedType, StringComparison.Ordinal))
+                    {
+                        compatible = false;
+                        reason = $"Waiting step '{wait.StepId}' is not compatible with target version {targetVersion}.";
+                        break;
+                    }
+                }
+            }
+        }
+
+        WorkflowVersionPolicy.EnsureMigrationAllowed(explicitlyApproved: true, compatible, reason);
+
+        var now = _timeProvider.GetUtcNow();
+        var context = new WorkflowContext(instance.Context);
+        context.RecordMigration(
+            instance.WorkflowVersion,
+            targetVersion,
+            approvedBy.Trim(),
+            approvalNote,
+            now);
+        var updated = instance with
+        {
+            WorkflowVersion = targetVersion,
+            Context = context.ToElement(),
+            UpdatedAt = now
+        };
+        await _store.UpdateInstanceAsync(updated, cancellationToken).ConfigureAwait(false);
+        return await BuildDetailAsync(updated, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<HumanTask>> ListTasksAsync(
+        PrincipalContext principal,
+        string? status,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureBusinessPrincipal(principal);
+        var tasks = await _store.ListHumanTasksAsync(status, cancellationToken).ConfigureAwait(false);
+        return tasks
+            .Where(task => IsTaskVisibleTo(principal, task))
+            .ToList();
+    }
+
+    public async Task<HumanTask> GetTaskAsync(
+        Guid taskId,
+        PrincipalContext principal,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureBusinessPrincipal(principal);
+        var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false)
+            ?? throw TaskNotFound(taskId);
+        if (!IsTaskVisibleTo(principal, task))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.Forbidden,
+                "The principal is not authorized to access this HumanTask.",
+                403);
+        }
+
+        return task;
+    }
+
+    public async Task<HumanTask> ClaimTaskAsync(
+        Guid taskId,
+        PrincipalContext principal,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureBusinessPrincipal(principal);
+        var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false)
+            ?? throw TaskNotFound(taskId);
+
+        if (!string.Equals(task.Status, WorkflowContractConstants.TaskStatusPending, StringComparison.Ordinal))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.TaskNotClaimable,
+                $"HumanTask in status '{task.Status}' cannot be claimed.",
+                409);
+        }
+
+        if (!IsCandidateAuthorized(principal, task))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.Forbidden,
+                "The principal is not a candidate for this HumanTask.",
+                403);
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        var claimed = await _store
+            .TryClaimHumanTaskAsync(task.Id, principal.PrincipalId, now, cancellationToken)
+            .ConfigureAwait(false);
+        if (!claimed)
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.ConcurrencyConflict,
+                "The HumanTask was claimed concurrently by another principal.",
+                409);
+        }
+
+        return await _store.GetHumanTaskAsync(task.Id, cancellationToken).ConfigureAwait(false)
+            ?? throw TaskNotFound(taskId);
+    }
+
+    public async Task<WorkflowInstanceDetail> CompleteTaskAsync(
+        Guid taskId,
+        PrincipalContext principal,
+        JsonElement? input,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureBusinessPrincipal(principal);
+        var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false)
+            ?? throw TaskNotFound(taskId);
+
+        if (WorkflowStateMachine.IsTerminalTaskStatus(task.Status))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.TaskTransitionInvalid,
+                $"HumanTask in terminal status '{task.Status}' cannot be completed.",
+                409);
+        }
+
+        if (!string.Equals(task.Status, WorkflowContractConstants.TaskStatusClaimed, StringComparison.Ordinal))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.TaskTransitionInvalid,
+                $"HumanTask in status '{task.Status}' must be claimed before completion.",
+                409);
+        }
+
+        EnsureCanHandleTask(principal, task);
+        WorkflowTaskInputValidator.Validate(task.InputSchema, input);
+
+        var now = _timeProvider.GetUtcNow();
+        JsonElement? result = input is { } value && value.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
+            ? value.Clone()
+            : null;
+        var completed = await _store
+            .TryCompleteHumanTaskAsync(task.Id, principal.PrincipalId, result, now, cancellationToken)
+            .ConfigureAwait(false);
+        if (!completed)
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.ConcurrencyConflict,
+                "The HumanTask was modified concurrently and could not be completed.",
+                409);
+        }
+
+        var updatedTask = task with
+        {
+            Status = WorkflowContractConstants.TaskStatusCompleted,
+            Result = result,
+            CompletedAt = now,
+            CompletedBy = principal.PrincipalId
+        };
+
+        var instance = await _store.GetInstanceAsync(task.InstanceId, cancellationToken).ConfigureAwait(false)
+            ?? throw InstanceNotFound(task.InstanceId);
+        var definition = await LoadLockedDefinitionAsync(instance, cancellationToken).ConfigureAwait(false);
+        return await AdvanceAfterTaskAsync(instance, definition, updatedTask, principal, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<WorkflowInstanceDetail> RejectTaskAsync(
+        Guid taskId,
+        PrincipalContext principal,
+        string? reason,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureBusinessPrincipal(principal);
+        var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false)
+            ?? throw TaskNotFound(taskId);
+
+        if (WorkflowStateMachine.IsTerminalTaskStatus(task.Status))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.TaskTransitionInvalid,
+                $"HumanTask in terminal status '{task.Status}' cannot be rejected.",
+                409);
+        }
+
+        if (task.Status is not (WorkflowContractConstants.TaskStatusPending or WorkflowContractConstants.TaskStatusClaimed))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.TaskTransitionInvalid,
+                $"HumanTask in status '{task.Status}' cannot be rejected.",
+                409);
+        }
+
+        EnsureCanHandleTask(principal, task);
+
+        var now = _timeProvider.GetUtcNow();
+        var resultObject = new JsonObject
+        {
+            ["decision"] = "rejected",
+            ["reason"] = reason
+        };
+        using (var document = JsonDocument.Parse(resultObject.ToJsonString()))
+        {
+            var result = document.RootElement.Clone();
+            var rejected = await _store
+                .TryRejectHumanTaskAsync(task.Id, principal.PrincipalId, result, now, cancellationToken)
+                .ConfigureAwait(false);
+            if (!rejected)
+            {
+                throw new WorkflowException(
+                    WorkflowErrorCodes.ConcurrencyConflict,
+                    "The HumanTask was modified concurrently and could not be rejected.",
+                    409);
+            }
+
+            var updatedTask = task with
+            {
+                Status = WorkflowContractConstants.TaskStatusRejected,
+                Result = result,
+                CompletedAt = now,
+                CompletedBy = principal.PrincipalId
+            };
+            var instance = await _store.GetInstanceAsync(task.InstanceId, cancellationToken).ConfigureAwait(false)
+                ?? throw InstanceNotFound(task.InstanceId);
+            var definition = await LoadLockedDefinitionAsync(instance, cancellationToken).ConfigureAwait(false);
+            return await AdvanceAfterTaskAsync(instance, definition, updatedTask, principal, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    public async Task<HumanTask> TransferTaskAsync(
+        Guid taskId,
+        PrincipalContext principal,
+        Guid toPrincipalId,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureBusinessPrincipal(principal);
+        var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false)
+            ?? throw TaskNotFound(taskId);
+
+        if (WorkflowStateMachine.IsTerminalTaskStatus(task.Status))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.TaskTransitionInvalid,
+                $"HumanTask in terminal status '{task.Status}' cannot be transferred.",
+                409);
+        }
+
+        var isAssignee = task.AssigneePrincipalId == principal.PrincipalId;
+        if (!isAssignee && !IsCandidateAuthorized(principal, task))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.Forbidden,
+                "Only the current assignee or an authorized candidate can transfer this HumanTask.",
+                403);
+        }
+
+        var targetPrincipal = await _principalDirectory
+            .GetByIdAsync(toPrincipalId, null, cancellationToken)
+            .ConfigureAwait(false);
+        if (targetPrincipal is null || !targetPrincipal.IsActive || targetPrincipal.IsBootstrapCredential)
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.Forbidden,
+                "The transfer target must be an active business principal.",
+                403);
+        }
+
+        if (!IsCandidateAuthorized(targetPrincipal, task))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.Forbidden,
+                "The transfer target is not authorized by the task candidate roles/departments.",
+                403);
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        var transferred = await _store
+            .TryTransferHumanTaskAsync(task.Id, toPrincipalId, now, cancellationToken)
+            .ConfigureAwait(false);
+        if (!transferred)
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.ConcurrencyConflict,
+                "The HumanTask was modified concurrently and could not be transferred.",
+                409);
+        }
+
+        return await _store.GetHumanTaskAsync(task.Id, cancellationToken).ConfigureAwait(false)
+            ?? throw TaskNotFound(taskId);
+    }
+
+    public async Task<int> ProcessDueTimersAsync(
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        var processed = 0;
+
+        var dueTasks = await _store.ListDueHumanTasksAsync(now, cancellationToken).ConfigureAwait(false);
+        foreach (var task in dueTasks)
+        {
+            var instance = await _store.GetInstanceAsync(task.InstanceId, cancellationToken).ConfigureAwait(false);
+            if (!CanAdvanceFromStep(instance, task.StepId))
+            {
+                continue;
+            }
+
+            if (!await _store.TryExpireHumanTaskAsync(task.Id, now, cancellationToken).ConfigureAwait(false))
+            {
+                continue;
+            }
+
+            processed++;
+            var definition = await LoadLockedDefinitionAsync(instance!, cancellationToken).ConfigureAwait(false);
+            var expiredTask = task with
+            {
+                Status = WorkflowContractConstants.TaskStatusExpired,
+                CompletedAt = now
+            };
+            await AdvanceAfterTaskAsync(instance!, definition, expiredTask, null, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var dueWaits = await _store.ListDueWaitStatesAsync(now, cancellationToken).ConfigureAwait(false);
+        foreach (var wait in dueWaits)
+        {
+            var instance = await _store.GetInstanceAsync(wait.InstanceId, cancellationToken).ConfigureAwait(false);
+            if (!CanAdvanceFromStep(instance, wait.StepId))
+            {
+                continue;
+            }
+
+            if (string.Equals(wait.WaitType, WorkflowContractConstants.WaitTypeTimer, StringComparison.Ordinal))
+            {
+                if (!await _store.TryCompleteWaitStateAsync(wait.Id, now, cancellationToken).ConfigureAwait(false))
+                {
+                    continue;
+                }
+
+                processed++;
+                var definition = await LoadLockedDefinitionAsync(instance!, cancellationToken).ConfigureAwait(false);
+                var completedWait = wait with
+                {
+                    Status = WorkflowContractConstants.WaitStatusCompleted,
+                    CompletedAt = now
+                };
+                await AdvanceAfterWaitAsync(instance!, definition, completedWait, null, null, null, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                if (!await _store.TryExpireWaitStateAsync(wait.Id, now, cancellationToken).ConfigureAwait(false))
+                {
+                    continue;
+                }
+
+                processed++;
+                var definition = await LoadLockedDefinitionAsync(instance!, cancellationToken).ConfigureAwait(false);
+                var expiredWait = wait with
+                {
+                    Status = WorkflowContractConstants.WaitStatusExpired,
+                    CompletedAt = now
+                };
+                await AdvanceAfterWaitAsync(instance!, definition, expiredWait, null, null, null, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        return processed;
+    }
+
+    public async Task<WorkflowEventDeliveryResult> DeliverEventAsync(
+        Guid instanceId,
+        string stepId,
+        string eventId,
+        JsonElement? payload,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(stepId) || string.IsNullOrWhiteSpace(eventId))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.InvalidRequest,
+                "step_id and event_id are required.",
+                400);
+        }
+
+        var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
+            ?? throw InstanceNotFound(instanceId);
+        var wait = await _store.GetWaitStateAsync(instanceId, stepId, cancellationToken).ConfigureAwait(false);
+        if (wait is null || !string.Equals(wait.WaitType, WorkflowContractConstants.WaitTypeEvent, StringComparison.Ordinal))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.WaitTransitionInvalid,
+                $"No event wait state exists for step '{stepId}' on instance '{instanceId:D}'.",
+                409);
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        var firstDelivery = await _store
+            .TryRecordProcessedEventAsync(instanceId, stepId, eventId, now, cancellationToken)
+            .ConfigureAwait(false);
+        if (!firstDelivery)
+        {
+            var detail = await BuildDetailAsync(instance, cancellationToken).ConfigureAwait(false);
+            return new WorkflowEventDeliveryResult(Duplicate: true, Advanced: false, detail);
+        }
+
+        if (!string.Equals(wait.Status, WorkflowContractConstants.WaitStatusWaiting, StringComparison.Ordinal))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.WaitTransitionInvalid,
+                $"Event wait state for step '{stepId}' is not waiting (status '{wait.Status}').",
+                409);
+        }
+
+        var completed = await _store.TryCompleteWaitStateAsync(wait.Id, now, cancellationToken).ConfigureAwait(false);
+        if (!completed)
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.ConcurrencyConflict,
+                "The event wait state was completed concurrently.",
+                409);
+        }
+
+        var definition = await LoadLockedDefinitionAsync(instance, cancellationToken).ConfigureAwait(false);
+        var completedWait = wait with
+        {
+            Status = WorkflowContractConstants.WaitStatusCompleted,
+            CompletedAt = now
+        };
+        var updatedDetail = await AdvanceAfterWaitAsync(instance, definition, completedWait, payload, eventId, null, cancellationToken)
+            .ConfigureAwait(false);
+        return new WorkflowEventDeliveryResult(Duplicate: false, Advanced: true, updatedDetail);
+    }
+
+    private async Task<WorkflowInstanceDetail> ContinueAsync(
+        WorkflowInstance instance,
+        WorkflowDefinitionDocument definition,
+        string startStepId,
+        PrincipalContext? actingPrincipal,
+        CancellationToken cancellationToken)
+    {
+        var steps = definition.Steps.ToDictionary(step => step.StepId, StringComparer.Ordinal);
+        var currentStepId = startStepId;
+
+        for (var iteration = 0; iteration < MaxStepIterations; iteration++)
+        {
+            if (!steps.TryGetValue(currentStepId, out var step))
+            {
+                throw new WorkflowException(
+                    WorkflowErrorCodes.StepNotFound,
+                    $"Workflow step '{currentStepId}' was not found in definition '{definition.WorkflowId}' version {definition.Version}.",
+                    404);
+            }
+
+            var now = _timeProvider.GetUtcNow();
+            instance = await SetInstanceAsync(
+                instance,
+                WorkflowContractConstants.InstanceStatusRunning,
+                step.StepId,
+                now,
+                instance.Context,
+                null,
+                cancellationToken).ConfigureAwait(false);
+
+            switch (step.Type)
+            {
+                case WorkflowContractConstants.StepTypeOperation:
+                {
+                    var outcome = await ExecuteOperationStepAsync(instance, step, actingPrincipal, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (outcome.Terminal)
+                    {
+                        return await BuildDetailAsync(outcome.Instance, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    instance = outcome.Instance;
+                    currentStepId = outcome.NextStepId!;
+                    continue;
+                }
+
+                case WorkflowContractConstants.StepTypeHumanTask:
+                {
+                    var task = await _store
+                        .GetHumanTaskByStepAsync(instance.Id, step.StepId, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (task is null)
+                    {
+                        var created = CreateHumanTask(instance, step, now);
+                        await _store.CreateHumanTaskAsync(created, cancellationToken).ConfigureAwait(false);
+                        var waiting = await SetInstanceAsync(
+                            instance,
+                            WorkflowContractConstants.InstanceStatusWaiting,
+                            step.StepId,
+                            now,
+                            instance.Context,
+                            null,
+                            cancellationToken).ConfigureAwait(false);
+                        return await BuildDetailAsync(waiting, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    if (!WorkflowStateMachine.IsTerminalTaskStatus(task.Status))
+                    {
+                        var waiting = await SetInstanceAsync(
+                            instance,
+                            WorkflowContractConstants.InstanceStatusWaiting,
+                            step.StepId,
+                            now,
+                            instance.Context,
+                            null,
+                            cancellationToken).ConfigureAwait(false);
+                        return await BuildDetailAsync(waiting, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    return await AdvanceAfterTaskAsync(instance, definition, task, actingPrincipal, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+
+                case WorkflowContractConstants.StepTypeTimer:
+                {
+                    var wait = await _store
+                        .GetWaitStateAsync(instance.Id, step.StepId, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (wait is null)
+                    {
+                        var duration = step.Wait?.DurationSeconds
+                            ?? throw new WorkflowException(
+                                WorkflowErrorCodes.StepConfigInvalid,
+                                $"Timer step '{step.StepId}' requires wait.duration_seconds.",
+                                422);
+                        var created = new WaitState
+                        {
+                            Id = Guid.NewGuid(),
+                            InstanceId = instance.Id,
+                            StepId = step.StepId,
+                            WaitType = WorkflowContractConstants.WaitTypeTimer,
+                            EventName = null,
+                            DueAt = now.AddSeconds(duration),
+                            Status = WorkflowContractConstants.WaitStatusWaiting,
+                            CreatedAt = now,
+                            CompletedAt = null
+                        };
+                        await _store.CreateWaitStateAsync(created, cancellationToken).ConfigureAwait(false);
+                        var waiting = await SetInstanceAsync(
+                            instance,
+                            WorkflowContractConstants.InstanceStatusWaiting,
+                            step.StepId,
+                            now,
+                            instance.Context,
+                            null,
+                            cancellationToken).ConfigureAwait(false);
+                        return await BuildDetailAsync(waiting, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    if (string.Equals(wait.Status, WorkflowContractConstants.WaitStatusWaiting, StringComparison.Ordinal))
+                    {
+                        var waiting = await SetInstanceAsync(
+                            instance,
+                            WorkflowContractConstants.InstanceStatusWaiting,
+                            step.StepId,
+                            now,
+                            instance.Context,
+                            null,
+                            cancellationToken).ConfigureAwait(false);
+                        return await BuildDetailAsync(waiting, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    return await AdvanceAfterWaitAsync(instance, definition, wait, null, null, actingPrincipal, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+
+                case WorkflowContractConstants.StepTypeEventWait:
+                {
+                    var wait = await _store
+                        .GetWaitStateAsync(instance.Id, step.StepId, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (wait is null)
+                    {
+                        var eventName = step.Wait?.EventName;
+                        if (string.IsNullOrWhiteSpace(eventName))
+                        {
+                            throw new WorkflowException(
+                                WorkflowErrorCodes.StepConfigInvalid,
+                                $"Event wait step '{step.StepId}' requires wait.event_name.",
+                                422);
+                        }
+
+                        DateTimeOffset? dueAt = step.Wait?.TimeoutSeconds is { } timeoutSeconds
+                            ? now.AddSeconds(timeoutSeconds)
+                            : null;
+                        var created = new WaitState
+                        {
+                            Id = Guid.NewGuid(),
+                            InstanceId = instance.Id,
+                            StepId = step.StepId,
+                            WaitType = WorkflowContractConstants.WaitTypeEvent,
+                            EventName = eventName,
+                            DueAt = dueAt,
+                            Status = WorkflowContractConstants.WaitStatusWaiting,
+                            CreatedAt = now,
+                            CompletedAt = null
+                        };
+                        await _store.CreateWaitStateAsync(created, cancellationToken).ConfigureAwait(false);
+                        var waiting = await SetInstanceAsync(
+                            instance,
+                            WorkflowContractConstants.InstanceStatusWaiting,
+                            step.StepId,
+                            now,
+                            instance.Context,
+                            null,
+                            cancellationToken).ConfigureAwait(false);
+                        return await BuildDetailAsync(waiting, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    if (string.Equals(wait.Status, WorkflowContractConstants.WaitStatusWaiting, StringComparison.Ordinal))
+                    {
+                        var waiting = await SetInstanceAsync(
+                            instance,
+                            WorkflowContractConstants.InstanceStatusWaiting,
+                            step.StepId,
+                            now,
+                            instance.Context,
+                            null,
+                            cancellationToken).ConfigureAwait(false);
+                        return await BuildDetailAsync(waiting, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    return await AdvanceAfterWaitAsync(instance, definition, wait, null, null, actingPrincipal, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+
+                case WorkflowContractConstants.StepTypeEnd:
+                {
+                    var completed = await SetInstanceAsync(
+                        instance,
+                        WorkflowContractConstants.InstanceStatusCompleted,
+                        step.StepId,
+                        now,
+                        instance.Context,
+                        now,
+                        cancellationToken).ConfigureAwait(false);
+                    return await BuildDetailAsync(completed, cancellationToken).ConfigureAwait(false);
+                }
+
+                default:
+                    throw new WorkflowException(
+                        WorkflowErrorCodes.StepConfigInvalid,
+                        $"Step type '{step.Type}' is not supported.",
+                        422);
+            }
+        }
+
+        var context = new WorkflowContext(instance.Context);
+        context.SetMetadata("error", new JsonObject
+        {
+            ["code"] = WorkflowErrorCodes.Failed,
+            ["message"] = $"Workflow exceeded the maximum of {MaxStepIterations} step executions."
+        });
+        var failed = await SetInstanceAsync(
+            instance,
+            WorkflowContractConstants.InstanceStatusFailed,
+            instance.CurrentStepId,
+            _timeProvider.GetUtcNow(),
+            context.ToElement(),
+            _timeProvider.GetUtcNow(),
+            cancellationToken).ConfigureAwait(false);
+        return await BuildDetailAsync(failed, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<StepOutcome> ExecuteOperationStepAsync(
+        WorkflowInstance instance,
+        WorkflowStep step,
+        PrincipalContext? actingPrincipal,
+        CancellationToken cancellationToken)
+    {
+        var context = new WorkflowContext(instance.Context);
+        var principal = actingPrincipal ?? await ResolvePrincipalAsync(instance, cancellationToken).ConfigureAwait(false);
+        var applicationCode = context.ApplicationCode
+            ?? throw new WorkflowException(
+                WorkflowErrorCodes.Failed,
+                "Workflow instance context is missing the application code.",
+                500);
+        if (string.IsNullOrWhiteSpace(step.OperationId))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.StepConfigInvalid,
+                $"Operation step '{step.StepId}' requires operation_id.",
+                422);
+        }
+
+        var fallbackInput = context.GetInputElement();
+        var input = WorkflowExpressionEvaluator.BuildOperationInput(step, context.ToElement(), fallbackInput);
+        var request = new OperationRequest
+        {
+            OperationId = step.OperationId,
+            OperationVersion = step.OperationVersion,
+            Input = input,
+            TargetRecordId = instance.TargetRecordId ?? context.TargetRecordId,
+            IdempotencyKey = $"workflow:{instance.Id:D}:{step.StepId}"
+        };
+
+        OperationExecutionResult result;
+        try
+        {
+            result = await _operations.ExecuteAsync(
+                new OperationExecuteCommand(applicationCode, request, principal, instance.CorrelationId),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationException exception)
+        {
+            result = new OperationExecutionResult
+            {
+                ExecutionId = Guid.Empty,
+                Status = OperationContractConstants.ExecutionStatusFailed,
+                OperationId = step.OperationId,
+                OperationVersion = step.OperationVersion ?? 0,
+                Error = new OperationExecutionError
+                {
+                    Code = exception.Code,
+                    Message = exception.Message
+                },
+                CorrelationId = instance.CorrelationId,
+                CompletedAt = _timeProvider.GetUtcNow()
+            };
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        context.RecordOperationExecution(step.StepId, result);
+
+        switch (result.Status)
+        {
+            case OperationContractConstants.ExecutionStatusSucceeded:
+            {
+                context.MergeObject(result.Output);
+                context.Set("operation_status", OperationContractConstants.ExecutionStatusSucceeded);
+                var transition = WorkflowExpressionEvaluator.SelectTransition(
+                    step,
+                    context.ToElement(),
+                    result.Output,
+                    conditionalOnly: false);
+                if (transition is null)
+                {
+                    var failed = await FailInstanceAsync(
+                        instance,
+                        step.StepId,
+                        context,
+                        WorkflowErrorCodes.TransitionInvalid,
+                        $"No transition matched after operation step '{step.StepId}' succeeded.",
+                        now,
+                        cancellationToken).ConfigureAwait(false);
+                    return new StepOutcome(true, failed.Instance);
+                }
+
+                return new StepOutcome(false, instance with { Context = context.ToElement() }, transition.To);
+            }
+
+            case OperationContractConstants.ExecutionStatusRejected:
+            {
+                context.Set("operation_status", OperationContractConstants.ExecutionStatusRejected);
+                context.SetMetadata("error", new JsonObject
+                {
+                    ["code"] = result.Error?.Code,
+                    ["message"] = result.Error?.Message
+                });
+                var transition = WorkflowExpressionEvaluator.SelectTransition(
+                    step,
+                    context.ToElement(),
+                    null,
+                    conditionalOnly: true);
+                if (transition is not null)
+                {
+                    return new StepOutcome(false, instance with { Context = context.ToElement() }, transition.To);
+                }
+
+                var rejected = await SetInstanceAsync(
+                    instance with { Context = context.ToElement() },
+                    WorkflowContractConstants.InstanceStatusRejected,
+                    step.StepId,
+                    now,
+                    context.ToElement(),
+                    now,
+                    cancellationToken).ConfigureAwait(false);
+                return new StepOutcome(true, rejected);
+            }
+
+            case OperationContractConstants.ExecutionStatusOutcomeUnknown:
+            case OperationContractConstants.ExecutionStatusInProgress:
+            {
+                context.RecordOriginalFailure(step.StepId, result, now);
+                context.SetMetadata("error", new JsonObject
+                {
+                    ["code"] = result.Error?.Code ?? WorkflowErrorCodes.Failed,
+                    ["message"] = result.Status == OperationContractConstants.ExecutionStatusOutcomeUnknown
+                        ? "Operation outcome is unknown; the step is not retried automatically."
+                        : "Operation is still in progress; manual recovery is required."
+                });
+                var manual = await SetInstanceAsync(
+                    instance with { Context = context.ToElement() },
+                    WorkflowContractConstants.InstanceStatusManualRecovery,
+                    step.StepId,
+                    now,
+                    context.ToElement(),
+                    null,
+                    cancellationToken).ConfigureAwait(false);
+                return new StepOutcome(true, manual);
+            }
+
+            default:
+                return await HandleOperationFailureAsync(
+                    instance,
+                    step,
+                    context,
+                    result,
+                    principal,
+                    applicationCode,
+                    now,
+                    cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<StepOutcome> HandleOperationFailureAsync(
+        WorkflowInstance instance,
+        WorkflowStep step,
+        WorkflowContext context,
+        OperationExecutionResult originalResult,
+        PrincipalContext principal,
+        string applicationCode,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        context.RecordOriginalFailure(step.StepId, originalResult, now);
+
+        var compensationOperationId = step.CompensationOperationId;
+        if (string.IsNullOrWhiteSpace(compensationOperationId))
+        {
+            compensationOperationId = await TryGetCompensationOperationIdAsync(applicationCode, step, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (string.IsNullOrWhiteSpace(compensationOperationId))
+        {
+            context.SetMetadata("error", new JsonObject
+            {
+                ["code"] = originalResult.Error?.Code ?? WorkflowErrorCodes.Failed,
+                ["message"] = originalResult.Error?.Message ?? "Operation step failed."
+            });
+            var failed = await SetInstanceAsync(
+                instance with { Context = context.ToElement() },
+                WorkflowContractConstants.InstanceStatusFailed,
+                step.StepId,
+                now,
+                context.ToElement(),
+                now,
+                cancellationToken).ConfigureAwait(false);
+            return new StepOutcome(true, failed);
+        }
+
+        OperationExecutionResult compensationResult;
+        try
+        {
+            var compensationInput = WorkflowExpressionEvaluator.BuildOperationInput(
+                step,
+                context.ToElement(),
+                context.GetInputElement());
+            var compensationRequest = new OperationRequest
+            {
+                OperationId = compensationOperationId,
+                OperationVersion = null,
+                Input = compensationInput,
+                TargetRecordId = instance.TargetRecordId ?? context.TargetRecordId,
+                IdempotencyKey = $"workflow:{instance.Id:D}:{step.StepId}:compensation"
+            };
+            compensationResult = await _operations.ExecuteAsync(
+                new OperationExecuteCommand(applicationCode, compensationRequest, principal, instance.CorrelationId),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationException exception)
+        {
+            compensationResult = new OperationExecutionResult
+            {
+                ExecutionId = Guid.Empty,
+                Status = OperationContractConstants.ExecutionStatusFailed,
+                OperationId = compensationOperationId,
+                OperationVersion = 0,
+                Error = new OperationExecutionError
+                {
+                    Code = exception.Code,
+                    Message = exception.Message
+                },
+                CorrelationId = instance.CorrelationId,
+                CompletedAt = _timeProvider.GetUtcNow()
+            };
+        }
+
+        context.RecordCompensation(step.StepId, compensationOperationId, compensationResult, now);
+
+        if (string.Equals(compensationResult.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal))
+        {
+            context.SetMetadata("error", new JsonObject
+            {
+                ["code"] = WorkflowErrorCodes.Failed,
+                ["message"] = "Operation step failed; compensation operation succeeded.",
+                ["original_error_code"] = originalResult.Error?.Code,
+                ["compensation_operation_id"] = compensationOperationId
+            });
+            var failed = await SetInstanceAsync(
+                instance with { Context = context.ToElement() },
+                WorkflowContractConstants.InstanceStatusFailed,
+                step.StepId,
+                now,
+                context.ToElement(),
+                now,
+                cancellationToken).ConfigureAwait(false);
+            return new StepOutcome(true, failed);
+        }
+
+        context.SetMetadata("error", new JsonObject
+        {
+            ["code"] = WorkflowErrorCodes.Failed,
+            ["message"] = "Operation step failed and compensation did not succeed; manual recovery is required.",
+            ["original_error_code"] = originalResult.Error?.Code,
+            ["compensation_operation_id"] = compensationOperationId,
+            ["compensation_status"] = compensationResult.Status,
+            ["compensation_error_code"] = compensationResult.Error?.Code,
+            ["compensation_error_message"] = compensationResult.Error?.Message
+        });
+        var manual = await SetInstanceAsync(
+            instance with { Context = context.ToElement() },
+            WorkflowContractConstants.InstanceStatusManualRecovery,
+            step.StepId,
+            now,
+            context.ToElement(),
+            null,
+            cancellationToken).ConfigureAwait(false);
+        return new StepOutcome(true, manual);
+    }
+
+    private async Task<string?> TryGetCompensationOperationIdAsync(
+        string applicationCode,
+        WorkflowStep step,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(step.OperationId))
+        {
+            return null;
+        }
+
+        try
+        {
+            var record = await _operationDefinitions
+                .GetPublishedAsync(applicationCode, step.OperationId, step.OperationVersion, cancellationToken)
+                .ConfigureAwait(false);
+            return record?.Document?.CompensationPolicy?.CompensationOperationId;
+        }
+        catch (OperationException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<WorkflowInstanceDetail> AdvanceAfterTaskAsync(
+        WorkflowInstance instance,
+        WorkflowDefinitionDocument definition,
+        HumanTask task,
+        PrincipalContext? actingPrincipal,
+        CancellationToken cancellationToken)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var context = new WorkflowContext(instance.Context);
+        if (task.Result is { } resultElement && resultElement.ValueKind == JsonValueKind.Object)
+        {
+            context.MergeObject(resultElement);
+        }
+
+        context.Set("task_status", task.Status);
+        context.SetMetadata("last_task_step_id", task.StepId);
+        context.RecordTaskResult(task.StepId, task.Result);
+
+        var step = definition.Steps.FirstOrDefault(candidate => candidate.StepId == task.StepId)
+            ?? throw new WorkflowException(
+                WorkflowErrorCodes.StepNotFound,
+                $"Workflow step '{task.StepId}' was not found in the locked definition version.",
+                404);
+
+        if (string.Equals(task.Status, WorkflowContractConstants.TaskStatusCancelled, StringComparison.Ordinal))
+        {
+            var cancelled = await SetInstanceAsync(
+                instance with { Context = context.ToElement() },
+                WorkflowContractConstants.InstanceStatusCancelled,
+                task.StepId,
+                now,
+                context.ToElement(),
+                now,
+                cancellationToken).ConfigureAwait(false);
+            return await BuildDetailAsync(cancelled, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (string.Equals(task.Status, WorkflowContractConstants.TaskStatusCompleted, StringComparison.Ordinal))
+        {
+            context.Set("task_decision", ReadStringProperty(task.Result, "decision") ?? "completed");
+            var transition = WorkflowExpressionEvaluator.SelectTransition(
+                step,
+                context.ToElement(),
+                task.Result,
+                conditionalOnly: false);
+            if (transition is null)
+            {
+                return await FailInstanceAsync(
+                    instance,
+                    step.StepId,
+                    context,
+                    WorkflowErrorCodes.TransitionInvalid,
+                    $"No transition matched after HumanTask '{step.StepId}' completed.",
+                    now,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            return await ContinueAsync(
+                instance with { Context = context.ToElement() },
+                definition,
+                transition.To,
+                actingPrincipal,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        if (string.Equals(task.Status, WorkflowContractConstants.TaskStatusRejected, StringComparison.Ordinal))
+        {
+            context.Set("task_decision", ReadStringProperty(task.Result, "decision") ?? "rejected");
+            var transition = WorkflowExpressionEvaluator.SelectTransition(
+                step,
+                context.ToElement(),
+                task.Result,
+                conditionalOnly: true);
+            if (transition is null)
+            {
+                var rejected = await SetInstanceAsync(
+                    instance with { Context = context.ToElement() },
+                    WorkflowContractConstants.InstanceStatusRejected,
+                    step.StepId,
+                    now,
+                    context.ToElement(),
+                    now,
+                    cancellationToken).ConfigureAwait(false);
+                return await BuildDetailAsync(rejected, cancellationToken).ConfigureAwait(false);
+            }
+
+            return await ContinueAsync(
+                instance with { Context = context.ToElement() },
+                definition,
+                transition.To,
+                actingPrincipal,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        if (string.Equals(task.Status, WorkflowContractConstants.TaskStatusExpired, StringComparison.Ordinal))
+        {
+            context.Set("task_decision", "expired");
+            var transition = WorkflowExpressionEvaluator.SelectTransition(
+                step,
+                context.ToElement(),
+                null,
+                conditionalOnly: true);
+            if (transition is null)
+            {
+                return await FailInstanceAsync(
+                    instance,
+                    step.StepId,
+                    context,
+                    WorkflowErrorCodes.Failed,
+                    $"HumanTask '{step.StepId}' expired and no timeout transition matched.",
+                    now,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            return await ContinueAsync(
+                instance with { Context = context.ToElement() },
+                definition,
+                transition.To,
+                actingPrincipal,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return await FailInstanceAsync(
+            instance,
+            step.StepId,
+            context,
+            WorkflowErrorCodes.TaskTransitionInvalid,
+            $"HumanTask '{step.StepId}' ended in unsupported status '{task.Status}'.",
+            now,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<WorkflowInstanceDetail> AdvanceAfterWaitAsync(
+        WorkflowInstance instance,
+        WorkflowDefinitionDocument definition,
+        WaitState wait,
+        JsonElement? payload,
+        string? eventId,
+        PrincipalContext? actingPrincipal,
+        CancellationToken cancellationToken)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var context = new WorkflowContext(instance.Context);
+        context.Set("wait_status", wait.Status);
+        if (payload is { } payloadElement && payloadElement.ValueKind == JsonValueKind.Object)
+        {
+            context.MergeObject(payloadElement);
+        }
+
+        if (string.Equals(wait.WaitType, WorkflowContractConstants.WaitTypeEvent, StringComparison.Ordinal)
+            && payload is { } eventPayload)
+        {
+            context.RecordEvent(wait.StepId, eventId ?? "delivered", eventPayload, now);
+        }
+
+        var step = definition.Steps.FirstOrDefault(candidate => candidate.StepId == wait.StepId)
+            ?? throw new WorkflowException(
+                WorkflowErrorCodes.StepNotFound,
+                $"Workflow step '{wait.StepId}' was not found in the locked definition version.",
+                404);
+
+        if (string.Equals(wait.Status, WorkflowContractConstants.WaitStatusCancelled, StringComparison.Ordinal))
+        {
+            var cancelled = await SetInstanceAsync(
+                instance with { Context = context.ToElement() },
+                WorkflowContractConstants.InstanceStatusCancelled,
+                wait.StepId,
+                now,
+                context.ToElement(),
+                now,
+                cancellationToken).ConfigureAwait(false);
+            return await BuildDetailAsync(cancelled, cancellationToken).ConfigureAwait(false);
+        }
+
+        WorkflowTransition? transition;
+        if (string.Equals(wait.WaitType, WorkflowContractConstants.WaitTypeTimer, StringComparison.Ordinal)
+            && string.Equals(wait.Status, WorkflowContractConstants.WaitStatusCompleted, StringComparison.Ordinal))
+        {
+            transition = WorkflowExpressionEvaluator.SelectTransition(
+                step,
+                context.ToElement(),
+                null,
+                conditionalOnly: false);
+        }
+        else if (string.Equals(wait.Status, WorkflowContractConstants.WaitStatusExpired, StringComparison.Ordinal))
+        {
+            context.Set("event_status", "timeout");
+            transition = WorkflowExpressionEvaluator.SelectTransition(
+                step,
+                context.ToElement(),
+                null,
+                conditionalOnly: true);
+        }
+        else
+        {
+            context.Set("event_status", "received");
+            transition = WorkflowExpressionEvaluator.SelectTransition(
+                step,
+                context.ToElement(),
+                payload,
+                conditionalOnly: false);
+        }
+
+        if (transition is null)
+        {
+            return await FailInstanceAsync(
+                instance,
+                step.StepId,
+                context,
+                WorkflowErrorCodes.WaitTransitionInvalid,
+                $"No transition matched for wait step '{step.StepId}' in status '{wait.Status}'.",
+                now,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return await ContinueAsync(
+            instance with { Context = context.ToElement() },
+            definition,
+            transition.To,
+            actingPrincipal,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<WorkflowInstanceDetail> FailInstanceAsync(
+        WorkflowInstance instance,
+        string stepId,
+        WorkflowContext context,
+        string errorCode,
+        string message,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        context.SetMetadata("error", new JsonObject
+        {
+            ["code"] = errorCode,
+            ["message"] = message
+        });
+        var failed = await SetInstanceAsync(
+            instance with { Context = context.ToElement() },
+            WorkflowContractConstants.InstanceStatusFailed,
+            stepId,
+            now,
+            context.ToElement(),
+            now,
+            cancellationToken).ConfigureAwait(false);
+        return await BuildDetailAsync(failed, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<WorkflowInstance> SetInstanceAsync(
+        WorkflowInstance instance,
+        string status,
+        string? currentStepId,
+        DateTimeOffset now,
+        JsonElement? context,
+        DateTimeOffset? completedAt,
+        CancellationToken cancellationToken)
+    {
+        EnsureInstanceStatusTransition(instance.Status, status);
+        var updated = instance with
+        {
+            Status = status,
+            CurrentStepId = currentStepId,
+            Context = context ?? instance.Context,
+            UpdatedAt = now,
+            CompletedAt = completedAt ?? instance.CompletedAt
+        };
+        await _store.UpdateInstanceAsync(updated, cancellationToken).ConfigureAwait(false);
+        return updated;
+    }
+
+    private async Task<WorkflowDefinitionDocument> LoadLockedDefinitionAsync(
+        WorkflowInstance instance,
+        CancellationToken cancellationToken)
+    {
+        var record = await _definitions
+            .GetPublishedByApplicationIdAsync(
+                instance.ApplicationDbId,
+                instance.WorkflowId,
+                instance.WorkflowVersion,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (record?.Document is null)
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.VersionMismatch,
+                $"Locked workflow definition '{instance.WorkflowId}' version {instance.WorkflowVersion} is not available.",
+                409);
+        }
+
+        WorkflowVersionPolicy.EnsureDefinitionMatchesInstance(instance, record.Document);
+        return record.Document;
+    }
+
+    private async Task<PrincipalContext> ResolvePrincipalAsync(
+        WorkflowInstance instance,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var principal = await _principalDirectory
+                .GetByIdAsync(instance.PrincipalId, instance.ActiveDepartmentId, cancellationToken)
+                .ConfigureAwait(false);
+            if (principal is not null)
+            {
+                return principal;
+            }
+        }
+        catch (AuthorizationException)
+        {
+            // Fall through to a minimal server-built context below.
+        }
+
+        return new PrincipalContext(
+            instance.PrincipalId,
+            "workflow",
+            "workflow",
+            instance.ActiveDepartmentId,
+            [],
+            [],
+            IsActive: true);
+    }
+
+    private async Task<WorkflowInstanceDetail> BuildDetailAsync(
+        WorkflowInstance instance,
+        CancellationToken cancellationToken)
+    {
+        var tasks = await _store.ListHumanTasksAsync(instance.Id, cancellationToken).ConfigureAwait(false);
+        var waits = await _store.ListWaitStatesAsync(instance.Id, cancellationToken).ConfigureAwait(false);
+        var events = await _store.ListProcessedEventsAsync(instance.Id, cancellationToken).ConfigureAwait(false);
+        return new WorkflowInstanceDetail(instance, tasks, waits, events);
+    }
+
+    private static HumanTask CreateHumanTask(
+        WorkflowInstance instance,
+        WorkflowStep step,
+        DateTimeOffset now)
+    {
+        var taskDefinition = step.Task
+            ?? throw new WorkflowException(
+                WorkflowErrorCodes.StepConfigInvalid,
+                $"HumanTask step '{step.StepId}' requires task configuration.",
+                422);
+        var context = new WorkflowContext(instance.Context);
+        var input = context.GetInputElement();
+        return new HumanTask
+        {
+            Id = Guid.NewGuid(),
+            InstanceId = instance.Id,
+            StepId = step.StepId,
+            Title = taskDefinition.Title,
+            Description = taskDefinition.Description,
+            AssigneePrincipalId = null,
+            CandidateRoles = taskDefinition.CandidateRoles ?? [],
+            CandidateDepartments = taskDefinition.CandidateDepartments ?? [],
+            Status = WorkflowContractConstants.TaskStatusPending,
+            InputSchema = taskDefinition.InputSchema is { } schema ? schema.Clone() : null,
+            Input = input,
+            Result = null,
+            DueAt = taskDefinition.DueSeconds is { } dueSeconds ? now.AddSeconds(dueSeconds) : null,
+            Priority = taskDefinition.Priority ?? WorkflowContractConstants.DefaultTaskPriority,
+            CreatedAt = now,
+            ClaimedAt = null,
+            ClaimedBy = null,
+            CompletedAt = null,
+            CompletedBy = null
+        };
+    }
+
+    private static string ResolveEntryStepId(WorkflowDefinitionDocument definition)
+    {
+        var targets = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var step in definition.Steps)
+        {
+            foreach (var transition in step.Transitions ?? [])
+            {
+                if (!string.IsNullOrWhiteSpace(transition.To))
+                {
+                    targets.Add(transition.To);
+                }
+            }
+        }
+
+        var entry = definition.Steps.FirstOrDefault(step => !targets.Contains(step.StepId));
+        return entry?.StepId
+            ?? throw new WorkflowException(
+                WorkflowErrorCodes.DefinitionInvalid,
+                "Workflow definition has no entry step.",
+                422);
+    }
+
+    private static bool CanAdvanceFromStep(WorkflowInstance? instance, string stepId)
+    {
+        if (instance is null
+            || WorkflowStateMachine.IsTerminalInstanceStatus(instance.Status)
+            || !string.Equals(instance.CurrentStepId, stepId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return string.Equals(instance.Status, WorkflowContractConstants.InstanceStatusWaiting, StringComparison.Ordinal)
+            || string.Equals(instance.Status, WorkflowContractConstants.InstanceStatusRunning, StringComparison.Ordinal);
+    }
+
+    private static void EnsureInstanceStatusTransition(string from, string to)
+    {
+        if (string.Equals(from, to, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (WorkflowStateMachine.CanTransitionInstance(from, to))
+        {
+            return;
+        }
+
+        if (string.Equals(to, WorkflowContractConstants.InstanceStatusManualRecovery, StringComparison.Ordinal)
+            && WorkflowStateMachine.CanTransitionInstance(from, WorkflowContractConstants.InstanceStatusFailed)
+            && WorkflowStateMachine.CanTransitionInstance(
+                WorkflowContractConstants.InstanceStatusFailed,
+                WorkflowContractConstants.InstanceStatusManualRecovery))
+        {
+            return;
+        }
+
+        WorkflowStateMachine.EnsureInstanceTransition(from, to);
+    }
+
+    private static void EnsureBusinessPrincipal(PrincipalContext? principal)
+    {
+        if (principal is null)
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.Forbidden,
+                "A business principal is required for workflow runtime operations.",
+                403);
+        }
+
+        if (!principal.IsActive || principal.IsBootstrapCredential)
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.Forbidden,
+                "An active non-bootstrap business principal is required for workflow runtime operations.",
+                403);
+        }
+    }
+
+    private static void EnsureCanHandleTask(PrincipalContext principal, HumanTask task)
+    {
+        if (task.AssigneePrincipalId == principal.PrincipalId)
+        {
+            return;
+        }
+
+        if (!IsCandidateAuthorized(principal, task))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.Forbidden,
+                "The principal is not authorized to handle this HumanTask.",
+                403);
+        }
+    }
+
+    private static bool IsTaskVisibleTo(PrincipalContext principal, HumanTask task)
+    {
+        if (!principal.IsActive || principal.IsBootstrapCredential)
+        {
+            return false;
+        }
+
+        return task.AssigneePrincipalId == principal.PrincipalId || IsCandidateAuthorized(principal, task);
+    }
+
+    private static bool IsCandidateAuthorized(PrincipalContext principal, HumanTask task)
+    {
+        if (!principal.IsActive || principal.IsBootstrapCredential)
+        {
+            return false;
+        }
+
+        var candidateRoles = task.CandidateRoles ?? [];
+        if (candidateRoles.Count > 0)
+        {
+            var roleCodes = principal.RoleCodes ?? [];
+            if (!candidateRoles.Any(role => roleCodes.Contains(role, StringComparer.Ordinal)))
+            {
+                return false;
+            }
+        }
+
+        var candidateDepartments = task.CandidateDepartments ?? [];
+        if (candidateDepartments.Count > 0)
+        {
+            var departmentIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (principal.ActiveDepartmentId is { } activeDepartmentId)
+            {
+                departmentIds.Add(activeDepartmentId.ToString("D"));
+                departmentIds.Add(activeDepartmentId.ToString("N"));
+            }
+
+            foreach (var membership in principal.DepartmentMemberships)
+            {
+                departmentIds.Add(membership.DepartmentId.ToString("D"));
+                departmentIds.Add(membership.DepartmentId.ToString("N"));
+            }
+
+            if (!candidateDepartments.Any(candidate =>
+                    !string.IsNullOrWhiteSpace(candidate) && departmentIds.Contains(candidate.Trim())))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string? ReadStringProperty(JsonElement? element, string propertyName)
+    {
+        if (element is { ValueKind: JsonValueKind.Object } value
+            && value.TryGetProperty(propertyName, out var property)
+            && property.ValueKind == JsonValueKind.String)
+        {
+            return property.GetString();
+        }
+
+        return null;
+    }
+
+    private static WorkflowException InstanceNotFound(Guid instanceId) =>
+        new(
+            WorkflowErrorCodes.InstanceNotFound,
+            $"Workflow instance '{instanceId:D}' was not found.",
+            404);
+
+    private static WorkflowException TaskNotFound(Guid taskId) =>
+        new(
+            WorkflowErrorCodes.TaskNotFound,
+            $"HumanTask '{taskId:D}' was not found.",
+            404);
+
+    private sealed record StepOutcome(bool Terminal, WorkflowInstance Instance, string? NextStepId = null);
+}

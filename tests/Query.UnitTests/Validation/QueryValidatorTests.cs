@@ -574,7 +574,7 @@ public sealed class QueryValidatorTests
         var fixture = new QueryValidationFixture();
         var request = QueryValidationTestData.Query(
             QueryValidationTestData.SalesOrder,
-            pagination: new PaginationSpec("cursor", 1, 20, new string('a', 513)));
+            pagination: new PaginationSpec("cursor", 1, 20, new string('a', 2049)));
 
         await ExpectQueryExceptionAsync(fixture, request, QueryErrorCodes.QueryPaginationInvalid, 400);
     }

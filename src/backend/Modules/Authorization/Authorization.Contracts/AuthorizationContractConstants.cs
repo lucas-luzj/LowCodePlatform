@@ -23,4 +23,10 @@ public static class AuthorizationContractConstants
     public const string ScopeManagedDepartments = "managed_departments";
 
     public const string DefaultMaskStrategy = "default";
+
+    /// <summary>
+    /// Role code assigned to the shared operational Admin API key (bootstrap/ops only). It is
+    /// intentionally distinct from ordinary business roles such as <c>admin</c>.
+    /// </summary>
+    public const string OpsAdminRole = "ops_admin";
 }

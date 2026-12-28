@@ -1,0 +1,12 @@
+{
+  "workflow_id": "invalid_workflow",
+  "version": 1,
+  "name": "未知步骤类型样例",
+  "steps": [
+    {
+      "step_id": "start",
+      "type": "script",
+      "transitions": []
+    }
+  ]
+}

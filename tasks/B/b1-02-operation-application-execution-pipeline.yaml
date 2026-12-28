@@ -1,0 +1,83 @@
+task_id: B1-02
+title: Operation Application Execution Pipeline
+phase: B
+wave: B-W1
+owner: operation-application-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "src/backend/Modules/Operation/Operation.Domain/**"
+  - "src/backend/Modules/BusinessData/BusinessData.Application/Abstractions/BusinessDataAbstractions.cs"
+  - "src/backend/Modules/Authorization/Authorization.Application/Abstractions/AuthorizationAbstractions.cs"
+
+dependencies:
+  - "B1-01"
+
+scope:
+  allowed_paths:
+    - "src/backend/Modules/Operation/Operation.Application/**"
+    - "tests/Operation.UnitTests/Application/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "同步单聚合执行管线"
+  - "输入/输出 Schema 校验、授权、前置条件、规则、状态转换、不变量"
+  - "幂等语义"
+  - "故障注入钩子"
+  - "单测"
+
+acceptance:
+  - id: B1-02-AC-01
+    given: "未发布 Operation"
+    when: "执行"
+    then: "拒绝"
+  - id: B1-02-AC-02
+    given: "输入非法"
+    when: "执行"
+    then: "拒绝且无业务变更"
+  - id: B1-02-AC-03
+    given: "无授权"
+    when: "执行"
+    then: "拒绝且无部分写入"
+  - id: B1-02-AC-04
+    given: "同 key 同输入两次"
+    when: "执行"
+    then: "仅一次业务变更"
+  - id: B1-02-AC-05
+    given: "同 key 不同输入"
+    when: "执行"
+    then: "拒绝冲突"
+
+verification_commands:
+  - "dotnet test tests/Operation.UnitTests/Operation.UnitTests.csproj"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

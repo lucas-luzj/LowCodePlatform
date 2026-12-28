@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0.0",
+  "page_id": "sales_order_list",
+  "title": "销售订单",
+  "version": 1,
+  "route": {
+    "path": "/sales-orders"
+  },
+  "views": [
+    {
+      "view_id": "order_list_view",
+      "layout": {
+        "type": "stack",
+        "children": []
+      }
+    },
+    {
+      "view_id": "order_list_view",
+      "layout": {
+        "type": "stack",
+        "children": []
+      }
+    }
+  ],
+  "layout": {
+    "type": "stack",
+    "children": []
+  }
+}

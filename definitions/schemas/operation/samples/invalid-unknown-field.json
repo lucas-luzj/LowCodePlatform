@@ -1,0 +1,28 @@
+{
+  "operation_id": "archive_customer",
+  "version": 1,
+  "name": "未知字段样例",
+  "description": "包含未声明的顶层字段，必须被 additionalProperties: false 拒绝。",
+  "target": { "entity_id": "customer" },
+  "input_schema": {},
+  "output_schema": {},
+  "preconditions": [],
+  "authorization": { "action": "customer.archive" },
+  "invariants": [],
+  "rules": [],
+  "state_transitions": [],
+  "transaction_policy": { "mode": "single_transaction" },
+  "concurrency_policy": { "mode": "none" },
+  "idempotency_policy": { "required": false },
+  "effects": [],
+  "domain_events": [],
+  "audit_policy": { "strong": false, "sensitive_fields": [] },
+  "failure_policy": {
+    "business_rejection": "Rejected",
+    "technical_failure": "Failed",
+    "outcome_unknown": "OutcomeUnknown",
+    "retry_on_unknown": false
+  },
+  "compensation_policy": { "mode": "none" },
+  "unexpected_extension": { "arbitrary": true }
+}

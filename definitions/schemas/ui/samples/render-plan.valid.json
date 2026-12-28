@@ -1,0 +1,167 @@
+{
+  "plan_version": "1.0.0",
+  "page_id": "sales_order_list",
+  "page_title": "销售订单",
+  "revision": 3,
+  "source": {
+    "definition_version": 1,
+    "content_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "root_layout": {
+    "id": "page_root",
+    "type": "stack",
+    "props": {
+      "direction": "vertical",
+      "gap": 16,
+      "padding": 16
+    },
+    "children": [
+      {
+        "id": "header_text",
+        "type": "component",
+        "component": {
+          "component_id": "core.text",
+          "version": "1.0.0",
+          "props": {
+            "text": "销售订单",
+            "variant": "heading"
+          }
+        }
+      },
+      {
+        "id": "orders_table",
+        "type": "component",
+        "component": {
+          "component_id": "data.data_list",
+          "version": "1.0.0",
+          "props": {
+            "binding_id": "orders_binding",
+            "title": "订单列表",
+            "page_size": 20
+          }
+        }
+      },
+      {
+        "id": "submit_order_button",
+        "type": "component",
+        "component": {
+          "component_id": "core.button",
+          "version": "1.0.0",
+          "props": {
+            "label": "提交订单",
+            "tone": "primary",
+            "interaction_id": "submit_order"
+          }
+        }
+      }
+    ]
+  },
+  "components": [
+    {
+      "registry_key": "core.text@1.0.0",
+      "component_id": "core.text",
+      "version": "1.0.0",
+      "abi_version": "1.0",
+      "package_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "registry_key": "data.data_list@1.0.0",
+      "component_id": "data.data_list",
+      "version": "1.0.0",
+      "abi_version": "1.0",
+      "package_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    {
+      "registry_key": "core.button@1.0.0",
+      "component_id": "core.button",
+      "version": "1.0.0",
+      "abi_version": "1.0",
+      "package_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+    }
+  ],
+  "bindings": [
+    {
+      "binding_id": "orders_binding",
+      "kind": "bqm_query",
+      "query_id": "sales_order_list_query",
+      "query_version": 1,
+      "parameters": [
+        {
+          "name": "department_id",
+          "source": "context",
+          "path": "current_department.id"
+        }
+      ],
+      "pagination": {
+        "mode": "offset",
+        "page_size": 20
+      },
+      "sort": [
+        {
+          "field_id": "order_date",
+          "direction": "desc"
+        }
+      ],
+      "selection": {
+        "mode": "single"
+      }
+    }
+  ],
+  "interactions": [
+    {
+      "interaction_id": "submit_order",
+      "trigger": {
+        "type": "click",
+        "source_node_id": "submit_order_button"
+      },
+      "context": {
+        "slots": [
+          {
+            "name": "selection",
+            "source": "selection",
+            "required": true
+          }
+        ]
+      },
+      "input_mapping": [
+        {
+          "target": "order_id",
+          "source": "selection",
+          "path": "selection.primary.order_id"
+        }
+      ],
+      "action": {
+        "type": "command",
+        "command": {
+          "operation_id": "submit_sales_order",
+          "operation_version": 1,
+          "target": {
+            "entity_id": "sales_order",
+            "record_path": "selection.primary"
+          },
+          "idempotency": {
+            "mode": "auto",
+            "required": true
+          }
+        }
+      },
+      "result_handling": {
+        "success": {
+          "feedback": {
+            "success": {
+              "message": "订单已提交",
+              "tone": "success"
+            }
+          },
+          "refresh_bindings": ["orders_binding"]
+        }
+      },
+      "permission_requirements": [
+        {
+          "capability": "sales_order.submit"
+        }
+      ]
+    }
+  ],
+  "diagnostics": []
+}

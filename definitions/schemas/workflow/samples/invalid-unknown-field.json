@@ -1,0 +1,14 @@
+{
+  "workflow_id": "invalid_workflow",
+  "version": 1,
+  "name": "未知字段样例",
+  "steps": [
+    {
+      "step_id": "done",
+      "type": "end",
+      "transitions": [],
+      "unexpected_extension": true
+    }
+  ],
+  "unexpected_top_level": true
+}

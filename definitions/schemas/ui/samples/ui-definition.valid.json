@@ -1,0 +1,362 @@
+{
+  "schema_version": "1.0.0",
+  "application_id": "sales_demo",
+  "page_id": "sales_order_list",
+  "title": "销售订单",
+  "description": "销售订单列表页：查询、选择、查看详情与提交订单。",
+  "version": 1,
+  "route": {
+    "path": "/sales-orders",
+    "name": "sales_order_list"
+  },
+  "navigation": {
+    "label": "销售订单",
+    "icon": "orders",
+    "group": "销售",
+    "order": 10,
+    "hidden": false
+  },
+  "views": [
+    {
+      "view_id": "order_list_view",
+      "title": "订单列表视图",
+      "data_source": {
+        "binding_id": "orders_binding",
+        "source": {
+          "type": "bqm_query",
+          "query_id": "sales_order_list_query",
+          "query_version": 1
+        },
+        "parameters": [
+          {
+            "name": "department_id",
+            "source": "context",
+            "path": "current_department.id"
+          },
+          {
+            "name": "status",
+            "source": "literal",
+            "value": "all"
+          }
+        ],
+        "pagination": {
+          "mode": "offset",
+          "page_size": 20
+        },
+        "sort": [
+          {
+            "field_id": "order_date",
+            "direction": "desc"
+          }
+        ],
+        "selection": {
+          "mode": "single"
+        }
+      },
+      "layout": {
+        "id": "list_root",
+        "type": "stack",
+        "props": {
+          "direction": "vertical",
+          "gap": 16
+        },
+        "children": [
+          {
+            "id": "header_text",
+            "type": "component",
+            "component": {
+              "component_id": "core.text",
+              "version": "1.0.0",
+              "props": {
+                "text": "销售订单",
+                "variant": "heading"
+              }
+            }
+          },
+          {
+            "id": "orders_table",
+            "type": "component",
+            "component": {
+              "component_id": "data.data_list",
+              "version": "1.0.0",
+              "props": {
+                "binding_id": "orders_binding",
+                "title": "订单列表",
+                "page_size": 20,
+                "columns": [
+                  {
+                    "field_id": "order_no",
+                    "title": "订单号"
+                  },
+                  {
+                    "field_id": "customer_id",
+                    "title": "客户"
+                  },
+                  {
+                    "field_id": "total_amount",
+                    "title": "金额",
+                    "format": "money"
+                  }
+                ]
+              }
+            },
+            "responsive": [
+              {
+                "breakpoint": "sm",
+                "props": {
+                  "view_mode": "card"
+                }
+              }
+            ]
+          },
+          {
+            "id": "action_row",
+            "type": "flex",
+            "props": {
+              "direction": "row",
+              "gap": 8,
+              "justify": "end"
+            },
+            "children": [
+              {
+                "id": "view_detail_button",
+                "type": "component",
+                "component": {
+                  "component_id": "core.button",
+                  "version": "1.0.0",
+                  "props": {
+                    "label": "查看详情",
+                    "tone": "secondary",
+                    "interaction_id": "open_order_detail"
+                  }
+                }
+              },
+              {
+                "id": "submit_order_button",
+                "type": "component",
+                "component": {
+                  "component_id": "core.button",
+                  "version": "1.0.0",
+                  "props": {
+                    "label": "提交订单",
+                    "tone": "primary",
+                    "interaction_id": "submit_order"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "layout": {
+    "id": "page_root",
+    "type": "stack",
+    "props": {
+      "direction": "vertical",
+      "gap": 16,
+      "padding": 16
+    },
+    "children": [
+      {
+        "id": "view_slot",
+        "type": "component",
+        "component": {
+          "component_id": "core.container",
+          "version": "1.0.0",
+          "props": {
+            "view_id": "order_list_view"
+          },
+          "children": []
+        }
+      }
+    ]
+  },
+  "interactions": [
+    {
+      "interaction_id": "open_order_detail",
+      "description": "导航到选中的订单详情页",
+      "trigger": {
+        "type": "click",
+        "source_node_id": "view_detail_button"
+      },
+      "condition": {
+        "expression_id": "selection_not_empty",
+        "expression_version": 1,
+        "arguments": {
+          "value": "selection.primary"
+        }
+      },
+      "context": {
+        "slots": [
+          {
+            "name": "selection",
+            "source": "selection",
+            "required": true
+          }
+        ]
+      },
+      "action": {
+        "type": "navigation",
+        "target": {
+          "mode": "push",
+          "page_id": "sales_order_detail",
+          "params": {
+            "order_id": {
+              "source": "context",
+              "path": "selection.primary.order_id"
+            }
+          }
+        }
+      }
+    },
+    {
+      "interaction_id": "submit_order",
+      "description": "调用正式 Operation 提交销售订单",
+      "trigger": {
+        "type": "click",
+        "source_node_id": "submit_order_button"
+      },
+      "condition": {
+        "expression_id": "selection_not_empty",
+        "expression_version": 1,
+        "arguments": {
+          "value": "selection.primary"
+        }
+      },
+      "context": {
+        "slots": [
+          {
+            "name": "selection",
+            "source": "selection",
+            "required": true
+          }
+        ]
+      },
+      "input_mapping": [
+        {
+          "target": "order_id",
+          "source": "selection",
+          "path": "selection.primary.order_id"
+        },
+        {
+          "target": "expected_version",
+          "source": "selection",
+          "path": "selection.primary.version"
+        }
+      ],
+      "action": {
+        "type": "command",
+        "command": {
+          "operation_id": "submit_sales_order",
+          "operation_version": 1,
+          "target": {
+            "entity_id": "sales_order",
+            "record_path": "selection.primary"
+          },
+          "idempotency": {
+            "mode": "auto",
+            "required": true
+          },
+          "timeout_ms": 30000
+        }
+      },
+      "result_handling": {
+        "success": {
+          "feedback": {
+            "success": {
+              "message": "订单已提交",
+              "tone": "success"
+            }
+          },
+          "refresh_bindings": ["orders_binding"]
+        },
+        "rejected": {
+          "feedback": {
+            "error": {
+              "message": "业务条件不满足，订单未提交",
+              "tone": "warning"
+            }
+          }
+        },
+        "failed": {
+          "feedback": {
+            "error": {
+              "message": "提交失败，请稍后重试",
+              "tone": "error"
+            }
+          }
+        },
+        "outcome_unknown": {
+          "feedback": {
+            "warning": {
+              "message": "提交结果待确认，请刷新后检查订单状态",
+              "tone": "warning"
+            }
+          },
+          "refresh_bindings": ["orders_binding"]
+        }
+      },
+      "feedback": {
+        "confirm": {
+          "title": "提交订单",
+          "message": "确认提交选中的销售订单？",
+          "confirm_label": "确认提交",
+          "cancel_label": "取消"
+        },
+        "loading": {
+          "message": "正在提交订单..."
+        }
+      },
+      "error_handling": [
+        {
+          "error_code": "OPERATION_REJECTED",
+          "mode": "toast",
+          "message": "业务条件不满足"
+        },
+        {
+          "error_code": "CONCURRENCY_CONFLICT",
+          "mode": "dialog",
+          "message": "订单已被其他人修改，请刷新后重试"
+        }
+      ],
+      "permission_requirements": [
+        {
+          "capability": "sales_order.submit",
+          "resource": "sales_order",
+          "description": "仅展示提示，最终授权由服务端判定"
+        }
+      ]
+    }
+  ],
+  "presentation": {
+    "theme": "default",
+    "density": "comfortable",
+    "display_rules": [
+      {
+        "rule_id": "hide_submit_when_empty",
+        "condition": {
+          "expression_id": "selection_is_empty",
+          "expression_version": 1
+        },
+        "target": "submit_order_button",
+        "effect": "disable"
+      }
+    ]
+  },
+  "context": {
+    "slots": [
+      {
+        "name": "current_user",
+        "source": "current_user",
+        "required": true
+      },
+      {
+        "name": "current_department",
+        "source": "current_department",
+        "required": false
+      }
+    ]
+  }
+}

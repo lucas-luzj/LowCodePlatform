@@ -1,0 +1,521 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using LowCodePlatform.Operation.Contracts;
+using LowCodePlatform.Operation.Domain.Rules;
+
+namespace LowCodePlatform.Operation.Domain.Operations;
+
+/// <summary>
+/// Parses an Operation Definition document into the validated domain model and enforces base
+/// semantic rules (identifier formats, required fields, version, rule phases, effect/transition
+/// field references and policy constraints).
+/// </summary>
+public static class OperationDefinitionParser
+{
+    public const string OperationIdPattern = "^[a-z][a-z0-9_]{0,149}$";
+    public const string FieldIdPattern = "^[a-z][a-z0-9_]{0,149}$";
+    public const string EntityIdPattern = "^[A-Za-z][A-Za-z0-9_]{0,149}$";
+    public const string EventTypePattern = "^[a-z][a-z0-9_.]{0,199}$";
+
+    private static readonly Regex OperationIdRegex = new(OperationIdPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex FieldIdRegex = new(FieldIdPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex EntityIdRegex = new(EntityIdPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex EventTypeRegex = new(EventTypePattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        PropertyNameCaseInsensitive = false
+    };
+
+    public static OperationDefinition Parse(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            throw Invalid("Operation definition JSON must not be empty.", "$");
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json);
+        }
+        catch (JsonException exception)
+        {
+            throw new OperationException(
+                OperationErrorCodes.DefinitionInvalid,
+                $"Operation definition is not valid JSON: {exception.Message}",
+                innerException: exception);
+        }
+
+        using (document)
+        {
+            return Parse(document.RootElement);
+        }
+    }
+
+    public static OperationDefinition Parse(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            throw Invalid("Operation definition must be a JSON object.", "$");
+        }
+
+        OperationDefinitionDocument? document;
+        try
+        {
+            document = element.Deserialize<OperationDefinitionDocument>(JsonOptions);
+        }
+        catch (JsonException exception)
+        {
+            throw new OperationException(
+                OperationErrorCodes.DefinitionInvalid,
+                $"Operation definition does not match the contract: {exception.Message}",
+                innerException: exception);
+        }
+
+        if (document is null)
+        {
+            throw Invalid("Operation definition must not be null.", "$");
+        }
+
+        return Parse(document);
+    }
+
+    public static OperationDefinition Parse(OperationDefinitionDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+
+        var diagnostics = new List<OperationDiagnostic>();
+
+        if (string.IsNullOrEmpty(document.OperationId) || !OperationIdRegex.IsMatch(document.OperationId))
+        {
+            AddError(diagnostics, "$.operation_id", $"operation_id must match {OperationIdPattern}.");
+        }
+
+        if (document.Version < 1)
+        {
+            AddError(diagnostics, "$.version", "version must be >= 1.");
+        }
+
+        if (string.IsNullOrWhiteSpace(document.Name) || document.Name.Length > 200)
+        {
+            AddError(diagnostics, "$.name", "name is required and must be at most 200 characters.");
+        }
+
+        if (document.Description is { Length: > 2000 })
+        {
+            AddError(diagnostics, "$.description", "description must be at most 2000 characters.");
+        }
+
+        if (document.Target is null)
+        {
+            AddError(diagnostics, "$.target", "target is required.");
+        }
+        else
+        {
+            if (string.IsNullOrEmpty(document.Target.EntityId) || !EntityIdRegex.IsMatch(document.Target.EntityId))
+            {
+                AddError(diagnostics, "$.target.entity_id", $"target.entity_id must match {EntityIdPattern}.");
+            }
+
+            if (document.Target.IdField is { } idField && !FieldIdRegex.IsMatch(idField))
+            {
+                AddError(diagnostics, "$.target.id_field", $"target.id_field must match {FieldIdPattern}.");
+            }
+        }
+
+        if (document.InputSchema is not { ValueKind: JsonValueKind.Object })
+        {
+            AddError(diagnostics, "$.input_schema", "input_schema must be a JSON Schema object.");
+        }
+
+        if (document.OutputSchema is not { ValueKind: JsonValueKind.Object })
+        {
+            AddError(diagnostics, "$.output_schema", "output_schema must be a JSON Schema object.");
+        }
+
+        if (document.Authorization is null || string.IsNullOrWhiteSpace(document.Authorization.Action))
+        {
+            AddError(diagnostics, "$.authorization.action", "authorization.action is required.");
+        }
+
+        if (document.TransactionPolicy is null)
+        {
+            AddError(diagnostics, "$.transaction_policy", "transaction_policy is required.");
+        }
+        else if (!string.Equals(document.TransactionPolicy.Mode, OperationContractConstants.TransactionModeSingleTransaction, StringComparison.Ordinal))
+        {
+            AddError(diagnostics, "$.transaction_policy.mode", $"transaction_policy.mode must be '{OperationContractConstants.TransactionModeSingleTransaction}'.");
+        }
+
+        if (document.ConcurrencyPolicy is null)
+        {
+            AddError(diagnostics, "$.concurrency_policy", "concurrency_policy is required.");
+        }
+        else
+        {
+            if (!IsOneOf(document.ConcurrencyPolicy.Mode, OperationContractConstants.ConcurrencyModeNone, OperationContractConstants.ConcurrencyModeVersion, OperationContractConstants.ConcurrencyModeEtag))
+            {
+                AddError(diagnostics, "$.concurrency_policy.mode", "concurrency_policy.mode must be one of none, version, etag.");
+            }
+
+            if (document.ConcurrencyPolicy.FieldId is { } concurrencyField && !FieldIdRegex.IsMatch(concurrencyField))
+            {
+                AddError(diagnostics, "$.concurrency_policy.field_id", $"concurrency_policy.field_id must match {FieldIdPattern}.");
+            }
+        }
+
+        if (document.IdempotencyPolicy is null)
+        {
+            AddError(diagnostics, "$.idempotency_policy", "idempotency_policy is required.");
+        }
+        else
+        {
+            if (document.IdempotencyPolicy.KeyField is { } keyField && !FieldIdRegex.IsMatch(keyField))
+            {
+                AddError(diagnostics, "$.idempotency_policy.key_field", $"idempotency_policy.key_field must match {FieldIdPattern}.");
+            }
+
+            if (document.IdempotencyPolicy.RetentionSeconds is <= 0)
+            {
+                AddError(diagnostics, "$.idempotency_policy.retention_seconds", "idempotency_policy.retention_seconds must be >= 1.");
+            }
+        }
+
+        if (document.AuditPolicy is null)
+        {
+            AddError(diagnostics, "$.audit_policy", "audit_policy is required.");
+        }
+        else
+        {
+            foreach (var sensitiveField in document.AuditPolicy.SensitiveFields ?? [])
+            {
+                if (!FieldIdRegex.IsMatch(sensitiveField))
+                {
+                    AddError(diagnostics, "$.audit_policy.sensitive_fields", $"Sensitive field '{sensitiveField}' must match {FieldIdPattern}.");
+                }
+            }
+        }
+
+        if (document.FailurePolicy is null)
+        {
+            AddError(diagnostics, "$.failure_policy", "failure_policy is required.");
+        }
+        else
+        {
+            if (!string.Equals(document.FailurePolicy.BusinessRejection, OperationContractConstants.ExecutionStatusRejected, StringComparison.Ordinal))
+            {
+                AddError(diagnostics, "$.failure_policy.business_rejection", "failure_policy.business_rejection must be 'Rejected'.");
+            }
+
+            if (!string.Equals(document.FailurePolicy.TechnicalFailure, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal))
+            {
+                AddError(diagnostics, "$.failure_policy.technical_failure", "failure_policy.technical_failure must be 'Failed'.");
+            }
+
+            if (!string.Equals(document.FailurePolicy.OutcomeUnknown, OperationContractConstants.ExecutionStatusOutcomeUnknown, StringComparison.Ordinal))
+            {
+                AddError(diagnostics, "$.failure_policy.outcome_unknown", "failure_policy.outcome_unknown must be 'OutcomeUnknown'.");
+            }
+
+            if (document.FailurePolicy.RetryOnUnknown)
+            {
+                AddError(diagnostics, "$.failure_policy.retry_on_unknown", "failure_policy.retry_on_unknown must be false.");
+            }
+        }
+
+        if (document.CompensationPolicy is null)
+        {
+            AddError(diagnostics, "$.compensation_policy", "compensation_policy is required.");
+        }
+        else
+        {
+            var mode = document.CompensationPolicy.Mode;
+            if (!IsOneOf(
+                    mode,
+                    OperationContractConstants.CompensationModeNone,
+                    OperationContractConstants.CompensationModeReversible,
+                    OperationContractConstants.CompensationModeCompensatingOperation,
+                    OperationContractConstants.CompensationModeManualRecovery))
+            {
+                AddError(diagnostics, "$.compensation_policy.mode", "compensation_policy.mode is not supported.");
+            }
+
+            if (string.Equals(mode, OperationContractConstants.CompensationModeCompensatingOperation, StringComparison.Ordinal)
+                && string.IsNullOrWhiteSpace(document.CompensationPolicy.CompensationOperationId))
+            {
+                AddError(diagnostics, "$.compensation_policy.compensation_operation_id", "compensating_operation requires compensation_operation_id.");
+            }
+
+            if (document.CompensationPolicy.CompensationOperationId is { } compensationOperationId
+                && !OperationIdRegex.IsMatch(compensationOperationId))
+            {
+                AddError(diagnostics, "$.compensation_policy.compensation_operation_id", $"compensation_operation_id must match {OperationIdPattern}.");
+            }
+        }
+
+        var preconditions = ParseConditions(document.Preconditions, diagnostics);
+        var invariants = ParseInvariants(document.Invariants, diagnostics);
+        var rules = ParseRules(document.Rules, diagnostics);
+        var stateTransitions = ValidateStateTransitions(document.StateTransitions, diagnostics);
+        var effects = ParseEffects(document.Effects, diagnostics);
+        var domainEvents = ValidateDomainEvents(document.DomainEvents, diagnostics);
+
+        if (diagnostics.Count > 0)
+        {
+            throw OperationException.WithDiagnostics(
+                OperationErrorCodes.DefinitionInvalid,
+                $"Operation definition '{document.OperationId}' is invalid: {diagnostics[0].Message}",
+                diagnostics);
+        }
+
+        return new OperationDefinition
+        {
+            OperationId = document.OperationId,
+            Version = document.Version,
+            Name = document.Name,
+            Description = document.Description,
+            Target = document.Target!,
+            InputSchema = document.InputSchema!.Value,
+            OutputSchema = document.OutputSchema!.Value,
+            Preconditions = preconditions,
+            Authorization = document.Authorization!,
+            Invariants = invariants,
+            Rules = rules,
+            StateTransitions = stateTransitions,
+            TransactionPolicy = document.TransactionPolicy!,
+            ConcurrencyPolicy = document.ConcurrencyPolicy!,
+            IdempotencyPolicy = document.IdempotencyPolicy!,
+            Effects = effects,
+            DomainEvents = domainEvents,
+            AuditPolicy = document.AuditPolicy!,
+            FailurePolicy = document.FailurePolicy!,
+            CompensationPolicy = document.CompensationPolicy!
+        };
+    }
+
+    private static List<OperationConditionDefinition> ParseConditions(
+        IReadOnlyList<OperationCondition>? conditions,
+        List<OperationDiagnostic> diagnostics)
+    {
+        var result = new List<OperationConditionDefinition>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var index = 0;
+        foreach (var condition in conditions ?? [])
+        {
+            var path = $"$.preconditions[{index}]";
+            if (string.IsNullOrEmpty(condition.PreconditionId) || !OperationIdRegex.IsMatch(condition.PreconditionId))
+            {
+                AddError(diagnostics, path + ".precondition_id", $"precondition_id must match {OperationIdPattern}.");
+            }
+            else if (!seen.Add(condition.PreconditionId))
+            {
+                AddError(diagnostics, path + ".precondition_id", $"Duplicate precondition_id '{condition.PreconditionId}'.");
+            }
+
+            var expression = ParseExpression(condition.Expression, path + ".expression");
+            result.Add(new OperationConditionDefinition(condition.PreconditionId, expression, condition.Message));
+            index++;
+        }
+
+        return result;
+    }
+
+    private static List<OperationInvariantDefinition> ParseInvariants(
+        IReadOnlyList<OperationInvariant>? invariants,
+        List<OperationDiagnostic> diagnostics)
+    {
+        var result = new List<OperationInvariantDefinition>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var index = 0;
+        foreach (var invariant in invariants ?? [])
+        {
+            var path = $"$.invariants[{index}]";
+            if (string.IsNullOrEmpty(invariant.InvariantId) || !OperationIdRegex.IsMatch(invariant.InvariantId))
+            {
+                AddError(diagnostics, path + ".invariant_id", $"invariant_id must match {OperationIdPattern}.");
+            }
+            else if (!seen.Add(invariant.InvariantId))
+            {
+                AddError(diagnostics, path + ".invariant_id", $"Duplicate invariant_id '{invariant.InvariantId}'.");
+            }
+
+            var expression = ParseExpression(invariant.Expression, path + ".expression");
+            result.Add(new OperationInvariantDefinition(invariant.InvariantId, expression, invariant.Message));
+            index++;
+        }
+
+        return result;
+    }
+
+    private static List<OperationRuleDefinition> ParseRules(
+        IReadOnlyList<OperationRuleReference>? rules,
+        List<OperationDiagnostic> diagnostics)
+    {
+        var result = new List<OperationRuleDefinition>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var index = 0;
+        foreach (var rule in rules ?? [])
+        {
+            var path = $"$.rules[{index}]";
+            if (string.IsNullOrEmpty(rule.RuleId) || !OperationIdRegex.IsMatch(rule.RuleId))
+            {
+                AddError(diagnostics, path + ".rule_id", $"rule_id must match {OperationIdPattern}.");
+            }
+
+            if (rule.Version < 1)
+            {
+                AddError(diagnostics, path + ".version", "rule version must be >= 1.");
+            }
+
+            if (!OperationContractConstants.RulePhases.Contains(rule.Phase))
+            {
+                AddError(diagnostics, path + ".phase", $"Rule phase '{rule.Phase}' is not supported.");
+            }
+
+            var key = $"{rule.RuleId}@{rule.Version}#{rule.Phase}";
+            if (!seen.Add(key))
+            {
+                AddError(diagnostics, path, $"Duplicate rule reference '{key}'.");
+            }
+
+            var expression = ParseExpression(rule.Expression, path + ".expression");
+            result.Add(new OperationRuleDefinition(rule.RuleId, rule.Version, rule.Phase, expression));
+            index++;
+        }
+
+        return result;
+    }
+
+    private static List<OperationStateTransition> ValidateStateTransitions(
+        IReadOnlyList<OperationStateTransition>? transitions,
+        List<OperationDiagnostic> diagnostics)
+    {
+        var result = new List<OperationStateTransition>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var index = 0;
+        foreach (var transition in transitions ?? [])
+        {
+            var path = $"$.state_transitions[{index}]";
+            if (!FieldIdRegex.IsMatch(transition.FieldId ?? string.Empty))
+            {
+                AddError(diagnostics, path + ".field_id", $"field_id must match {FieldIdPattern}.");
+            }
+
+            if (string.IsNullOrWhiteSpace(transition.From))
+            {
+                AddError(diagnostics, path + ".from", "state transition 'from' is required.");
+            }
+
+            if (string.IsNullOrWhiteSpace(transition.To))
+            {
+                AddError(diagnostics, path + ".to", "state transition 'to' is required.");
+            }
+
+            var key = $"{transition.FieldId}:{transition.From}->{transition.To}";
+            if (!seen.Add(key))
+            {
+                AddError(diagnostics, path, $"Duplicate state transition '{key}'.");
+            }
+
+            result.Add(transition);
+            index++;
+        }
+
+        return result;
+    }
+
+    private static List<OperationEffectDefinition> ParseEffects(
+        IReadOnlyList<OperationEffect>? effects,
+        List<OperationDiagnostic> diagnostics)
+    {
+        var result = new List<OperationEffectDefinition>();
+        var index = 0;
+        foreach (var effect in effects ?? [])
+        {
+            var path = $"$.effects[{index}]";
+            if (!string.Equals(effect.Type, OperationContractConstants.EffectTypeSetField, StringComparison.Ordinal))
+            {
+                AddError(diagnostics, path + ".type", $"Effect type '{effect.Type}' is not supported.");
+            }
+
+            if (string.IsNullOrEmpty(effect.FieldId) || !FieldIdRegex.IsMatch(effect.FieldId))
+            {
+                AddError(diagnostics, path + ".field_id", $"field_id must match {FieldIdPattern}.");
+            }
+
+            var value = ParseExpression(effect.Value, path + ".value");
+            result.Add(new OperationEffectDefinition(effect.Type, effect.FieldId, value));
+            index++;
+        }
+
+        return result;
+    }
+
+    private static List<OperationDomainEventDefinition> ValidateDomainEvents(
+        IReadOnlyList<OperationDomainEventDefinition>? domainEvents,
+        List<OperationDiagnostic> diagnostics)
+    {
+        var result = new List<OperationDomainEventDefinition>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var index = 0;
+        foreach (var domainEvent in domainEvents ?? [])
+        {
+            var path = $"$.domain_events[{index}]";
+            if (string.IsNullOrEmpty(domainEvent.EventType) || !EventTypeRegex.IsMatch(domainEvent.EventType))
+            {
+                AddError(diagnostics, path + ".event_type", $"event_type must match {EventTypePattern}.");
+            }
+            else if (!seen.Add(domainEvent.EventType))
+            {
+                AddError(diagnostics, path + ".event_type", $"Duplicate domain event type '{domainEvent.EventType}'.");
+            }
+
+            if (domainEvent.PayloadSchema is { } schema && schema.ValueKind != JsonValueKind.Object)
+            {
+                AddError(diagnostics, path + ".payload_schema", "payload_schema must be a JSON Schema object.");
+            }
+
+            result.Add(domainEvent);
+            index++;
+        }
+
+        return result;
+    }
+
+    private static RuleExpression ParseExpression(JsonElement? element, string path)
+    {
+        if (element is not { } expression)
+        {
+            throw OperationException.RuleInvalid($"Expression is required at {path}.", path);
+        }
+
+        try
+        {
+            return RuleExpressionParser.Parse(expression);
+        }
+        catch (OperationException exception) when (exception.Code == OperationErrorCodes.RuleInvalid)
+        {
+            var message = $"{path}: {exception.Message}";
+            throw OperationException.WithDiagnostics(
+                OperationErrorCodes.RuleInvalid,
+                message,
+                [new OperationDiagnostic(OperationErrorCodes.RuleInvalid, OperationDiagnosticSeverity.Error, path, message)],
+                innerException: exception);
+        }
+    }
+
+    private static bool IsOneOf(string? value, params string[] allowed) =>
+        value is not null && allowed.Contains(value, StringComparer.Ordinal);
+
+    private static void AddError(List<OperationDiagnostic> diagnostics, string path, string message) =>
+        diagnostics.Add(new OperationDiagnostic(OperationErrorCodes.DefinitionInvalid, OperationDiagnosticSeverity.Error, path, message));
+
+    private static OperationException Invalid(string message, string path) =>
+        OperationException.WithDiagnostics(
+            OperationErrorCodes.DefinitionInvalid,
+            message,
+            [new OperationDiagnostic(OperationErrorCodes.DefinitionInvalid, OperationDiagnosticSeverity.Error, path, message)]);
+}

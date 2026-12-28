@@ -17,7 +17,9 @@ public static class QueryInfrastructureServiceCollectionExtensions
 
         services.TryAddSingleton<PostgresConnectionFactory>();
         services.TryAddScoped<IQueryExecutor>(sp =>
-            new PostgresQueryExecutor(sp.GetRequiredService<PostgresConnectionFactory>()));
+            new PostgresQueryExecutor(
+                sp.GetRequiredService<PostgresConnectionFactory>(),
+                sp.GetRequiredService<IQueryCursorProtector>()));
 
         return services;
     }

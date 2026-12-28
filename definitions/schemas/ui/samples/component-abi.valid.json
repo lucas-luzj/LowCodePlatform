@@ -1,0 +1,95 @@
+{
+  "abi_version": "1.0",
+  "description": "form9 UI 组件运行时 ABI 1.0 受限属性类型定义",
+  "prop_types": {
+    "string": {
+      "type": "string",
+      "description": "纯文本属性",
+      "max_length": 4000
+    },
+    "text": {
+      "type": "string",
+      "format": "multiline_text",
+      "nullable": true
+    },
+    "number": {
+      "type": "number",
+      "minimum": -1000000000,
+      "maximum": 1000000000
+    },
+    "integer": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "boolean": {
+      "type": "boolean",
+      "default": false
+    },
+    "tone": {
+      "type": "enum",
+      "enum": ["primary", "secondary", "danger", "ghost"]
+    },
+    "string_list": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "max_length": 200
+      }
+    },
+    "column": {
+      "type": "object",
+      "properties": {
+        "field_id": {
+          "type": "string",
+          "format": "identifier"
+        },
+        "title": {
+          "type": "string",
+          "max_length": 100
+        },
+        "format": {
+          "type": "enum",
+          "enum": ["plain_text", "money", "date"]
+        }
+      },
+      "required": ["field_id"]
+    },
+    "columns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "field_id": {
+            "type": "string",
+            "format": "identifier"
+          },
+          "title": {
+            "type": "string",
+            "max_length": 100
+          },
+          "format": {
+            "type": "enum",
+            "enum": ["plain_text", "money", "date"]
+          }
+        },
+        "required": ["field_id"]
+      }
+    },
+    "string_or_number": {
+      "type": "union",
+      "any_of": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        }
+      ]
+    }
+  },
+  "limits": {
+    "max_props": 64,
+    "max_prop_depth": 4,
+    "max_children": 200
+  }
+}

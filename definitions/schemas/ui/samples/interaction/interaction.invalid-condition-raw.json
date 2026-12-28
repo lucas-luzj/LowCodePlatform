@@ -1,0 +1,12 @@
+{
+  "interaction_id": "raw_condition",
+  "trigger": {
+    "type": "click"
+  },
+  "condition": "record.status == 'draft'",
+  "action": {
+    "type": "presentation",
+    "operation": "show_toast",
+    "message": "hello"
+  }
+}

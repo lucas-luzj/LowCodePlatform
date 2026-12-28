@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/operation/definition/1.0.0",
+  "title": "OperationDefinition",
+  "description": "业务操作定义契约（Contract operation-contract/1.0.0）。定义文档与运行执行记录严格分离。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "operation_id",
+    "version",
+    "name",
+    "description",
+    "target",
+    "input_schema",
+    "output_schema",
+    "preconditions",
+    "authorization",
+    "invariants",
+    "rules",
+    "state_transitions",
+    "transaction_policy",
+    "concurrency_policy",
+    "idempotency_policy",
+    "effects",
+    "domain_events",
+    "audit_policy",
+    "failure_policy",
+    "compensation_policy"
+  ],
+  "$defs": {
+    "expression": {
+      "$ref": "https://schemas.lowcode-platform.local/operation/expression/1.0.0"
+    },
+    "field_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$"
+    },
+    "operation_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$"
+    },
+    "condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["precondition_id", "expression"],
+      "properties": {
+        "precondition_id": { "$ref": "#/$defs/operation_id" },
+        "expression": { "$ref": "#/$defs/expression" },
+        "message": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "invariant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["invariant_id", "expression"],
+      "properties": {
+        "invariant_id": { "$ref": "#/$defs/operation_id" },
+        "expression": { "$ref": "#/$defs/expression" },
+        "message": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule_id", "version", "phase", "expression"],
+      "properties": {
+        "rule_id": { "$ref": "#/$defs/operation_id" },
+        "version": { "type": "integer", "minimum": 1 },
+        "phase": {
+          "type": "string",
+          "enum": ["pre_condition", "validation", "decision", "invariant", "post_condition"]
+        },
+        "expression": { "$ref": "#/$defs/expression" }
+      }
+    },
+    "state_transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field_id", "from", "to"],
+      "properties": {
+        "field_id": { "$ref": "#/$defs/field_id" },
+        "from": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "to": { "type": "string", "minLength": 1, "maxLength": 100 }
+      }
+    },
+    "effect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "field_id", "value"],
+      "properties": {
+        "type": { "const": "set_field" },
+        "field_id": { "$ref": "#/$defs/field_id" },
+        "value": { "$ref": "#/$defs/expression" }
+      }
+    },
+    "domain_event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event_type"],
+      "properties": {
+        "event_type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.]{0,199}$"
+        },
+        "payload_schema": { "type": "object" }
+      }
+    },
+    "failure_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["business_rejection", "technical_failure", "outcome_unknown", "retry_on_unknown"],
+      "properties": {
+        "business_rejection": { "const": "Rejected" },
+        "technical_failure": { "const": "Failed" },
+        "outcome_unknown": { "const": "OutcomeUnknown" },
+        "retry_on_unknown": { "const": false }
+      }
+    },
+    "compensation_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["none", "reversible", "compensating_operation", "manual_recovery"]
+        },
+        "compensation_operation_id": { "$ref": "#/$defs/operation_id" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "mode": { "const": "compensating_operation" } },
+            "required": ["mode"]
+          },
+          "then": {
+            "required": ["compensation_operation_id"]
+          }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "operation_id": { "$ref": "#/$defs/operation_id" },
+    "version": { "type": "integer", "minimum": 1 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "description": { "type": ["string", "null"], "maxLength": 2000 },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entity_id"],
+      "properties": {
+        "entity_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,149}$"
+        },
+        "id_field": { "$ref": "#/$defs/field_id" }
+      }
+    },
+    "input_schema": { "type": "object" },
+    "output_schema": { "type": "object" },
+    "preconditions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/condition" }
+    },
+    "authorization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action"],
+      "properties": {
+        "action": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "roles": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+        }
+      }
+    },
+    "invariants": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/invariant" }
+    },
+    "rules": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/rule" }
+    },
+    "state_transitions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/state_transition" }
+    },
+    "transaction_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "const": "single_transaction" }
+      }
+    },
+    "concurrency_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["none", "version", "etag"] },
+        "field_id": { "$ref": "#/$defs/field_id" }
+      }
+    },
+    "idempotency_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required"],
+      "properties": {
+        "required": { "type": "boolean" },
+        "key_field": { "$ref": "#/$defs/field_id" },
+        "retention_seconds": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "effects": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/effect" }
+    },
+    "domain_events": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/domain_event" }
+    },
+    "audit_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["strong", "sensitive_fields"],
+      "properties": {
+        "strong": { "type": "boolean" },
+        "sensitive_fields": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/field_id" }
+        }
+      }
+    },
+    "failure_policy": { "$ref": "#/$defs/failure_policy" },
+    "compensation_policy": { "$ref": "#/$defs/compensation_policy" }
+  }
+}

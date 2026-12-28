@@ -1,0 +1,66 @@
+task_id: B2-06
+title: Outbox Dispatcher Reliability
+phase: B
+wave: B-W4
+owner: event-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "database/migrations/006_operation_workflow_runtime.sql"
+
+dependencies:
+  - "B1-03"
+
+scope:
+  allowed_paths:
+    - "src/backend/Modules/Operation/Operation.Application/**"
+    - "src/backend/Modules/Operation/Operation.Infrastructure/**"
+    - "tests/Operation.IntegrationTests/Outbox/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "Outbox Dispatcher/租约/重试退避/死信/至少一次投递"
+
+acceptance:
+  - id: B2-06-AC-01
+    given: "Dispatcher 崩溃重启"
+    when: "继续投递"
+    then: "不丢失已提交事件"
+  - id: B2-06-AC-02
+    given: "不可重试错误"
+    when: "投递"
+    then: "不无限重试并进入死信"
+
+verification_commands:
+  - "dotnet test tests/Operation.IntegrationTests/Operation.IntegrationTests.csproj"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

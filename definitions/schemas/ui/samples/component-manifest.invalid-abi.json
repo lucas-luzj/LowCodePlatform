@@ -1,0 +1,26 @@
+{
+  "component_id": "data.data_list",
+  "version": "1.0.0",
+  "author": {
+    "name": "form9 core team"
+  },
+  "package_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+  "signature": {
+    "algorithm": "ed25519",
+    "key_id": "form9-core-2026",
+    "value": "c2lnbmF0dXJlLWRlbW8tdmFsdWUtMDAwMDAwMDAwMDAw"
+  },
+  "permissions": ["render"],
+  "capabilities": ["data_list"],
+  "network_access": {
+    "allowed": false
+  },
+  "data_bindings": {
+    "supported_kinds": ["bqm_query"]
+  },
+  "supported_runtime_abi": "2.0",
+  "props_schema": {
+    "type": "object",
+    "properties": {}
+  }
+}

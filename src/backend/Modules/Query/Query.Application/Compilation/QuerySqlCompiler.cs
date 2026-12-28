@@ -49,15 +49,12 @@ public sealed class QuerySqlCompiler : IQuerySqlCompiler
     private const string CurrencySuffix = "_currency";
 
     private readonly IRecordScopeSqlCompiler _scopeCompiler;
+    private readonly IQueryCursorProtector _cursorProtector;
 
-    public QuerySqlCompiler()
-        : this(new RecordScopeSqlCompiler())
-    {
-    }
-
-    public QuerySqlCompiler(IRecordScopeSqlCompiler scopeCompiler)
+    public QuerySqlCompiler(IRecordScopeSqlCompiler scopeCompiler, IQueryCursorProtector cursorProtector)
     {
         _scopeCompiler = scopeCompiler ?? throw new ArgumentNullException(nameof(scopeCompiler));
+        _cursorProtector = cursorProtector ?? throw new ArgumentNullException(nameof(cursorProtector));
     }
 
     public CompiledSqlCommand Compile(ValidatedQueryPlan plan)
@@ -919,12 +916,20 @@ public sealed class QuerySqlCompiler : IQuerySqlCompiler
         return string.Join(", ", parts);
     }
 
-    private static string BuildCursorPredicate(
+    private string BuildCursorPredicate(
         ValidatedQueryPlan plan,
         IReadOnlyList<SortSpec> sort,
         CompilationContext context)
     {
-        var payload = QueryCursorCodec.Decode(plan.Cursor!);
+        var payload = _cursorProtector.Decode(plan.Cursor!);
+        var expectedBinding = QueryCursorBinding.Compute(plan);
+        if (!string.Equals(payload.Binding, expectedBinding, StringComparison.Ordinal))
+        {
+            throw QueryException.BadRequest(
+                QueryErrorCodes.QueryPaginationInvalid,
+                "Pagination cursor does not match the current query context.");
+        }
+
         var expectedKeys = new List<string>(sort.Count);
         foreach (var item in sort)
         {

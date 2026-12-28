@@ -468,14 +468,16 @@ public sealed class QueryApiTests : QueryApiTestBase
     }
 
     [PostgresFact]
-    public async Task Query_Authentication_SupportsAdminKeyAndDbPrincipal_AndRejectsInvalidCredentials()
+    public async Task Query_Authentication_RejectsBootstrapAdminKey_SupportsDbPrincipal_AndRejectsInvalidCredentials()
     {
         var applicationId = await GetApplicationDbIdAsync();
         await SavePermitPolicyAsync(applicationId, "customer", "admin");
 
+        // The shared Admin API key is an ops/bootstrap credential and must never act as a
+        // business principal on runtime query endpoints.
         using (var adminResponse = await QueryAsync("""{ "source": { "entity_id": "customer" } }"""))
         {
-            Assert.Equal(HttpStatusCode.OK, adminResponse.StatusCode);
+            await AssertErrorAsync(adminResponse, 403, "AUTH_BOOTSTRAP_CREDENTIAL_FORBIDDEN");
         }
 
         using (var wrongKeyResponse = await QueryAsync("""{ "source": { "entity_id": "customer" } }""", "sk-wrong-key"))
@@ -489,6 +491,189 @@ public sealed class QueryApiTests : QueryApiTestBase
         using var deniedResponse = await QueryAsync("""{ "source": { "entity_id": "customer" } }""", apiKey);
         await AssertErrorAsync(deniedResponse, 403, "AUTH_FORBIDDEN");
     }
+
+    [PostgresFact]
+    public async Task Query_ActiveDepartmentSwitch_ChangesScopeOwnershipAndAuditContext_AndRejectsNonMember()
+    {
+        var applicationId = await GetApplicationDbIdAsync();
+        var departmentA = await Database.CreateDepartmentAsync("dept_a", "部门A");
+        var departmentB = await Database.CreateDepartmentAsync("dept_b", "部门B");
+        var departmentC = await Database.CreateDepartmentAsync("dept_c", "部门C");
+
+        const string role = "multi_dept_reader";
+        const string apiKey = "sk-multi-dept-reader-key";
+        await SavePermitPolicyAsync(applicationId, "customer", role, recordScope: RecordScopeAst.CurrentDepartment());
+        var principalId = await CreatePrincipalAsync("multi.dept.reader", apiKey, role, departmentId: departmentA);
+        await Database.UpsertMembershipAsync(principalId, departmentB, isPrimary: false);
+
+        var recordA = await CreateRecordAsync("customer", """{ "customer_code": "MA1", "name": "部门A客户" }""");
+        var recordB = await CreateRecordAsync("customer", """{ "customer_code": "MB1", "name": "部门B客户" }""");
+        await SetOwnerDepartmentAsync(recordA, departmentA);
+        await SetOwnerDepartmentAsync(recordB, departmentB);
+
+        using (var defaultResponse = await QueryAsync("""{ "source": { "entity_id": "customer" } }""", apiKey))
+        {
+            Assert.Equal(HttpStatusCode.OK, defaultResponse.StatusCode);
+            var body = await ReadJsonAsync(defaultResponse);
+            Assert.Equal(new[] { recordA }, GetItemIds(body));
+        }
+
+        using (var switchedResponse = await QueryAsync(
+                   """{ "source": { "entity_id": "customer" } }""",
+                   apiKey,
+                   request => request.Headers.Add("X-Active-Department-Id", departmentB.ToString("D"))))
+        {
+            Assert.Equal(HttpStatusCode.OK, switchedResponse.StatusCode);
+            var body = await ReadJsonAsync(switchedResponse);
+            Assert.Equal(new[] { recordB }, GetItemIds(body));
+        }
+
+        // Selecting a department the principal is not a member of is rejected with 403.
+        using (var forbiddenResponse = await QueryAsync(
+                   """{ "source": { "entity_id": "customer" } }""",
+                   apiKey,
+                   request => request.Headers.Add("X-Active-Department-Id", departmentC.ToString("D"))))
+        {
+            await AssertErrorAsync(forbiddenResponse, 403, "AUTH_DEPARTMENT_FORBIDDEN");
+        }
+
+        // A record created while acting in department B is owned by department B.
+        using (var createResponse = await SendAsync(
+                   HttpMethod.Post,
+                   $"/api/v1/runtime/applications/{SalesDemoApplication}/entities/customer/records",
+                   """{ "data": { "customer_code": "MB2", "name": "部门B新客户" } }""",
+                   apiKey,
+                   request => request.Headers.Add("X-Active-Department-Id", departmentB.ToString("D"))))
+        {
+            Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+            var created = await ReadJsonAsync(createResponse);
+            Assert.Equal(departmentB, created.GetProperty("system").GetProperty("owner_department_id").GetGuid());
+        }
+
+        // Audit trail stores the principal and the active department used for each request.
+        var auditEvents = await Database.ListAuditEventsAsync("http.request");
+        Assert.Contains(auditEvents, e => e.PrincipalId == principalId && e.ActiveDepartmentId == departmentA);
+        Assert.Contains(auditEvents, e => e.PrincipalId == principalId && e.ActiveDepartmentId == departmentB);
+    }
+
+    [PostgresFact]
+    public async Task Query_CursorPagination_TamperedOrCrossContextCursor_IsRejected()
+    {
+        var applicationId = await GetApplicationDbIdAsync();
+        var departmentA = await Database.CreateDepartmentAsync("cursor_dept_a", "游标部门A");
+        var departmentB = await Database.CreateDepartmentAsync("cursor_dept_b", "游标部门B");
+
+        const string role = "cursor_binding_reader";
+        await SavePermitPolicyAsync(applicationId, "customer", role);
+        const string apiKeyOne = "sk-cursor-binding-one";
+        const string apiKeyTwo = "sk-cursor-binding-two";
+        var principalOne = await CreatePrincipalAsync("cursor.binding.one", apiKeyOne, role, departmentId: departmentA);
+        await Database.UpsertMembershipAsync(principalOne, departmentB, isPrimary: false);
+        await CreatePrincipalAsync("cursor.binding.two", apiKeyTwo, role, departmentId: departmentA);
+
+        await CreateRecordAsync("customer", """{ "customer_code": "CB1", "name": "游标绑定一" }""");
+        await CreateRecordAsync("customer", """{ "customer_code": "CB2", "name": "游标绑定二" }""");
+        await CreateRecordAsync("customer", """{ "customer_code": "CB3", "name": "游标绑定三" }""");
+
+        const string firstPageQuery = """
+            {
+              "source": { "entity_id": "customer" },
+              "sort": [ { "field_id": "customer_code", "direction": "asc" } ],
+              "pagination": { "mode": "cursor", "page_size": 2 }
+            }
+            """;
+        string nextCursor;
+        using (var firstResponse = await QueryAsync(firstPageQuery, apiKeyOne))
+        {
+            Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+            var body = await ReadJsonAsync(firstResponse);
+            nextCursor = body.GetProperty("next_cursor").GetString() ?? string.Empty;
+            Assert.False(string.IsNullOrWhiteSpace(nextCursor));
+        }
+
+        // 1) Tampering any byte of the signed token is rejected.
+        var tampered = (nextCursor[0] == 'A' ? 'B' : 'A') + nextCursor[1..];
+        using (var tamperedResponse = await QueryAsync(
+                   $$"""
+                   {
+                     "source": { "entity_id": "customer" },
+                     "sort": [ { "field_id": "customer_code", "direction": "asc" } ],
+                     "pagination": { "mode": "cursor", "page_size": 2, "cursor": "{{tampered}}" }
+                   }
+                   """,
+                   apiKeyOne))
+        {
+            await AssertErrorAsync(tamperedResponse, 400, "QUERY_PAGINATION_INVALID");
+        }
+
+        // 2) Replaying a cursor under a different principal is rejected.
+        using (var otherPrincipalResponse = await QueryAsync(
+                   $$"""
+                   {
+                     "source": { "entity_id": "customer" },
+                     "sort": [ { "field_id": "customer_code", "direction": "asc" } ],
+                     "pagination": { "mode": "cursor", "page_size": 2, "cursor": "{{nextCursor}}" }
+                   }
+                   """,
+                   apiKeyTwo))
+        {
+            await AssertErrorAsync(otherPrincipalResponse, 400, "QUERY_PAGINATION_INVALID");
+        }
+
+        // 3) Replaying a cursor under a different active department is rejected.
+        using (var otherDepartmentResponse = await QueryAsync(
+                   $$"""
+                   {
+                     "source": { "entity_id": "customer" },
+                     "sort": [ { "field_id": "customer_code", "direction": "asc" } ],
+                     "pagination": { "mode": "cursor", "page_size": 2, "cursor": "{{nextCursor}}" }
+                   }
+                   """,
+                   apiKeyOne,
+                   request => request.Headers.Add("X-Active-Department-Id", departmentB.ToString("D"))))
+        {
+            await AssertErrorAsync(otherDepartmentResponse, 400, "QUERY_PAGINATION_INVALID");
+        }
+
+        // 4) Replaying a cursor under a different filter is rejected.
+        using (var otherFilterResponse = await QueryAsync(
+                   $$"""
+                   {
+                     "source": { "entity_id": "customer" },
+                     "filter": { "operator": "starts_with", "field_id": "customer_code", "value": "CB" },
+                     "sort": [ { "field_id": "customer_code", "direction": "asc" } ],
+                     "pagination": { "mode": "cursor", "page_size": 2, "cursor": "{{nextCursor}}" }
+                   }
+                   """,
+                   apiKeyOne))
+        {
+            await AssertErrorAsync(otherFilterResponse, 400, "QUERY_PAGINATION_INVALID");
+        }
+
+        // 5) The same cursor with the original query context still paginates normally.
+        using (var secondPageResponse = await QueryAsync(
+                   $$"""
+                   {
+                     "source": { "entity_id": "customer" },
+                     "sort": [ { "field_id": "customer_code", "direction": "asc" } ],
+                     "pagination": { "mode": "cursor", "page_size": 2, "cursor": "{{nextCursor}}" }
+                   }
+                   """,
+                   apiKeyOne))
+        {
+            Assert.Equal(HttpStatusCode.OK, secondPageResponse.StatusCode);
+            var body = await ReadJsonAsync(secondPageResponse);
+            var items = body.GetProperty("items");
+            Assert.Equal(1, items.GetArrayLength());
+            Assert.Equal("CB3", items[0].GetProperty("data").GetProperty("customer_code").GetString());
+        }
+    }
+
+    private static Guid[] GetItemIds(JsonElement body) =>
+        body.GetProperty("items")
+            .EnumerateArray()
+            .Select(static item => item.GetProperty("id").GetGuid())
+            .ToArray();
 
     private async Task CreateOrderAsync(Guid customerId, string orderNo, string status, string amount)
     {

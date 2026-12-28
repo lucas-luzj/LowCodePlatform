@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/bep/definition/1.0.0",
+  "title": "BepDefinition",
+  "description": "BEP 受约束业务执行图定义契约（Contract operation-contract/1.0.0）。禁止隐式循环，显式循环必须声明 max_iterations 与 exit_condition。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bep_id", "version", "name", "nodes", "edges"],
+  "$defs": {
+    "expression": {
+      "$ref": "https://schemas.lowcode-platform.local/operation/expression/1.0.0"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$"
+    },
+    "port": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "type": {
+          "type": "string",
+          "enum": ["string", "number", "decimal", "bool", "object", "array", "datetime", "any"]
+        }
+      }
+    },
+    "node_config": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "entity_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,149}$"
+        },
+        "record_id": { "$ref": "#/$defs/expression" },
+        "assignments": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "expression"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "expression": { "$ref": "#/$defs/expression" }
+            }
+          }
+        },
+        "operation_id": { "$ref": "#/$defs/id" },
+        "operation_version": { "type": "integer", "minimum": 1 },
+        "input_mapping": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/expression" }
+        },
+        "condition": { "$ref": "#/$defs/expression" }
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node_id", "type"],
+      "properties": {
+        "node_id": { "$ref": "#/$defs/id" },
+        "type": {
+          "type": "string",
+          "enum": ["read", "compute", "operation", "decision", "parallel", "join", "end"]
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "inputs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/port" }
+        },
+        "outputs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/port" }
+        },
+        "config": { "$ref": "#/$defs/node_config" },
+        "join_policy": { "type": "string", "enum": ["all", "any"] },
+        "retry": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["max_attempts"],
+          "properties": {
+            "max_attempts": { "type": "integer", "minimum": 1 },
+            "backoff_seconds": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "timeout_seconds": { "type": "integer", "minimum": 1 },
+        "loop": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["max_iterations", "exit_condition"],
+          "properties": {
+            "max_iterations": { "type": "integer", "minimum": 1 },
+            "exit_condition": { "$ref": "#/$defs/expression" }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "join" } }, "required": ["type"] },
+          "then": { "required": ["join_policy"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "read" } }, "required": ["type"] },
+          "then": {
+            "required": ["config"],
+            "properties": { "config": { "required": ["entity_id"] } }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "compute" } }, "required": ["type"] },
+          "then": {
+            "required": ["config"],
+            "properties": { "config": { "required": ["assignments"] } }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "operation" } }, "required": ["type"] },
+          "then": {
+            "required": ["config"],
+            "properties": { "config": { "required": ["operation_id"] } }
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "decision" } }, "required": ["type"] },
+          "then": {
+            "required": ["config"],
+            "properties": { "config": { "required": ["condition"] } }
+          }
+        }
+      ]
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": { "$ref": "#/$defs/id" },
+        "to": { "$ref": "#/$defs/id" },
+        "from_port": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "to_port": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "when": { "$ref": "#/$defs/expression" }
+      }
+    },
+    "failure_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["business_rejection", "technical_failure", "outcome_unknown", "retry_on_unknown"],
+      "properties": {
+        "business_rejection": { "const": "Rejected" },
+        "technical_failure": { "const": "Failed" },
+        "outcome_unknown": { "const": "OutcomeUnknown" },
+        "retry_on_unknown": { "const": false }
+      }
+    },
+    "compensation_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["none", "reversible", "compensating_operation", "manual_recovery"]
+        },
+        "compensation_operation_id": { "$ref": "#/$defs/id" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "mode": { "const": "compensating_operation" } },
+            "required": ["mode"]
+          },
+          "then": { "required": ["compensation_operation_id"] }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "bep_id": { "$ref": "#/$defs/id" },
+    "version": { "type": "integer", "minimum": 1 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "description": { "type": ["string", "null"], "maxLength": 2000 },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/node" }
+    },
+    "edges": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/edge" }
+    },
+    "output_mapping": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/expression" }
+    },
+    "failure_policy": { "$ref": "#/$defs/failure_policy" },
+    "compensation_policy": { "$ref": "#/$defs/compensation_policy" }
+  }
+}

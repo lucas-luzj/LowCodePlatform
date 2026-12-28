@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using LowCodePlatform.BusinessData.IntegrationTests.Support;
@@ -99,6 +100,31 @@ public sealed class RuntimeApiOpenApiAndAuthTests
             Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("correlation_id").GetString()));
             Assert.False(body.TryGetProperty("stackTrace", out _));
         }
+    }
+
+    [Fact]
+    public async Task RuntimeEndpoints_WithBootstrapAdminKey_AreRejectedWith403()
+    {
+        await using var factory = CreateFactory();
+        using var client = factory.CreateClient();
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Post,
+            "/api/v1/runtime/applications/sales_demo/entities/customer/records")
+        {
+            Content = new StringContent(
+                """{ "data": { "customer_code": "C0001", "name": "引导凭据拒绝" } }""",
+                Encoding.UTF8,
+                "application/json")
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "runtime-openapi-test-key");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var body = await ReadJsonAsync(response);
+        Assert.Equal("AUTH_BOOTSTRAP_CREDENTIAL_FORBIDDEN", body.GetProperty("code").GetString());
+        Assert.False(body.TryGetProperty("stackTrace", out _));
     }
 
     private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response)

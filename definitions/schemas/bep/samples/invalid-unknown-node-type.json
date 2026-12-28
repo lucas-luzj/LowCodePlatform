@@ -1,0 +1,12 @@
+{
+  "bep_id": "invalid_plan",
+  "version": 1,
+  "name": "未知节点类型样例",
+  "nodes": [
+    {
+      "node_id": "n_script",
+      "type": "script"
+    }
+  ],
+  "edges": []
+}

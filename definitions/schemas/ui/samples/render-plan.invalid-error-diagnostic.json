@@ -1,0 +1,28 @@
+{
+  "plan_version": "1.0.0",
+  "page_id": "sales_order_list",
+  "revision": 3,
+  "root_layout": {
+    "type": "stack",
+    "children": [
+      {
+        "type": "component",
+        "component": {
+          "component_id": "data.data_list",
+          "version": "1.0.0"
+        }
+      }
+    ]
+  },
+  "components": [],
+  "bindings": [],
+  "interactions": [],
+  "diagnostics": [
+    {
+      "severity": "error",
+      "code": "UNRESOLVED_COMPONENT",
+      "message": "Component data.data_list@1.0.0 is not present in the component registry",
+      "path": "/root_layout/children/0/component"
+    }
+  ]
+}

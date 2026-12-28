@@ -1,0 +1,91 @@
+:root {
+  --f9-color-bg-canvas: #f4f6fa;
+  --f9-color-bg-surface: #ffffff;
+  --f9-color-bg-muted: #eef2f7;
+  --f9-color-border-subtle: #d7dde8;
+  --f9-color-border-strong: #b6c0d0;
+  --f9-color-text-primary: #1c2533;
+  --f9-color-text-secondary: #5a6678;
+  --f9-color-text-inverse: #ffffff;
+  --f9-color-primary: #2563eb;
+  --f9-color-primary-hover: #1d4ed8;
+  --f9-color-primary-soft: #dbeafe;
+  --f9-color-danger: #dc2626;
+  --f9-color-warning: #d97706;
+  --f9-color-success: #16a34a;
+  --f9-color-info: #0284c7;
+  --f9-color-focus-ring: #2563eb;
+
+  --f9-space-none: 0px;
+  --f9-space-xs: 4px;
+  --f9-space-sm: 8px;
+  --f9-space-md: 12px;
+  --f9-space-lg: 16px;
+  --f9-space-xl: 24px;
+  --f9-space-xxl: 32px;
+
+  --f9-radius-sm: 4px;
+  --f9-radius-md: 6px;
+  --f9-radius-lg: 10px;
+
+  --f9-font-base: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --f9-font-mono: Consolas, 'Courier New', monospace;
+  --f9-font-size-xs: 11px;
+  --f9-font-size-sm: 12px;
+  --f9-font-size-md: 14px;
+  --f9-font-size-lg: 16px;
+  --f9-font-size-xl: 20px;
+  --f9-line-height-base: 1.5;
+  --f9-font-weight-regular: 400;
+  --f9-font-weight-medium: 500;
+  --f9-font-weight-bold: 600;
+
+  --f9-density-compact-control-height: 28px;
+  --f9-density-compact-row-gap: 4px;
+  --f9-density-compact-padding-x: 8px;
+  --f9-density-compact-padding-y: 4px;
+  --f9-density-compact-min-touch-target: 44px;
+  --f9-density-comfortable-control-height: 34px;
+  --f9-density-comfortable-row-gap: 8px;
+  --f9-density-comfortable-padding-x: 12px;
+  --f9-density-comfortable-padding-y: 8px;
+  --f9-density-comfortable-min-touch-target: 44px;
+  --f9-density-spacious-control-height: 40px;
+  --f9-density-spacious-row-gap: 12px;
+  --f9-density-spacious-padding-x: 16px;
+  --f9-density-spacious-padding-y: 12px;
+  --f9-density-spacious-min-touch-target: 44px;
+
+  --f9-touch-target-min: 44px;
+  --f9-touch-target-compact: 32px;
+  --f9-contrast-normal-text: 4.5;
+  --f9-contrast-large-text: 3;
+
+  --f9-breakpoint-sm: 480px;
+  --f9-breakpoint-md: 768px;
+  --f9-breakpoint-lg: 1024px;
+  --f9-breakpoint-xl: 1280px;
+  --f9-device-mobile-max: 767px;
+  --f9-device-tablet-min: 768px;
+  --f9-device-tablet-max: 1023px;
+  --f9-device-desktop-min: 1024px;
+}
+
+:root[data-f9-theme='dark'] {
+  --f9-color-bg-canvas: #0f172a;
+  --f9-color-bg-surface: #1e293b;
+  --f9-color-bg-muted: #334155;
+  --f9-color-border-subtle: #334155;
+  --f9-color-border-strong: #64748b;
+  --f9-color-text-primary: #f1f5f9;
+  --f9-color-text-secondary: #cbd5e1;
+  --f9-color-text-inverse: #0f172a;
+  --f9-color-primary: #60a5fa;
+  --f9-color-primary-hover: #93c5fd;
+  --f9-color-primary-soft: #1e3a5f;
+  --f9-color-danger: #f87171;
+  --f9-color-warning: #fbbf24;
+  --f9-color-success: #4ade80;
+  --f9-color-info: #38bdf8;
+  --f9-color-focus-ring: #93c5fd;
+}

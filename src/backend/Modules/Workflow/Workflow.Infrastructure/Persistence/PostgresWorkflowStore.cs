@@ -1,0 +1,715 @@
+using System.Text.Json;
+using LowCodePlatform.Infrastructure;
+using LowCodePlatform.Workflow.Application.Abstractions;
+using LowCodePlatform.Workflow.Contracts;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace LowCodePlatform.Workflow.Infrastructure.Persistence;
+
+/// <summary>
+/// PostgreSQL implementation of <see cref="IWorkflowStore"/> over <c>workflow.instance</c>,
+/// <c>workflow.human_task</c>, <c>workflow.wait_state</c> and <c>workflow.processed_event</c>.
+/// Every statement is parameterized; concurrency-sensitive transitions use conditional UPDATEs
+/// so only one caller can win a claim/complete/expire/event race.
+/// </summary>
+public sealed class PostgresWorkflowStore : IWorkflowStore
+{
+    private readonly Func<CancellationToken, Task<NpgsqlConnection>> _openConnection;
+
+    public PostgresWorkflowStore(PostgresConnectionFactory connectionFactory)
+    {
+        ArgumentNullException.ThrowIfNull(connectionFactory);
+        _openConnection = connectionFactory.OpenConnectionAsync;
+    }
+
+    public PostgresWorkflowStore(string connectionString)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new ArgumentException("Connection string must not be empty.", nameof(connectionString));
+        }
+
+        _openConnection = async cancellationToken =>
+        {
+            var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            return connection;
+        };
+    }
+
+    public async Task CreateInstanceAsync(WorkflowInstance instance, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        const string sql = """
+            INSERT INTO workflow.instance
+                (id, application_id, workflow_id, workflow_version, business_key, target_entity_id,
+                 target_record_id, status, current_step_id, context, principal_id, active_department_id,
+                 correlation_id, created_at, updated_at, completed_at)
+            VALUES
+                (@id, @application_id, @workflow_id, @workflow_version, @business_key, @target_entity_id,
+                 @target_record_id, @status, @current_step_id, @context, @principal_id, @active_department_id,
+                 @correlation_id, @created_at, @updated_at, @completed_at)
+            """;
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = instance.Id });
+        command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = instance.ApplicationDbId });
+        command.Parameters.Add(new NpgsqlParameter("workflow_id", NpgsqlDbType.Varchar) { Value = instance.WorkflowId });
+        command.Parameters.Add(new NpgsqlParameter("workflow_version", NpgsqlDbType.Integer) { Value = instance.WorkflowVersion });
+        AddNullableVarchar(command, "business_key", instance.BusinessKey);
+        AddNullableVarchar(command, "target_entity_id", instance.TargetEntityId);
+        AddNullableUuid(command, "target_record_id", instance.TargetRecordId);
+        command.Parameters.Add(new NpgsqlParameter("status", NpgsqlDbType.Varchar) { Value = instance.Status });
+        AddNullableVarchar(command, "current_step_id", instance.CurrentStepId);
+        AddJson(command, "context", instance.Context ?? EmptyObject());
+        command.Parameters.Add(new NpgsqlParameter("principal_id", NpgsqlDbType.Uuid) { Value = instance.PrincipalId });
+        AddNullableUuid(command, "active_department_id", instance.ActiveDepartmentId);
+        command.Parameters.Add(new NpgsqlParameter("correlation_id", NpgsqlDbType.Varchar) { Value = instance.CorrelationId });
+        command.Parameters.Add(new NpgsqlParameter("created_at", NpgsqlDbType.TimestampTz) { Value = instance.CreatedAt });
+        command.Parameters.Add(new NpgsqlParameter("updated_at", NpgsqlDbType.TimestampTz) { Value = instance.UpdatedAt });
+        AddNullableTimestamp(command, "completed_at", instance.CompletedAt);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<WorkflowInstance?> GetInstanceAsync(Guid instanceId, CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT id, application_id, workflow_id, workflow_version, business_key, target_entity_id,
+                   target_record_id, status, current_step_id, context::text, principal_id,
+                   active_department_id, correlation_id, created_at, updated_at, completed_at
+            FROM workflow.instance
+            WHERE id = @id
+            LIMIT 1
+            """;
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = instanceId });
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        return ReadInstance(reader);
+    }
+
+    public async Task UpdateInstanceAsync(WorkflowInstance instance, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        const string sql = """
+            UPDATE workflow.instance
+            SET workflow_version = @workflow_version,
+                status = @status,
+                current_step_id = @current_step_id,
+                context = @context,
+                updated_at = @updated_at,
+                completed_at = @completed_at
+            WHERE id = @id
+            """;
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("workflow_version", NpgsqlDbType.Integer) { Value = instance.WorkflowVersion });
+        command.Parameters.Add(new NpgsqlParameter("status", NpgsqlDbType.Varchar) { Value = instance.Status });
+        AddNullableVarchar(command, "current_step_id", instance.CurrentStepId);
+        AddJson(command, "context", instance.Context ?? EmptyObject());
+        command.Parameters.Add(new NpgsqlParameter("updated_at", NpgsqlDbType.TimestampTz) { Value = instance.UpdatedAt });
+        AddNullableTimestamp(command, "completed_at", instance.CompletedAt);
+        command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = instance.Id });
+        var affected = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        if (affected != 1)
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.InstanceNotFound,
+                $"Workflow instance '{instance.Id:D}' was not found for update.",
+                404);
+        }
+    }
+
+    public async Task CreateHumanTaskAsync(HumanTask task, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        const string sql = """
+            INSERT INTO workflow.human_task
+                (id, instance_id, step_id, title, description, assignee_principal_id,
+                 candidate_roles, candidate_departments, status, input_schema, input, result,
+                 due_at, priority, created_at, claimed_at, claimed_by, completed_at, completed_by)
+            VALUES
+                (@id, @instance_id, @step_id, @title, @description, @assignee_principal_id,
+                 @candidate_roles, @candidate_departments, @status, @input_schema, @input, @result,
+                 @due_at, @priority, @created_at, @claimed_at, @claimed_by, @completed_at, @completed_by)
+            """;
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = task.Id });
+        command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = task.InstanceId });
+        command.Parameters.Add(new NpgsqlParameter("step_id", NpgsqlDbType.Varchar) { Value = task.StepId });
+        command.Parameters.Add(new NpgsqlParameter("title", NpgsqlDbType.Varchar) { Value = task.Title });
+        AddNullableText(command, "description", task.Description);
+        AddNullableUuid(command, "assignee_principal_id", task.AssigneePrincipalId);
+        AddJsonText(command, "candidate_roles", JsonSerializer.Serialize(task.CandidateRoles ?? []));
+        AddJsonText(command, "candidate_departments", JsonSerializer.Serialize(task.CandidateDepartments ?? []));
+        command.Parameters.Add(new NpgsqlParameter("status", NpgsqlDbType.Varchar) { Value = task.Status });
+        AddNullableJson(command, "input_schema", task.InputSchema);
+        AddNullableJson(command, "input", task.Input);
+        AddNullableJson(command, "result", task.Result);
+        AddNullableTimestamp(command, "due_at", task.DueAt);
+        command.Parameters.Add(new NpgsqlParameter("priority", NpgsqlDbType.Integer) { Value = task.Priority });
+        command.Parameters.Add(new NpgsqlParameter("created_at", NpgsqlDbType.TimestampTz) { Value = task.CreatedAt });
+        AddNullableTimestamp(command, "claimed_at", task.ClaimedAt);
+        AddNullableUuid(command, "claimed_by", task.ClaimedBy);
+        AddNullableTimestamp(command, "completed_at", task.CompletedAt);
+        AddNullableUuid(command, "completed_by", task.CompletedBy);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<HumanTask?> GetHumanTaskAsync(Guid taskId, CancellationToken cancellationToken = default)
+    {
+        const string sql = HumanTaskSelect + " WHERE id = @id LIMIT 1";
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = taskId });
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
+            ? ReadHumanTask(reader)
+            : null;
+    }
+
+    public async Task<HumanTask?> GetHumanTaskByStepAsync(
+        Guid instanceId,
+        string stepId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = HumanTaskSelect + " WHERE instance_id = @instance_id AND step_id = @step_id LIMIT 1";
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = instanceId });
+        command.Parameters.Add(new NpgsqlParameter("step_id", NpgsqlDbType.Varchar) { Value = stepId });
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
+            ? ReadHumanTask(reader)
+            : null;
+    }
+
+    public async Task<IReadOnlyList<HumanTask>> ListHumanTasksAsync(
+        Guid instanceId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = HumanTaskSelect + " WHERE instance_id = @instance_id ORDER BY created_at ASC, id ASC";
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = instanceId });
+        return await ReadHumanTasksAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<HumanTask>> ListHumanTasksAsync(
+        string? status,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = HumanTaskSelect
+            + " WHERE (@status IS NULL OR status = @status) ORDER BY created_at ASC, id ASC";
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        AddNullableVarchar(command, "status", status);
+        return await ReadHumanTasksAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task<bool> TryClaimHumanTaskAsync(
+        Guid taskId,
+        Guid principalId,
+        DateTimeOffset claimedAt,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            UPDATE workflow.human_task
+            SET status = 'Claimed',
+                assignee_principal_id = @principal_id,
+                claimed_by = @principal_id,
+                claimed_at = @claimed_at
+            WHERE id = @id
+              AND status = 'Pending'
+            """,
+            command =>
+            {
+                command.Parameters.Add(new NpgsqlParameter("principal_id", NpgsqlDbType.Uuid) { Value = principalId });
+                command.Parameters.Add(new NpgsqlParameter("claimed_at", NpgsqlDbType.TimestampTz) { Value = claimedAt });
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = taskId });
+            },
+            cancellationToken);
+
+    public Task<bool> TryCompleteHumanTaskAsync(
+        Guid taskId,
+        Guid principalId,
+        JsonElement? result,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            UPDATE workflow.human_task
+            SET status = 'Completed',
+                result = @result,
+                completed_at = @completed_at,
+                completed_by = @principal_id
+            WHERE id = @id
+              AND status = 'Claimed'
+            """,
+            command =>
+            {
+                AddNullableJson(command, "result", result);
+                command.Parameters.Add(new NpgsqlParameter("completed_at", NpgsqlDbType.TimestampTz) { Value = completedAt });
+                command.Parameters.Add(new NpgsqlParameter("principal_id", NpgsqlDbType.Uuid) { Value = principalId });
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = taskId });
+            },
+            cancellationToken);
+
+    public Task<bool> TryRejectHumanTaskAsync(
+        Guid taskId,
+        Guid principalId,
+        JsonElement? result,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            UPDATE workflow.human_task
+            SET status = 'Rejected',
+                result = @result,
+                completed_at = @completed_at,
+                completed_by = @principal_id
+            WHERE id = @id
+              AND status IN ('Pending', 'Claimed')
+            """,
+            command =>
+            {
+                AddNullableJson(command, "result", result);
+                command.Parameters.Add(new NpgsqlParameter("completed_at", NpgsqlDbType.TimestampTz) { Value = completedAt });
+                command.Parameters.Add(new NpgsqlParameter("principal_id", NpgsqlDbType.Uuid) { Value = principalId });
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = taskId });
+            },
+            cancellationToken);
+
+    public Task<bool> TryTransferHumanTaskAsync(
+        Guid taskId,
+        Guid toPrincipalId,
+        DateTimeOffset claimedAt,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            UPDATE workflow.human_task
+            SET status = 'Claimed',
+                assignee_principal_id = @to_principal_id,
+                claimed_by = @to_principal_id,
+                claimed_at = @claimed_at
+            WHERE id = @id
+              AND status IN ('Pending', 'Claimed')
+            """,
+            command =>
+            {
+                command.Parameters.Add(new NpgsqlParameter("to_principal_id", NpgsqlDbType.Uuid) { Value = toPrincipalId });
+                command.Parameters.Add(new NpgsqlParameter("claimed_at", NpgsqlDbType.TimestampTz) { Value = claimedAt });
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = taskId });
+            },
+            cancellationToken);
+
+    public Task<bool> TryExpireHumanTaskAsync(
+        Guid taskId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            UPDATE workflow.human_task
+            SET status = 'Expired',
+                completed_at = @now
+            WHERE id = @id
+              AND status IN ('Pending', 'Claimed')
+              AND due_at IS NOT NULL
+              AND due_at <= @now
+            """,
+            command =>
+            {
+                command.Parameters.Add(new NpgsqlParameter("now", NpgsqlDbType.TimestampTz) { Value = now });
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = taskId });
+            },
+            cancellationToken);
+
+    public Task<bool> TryCancelHumanTaskAsync(
+        Guid taskId,
+        DateTimeOffset cancelledAt,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            UPDATE workflow.human_task
+            SET status = 'Cancelled',
+                completed_at = @cancelled_at
+            WHERE id = @id
+              AND status IN ('Pending', 'Claimed')
+            """,
+            command =>
+            {
+                command.Parameters.Add(new NpgsqlParameter("cancelled_at", NpgsqlDbType.TimestampTz) { Value = cancelledAt });
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = taskId });
+            },
+            cancellationToken);
+
+    public async Task<IReadOnlyList<HumanTask>> ListDueHumanTasksAsync(
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = HumanTaskSelect
+            + """
+             WHERE status IN ('Pending', 'Claimed')
+               AND due_at IS NOT NULL
+               AND due_at <= @now
+             ORDER BY due_at ASC, id ASC
+            """;
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("now", NpgsqlDbType.TimestampTz) { Value = now });
+        return await ReadHumanTasksAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task CreateWaitStateAsync(WaitState waitState, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(waitState);
+        const string sql = """
+            INSERT INTO workflow.wait_state
+                (id, instance_id, step_id, wait_type, event_name, due_at, status, created_at, completed_at)
+            VALUES
+                (@id, @instance_id, @step_id, @wait_type, @event_name, @due_at, @status, @created_at, @completed_at)
+            """;
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = waitState.Id });
+        command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = waitState.InstanceId });
+        command.Parameters.Add(new NpgsqlParameter("step_id", NpgsqlDbType.Varchar) { Value = waitState.StepId });
+        command.Parameters.Add(new NpgsqlParameter("wait_type", NpgsqlDbType.Varchar) { Value = waitState.WaitType });
+        AddNullableVarchar(command, "event_name", waitState.EventName);
+        AddNullableTimestamp(command, "due_at", waitState.DueAt);
+        command.Parameters.Add(new NpgsqlParameter("status", NpgsqlDbType.Varchar) { Value = waitState.Status });
+        command.Parameters.Add(new NpgsqlParameter("created_at", NpgsqlDbType.TimestampTz) { Value = waitState.CreatedAt });
+        AddNullableTimestamp(command, "completed_at", waitState.CompletedAt);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<WaitState?> GetWaitStateAsync(
+        Guid instanceId,
+        string stepId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = WaitStateSelect + " WHERE instance_id = @instance_id AND step_id = @step_id LIMIT 1";
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = instanceId });
+        command.Parameters.Add(new NpgsqlParameter("step_id", NpgsqlDbType.Varchar) { Value = stepId });
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
+            ? ReadWaitState(reader)
+            : null;
+    }
+
+    public async Task<IReadOnlyList<WaitState>> ListWaitStatesAsync(
+        Guid instanceId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = WaitStateSelect + " WHERE instance_id = @instance_id ORDER BY created_at ASC, id ASC";
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = instanceId });
+        return await ReadWaitStatesAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<WaitState>> ListDueWaitStatesAsync(
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = WaitStateSelect
+            + """
+             WHERE status = 'Waiting'
+               AND due_at IS NOT NULL
+               AND due_at <= @now
+             ORDER BY due_at ASC, id ASC
+            """;
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("now", NpgsqlDbType.TimestampTz) { Value = now });
+        return await ReadWaitStatesAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task<bool> TryCompleteWaitStateAsync(
+        Guid waitId,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            UPDATE workflow.wait_state
+            SET status = 'Completed',
+                completed_at = @completed_at
+            WHERE id = @id
+              AND status = 'Waiting'
+            """,
+            command =>
+            {
+                command.Parameters.Add(new NpgsqlParameter("completed_at", NpgsqlDbType.TimestampTz) { Value = completedAt });
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = waitId });
+            },
+            cancellationToken);
+
+    public Task<bool> TryExpireWaitStateAsync(
+        Guid waitId,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            UPDATE workflow.wait_state
+            SET status = 'Expired',
+                completed_at = @completed_at
+            WHERE id = @id
+              AND status = 'Waiting'
+            """,
+            command =>
+            {
+                command.Parameters.Add(new NpgsqlParameter("completed_at", NpgsqlDbType.TimestampTz) { Value = completedAt });
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = waitId });
+            },
+            cancellationToken);
+
+    public Task<bool> TryCancelWaitStateAsync(
+        Guid waitId,
+        DateTimeOffset cancelledAt,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            UPDATE workflow.wait_state
+            SET status = 'Cancelled',
+                completed_at = @cancelled_at
+            WHERE id = @id
+              AND status = 'Waiting'
+            """,
+            command =>
+            {
+                command.Parameters.Add(new NpgsqlParameter("cancelled_at", NpgsqlDbType.TimestampTz) { Value = cancelledAt });
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = waitId });
+            },
+            cancellationToken);
+
+    public Task<bool> TryRecordProcessedEventAsync(
+        Guid instanceId,
+        string stepId,
+        string eventId,
+        DateTimeOffset processedAt,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            INSERT INTO workflow.processed_event (id, instance_id, step_id, event_id, processed_at)
+            VALUES (@id, @instance_id, @step_id, @event_id, @processed_at)
+            ON CONFLICT (instance_id, step_id, event_id) DO NOTHING
+            """,
+            command =>
+            {
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = Guid.NewGuid() });
+                command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = instanceId });
+                command.Parameters.Add(new NpgsqlParameter("step_id", NpgsqlDbType.Varchar) { Value = stepId });
+                command.Parameters.Add(new NpgsqlParameter("event_id", NpgsqlDbType.Varchar) { Value = eventId });
+                command.Parameters.Add(new NpgsqlParameter("processed_at", NpgsqlDbType.TimestampTz) { Value = processedAt });
+            },
+            cancellationToken);
+
+    public async Task<IReadOnlyList<ProcessedEventRecord>> ListProcessedEventsAsync(
+        Guid instanceId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT id, instance_id, step_id, event_id, processed_at
+            FROM workflow.processed_event
+            WHERE instance_id = @instance_id
+            ORDER BY processed_at ASC, id ASC
+            """;
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = instanceId });
+        var rows = new List<ProcessedEventRecord>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            rows.Add(new ProcessedEventRecord(
+                reader.GetGuid(0),
+                reader.GetGuid(1),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.GetFieldValue<DateTimeOffset>(4)));
+        }
+
+        return rows;
+    }
+
+    private const string HumanTaskSelect = """
+        SELECT id, instance_id, step_id, title, description, assignee_principal_id,
+               candidate_roles::text, candidate_departments::text, status, input_schema::text,
+               input::text, result::text, due_at, priority, created_at, claimed_at, claimed_by,
+               completed_at, completed_by
+        FROM workflow.human_task
+        """;
+
+    private const string WaitStateSelect = """
+        SELECT id, instance_id, step_id, wait_type, event_name, due_at, status, created_at, completed_at
+        FROM workflow.wait_state
+        """;
+
+    private async Task<bool> ExecuteConditionalAsync(
+        string sql,
+        Action<NpgsqlCommand> configure,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        configure(command);
+        var affected = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        return affected == 1;
+    }
+
+    private static async Task<IReadOnlyList<HumanTask>> ReadHumanTasksAsync(
+        NpgsqlCommand command,
+        CancellationToken cancellationToken)
+    {
+        var rows = new List<HumanTask>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            rows.Add(ReadHumanTask(reader));
+        }
+
+        return rows;
+    }
+
+    private static async Task<IReadOnlyList<WaitState>> ReadWaitStatesAsync(
+        NpgsqlCommand command,
+        CancellationToken cancellationToken)
+    {
+        var rows = new List<WaitState>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            rows.Add(ReadWaitState(reader));
+        }
+
+        return rows;
+    }
+
+    private static WorkflowInstance ReadInstance(NpgsqlDataReader reader) => new()
+    {
+        Id = reader.GetGuid(0),
+        ApplicationDbId = reader.GetGuid(1),
+        WorkflowId = reader.GetString(2),
+        WorkflowVersion = reader.GetInt32(3),
+        BusinessKey = reader.IsDBNull(4) ? null : reader.GetString(4),
+        TargetEntityId = reader.IsDBNull(5) ? null : reader.GetString(5),
+        TargetRecordId = reader.IsDBNull(6) ? null : reader.GetGuid(6),
+        Status = reader.GetString(7),
+        CurrentStepId = reader.IsDBNull(8) ? null : reader.GetString(8),
+        Context = ParseJson(reader.GetString(9)),
+        PrincipalId = reader.GetGuid(10),
+        ActiveDepartmentId = reader.IsDBNull(11) ? null : reader.GetGuid(11),
+        CorrelationId = reader.GetString(12),
+        CreatedAt = reader.GetFieldValue<DateTimeOffset>(13),
+        UpdatedAt = reader.GetFieldValue<DateTimeOffset>(14),
+        CompletedAt = reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15)
+    };
+
+    private static HumanTask ReadHumanTask(NpgsqlDataReader reader) => new()
+    {
+        Id = reader.GetGuid(0),
+        InstanceId = reader.GetGuid(1),
+        StepId = reader.GetString(2),
+        Title = reader.GetString(3),
+        Description = reader.IsDBNull(4) ? null : reader.GetString(4),
+        AssigneePrincipalId = reader.IsDBNull(5) ? null : reader.GetGuid(5),
+        CandidateRoles = DeserializeStringArray(reader.GetString(6)),
+        CandidateDepartments = DeserializeStringArray(reader.GetString(7)),
+        Status = reader.GetString(8),
+        InputSchema = reader.IsDBNull(9) ? null : ParseJson(reader.GetString(9)),
+        Input = reader.IsDBNull(10) ? null : ParseJson(reader.GetString(10)),
+        Result = reader.IsDBNull(11) ? null : ParseJson(reader.GetString(11)),
+        DueAt = reader.IsDBNull(12) ? null : reader.GetFieldValue<DateTimeOffset>(12),
+        Priority = reader.GetInt32(13),
+        CreatedAt = reader.GetFieldValue<DateTimeOffset>(14),
+        ClaimedAt = reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15),
+        ClaimedBy = reader.IsDBNull(16) ? null : reader.GetGuid(16),
+        CompletedAt = reader.IsDBNull(17) ? null : reader.GetFieldValue<DateTimeOffset>(17),
+        CompletedBy = reader.IsDBNull(18) ? null : reader.GetGuid(18)
+    };
+
+    private static WaitState ReadWaitState(NpgsqlDataReader reader) => new()
+    {
+        Id = reader.GetGuid(0),
+        InstanceId = reader.GetGuid(1),
+        StepId = reader.GetString(2),
+        WaitType = reader.GetString(3),
+        EventName = reader.IsDBNull(4) ? null : reader.GetString(4),
+        DueAt = reader.IsDBNull(5) ? null : reader.GetFieldValue<DateTimeOffset>(5),
+        Status = reader.GetString(6),
+        CreatedAt = reader.GetFieldValue<DateTimeOffset>(7),
+        CompletedAt = reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8)
+    };
+
+    private static IReadOnlyList<string> DeserializeStringArray(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    private static void AddJson(NpgsqlCommand command, string name, JsonElement value) =>
+        command.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Jsonb)
+        {
+            Value = JsonSerializer.Serialize(value)
+        });
+
+    private static void AddJsonText(NpgsqlCommand command, string name, string json) =>
+        command.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Jsonb) { Value = json });
+
+    private static void AddNullableJson(NpgsqlCommand command, string name, JsonElement? value) =>
+        command.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Jsonb)
+        {
+            Value = value.HasValue ? JsonSerializer.Serialize(value.Value) : DBNull.Value
+        });
+
+    private static void AddNullableUuid(NpgsqlCommand command, string name, Guid? value) =>
+        command.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Uuid)
+        {
+            Value = value.HasValue ? value.Value : DBNull.Value
+        });
+
+    private static void AddNullableVarchar(NpgsqlCommand command, string name, string? value) =>
+        command.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Varchar)
+        {
+            Value = value is null ? DBNull.Value : value
+        });
+
+    private static void AddNullableText(NpgsqlCommand command, string name, string? value) =>
+        command.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Text)
+        {
+            Value = value is null ? DBNull.Value : value
+        });
+
+    private static void AddNullableTimestamp(NpgsqlCommand command, string name, DateTimeOffset? value) =>
+        command.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.TimestampTz)
+        {
+            Value = value.HasValue ? value.Value : DBNull.Value
+        });
+
+    private static JsonElement ParseJson(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private static JsonElement EmptyObject()
+    {
+        using var document = JsonDocument.Parse("{}");
+        return document.RootElement.Clone();
+    }
+}

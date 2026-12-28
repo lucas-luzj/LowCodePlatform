@@ -1,4 +1,6 @@
+using System.Text;
 using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Query.Application.Abstractions;
 using LowCodePlatform.Query.Application.Compilation;
 using LowCodePlatform.Query.Contracts;
 using LowCodePlatform.Query.UnitTests.Validation;
@@ -8,7 +10,16 @@ namespace LowCodePlatform.Query.UnitTests.Compilation;
 
 public sealed class QuerySqlCompilerTests
 {
-    private readonly QuerySqlCompiler _compiler = new();
+    private static readonly byte[] CursorKey =
+        Encoding.UTF8.GetBytes("query-unit-test-cursor-signing-key-0123456789");
+
+    private readonly HmacQueryCursorProtector _cursorProtector = new(CursorKey);
+    private readonly QuerySqlCompiler _compiler;
+
+    public QuerySqlCompilerTests()
+    {
+        _compiler = new QuerySqlCompiler(new RecordScopeSqlCompiler(), _cursorProtector);
+    }
 
     private static string[] Lines(string sql) => sql.Split('\n');
 
@@ -478,14 +489,12 @@ public sealed class QuerySqlCompilerTests
     {
         var sort = new[] { new SortSpec("order_no", "asc") };
         var orderId = Guid.Parse("12345678-1234-1234-1234-123456789012");
-        var cursor = QueryCursorCodec.Encode(
+        var basePlan = CompilationTestData.Plan(sort: sort, paginationMode: "cursor", pageSize: 10);
+        var cursor = _cursorProtector.Encode(new QueryCursorPayload(
             ["order_no:asc", "id:asc"],
-            ["SO-1", orderId.ToString("D")]);
-        var plan = CompilationTestData.Plan(
-            sort: sort,
-            paginationMode: "cursor",
-            pageSize: 10,
-            cursor: cursor);
+            ["SO-1", orderId.ToString("D")],
+            QueryCursorBinding.Compute(basePlan)));
+        var plan = basePlan with { Cursor = cursor };
 
         var command = _compiler.Compile(plan);
 
@@ -506,14 +515,12 @@ public sealed class QuerySqlCompilerTests
     {
         var sort = new[] { new SortSpec("order_no", "desc") };
         var orderId = Guid.Parse("12345678-1234-1234-1234-123456789012");
-        var cursor = QueryCursorCodec.Encode(
+        var basePlan = CompilationTestData.Plan(sort: sort, paginationMode: "cursor", pageSize: 5);
+        var cursor = _cursorProtector.Encode(new QueryCursorPayload(
             ["order_no:desc", "id:asc"],
-            ["SO-9", orderId.ToString("D")]);
-        var plan = CompilationTestData.Plan(
-            sort: sort,
-            paginationMode: "cursor",
-            pageSize: 5,
-            cursor: cursor);
+            ["SO-9", orderId.ToString("D")],
+            QueryCursorBinding.Compute(basePlan)));
+        var plan = basePlan with { Cursor = cursor };
 
         var command = _compiler.Compile(plan);
 
@@ -528,14 +535,12 @@ public sealed class QuerySqlCompilerTests
     {
         var sort = new[] { new SortSpec("order_no", "asc") };
         var orderId = Guid.Parse("12345678-1234-1234-1234-123456789012");
-        var cursor = QueryCursorCodec.Encode(
+        var basePlan = CompilationTestData.Plan(sort: sort, paginationMode: "cursor", pageSize: 10);
+        var cursor = _cursorProtector.Encode(new QueryCursorPayload(
             ["order_no:asc", "id:asc"],
-            [null, orderId.ToString("D")]);
-        var plan = CompilationTestData.Plan(
-            sort: sort,
-            paginationMode: "cursor",
-            pageSize: 10,
-            cursor: cursor);
+            [null, orderId.ToString("D")],
+            QueryCursorBinding.Compute(basePlan)));
+        var plan = basePlan with { Cursor = cursor };
 
         var command = _compiler.Compile(plan);
 
@@ -555,26 +560,120 @@ public sealed class QuerySqlCompilerTests
         Assert.Equal(QueryErrorCodes.QueryPaginationInvalid, invalidException.Code);
         Assert.Equal(400, invalidException.HttpStatusCode);
 
-        var mismatchedCursor = QueryCursorCodec.Encode(
-            ["order_no:desc", "id:asc"],
-            ["SO-1", Guid.NewGuid().ToString("D")]);
-        var mismatched = CompilationTestData.Plan(
+        var ascPlan = CompilationTestData.Plan(
             sort: [new SortSpec("order_no", "asc")],
-            paginationMode: "cursor",
-            cursor: mismatchedCursor);
+            paginationMode: "cursor");
+        var descPlan = ascPlan with { Sort = [new SortSpec("order_no", "desc")] };
+        var mismatchedCursor = _cursorProtector.Encode(new QueryCursorPayload(
+            ["order_no:desc", "id:asc"],
+            ["SO-1", Guid.NewGuid().ToString("D")],
+            QueryCursorBinding.Compute(descPlan)));
+        var mismatched = ascPlan with { Cursor = mismatchedCursor };
         var mismatchException = Assert.Throws<QueryException>(() => _compiler.Compile(mismatched));
         Assert.Equal(QueryErrorCodes.QueryPaginationInvalid, mismatchException.Code);
         Assert.Equal(400, mismatchException.HttpStatusCode);
     }
 
     [Fact]
+    public void Compile_CursorPagination_TamperedToken_IsRejected()
+    {
+        var basePlan = CompilationTestData.Plan(
+            sort: [new SortSpec("order_no", "asc")],
+            paginationMode: "cursor");
+        var cursor = _cursorProtector.Encode(new QueryCursorPayload(
+            ["order_no:asc", "id:asc"],
+            ["SO-1", Guid.NewGuid().ToString("D")],
+            QueryCursorBinding.Compute(basePlan)));
+
+        // Flip one character in the payload segment and one in the signature segment.
+        var separator = cursor.IndexOf('.');
+        var tamperedPayload = (cursor[0] == 'A' ? 'B' : 'A') + cursor[1..];
+        var tamperedSignature = cursor[..(separator + 1)]
+            + (cursor[separator + 1] == 'A' ? 'B' : 'A')
+            + cursor[(separator + 2)..];
+
+        foreach (var tampered in new[] { tamperedPayload, tamperedSignature })
+        {
+            var exception = Assert.Throws<QueryException>(
+                () => _compiler.Compile(basePlan with { Cursor = tampered }));
+            Assert.Equal(QueryErrorCodes.QueryPaginationInvalid, exception.Code);
+            Assert.Equal(400, exception.HttpStatusCode);
+        }
+    }
+
+    [Fact]
+    public void Compile_CursorPagination_BoundContextChanges_AreRejected()
+    {
+        var sort = new[] { new SortSpec("order_no", "asc") };
+        var basePlan = CompilationTestData.Plan(sort: sort, paginationMode: "cursor");
+        var cursor = _cursorProtector.Encode(new QueryCursorPayload(
+            ["order_no:asc", "id:asc"],
+            ["SO-1", Guid.NewGuid().ToString("D")],
+            QueryCursorBinding.Compute(basePlan)));
+
+        var differentFilter = basePlan with
+        {
+            Cursor = cursor,
+            Filter = CompilationTestData.ParseFilter("""{"operator":"eq","field_id":"order_no","value":"SO-1"}""")
+        };
+        var differentPrincipal = basePlan with
+        {
+            Cursor = cursor,
+            Principal = basePlan.Principal with { PrincipalId = Guid.NewGuid() }
+        };
+        var differentDepartment = basePlan with
+        {
+            Cursor = cursor,
+            Principal = basePlan.Principal with { ActiveDepartmentId = Guid.NewGuid() }
+        };
+        var differentDefinitionVersion = basePlan with { Cursor = cursor, EntityDefinitionVersion = 2 };
+        var differentEntity = basePlan with { Cursor = cursor, EntityCode = "customer" };
+
+        foreach (var plan in new[]
+                 {
+                     differentFilter,
+                     differentPrincipal,
+                     differentDepartment,
+                     differentDefinitionVersion,
+                     differentEntity
+                 })
+        {
+            var exception = Assert.Throws<QueryException>(() => _compiler.Compile(plan));
+            Assert.Equal(QueryErrorCodes.QueryPaginationInvalid, exception.Code);
+        }
+    }
+
+    [Fact]
+    public void Compile_CursorPagination_ExpiredCursor_IsRejected()
+    {
+        var time = new MutableTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var protector = new HmacQueryCursorProtector(CursorKey, TimeSpan.FromMinutes(1), time);
+        var compiler = new QuerySqlCompiler(new RecordScopeSqlCompiler(), protector);
+        var basePlan = CompilationTestData.Plan(
+            sort: [new SortSpec("order_no", "asc")],
+            paginationMode: "cursor");
+        var cursor = protector.Encode(new QueryCursorPayload(
+            ["order_no:asc", "id:asc"],
+            ["SO-1", Guid.NewGuid().ToString("D")],
+            QueryCursorBinding.Compute(basePlan)));
+
+        time.Advance(TimeSpan.FromMinutes(2));
+
+        var exception = Assert.Throws<QueryException>(() => compiler.Compile(basePlan with { Cursor = cursor }));
+        Assert.Equal(QueryErrorCodes.QueryPaginationInvalid, exception.Code);
+        Assert.Equal(400, exception.HttpStatusCode);
+    }
+
+    [Fact]
     public void Compile_DefaultCursorPagination_UsesModifiedAtAndIdKeyset()
     {
         var orderId = Guid.Parse("12345678-1234-1234-1234-123456789012");
-        var cursor = QueryCursorCodec.Encode(
+        var basePlan = CompilationTestData.Plan(paginationMode: "cursor", pageSize: 20);
+        var cursor = _cursorProtector.Encode(new QueryCursorPayload(
             ["modified_at:desc", "id:asc"],
-            ["2026-01-01T00:00:00.0000000+00:00", orderId.ToString("D")]);
-        var plan = CompilationTestData.Plan(paginationMode: "cursor", pageSize: 20, cursor: cursor);
+            ["2026-01-01T00:00:00.0000000+00:00", orderId.ToString("D")],
+            QueryCursorBinding.Compute(basePlan)));
+        var plan = basePlan with { Cursor = cursor };
 
         var command = _compiler.Compile(plan);
 
@@ -841,4 +940,18 @@ public sealed class QuerySqlCompilerTests
         Assert.DoesNotContain("r2_id", command.Sql, StringComparison.Ordinal);
         Assert.DoesNotContain("r2_data", command.Sql, StringComparison.Ordinal);
     }
+}
+
+internal sealed class MutableTimeProvider : TimeProvider
+{
+    private DateTimeOffset _utcNow;
+
+    public MutableTimeProvider(DateTimeOffset start)
+    {
+        _utcNow = start;
+    }
+
+    public override DateTimeOffset GetUtcNow() => _utcNow;
+
+    public void Advance(TimeSpan delta) => _utcNow = _utcNow.Add(delta);
 }

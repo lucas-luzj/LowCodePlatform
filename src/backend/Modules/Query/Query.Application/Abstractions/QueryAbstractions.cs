@@ -51,7 +51,32 @@ public sealed record ValidatedQueryPlan(
     PrincipalContext Principal,
     RecordScopeAst RecordScope,
     IReadOnlyDictionary<string, FieldPolicyRule> FieldPolicies,
-    IReadOnlyDictionary<string, QueryFieldMetadata> Fields);
+    IReadOnlyDictionary<string, QueryFieldMetadata> Fields,
+    int EntityDefinitionVersion = 0);
+
+/// <summary>
+/// Decoded, integrity-verified cursor payload. <see cref="Binding"/> binds the cursor to the
+/// normalized query context (application/entity/definition version/filter/sort/projection/
+/// principal/active department); <see cref="IssuedAtUnix"/> and <see cref="ExpiresAtUnix"/>
+/// bound its lifetime.
+/// </summary>
+public sealed record QueryCursorPayload(
+    IReadOnlyList<string> SortKeys,
+    IReadOnlyList<string?> Values,
+    string Binding,
+    long IssuedAtUnix = 0,
+    long ExpiresAtUnix = 0);
+
+/// <summary>
+/// Server-side cursor codec. Implementations must sign the payload with a secret key and reject
+/// tampered, expired or malformed tokens with <c>QUERY_PAGINATION_INVALID</c>.
+/// </summary>
+public interface IQueryCursorProtector
+{
+    string Encode(QueryCursorPayload payload);
+
+    QueryCursorPayload Decode(string cursor);
+}
 
 public interface IBqmSchemaValidator
 {

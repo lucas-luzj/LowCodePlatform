@@ -68,8 +68,10 @@ CREATE TABLE IF NOT EXISTS definition.definition_version (
 CREATE INDEX IF NOT EXISTS ix_definition_version_status
     ON definition.definition_version (definition_id, status);
 
--- 4. Immutability guard: published versions cannot be modified in content/hash/version/schema_version,
---    and cannot be deleted. Only status transition published -> deprecated is allowed.
+-- 4. Immutability guard: published versions are fully row-immutable (content, hash, version,
+--    schema_version, timestamps and audit metadata) and cannot be deleted. The only allowed
+--    mutation is the controlled lifecycle transition published -> deprecated; deprecated rows
+--    are immutable and cannot be deleted.
 CREATE OR REPLACE FUNCTION definition.prevent_published_version_mutation()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -83,17 +85,25 @@ BEGIN
 
     IF TG_OP = 'UPDATE' THEN
         IF OLD.status = 'published' THEN
-            IF NEW.content IS DISTINCT FROM OLD.content
-               OR NEW.content_hash IS DISTINCT FROM OLD.content_hash
-               OR NEW.schema_version IS DISTINCT FROM OLD.schema_version
-               OR NEW.version IS DISTINCT FROM OLD.version
-               OR NEW.base_version IS DISTINCT FROM OLD.base_version
-               OR NEW.definition_id IS DISTINCT FROM OLD.definition_id THEN
-                RAISE EXCEPTION 'Published definition version is immutable (id=%)', OLD.id
+            -- Only published -> deprecated is permitted; the status itself must change.
+            IF NEW.status IS DISTINCT FROM 'deprecated' THEN
+                RAISE EXCEPTION 'Published definition version can only transition to deprecated (id=%)', OLD.id
                     USING ERRCODE = 'integrity_constraint_violation';
             END IF;
-            IF NEW.status NOT IN ('published', 'deprecated') THEN
-                RAISE EXCEPTION 'Published definition version can only transition to deprecated (id=%)', OLD.id
+
+            -- Every other column (including audit/traceability metadata) is immutable.
+            IF NEW.id IS DISTINCT FROM OLD.id
+               OR NEW.definition_id IS DISTINCT FROM OLD.definition_id
+               OR NEW.version IS DISTINCT FROM OLD.version
+               OR NEW.schema_version IS DISTINCT FROM OLD.schema_version
+               OR NEW.base_version IS DISTINCT FROM OLD.base_version
+               OR NEW.content IS DISTINCT FROM OLD.content
+               OR NEW.content_hash IS DISTINCT FROM OLD.content_hash
+               OR NEW.created_at IS DISTINCT FROM OLD.created_at
+               OR NEW.created_by IS DISTINCT FROM OLD.created_by
+               OR NEW.validated_at IS DISTINCT FROM OLD.validated_at
+               OR NEW.published_at IS DISTINCT FROM OLD.published_at THEN
+                RAISE EXCEPTION 'Published definition version is immutable (id=%)', OLD.id
                     USING ERRCODE = 'integrity_constraint_violation';
             END IF;
         END IF;
@@ -115,3 +125,82 @@ CREATE TRIGGER trg_definition_version_immutable
     BEFORE UPDATE OR DELETE ON definition.definition_version
     FOR EACH ROW
     EXECUTE FUNCTION definition.prevent_published_version_mutation();
+
+-- 5. current_version pointer consistency.
+--    definition.current_version is the convenience pointer to the latest version of the
+--    definition; definition.definition_version remains the authoritative version source.
+--    Deferred constraint triggers verify at COMMIT time that the pointer references an existing
+--    version AND equals MAX(version), so a forgotten pointer update or out-of-band SQL cannot
+--    leave the pointer dangling or stale. Concurrent CreateVersionAsync/publish transactions
+--    serialize on the definition row and commit version + pointer atomically.
+CREATE OR REPLACE FUNCTION definition.enforce_current_version_pointer()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_definition_id UUID;
+    v_current_version INTEGER;
+    v_max_version INTEGER;
+BEGIN
+    IF TG_TABLE_NAME = 'definition' THEN
+        v_definition_id := NEW.id;
+        v_current_version := NEW.current_version;
+    ELSIF TG_OP = 'DELETE' THEN
+        v_definition_id := OLD.definition_id;
+        SELECT d.current_version INTO v_current_version
+        FROM definition.definition d
+        WHERE d.id = v_definition_id;
+        IF NOT FOUND THEN
+            RETURN NULL;
+        END IF;
+    ELSE
+        v_definition_id := NEW.definition_id;
+        SELECT d.current_version INTO v_current_version
+        FROM definition.definition d
+        WHERE d.id = v_definition_id;
+        IF NOT FOUND THEN
+            RETURN NULL;
+        END IF;
+    END IF;
+
+    SELECT MAX(dv.version) INTO v_max_version
+    FROM definition.definition_version dv
+    WHERE dv.definition_id = v_definition_id;
+
+    IF v_max_version IS NULL THEN
+        RAISE EXCEPTION 'Definition % has no versions but current_version is %', v_definition_id, v_current_version
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM definition.definition_version dv
+        WHERE dv.definition_id = v_definition_id
+          AND dv.version = v_current_version
+    ) THEN
+        RAISE EXCEPTION 'definition.current_version (%) does not reference an existing version of definition %',
+            v_current_version, v_definition_id
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+
+    IF v_current_version <> v_max_version THEN
+        RAISE EXCEPTION 'definition.current_version (%) must equal the latest version (%) of definition %',
+            v_current_version, v_max_version, v_definition_id
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_definition_current_version_pointer ON definition.definition;
+CREATE CONSTRAINT TRIGGER trg_definition_current_version_pointer
+    AFTER INSERT OR UPDATE OF current_version ON definition.definition
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW
+    EXECUTE FUNCTION definition.enforce_current_version_pointer();
+
+DROP TRIGGER IF EXISTS trg_definition_version_pointer_check ON definition.definition_version;
+CREATE CONSTRAINT TRIGGER trg_definition_version_pointer_check
+    AFTER INSERT OR DELETE OR UPDATE OF version, definition_id ON definition.definition_version
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW
+    EXECUTE FUNCTION definition.enforce_current_version_pointer();

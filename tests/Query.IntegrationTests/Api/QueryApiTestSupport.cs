@@ -35,7 +35,8 @@ internal sealed class QueryApiFactory : WebApplicationFactory<Program>
                 ["ConnectionStrings:PostgreSQL"] = _connectionString,
                 ["Database:ConnectionStringEnvVar"] = "LOWCODE_QUERY_API_TEST_UNUSED_ENV_VAR",
                 ["Admin:ApiKey"] = _apiKey,
-                ["Admin:OperatorId"] = _operatorId.ToString("D")
+                ["Admin:OperatorId"] = _operatorId.ToString("D"),
+                ["Query:CursorSigningKey"] = "query-api-test-cursor-signing-key-0123456789"
             });
         });
     }
@@ -44,8 +45,10 @@ internal sealed class QueryApiFactory : WebApplicationFactory<Program>
 public abstract class QueryApiTestBase : IAsyncLifetime
 {
     protected const string DefaultApiKey = "query-test-admin-key";
+    protected const string RuntimeWriterApiKey = "sk-query-runtime-writer-key";
     protected const string SalesDemoApplication = "sales_demo";
     protected static readonly Guid DefaultOperatorId = Guid.Parse("33333333-3333-4333-8333-333333333333");
+    protected static readonly Guid RuntimeWriterId = Guid.Parse("33333333-3333-4333-8333-333333333334");
 
     private readonly AuthorizationTestDatabase _database = new();
     private QueryApiFactory? _factory;
@@ -57,6 +60,18 @@ public abstract class QueryApiTestBase : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await _database.InitializeAsync();
+
+        // Business runtime endpoints reject the shared bootstrap Admin key, so record seeding
+        // and runtime calls use an independent database-backed principal API key.
+        var writerHash = ApiKeyHasher.ComputeSha256Hex(RuntimeWriterApiKey);
+        await _database.ExecuteSqlAsync(
+            $$"""
+            INSERT INTO auth.principal (id, username, display_name, api_key_hash, is_active)
+            VALUES ('33333333-3333-4333-8333-333333333334', 'runtime.writer', 'Runtime Writer',
+                    '{{writerHash}}', TRUE)
+            ON CONFLICT (username) DO NOTHING;
+            """);
+
         _factory = new QueryApiFactory(_database.ConnectionString, DefaultApiKey, DefaultOperatorId);
         Client = _factory.CreateClient();
         await OnInitializedAsync();
@@ -250,7 +265,8 @@ public abstract class QueryApiTestBase : IAsyncLifetime
         var response = await SendAsync(
             HttpMethod.Post,
             $"/api/v1/runtime/applications/{SalesDemoApplication}/entities/{entityCode}/records",
-            $$"""{ "data": {{dataJson}} }""");
+            $$"""{ "data": {{dataJson}} }""",
+            RuntimeWriterApiKey);
         Assert.Equal(201, (int)response.StatusCode);
         var body = await ReadJsonAsync(response);
         return body.GetProperty("id").GetGuid();

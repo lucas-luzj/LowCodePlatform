@@ -1,0 +1,60 @@
+{
+  "operation_id": "archive_customer",
+  "version": 2,
+  "name": "归档客户",
+  "description": null,
+  "target": {
+    "entity_id": "customer"
+  },
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false
+  },
+  "preconditions": [],
+  "authorization": {
+    "action": "customer.archive"
+  },
+  "invariants": [],
+  "rules": [],
+  "state_transitions": [
+    {
+      "field_id": "lifecycle_status",
+      "from": "Active",
+      "to": "Archived"
+    }
+  ],
+  "transaction_policy": {
+    "mode": "single_transaction"
+  },
+  "concurrency_policy": {
+    "mode": "none"
+  },
+  "idempotency_policy": {
+    "required": false
+  },
+  "effects": [
+    {
+      "type": "set_field",
+      "field_id": "lifecycle_status",
+      "value": { "kind": "literal", "value": "Archived" }
+    }
+  ],
+  "domain_events": [],
+  "audit_policy": {
+    "strong": false,
+    "sensitive_fields": []
+  },
+  "failure_policy": {
+    "business_rejection": "Rejected",
+    "technical_failure": "Failed",
+    "outcome_unknown": "OutcomeUnknown",
+    "retry_on_unknown": false
+  },
+  "compensation_policy": {
+    "mode": "none"
+  }
+}

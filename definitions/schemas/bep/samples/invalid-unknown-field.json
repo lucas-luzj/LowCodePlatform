@@ -1,0 +1,8 @@
+{
+  "bep_id": "invalid_empty_plan",
+  "version": 1,
+  "name": "无节点样例",
+  "nodes": [],
+  "edges": [],
+  "unexpected_extension": true
+}

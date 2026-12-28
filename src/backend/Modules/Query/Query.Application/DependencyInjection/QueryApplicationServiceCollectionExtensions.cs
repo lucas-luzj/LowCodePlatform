@@ -24,7 +24,9 @@ public static class QueryApplicationServiceCollectionExtensions
         services.TryAddSingleton<IBqmSchemaValidator>(_ => JsonBqmSchemaValidator.CreateDefault());
         services.TryAddSingleton<IRecordScopeSqlCompiler, RecordScopeSqlCompiler>();
         services.TryAddSingleton<IQuerySqlCompiler>(sp =>
-            new QuerySqlCompiler(sp.GetRequiredService<IRecordScopeSqlCompiler>()));
+            new QuerySqlCompiler(
+                sp.GetRequiredService<IRecordScopeSqlCompiler>(),
+                sp.GetRequiredService<IQueryCursorProtector>()));
         services.TryAddSingleton<IAggregateSqlCompiler>(sp =>
             new AggregateSqlCompiler(sp.GetRequiredService<IRecordScopeSqlCompiler>()));
         services.TryAddScoped<IQueryValidator, QueryValidator>();

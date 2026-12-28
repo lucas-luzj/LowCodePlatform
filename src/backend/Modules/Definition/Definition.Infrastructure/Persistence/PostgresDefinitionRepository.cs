@@ -391,6 +391,41 @@ public sealed class PostgresDefinitionRepository : IDefinitionRepository
         await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
+        // Serialize lifecycle transitions with concurrent version creation by locking the
+        // definition master row first (same lock order as CreateVersionAsync).
+        const string lockDefinitionSql = """
+            SELECT d.id
+            FROM definition.definition d
+            JOIN definition.application a ON a.id = d.application_id
+            WHERE a.application_code = @application_code
+              AND d.definition_type = @definition_type
+              AND d.definition_code = @definition_code
+            FOR UPDATE OF d
+            """;
+        await using (var lockDefinitionCommand = new NpgsqlCommand(lockDefinitionSql, connection, transaction))
+        {
+            lockDefinitionCommand.Parameters.Add(new NpgsqlParameter("application_code", NpgsqlDbType.Varchar)
+            {
+                Value = applicationId
+            });
+            lockDefinitionCommand.Parameters.Add(new NpgsqlParameter("definition_type", NpgsqlDbType.Varchar)
+            {
+                Value = definitionType
+            });
+            lockDefinitionCommand.Parameters.Add(new NpgsqlParameter("definition_code", NpgsqlDbType.Varchar)
+            {
+                Value = definitionId
+            });
+
+            var lockedDefinition = await lockDefinitionCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+            if (lockedDefinition is null || lockedDefinition is DBNull)
+            {
+                throw DefinitionDomainException.NotFound(
+                    DiagnosticCode.DefinitionNotFound,
+                    $"Definition version '{applicationId}/{definitionType}/{definitionId}@{version}' was not found.");
+            }
+        }
+
         const string selectSql = """
             SELECT dv.id, dv.status, d.id
             FROM definition.definition_version dv

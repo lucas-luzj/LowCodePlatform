@@ -1,0 +1,14 @@
+{
+  "workflow_id": "invalid_workflow",
+  "version": 1,
+  "name": "结束步骤声明转移样例",
+  "steps": [
+    {
+      "step_id": "done",
+      "type": "end",
+      "transitions": [
+        { "to": "done" }
+      ]
+    }
+  ]
+}

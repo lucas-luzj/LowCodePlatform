@@ -1,0 +1,92 @@
+import type { LayoutNode, RenderPlan } from '../../shared/contracts';
+import type { BindingLoadState } from './types';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function normalizeRow(item: unknown): Record<string, unknown> {
+  if (!isRecord(item)) {
+    return {};
+  }
+  if (isRecord(item['data'])) {
+    const merged: Record<string, unknown> = { ...item['data'] };
+    if (item['id'] !== undefined) {
+      merged['id'] = item['id'];
+    }
+    if (item['version'] !== undefined) {
+      merged['version'] = item['version'];
+    }
+    if (item['relations'] !== undefined) {
+      merged['relations'] = item['relations'];
+    }
+    return merged;
+  }
+  return item;
+}
+
+export function normalizeBindingRows(data: unknown): Array<Record<string, unknown>> {
+  if (Array.isArray(data)) {
+    return data.map(normalizeRow);
+  }
+  if (!isRecord(data)) {
+    return [];
+  }
+  const rows = data['rows'];
+  if (Array.isArray(rows)) {
+    return rows.map(normalizeRow);
+  }
+  const items = data['items'];
+  if (Array.isArray(items)) {
+    return items.map(normalizeRow);
+  }
+  return [];
+}
+
+/**
+ * 将注入数据源加载结果投影到绑定组件属性（当前支持 data.data_list）。
+ * 仅补充展示数据，不修改页面定义、绑定语义或 Operation 调用。
+ */
+export function applyBindingDataToPlan(
+  plan: RenderPlan,
+  states: Record<string, BindingLoadState>,
+): RenderPlan {
+  if (Object.keys(states).length === 0) {
+    return plan;
+  }
+  const cloned = JSON.parse(JSON.stringify(plan)) as RenderPlan;
+  const visit = (node: LayoutNode): void => {
+    if (node.type === 'component') {
+      const props = { ...(node.component.props ?? {}) };
+      const bindingId = props['binding_id'];
+      if (
+        typeof bindingId === 'string' &&
+        node.component.component_id === 'data.data_list' &&
+        states[bindingId]
+      ) {
+        const state = states[bindingId];
+        if (state.status === 'loading') {
+          props['loading'] = true;
+          props['error'] = null;
+        } else if (state.status === 'error' || state.status === 'forbidden') {
+          props['loading'] = false;
+          props['error'] = state.error ?? '数据加载失败';
+        } else if (state.status === 'success' || state.status === 'empty') {
+          props['loading'] = false;
+          props['error'] = null;
+          props['rows'] = normalizeBindingRows(state.data);
+        }
+        node.component.props = props;
+      }
+      for (const child of node.component.children ?? []) {
+        visit(child);
+      }
+      return;
+    }
+    for (const child of node.children) {
+      visit(child);
+    }
+  };
+  visit(cloned.root_layout);
+  return cloned;
+}

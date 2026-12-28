@@ -1,0 +1,64 @@
+task_id: B1-06
+title: Operation Integration Wiring
+phase: B
+wave: B-W3
+owner: integration-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "src/backend/Platform.Api/Program.cs"
+
+dependencies:
+  - "B1-03"
+  - "B1-04"
+
+scope:
+  allowed_paths:
+    - "src/backend/Platform.Api/Program.cs"
+    - "src/backend/Modules/Operation/Operation.Infrastructure/DependencyInjection/**"
+    - "tests/Operation.IntegrationTests/Acceptance/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "DI 装配"
+  - "A1/A2/A3 公开接口端到端测试"
+
+acceptance:
+  - id: B1-06-AC-01
+    given: "销售订单最小闭环"
+    when: "注册发布 Operation 并执行"
+    then: "业务数据/审计/Outbox 一致"
+
+verification_commands:
+  - "dotnet test LowCodePlatform.sln --no-build"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

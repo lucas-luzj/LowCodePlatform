@@ -1,0 +1,20 @@
+{
+  "interaction_id": "leak_context",
+  "trigger": {
+    "type": "click"
+  },
+  "input_mapping": [
+    {
+      "target": "secret",
+      "source": "context",
+      "path": "globalThis.secret"
+    }
+  ],
+  "action": {
+    "type": "command",
+    "command": {
+      "operation_id": "submit_sales_order",
+      "operation_version": 1
+    }
+  }
+}

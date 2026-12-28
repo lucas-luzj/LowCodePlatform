@@ -15,7 +15,7 @@ internal static class AggregateSqlTestData
         PrincipalId: Guid.Parse("99999999-0000-0000-0000-000000000001"),
         Username: "sales_a",
         DisplayName: "销售员A",
-        DepartmentId: Guid.Parse("99999999-0000-0000-0000-000000000002"),
+        ActiveDepartmentId: Guid.Parse("99999999-0000-0000-0000-000000000002"),
         RoleCodes: ["sales"],
         ManagedDepartmentIds: [],
         IsActive: true);
@@ -123,7 +123,7 @@ internal sealed class FakeRecordScopeSqlCompiler : IRecordScopeSqlCompiler
 
         if (string.Equals(scope.Kind, RecordScopeAst.KindCurrentDepartment, StringComparison.Ordinal))
         {
-            if (principal.DepartmentId is null)
+            if (principal.ActiveDepartmentId is null)
             {
                 return new SqlFragment("FALSE", []);
             }
@@ -132,7 +132,7 @@ internal sealed class FakeRecordScopeSqlCompiler : IRecordScopeSqlCompiler
             var name = $"p{parameterIndex}";
             return new SqlFragment(
                 $"{tableAlias}.owner_department_id = @{name}",
-                [new CompiledSqlParameter(name, principal.DepartmentId.Value, "uuid")]);
+                [new CompiledSqlParameter(name, principal.ActiveDepartmentId.Value, "uuid")]);
         }
 
         return new SqlFragment("TRUE", []);

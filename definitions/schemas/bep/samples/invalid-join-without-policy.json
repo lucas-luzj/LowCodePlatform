@@ -1,0 +1,18 @@
+{
+  "bep_id": "invalid_join_plan",
+  "version": 1,
+  "name": "Join 未声明策略样例",
+  "nodes": [
+    {
+      "node_id": "n_join",
+      "type": "join"
+    },
+    {
+      "node_id": "n_end",
+      "type": "end"
+    }
+  ],
+  "edges": [
+    { "from": "n_join", "to": "n_end" }
+  ]
+}

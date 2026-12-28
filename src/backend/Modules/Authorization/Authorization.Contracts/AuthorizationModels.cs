@@ -22,17 +22,43 @@ public enum FieldPermissionLevel
 }
 
 /// <summary>
+/// Time-bounded membership between a principal and a department. A principal may hold several
+/// active memberships; exactly one may be primary and acts as the default active department.
+/// </summary>
+public sealed record DepartmentMembership(
+    Guid DepartmentId,
+    bool IsPrimary = false,
+    bool IsManager = false,
+    DateTimeOffset? ValidFrom = null,
+    DateTimeOffset? ValidTo = null);
+
+/// <summary>
 /// Server-built identity and department context used by the PDP and query authorization planner.
-/// Client-supplied department or role claims are never trusted as authorization scope.
+/// Client-supplied department or role claims are never trusted as authorization scope:
+/// <list type="bullet">
+/// <item><see cref="DepartmentMemberships"/> is the set of active department memberships.</item>
+/// <item><see cref="ActiveDepartmentId"/> is the server-validated department selected for this
+/// request; PDP and record scopes must only ever use this value.</item>
+/// <item><see cref="ManagedDepartmentIds"/> lists departments the principal manages.</item>
+/// <item><see cref="IsBootstrapCredential"/> marks the shared operational Admin API key identity
+/// which is restricted to bootstrap/ops endpoints and never accepted as a business principal.</item>
+/// </list>
 /// </summary>
 public sealed record PrincipalContext(
     Guid PrincipalId,
     string Username,
     string DisplayName,
-    Guid? DepartmentId,
+    Guid? ActiveDepartmentId,
     IReadOnlyList<string> RoleCodes,
     IReadOnlyList<Guid> ManagedDepartmentIds,
-    bool IsActive = true);
+    bool IsActive = true,
+    IReadOnlyList<DepartmentMembership>? DepartmentMemberships = null,
+    bool IsBootstrapCredential = false)
+{
+    /// <summary>Active department memberships (never null).</summary>
+    public IReadOnlyList<DepartmentMembership> DepartmentMemberships { get; init; } =
+        DepartmentMemberships ?? [];
+}
 
 /// <summary>
 /// Discriminated AST describing row-level record visibility enforced before filtering,

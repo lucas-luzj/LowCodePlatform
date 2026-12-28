@@ -1,0 +1,85 @@
+{
+  "bep_id": "sales_order_parallel_plan",
+  "version": 1,
+  "name": "并行计算执行计划",
+  "nodes": [
+    {
+      "node_id": "n_read",
+      "type": "read",
+      "outputs": [{ "name": "order", "type": "object" }],
+      "config": { "entity_id": "SalesOrder" }
+    },
+    {
+      "node_id": "n_split",
+      "type": "parallel",
+      "inputs": [{ "name": "order", "type": "object" }],
+      "outputs": [
+        { "name": "amount", "type": "decimal" },
+        { "name": "tax", "type": "decimal" }
+      ]
+    },
+    {
+      "node_id": "n_amount",
+      "type": "compute",
+      "inputs": [{ "name": "order", "type": "object" }],
+      "outputs": [{ "name": "amount", "type": "decimal" }],
+      "config": {
+        "assignments": [
+          {
+            "name": "amount",
+            "expression": {
+              "kind": "call",
+              "function": "round",
+              "args": [
+                { "kind": "field_ref", "field": "total_amount" },
+                { "kind": "literal", "value": 2 }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_tax",
+      "type": "compute",
+      "inputs": [{ "name": "order", "type": "object" }],
+      "outputs": [{ "name": "tax", "type": "number" }],
+      "config": {
+        "assignments": [
+          {
+            "name": "tax",
+            "expression": {
+              "kind": "binary",
+              "op": "mul",
+              "left": { "kind": "field_ref", "field": "total_amount" },
+              "right": { "kind": "literal", "value": 0.13 }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "node_id": "n_join",
+      "type": "join",
+      "join_policy": "all",
+      "inputs": [
+        { "name": "amount", "type": "decimal" },
+        { "name": "tax", "type": "number" }
+      ],
+      "outputs": [{ "name": "summary", "type": "object" }]
+    },
+    {
+      "node_id": "n_end",
+      "type": "end",
+      "inputs": [{ "name": "summary", "type": "object" }]
+    }
+  ],
+  "edges": [
+    { "from": "n_read", "to": "n_split", "from_port": "order", "to_port": "order" },
+    { "from": "n_split", "to": "n_amount", "from_port": "amount" },
+    { "from": "n_split", "to": "n_tax", "from_port": "tax" },
+    { "from": "n_amount", "to": "n_join", "from_port": "amount", "to_port": "amount" },
+    { "from": "n_tax", "to": "n_join", "from_port": "tax", "to_port": "tax" },
+    { "from": "n_join", "to": "n_end", "from_port": "summary", "to_port": "summary" }
+  ]
+}

@@ -1,0 +1,65 @@
+task_id: B0-05
+title: Workflow and HumanTask Contract
+phase: B
+wave: B-W0
+owner: protocol-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "database/migrations/006_operation_workflow_runtime.sql"
+
+dependencies:
+  - "B0-04"
+
+scope:
+  allowed_paths:
+    - "definitions/schemas/workflow/**"
+    - "src/backend/Modules/Workflow/Workflow.Contracts/**"
+    - "src/backend/Modules/Workflow/Workflow.Domain/**"
+    - "tests/Workflow.UnitTests/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "workflow-definition.schema.json"
+  - "Workflow/HumanTask/Wait 契约与状态机"
+  - "单测"
+
+acceptance:
+  - id: B0-05-AC-01
+    given: "HumanTask 状态转换"
+    when: "Pending/Claimed/Completed/Rejected/Cancelled/Expired"
+    then: "非法转换被拒绝"
+
+verification_commands:
+  - "dotnet test tests/Workflow.UnitTests/Workflow.UnitTests.csproj"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

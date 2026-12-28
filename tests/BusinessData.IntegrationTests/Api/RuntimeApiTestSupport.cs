@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using LowCodePlatform.Api.Auth;
+using LowCodePlatform.Authorization.Infrastructure.Security;
 using LowCodePlatform.BusinessData.IntegrationTests.Support;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -44,6 +45,7 @@ internal sealed class RuntimeApiFactory : WebApplicationFactory<Program>
 public abstract class RuntimeApiTestBase : IAsyncLifetime
 {
     protected const string DefaultApiKey = "runtime-test-admin-key";
+    protected const string RuntimePrincipalApiKey = "runtime-test-principal-key";
     protected static readonly Guid DefaultOperatorId = Guid.Parse("22222222-2222-4222-8222-222222222222");
 
     private readonly BusinessDataTestDatabase _database = new();
@@ -54,6 +56,16 @@ public abstract class RuntimeApiTestBase : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await _database.InitializeAsync();
+
+        // Runtime business endpoints reject the shared bootstrap Admin key; seed an independent
+        // database-backed principal that reuses DefaultOperatorId so audit assertions stay stable.
+        var principalHash = ApiKeyHasher.ComputeSha256Hex(RuntimePrincipalApiKey);
+        await _database.ExecuteSqlAsync(
+            $$"""
+            INSERT INTO auth.principal (id, username, display_name, api_key_hash, is_active)
+            VALUES ('{{DefaultOperatorId:D}}', 'runtime.tester', 'Runtime Tester', '{{principalHash}}', TRUE);
+            """);
+
         _factory = new RuntimeApiFactory(_database.ConnectionString, DefaultApiKey, DefaultOperatorId);
         Client = _factory.CreateClient();
         await OnInitializedAsync();
@@ -84,7 +96,10 @@ public abstract class RuntimeApiTestBase : IAsyncLifetime
         var request = new HttpRequestMessage(method, path);
         if (authenticated)
         {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", DefaultApiKey);
+            var credential = path.StartsWith("/api/v1/management/", StringComparison.Ordinal)
+                ? DefaultApiKey
+                : RuntimePrincipalApiKey;
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", credential);
         }
 
         if (json is not null)

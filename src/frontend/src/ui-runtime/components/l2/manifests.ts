@@ -1,0 +1,148 @@
+import type { ComponentManifest } from '../../../shared/contracts';
+import { createBuiltinManifest } from '../../component-registry/manifest-helpers';
+
+const FIELD_DISPLAY_MANIFEST = createBuiltinManifest({
+  component_id: 'data.field_display',
+  description: '字段只读展示组件',
+  capabilities: ['display', 'data_display'],
+  props_schema: {
+    type: 'object',
+    properties: {
+      label: { type: 'string', max_length: 200 },
+      value: {
+        type: 'union',
+        any_of: [{ type: 'string', max_length: 4000 }, { type: 'number' }, { type: 'boolean' }],
+        nullable: true,
+      },
+      format: {
+        type: 'enum',
+        enum: ['plain_text', 'money', 'date', 'date_time', 'decimal', 'number', 'boolean'],
+      },
+      empty_text: { type: 'string', max_length: 100 },
+      hide_label: { type: 'boolean', default: false },
+    },
+  },
+});
+
+const DATA_LIST_MANIFEST = createBuiltinManifest({
+  component_id: 'data.data_list',
+  description: 'BQM 绑定只读列表组件（表格 + 移动卡片视图）',
+  package_hash: 'sha256:2222222222222222222222222222222222222222222222222222222222222222',
+  permissions: ['render', 'input', 'focus'],
+  capabilities: ['data_display', 'data_list', 'pagination', 'selection'],
+  props_schema: {
+    type: 'object',
+    properties: {
+      binding_id: { type: 'string', max_length: 100 },
+      title: { type: 'string', max_length: 200 },
+      columns: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            field_id: { type: 'string', max_length: 150 },
+            title: { type: 'string', max_length: 100 },
+            format: { type: 'enum', enum: ['plain_text', 'money', 'date'] },
+          },
+          required: ['field_id'],
+        },
+      },
+      rows: {
+        type: 'array',
+        items: { type: 'object', properties: {} },
+      },
+      loading: { type: 'boolean', default: false },
+      error: { type: 'string', max_length: 1000, nullable: true },
+      empty_text: { type: 'string', max_length: 200 },
+      loading_text: { type: 'string', max_length: 200 },
+      page_size: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
+      view_mode: { type: 'enum', enum: ['auto', 'table', 'cards'] },
+      row_key: { type: 'string', max_length: 100 },
+      row_actions: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', max_length: 100 },
+            label: { type: 'string', max_length: 100 },
+            tone: { type: 'enum', enum: ['primary', 'secondary', 'danger', 'ghost'] },
+            disabled: { type: 'boolean' },
+          },
+          required: ['id', 'label'],
+        },
+      },
+    },
+  },
+});
+
+const PAGINATION_MANIFEST = createBuiltinManifest({
+  component_id: 'data.pagination',
+  description: '分页组件',
+  permissions: ['render', 'input', 'focus'],
+  capabilities: ['pagination', 'navigation'],
+  props_schema: {
+    type: 'object',
+    properties: {
+      page: { type: 'integer', minimum: 1, default: 1 },
+      page_size: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
+      total_count: { type: 'integer', minimum: 0, default: 0 },
+      has_more: { type: 'boolean', default: false },
+      aria_label: { type: 'string', max_length: 200 },
+    },
+  },
+});
+
+const EMPTY_STATE_MANIFEST = createBuiltinManifest({
+  component_id: 'data.empty_state',
+  description: '空状态组件',
+  permissions: ['render', 'input', 'focus'],
+  capabilities: ['state', 'feedback'],
+  props_schema: {
+    type: 'object',
+    properties: {
+      title: { type: 'string', max_length: 200 },
+      description: { type: 'string', max_length: 1000 },
+      action_label: { type: 'string', max_length: 100 },
+    },
+  },
+});
+
+const LOADING_STATE_MANIFEST = createBuiltinManifest({
+  component_id: 'data.loading_state',
+  description: '加载状态组件',
+  permissions: ['render'],
+  capabilities: ['state', 'feedback'],
+  props_schema: {
+    type: 'object',
+    properties: {
+      label: { type: 'string', max_length: 200 },
+      size: { type: 'enum', enum: ['sm', 'md', 'lg'] },
+    },
+  },
+});
+
+const ERROR_STATE_MANIFEST = createBuiltinManifest({
+  component_id: 'data.error_state',
+  description: '错误状态组件',
+  permissions: ['render', 'input', 'focus'],
+  capabilities: ['state', 'feedback'],
+  props_schema: {
+    type: 'object',
+    properties: {
+      title: { type: 'string', max_length: 200 },
+      message: { type: 'string', max_length: 2000 },
+      code: { type: 'string', max_length: 100 },
+      retry_label: { type: 'string', max_length: 100 },
+      retryable: { type: 'boolean', default: true },
+    },
+  },
+});
+
+export const L2_MANIFESTS: ComponentManifest[] = [
+  FIELD_DISPLAY_MANIFEST,
+  DATA_LIST_MANIFEST,
+  PAGINATION_MANIFEST,
+  EMPTY_STATE_MANIFEST,
+  LOADING_STATE_MANIFEST,
+  ERROR_STATE_MANIFEST,
+];

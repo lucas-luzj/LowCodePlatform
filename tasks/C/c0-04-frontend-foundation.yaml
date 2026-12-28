@@ -1,0 +1,62 @@
+task_id: C0-04
+title: Frontend Foundation
+phase: C
+wave: C-W0
+owner: frontend-foundation-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "docs/B_C_开发任务分配与验收标准.md"
+  - "database/migrations/007_ui_definition.sql"
+
+dependencies:
+  []
+
+scope:
+  allowed_paths:
+    - "src/frontend/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "实现与自动化测试"
+
+acceptance:
+  - id: C0-04-AC-01
+    given: "契约/骨架"
+    when: "校验"
+    then: "通过"
+
+verification_commands:
+  - "npm --prefix src/frontend run test"
+  - "dotnet test tests/Ui.IntegrationTests/Ui.IntegrationTests.csproj"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

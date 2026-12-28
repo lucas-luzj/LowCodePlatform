@@ -1,0 +1,59 @@
+{
+  "interaction_id": "open_order_detail",
+  "description": "导航到选中的订单详情页并刷新视图",
+  "trigger": {
+    "type": "row_action",
+    "source_node_id": "orders_table"
+  },
+  "condition": {
+    "operator": "not",
+    "arguments": [
+      {
+        "kind": "context",
+        "path": "selection.ids"
+      }
+    ]
+  },
+  "input_mapping": [
+    {
+      "target": "order_id",
+      "source": "selection",
+      "path": "selection.primary.id"
+    }
+  ],
+  "action": {
+    "type": "composition",
+    "steps": [
+      {
+        "type": "presentation",
+        "operation": "refresh_view",
+        "target": "orders_binding"
+      },
+      {
+        "type": "navigation",
+        "target": {
+          "mode": "push",
+          "page_id": "sales_order_detail",
+          "params": {
+            "order_id": {
+              "source": "context",
+              "path": "selection.primary.id"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "feedback": {
+    "success": {
+      "message": "已打开订单详情",
+      "tone": "info"
+    }
+  },
+  "permission_requirements": [
+    {
+      "capability": "sales_order.read",
+      "resource": "sales_order"
+    }
+  ]
+}

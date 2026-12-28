@@ -20,7 +20,7 @@ public sealed class RecordScopeSqlCompilerTests
             PrincipalId: PrincipalId,
             Username: "sales_a",
             DisplayName: "销售员A",
-            DepartmentId: departmentId,
+            ActiveDepartmentId: departmentId,
             RoleCodes: ["sales"],
             ManagedDepartmentIds: managedDepartments,
             IsActive: true);

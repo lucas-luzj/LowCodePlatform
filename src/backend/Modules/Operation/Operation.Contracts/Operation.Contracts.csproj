@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>LowCodePlatform.Operation.Contracts</RootNamespace>
+  </PropertyGroup>
+</Project>

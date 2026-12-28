@@ -88,10 +88,11 @@ internal sealed class BusinessDataTestDatabase : IAsyncLifetime
             await command.ExecuteNonQueryAsync().ConfigureAwait(false);
         }
 
-        var migration001 = Path.Combine(FindMigrationsDirectory(), "001_definition_schema.sql");
-        var sql = await File.ReadAllTextAsync(migration001).ConfigureAwait(false);
-        await using (var connection = new NpgsqlConnection(ConnectionString))
+        var migrationsDirectory = FindMigrationsDirectory();
+        foreach (var fileName in new[] { "001_definition_schema.sql", "004_authorization_schema.sql", "005_principal_department.sql" })
         {
+            var sql = await File.ReadAllTextAsync(Path.Combine(migrationsDirectory, fileName)).ConfigureAwait(false);
+            await using var connection = new NpgsqlConnection(ConnectionString);
             await connection.OpenAsync().ConfigureAwait(false);
             await using var command = new NpgsqlCommand(sql, connection) { CommandTimeout = 120 };
             await command.ExecuteNonQueryAsync().ConfigureAwait(false);
@@ -149,24 +150,48 @@ internal sealed class BusinessDataTestDatabase : IAsyncLifetime
     {
         var id = Guid.NewGuid();
         await using var connection = await OpenConnectionAsync().ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(
+        await using var transaction = await connection.BeginTransactionAsync().ConfigureAwait(false);
+
+        await using (var definitionCommand = new NpgsqlCommand(
             """
             INSERT INTO definition.definition (id, application_id, definition_type, definition_code, current_version)
             VALUES (@id, @application_id, @definition_type, @definition_code, 1)
             """,
-            connection);
-        command.Parameters.AddWithValue("id", id);
-        command.Parameters.AddWithValue("application_id", applicationId);
-        command.Parameters.AddWithValue("definition_type", definitionType);
-        command.Parameters.AddWithValue("definition_code", definitionCode);
-        await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+            connection,
+            transaction))
+        {
+            definitionCommand.Parameters.AddWithValue("id", id);
+            definitionCommand.Parameters.AddWithValue("application_id", applicationId);
+            definitionCommand.Parameters.AddWithValue("definition_type", definitionType);
+            definitionCommand.Parameters.AddWithValue("definition_code", definitionCode);
+            await definitionCommand.ExecuteNonQueryAsync().ConfigureAwait(false);
+        }
+
+        // definition.current_version must reference an existing latest version at commit time.
+        await using (var versionCommand = new NpgsqlCommand(
+            """
+            INSERT INTO definition.definition_version
+                (id, definition_id, version, schema_version, status, base_version, content, content_hash, created_at)
+            VALUES
+                (@version_id, @definition_id, 1, '1.0.0', 'published', NULL, '{}'::jsonb, @content_hash, now())
+            """,
+            connection,
+            transaction))
+        {
+            versionCommand.Parameters.AddWithValue("version_id", Guid.NewGuid());
+            versionCommand.Parameters.AddWithValue("definition_id", id);
+            versionCommand.Parameters.AddWithValue("content_hash", "sha256:" + new string('0', 64));
+            await versionCommand.ExecuteNonQueryAsync().ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync().ConfigureAwait(false);
         return id;
     }
 
     public async Task ExecuteSqlAsync(string sql)
     {
         await using var connection = await OpenConnectionAsync().ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var command = new NpgsqlCommand(sql, connection) { CommandTimeout = 120 };
         await command.ExecuteNonQueryAsync().ConfigureAwait(false);
     }
 

@@ -39,19 +39,25 @@ public sealed class PostgresQueryExecutor : IQueryExecutor
         };
 
     private readonly Func<CancellationToken, Task<NpgsqlConnection>> _openConnection;
+    private readonly IQueryCursorProtector _cursorProtector;
 
-    public PostgresQueryExecutor(PostgresConnectionFactory connectionFactory)
+    public PostgresQueryExecutor(PostgresConnectionFactory connectionFactory, IQueryCursorProtector cursorProtector)
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
+        ArgumentNullException.ThrowIfNull(cursorProtector);
         _openConnection = connectionFactory.OpenConnectionAsync;
+        _cursorProtector = cursorProtector;
     }
 
-    public PostgresQueryExecutor(string connectionString)
+    public PostgresQueryExecutor(string connectionString, IQueryCursorProtector cursorProtector)
     {
         if (string.IsNullOrWhiteSpace(connectionString))
         {
             throw new ArgumentException("Connection string must not be empty.", nameof(connectionString));
         }
+
+        ArgumentNullException.ThrowIfNull(cursorProtector);
+        _cursorProtector = cursorProtector;
 
         _openConnection = async cancellationToken =>
         {
@@ -169,7 +175,8 @@ public sealed class PostgresQueryExecutor : IQueryExecutor
                     connection,
                     plan,
                     pageRows[^1],
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken,
+                    _cursorProtector).ConfigureAwait(false);
             }
 
             return new QueryResultPage(
@@ -268,7 +275,8 @@ public sealed class PostgresQueryExecutor : IQueryExecutor
         NpgsqlConnection connection,
         ValidatedQueryPlan plan,
         RawRow lastRow,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IQueryCursorProtector cursorProtector)
     {
         var sort = BuildEffectiveSort(plan);
         var systemSortFields = new List<string>();
@@ -304,7 +312,7 @@ public sealed class PostgresQueryExecutor : IQueryExecutor
             values.Add(ExtractCursorValue(lastRow, item.FieldId, plan.Fields, extraSystemValues));
         }
 
-        return QueryCursorCodec.Encode(sortKeys, values);
+        return cursorProtector.Encode(new QueryCursorPayload(sortKeys, values, QueryCursorBinding.Compute(plan)));
     }
 
     private static IReadOnlyList<SortSpec> BuildEffectiveSort(ValidatedQueryPlan plan)

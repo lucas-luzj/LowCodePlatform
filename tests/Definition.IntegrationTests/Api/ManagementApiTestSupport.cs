@@ -17,30 +17,49 @@ namespace LowCodePlatform.Definition.IntegrationTests.Api;
 internal sealed class ManagementApiFactory : WebApplicationFactory<Program>
 {
     private readonly string _connectionString;
-    private readonly string _apiKey;
+    private readonly string? _apiKey;
     private readonly Guid _operatorId;
+    private readonly string _environment;
+    private readonly IReadOnlyDictionary<string, string?> _extraConfiguration;
 
-    public ManagementApiFactory(string connectionString, string apiKey, Guid operatorId)
+    public ManagementApiFactory(
+        string connectionString,
+        string? apiKey,
+        Guid operatorId,
+        IReadOnlyDictionary<string, string?>? extraConfiguration = null,
+        string environment = "Development")
     {
         _connectionString = connectionString;
         _apiKey = apiKey;
         _operatorId = operatorId;
+        _extraConfiguration = extraConfiguration ?? new Dictionary<string, string?>();
+        _environment = environment;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment("Development");
+        builder.UseEnvironment(_environment);
         builder.ConfigureAppConfiguration((_, configuration) =>
         {
-            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            var settings = new Dictionary<string, string?>
             {
                 ["ConnectionStrings:PostgreSQL"] = _connectionString,
                 // Point the connection factory at a non-existent environment variable so
                 // test databases are always selected through the in-memory configuration.
                 ["Database:ConnectionStringEnvVar"] = "LOWCODE_API_TEST_UNUSED_ENV_VAR",
-                ["Admin:ApiKey"] = _apiKey,
                 ["Admin:OperatorId"] = _operatorId.ToString("D")
-            });
+            };
+            if (!string.IsNullOrWhiteSpace(_apiKey))
+            {
+                settings["Admin:ApiKey"] = _apiKey;
+            }
+
+            foreach (var (key, value) in _extraConfiguration)
+            {
+                settings[key] = value;
+            }
+
+            configuration.AddInMemoryCollection(settings);
         });
     }
 }
@@ -62,6 +81,8 @@ public abstract class ManagementApiTestBase : IAsyncLifetime
     protected virtual string ApiKey => DefaultApiKey;
 
     protected virtual Guid OperatorId => DefaultOperatorId;
+
+    protected string DatabaseConnectionString => _database.ConnectionString;
 
     public async Task InitializeAsync()
     {

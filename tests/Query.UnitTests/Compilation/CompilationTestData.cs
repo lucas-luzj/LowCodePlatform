@@ -20,7 +20,7 @@ internal static class CompilationTestData
         PrincipalId: Guid.Parse("99999999-0000-0000-0000-000000000001"),
         Username: "sales_a",
         DisplayName: "销售员A",
-        DepartmentId: Guid.Parse("99999999-0000-0000-0000-000000000002"),
+        ActiveDepartmentId: Guid.Parse("99999999-0000-0000-0000-000000000002"),
         RoleCodes: ["sales"],
         ManagedDepartmentIds: [Guid.Parse("99999999-0000-0000-0000-000000000003")],
         IsActive: true);
@@ -109,7 +109,8 @@ internal static class CompilationTestData
         RecordScopeAst? recordScope = null,
         PrincipalContext? principal = null,
         IReadOnlyDictionary<string, QueryFieldMetadata>? fields = null,
-        bool isAggregate = false) =>
+        bool isAggregate = false,
+        int entityDefinitionVersion = 1) =>
         new(
             ApplicationDbId: ApplicationDbId,
             ApplicationCode: "sales_demo",
@@ -129,7 +130,8 @@ internal static class CompilationTestData
             Principal: principal ?? Principal,
             RecordScope: recordScope ?? RecordScopeAst.All(),
             FieldPolicies: new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal),
-            Fields: fields ?? OrderFields());
+            Fields: fields ?? OrderFields(),
+            EntityDefinitionVersion: entityDefinitionVersion);
 
     public static QueryRelationshipPlan Relationship(
         string alias,

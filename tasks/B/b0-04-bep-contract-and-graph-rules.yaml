@@ -1,0 +1,64 @@
+task_id: B0-04
+title: BEP Contract and Graph Rules
+phase: B
+wave: B-W0
+owner: protocol-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "database/migrations/006_operation_workflow_runtime.sql"
+
+dependencies:
+  - "B0-01"
+
+scope:
+  allowed_paths:
+    - "definitions/schemas/bep/**"
+    - "src/backend/Modules/Operation/Operation.Domain/Bep/**"
+    - "tests/Operation.UnitTests/Bep/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "bep-definition.schema.json"
+  - "BEP 节点 ABI 与 DAG 校验"
+  - "图校验单测"
+
+acceptance:
+  - id: B0-04-AC-01
+    given: "隐式环/重复节点/悬空边/不可达节点"
+    when: "校验"
+    then: "拒绝并给出诊断"
+
+verification_commands:
+  - "dotnet test tests/Operation.UnitTests/Operation.UnitTests.csproj"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

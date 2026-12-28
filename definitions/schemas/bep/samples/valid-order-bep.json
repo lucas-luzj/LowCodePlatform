@@ -1,0 +1,98 @@
+{
+  "bep_id": "sales_order_submission_plan",
+  "version": 1,
+  "name": "销售订单提交执行计划",
+  "description": "读取订单、校验信用额度、提交订单并结束。",
+  "nodes": [
+    {
+      "node_id": "n_read_order",
+      "type": "read",
+      "name": "读取销售订单",
+      "outputs": [
+        { "name": "order", "type": "object" }
+      ],
+      "config": {
+        "entity_id": "SalesOrder",
+        "record_id": { "kind": "context_ref", "name": "target_record_id" }
+      },
+      "timeout_seconds": 10
+    },
+    {
+      "node_id": "n_check_credit",
+      "type": "decision",
+      "name": "校验信用额度",
+      "inputs": [
+        { "name": "order", "type": "object" }
+      ],
+      "config": {
+        "condition": {
+          "kind": "binary",
+          "op": "lte",
+          "left": { "kind": "field_ref", "field": "total_amount" },
+          "right": { "kind": "input_ref", "path": "credit_limit" }
+        }
+      }
+    },
+    {
+      "node_id": "n_submit_order",
+      "type": "operation",
+      "name": "提交订单",
+      "inputs": [
+        { "name": "order", "type": "object" }
+      ],
+      "config": {
+        "operation_id": "submit_sales_order",
+        "operation_version": 1,
+        "input_mapping": {
+          "credit_limit": { "kind": "input_ref", "path": "credit_limit" }
+        }
+      },
+      "retry": { "max_attempts": 1 },
+      "timeout_seconds": 30
+    },
+    {
+      "node_id": "n_end",
+      "type": "end",
+      "name": "结束",
+      "inputs": [
+        { "name": "result", "type": "any" }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "n_read_order",
+      "to": "n_check_credit",
+      "from_port": "order",
+      "to_port": "order"
+    },
+    {
+      "from": "n_check_credit",
+      "to": "n_submit_order",
+      "when": {
+        "kind": "binary",
+        "op": "eq",
+        "left": { "kind": "literal", "value": true },
+        "right": { "kind": "literal", "value": true }
+      }
+    },
+    {
+      "from": "n_submit_order",
+      "to": "n_end",
+      "to_port": "result"
+    }
+  ],
+  "output_mapping": {
+    "business_status": { "kind": "field_ref", "field": "business_status" }
+  },
+  "failure_policy": {
+    "business_rejection": "Rejected",
+    "technical_failure": "Failed",
+    "outcome_unknown": "OutcomeUnknown",
+    "retry_on_unknown": false
+  },
+  "compensation_policy": {
+    "mode": "compensating_operation",
+    "compensation_operation_id": "reopen_sales_order"
+  }
+}

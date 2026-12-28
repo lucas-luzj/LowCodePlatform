@@ -1,0 +1,63 @@
+task_id: B4-03
+title: Workflow Runtime Start/Resume/Cancel
+phase: B
+wave: B-W9
+owner: workflow-runtime-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "src/backend/Modules/Workflow/Workflow.Application/**"
+
+dependencies:
+  - "B4-02"
+  - "B1-04"
+
+scope:
+  allowed_paths:
+    - "src/backend/Modules/Workflow/Workflow.Application/**"
+    - "src/backend/Modules/Workflow/Workflow.Infrastructure/**"
+    - "tests/Workflow.IntegrationTests/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "启动/暂停/恢复/取消/终止与持久化"
+
+acceptance:
+  - id: B4-03-AC-01
+    given: "服务重启"
+    when: "恢复实例"
+    then: "状态不丢失"
+
+verification_commands:
+  - "dotnet test tests/Workflow.IntegrationTests/Workflow.IntegrationTests.csproj"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

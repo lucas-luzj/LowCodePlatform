@@ -1,0 +1,65 @@
+task_id: B4-06
+title: HumanTask Authorization Integration
+phase: B
+wave: B-W10
+owner: authorization-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "src/backend/Modules/Authorization/Authorization.Application/Abstractions/AuthorizationAbstractions.cs"
+
+dependencies:
+  - "B4-04"
+
+scope:
+  allowed_paths:
+    - "src/backend/Modules/Workflow/Workflow.Application/**"
+    - "tests/Workflow.IntegrationTests/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "读取/认领/完成/转交服务端授权"
+
+acceptance:
+  - id: B4-06-AC-01
+    given: "非候选人"
+    when: "认领/完成"
+    then: "403 拒绝"
+  - id: B4-06-AC-02
+    given: "无权限用户"
+    when: "完成任务"
+    then: "403 拒绝"
+
+verification_commands:
+  - "dotnet test tests/Workflow.IntegrationTests/Workflow.IntegrationTests.csproj"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

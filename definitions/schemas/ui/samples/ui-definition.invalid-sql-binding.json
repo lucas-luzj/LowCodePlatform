@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0.0",
+  "page_id": "sales_order_list",
+  "title": "销售订单",
+  "version": 1,
+  "route": {
+    "path": "/sales-orders"
+  },
+  "views": [
+    {
+      "view_id": "order_list_view",
+      "data_source": {
+        "binding_id": "orders_binding",
+        "source": {
+          "type": "bqm_query",
+          "query_id": "sales_order_list_query",
+          "query_version": 1,
+          "sql": "SELECT * FROM sales_order"
+        }
+      },
+      "layout": {
+        "type": "stack",
+        "children": []
+      }
+    }
+  ],
+  "layout": {
+    "type": "stack",
+    "children": []
+  }
+}

@@ -71,9 +71,11 @@ public sealed class RecordScopeSqlCompiler : IRecordScopeSqlCompiler
 
             case RecordScopeAst.KindCurrentDepartment:
             {
-                if (principal.DepartmentId is not { } departmentId)
+                // Only the server-validated ActiveDepartmentId from PrincipalContext is trusted;
+                // client-requested departments never reach this compiler without verification.
+                if (principal.ActiveDepartmentId is not { } departmentId)
                 {
-                    // Fail closed: a principal without a department sees no department-scoped rows.
+                    // Fail closed: a principal without an active department sees no department-scoped rows.
                     return "FALSE";
                 }
 

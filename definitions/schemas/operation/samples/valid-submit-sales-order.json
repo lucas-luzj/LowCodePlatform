@@ -1,0 +1,154 @@
+{
+  "operation_id": "submit_sales_order",
+  "version": 1,
+  "name": "提交销售订单",
+  "description": "将草稿状态的销售订单提交审批，写入状态并发出领域事件。",
+  "target": {
+    "entity_id": "SalesOrder",
+    "id_field": "id"
+  },
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["credit_limit"],
+    "properties": {
+      "credit_limit": { "type": "number" },
+      "remark": { "type": "string" }
+    }
+  },
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["business_status"],
+    "properties": {
+      "business_status": { "type": "string" }
+    }
+  },
+  "preconditions": [
+    {
+      "precondition_id": "order_not_empty",
+      "expression": {
+        "kind": "binary",
+        "op": "gt",
+        "left": { "kind": "field_ref", "field": "item_count" },
+        "right": { "kind": "literal", "value": 0 }
+      },
+      "message": "订单至少包含一行明细"
+    },
+    {
+      "precondition_id": "status_is_draft",
+      "expression": {
+        "kind": "binary",
+        "op": "eq",
+        "left": { "kind": "field_ref", "field": "business_status" },
+        "right": { "kind": "literal", "value": "Draft" }
+      },
+      "message": "只有草稿订单可以提交"
+    }
+  ],
+  "authorization": {
+    "action": "sales_order.submit",
+    "roles": ["sales_rep", "sales_manager"]
+  },
+  "invariants": [
+    {
+      "invariant_id": "total_non_negative",
+      "expression": {
+        "kind": "binary",
+        "op": "gte",
+        "left": { "kind": "field_ref", "field": "total_amount" },
+        "right": { "kind": "literal", "value": 0 }
+      },
+      "message": "订单金额不得为负"
+    }
+  ],
+  "rules": [
+    {
+      "rule_id": "order_credit_limit",
+      "version": 1,
+      "phase": "decision",
+      "expression": {
+        "kind": "binary",
+        "op": "lte",
+        "left": { "kind": "field_ref", "field": "total_amount" },
+        "right": { "kind": "input_ref", "path": "credit_limit" }
+      }
+    },
+    {
+      "rule_id": "order_remark_length",
+      "version": 1,
+      "phase": "validation",
+      "expression": {
+        "kind": "binary",
+        "op": "lte",
+        "left": {
+          "kind": "call",
+          "function": "len",
+          "args": [
+            {
+              "kind": "binary",
+              "op": "coalesce",
+              "left": { "kind": "input_ref", "path": "remark" },
+              "right": { "kind": "literal", "value": "" }
+            }
+          ]
+        },
+        "right": { "kind": "literal", "value": 500 }
+      }
+    }
+  ],
+  "state_transitions": [
+    {
+      "field_id": "business_status",
+      "from": "Draft",
+      "to": "Submitted"
+    }
+  ],
+  "transaction_policy": {
+    "mode": "single_transaction"
+  },
+  "concurrency_policy": {
+    "mode": "version",
+    "field_id": "version"
+  },
+  "idempotency_policy": {
+    "required": true,
+    "key_field": "order_no",
+    "retention_seconds": 86400
+  },
+  "effects": [
+    {
+      "type": "set_field",
+      "field_id": "business_status",
+      "value": { "kind": "literal", "value": "Submitted" }
+    }
+  ],
+  "domain_events": [
+    {
+      "event_type": "sales_order.submitted",
+      "payload_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["order_id", "total_amount"],
+        "properties": {
+          "order_id": { "type": "string" },
+          "total_amount": { "type": "number" }
+        }
+      }
+    }
+  ],
+  "audit_policy": {
+    "strong": true,
+    "sensitive_fields": ["customer_id", "credit_limit"]
+  },
+  "failure_policy": {
+    "business_rejection": "Rejected",
+    "technical_failure": "Failed",
+    "outcome_unknown": "OutcomeUnknown",
+    "retry_on_unknown": false
+  },
+  "compensation_policy": {
+    "mode": "compensating_operation",
+    "compensation_operation_id": "reopen_sales_order"
+  }
+}

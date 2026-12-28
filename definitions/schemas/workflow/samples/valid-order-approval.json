@@ -1,0 +1,112 @@
+{
+  "workflow_id": "sales_order_approval",
+  "version": 1,
+  "name": "销售订单审批流程",
+  "description": "提交订单后由销售经理审批，审批通过后等待结算与支付事件。",
+  "steps": [
+    {
+      "step_id": "submit_order",
+      "type": "operation",
+      "name": "提交订单",
+      "operation_id": "submit_sales_order",
+      "operation_version": 1,
+      "input_mapping": {
+        "credit_limit": { "kind": "input_ref", "path": "credit_limit" }
+      },
+      "transitions": [
+        { "to": "manager_approval" }
+      ]
+    },
+    {
+      "step_id": "manager_approval",
+      "type": "human_task",
+      "name": "经理审批",
+      "task": {
+        "title": "销售订单审批",
+        "description": "请确认订单金额与客户信用额度。",
+        "candidate_roles": ["sales_manager"],
+        "candidate_departments": ["sales"],
+        "due_seconds": 86400,
+        "priority": 100,
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["decision"],
+          "properties": {
+            "decision": { "type": "string", "enum": ["approved", "rejected"] },
+            "comment": { "type": "string" }
+          }
+        }
+      },
+      "transitions": [
+        {
+          "to": "approve_order",
+          "when": {
+            "kind": "binary",
+            "op": "eq",
+            "left": { "kind": "field_ref", "field": "approval_decision" },
+            "right": { "kind": "literal", "value": "approved" }
+          }
+        },
+        {
+          "to": "reject_order",
+          "when": {
+            "kind": "binary",
+            "op": "eq",
+            "left": { "kind": "field_ref", "field": "approval_decision" },
+            "right": { "kind": "literal", "value": "rejected" }
+          }
+        }
+      ]
+    },
+    {
+      "step_id": "approve_order",
+      "type": "operation",
+      "name": "批准订单",
+      "operation_id": "approve_sales_order",
+      "operation_version": 1,
+      "transitions": [
+        { "to": "settlement_timer" }
+      ]
+    },
+    {
+      "step_id": "reject_order",
+      "type": "operation",
+      "name": "拒绝订单",
+      "operation_id": "reject_sales_order",
+      "operation_version": 1,
+      "transitions": [
+        { "to": "done" }
+      ]
+    },
+    {
+      "step_id": "settlement_timer",
+      "type": "timer",
+      "name": "等待结算窗口",
+      "wait": {
+        "duration_seconds": 3600
+      },
+      "transitions": [
+        { "to": "payment_event" }
+      ]
+    },
+    {
+      "step_id": "payment_event",
+      "type": "event_wait",
+      "name": "等待支付确认事件",
+      "wait": {
+        "event_name": "payment.confirmed",
+        "timeout_seconds": 86400
+      },
+      "transitions": [
+        { "to": "done" }
+      ]
+    },
+    {
+      "step_id": "done",
+      "type": "end",
+      "name": "结束",
+      "transitions": []
+    }
+  ]
+}

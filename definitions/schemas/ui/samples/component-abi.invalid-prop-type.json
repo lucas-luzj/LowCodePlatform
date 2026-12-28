@@ -1,0 +1,14 @@
+{
+  "abi_version": "1.0",
+  "prop_types": {
+    "tone": {
+      "type": "enum"
+    },
+    "tags": {
+      "type": "array"
+    },
+    "node": {
+      "type": "object"
+    }
+  }
+}

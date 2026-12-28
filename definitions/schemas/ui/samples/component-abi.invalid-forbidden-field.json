@@ -1,0 +1,9 @@
+{
+  "abi_version": "1.0",
+  "prop_types": {
+    "string": {
+      "type": "string"
+    }
+  },
+  "script": "module.exports = { dangerous: true }"
+}

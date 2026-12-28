@@ -1,0 +1,168 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import type { CSSProperties } from 'vue';
+import type { LayoutNode } from '../../shared/contracts';
+import ComponentHost from './ComponentHost.vue';
+import type { ComponentEventPayload } from './types';
+
+const props = defineProps<{ node: LayoutNode }>();
+const emit = defineEmits<{ 'component-event': [payload: ComponentEventPayload] }>();
+
+const ALIGN_MAP: Record<string, string> = {
+  start: 'flex-start',
+  center: 'center',
+  end: 'flex-end',
+  stretch: 'stretch',
+  baseline: 'baseline',
+};
+
+const JUSTIFY_MAP: Record<string, string> = {
+  start: 'flex-start',
+  center: 'center',
+  end: 'flex-end',
+  between: 'space-between',
+  around: 'space-around',
+  evenly: 'space-evenly',
+};
+
+function px(value: number | undefined): string | undefined {
+  return value === undefined ? undefined : `${value}px`;
+}
+
+const stackStyle = computed<CSSProperties>(() => {
+  if (props.node.type !== 'stack') {
+    return {};
+  }
+  const layoutProps = props.node.props ?? {};
+  return {
+    display: 'flex',
+    flexDirection: layoutProps.direction === 'horizontal' ? 'row' : 'column',
+    gap: px(layoutProps.gap ?? 8),
+    padding: px(layoutProps.padding ?? 0),
+    alignItems: layoutProps.align ? ALIGN_MAP[layoutProps.align] : undefined,
+    justifyContent: layoutProps.justify ? JUSTIFY_MAP[layoutProps.justify] : undefined,
+    flexWrap: layoutProps.wrap ? 'wrap' : 'nowrap',
+  };
+});
+
+const gridStyle = computed<CSSProperties>(() => {
+  if (props.node.type !== 'grid') {
+    return {};
+  }
+  const layoutProps = props.node.props ?? {};
+  const columns = layoutProps.columns ?? 1;
+  const template = layoutProps.min_column_width
+    ? `repeat(auto-fit, minmax(${layoutProps.min_column_width}px, 1fr))`
+    : `repeat(${columns}, minmax(0, 1fr))`;
+  return {
+    display: 'grid',
+    gridTemplateColumns: template,
+    gap: px(layoutProps.gap ?? 8),
+    rowGap: px(layoutProps.row_gap ?? layoutProps.gap ?? 8),
+    padding: px(layoutProps.padding ?? 0),
+    alignItems: layoutProps.align ? ALIGN_MAP[layoutProps.align] : undefined,
+  };
+});
+
+const flexStyle = computed<CSSProperties>(() => {
+  if (props.node.type !== 'flex') {
+    return {};
+  }
+  const layoutProps = props.node.props ?? {};
+  return {
+    display: 'flex',
+    flexDirection: layoutProps.direction ?? 'row',
+    flexWrap: layoutProps.wrap ?? 'nowrap',
+    justifyContent: layoutProps.justify ? JUSTIFY_MAP[layoutProps.justify] : undefined,
+    alignItems: layoutProps.align ? ALIGN_MAP[layoutProps.align] : undefined,
+    gap: px(layoutProps.gap ?? 8),
+    padding: px(layoutProps.padding ?? 0),
+    flexGrow: layoutProps.grow,
+    flexShrink: layoutProps.shrink,
+    flexBasis: layoutProps.basis,
+  };
+});
+
+function readSpan(child: LayoutNode): number | undefined {
+  const raw = (child as unknown as Record<string, unknown>)['span'];
+  if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 && raw <= 24) {
+    return raw;
+  }
+  return undefined;
+}
+
+function cellStyle(child: LayoutNode): CSSProperties | undefined {
+  const span = readSpan(child);
+  return span ? { gridColumn: `span ${span}`, minWidth: 0 } : { minWidth: 0 };
+}
+
+function childKey(child: LayoutNode, index: number): string {
+  return child.id ?? `node-${index}`;
+}
+</script>
+
+<template>
+  <div v-if="node.type === 'stack'" class="f9-layout-stack" :style="stackStyle">
+    <LayoutNodeRenderer
+      v-for="(child, index) in node.children"
+      :key="childKey(child, index)"
+      :node="child"
+      @component-event="emit('component-event', $event)"
+    />
+  </div>
+  <div v-else-if="node.type === 'grid'" class="f9-layout-grid" :style="gridStyle">
+    <div
+      v-for="(child, index) in node.children"
+      :key="childKey(child, index)"
+      class="f9-layout-grid__cell"
+      :style="cellStyle(child)"
+    >
+      <LayoutNodeRenderer :node="child" @component-event="emit('component-event', $event)" />
+    </div>
+  </div>
+  <div v-else-if="node.type === 'flex'" class="f9-layout-flex" :style="flexStyle">
+    <LayoutNodeRenderer
+      v-for="(child, index) in node.children"
+      :key="childKey(child, index)"
+      :node="child"
+      @component-event="emit('component-event', $event)"
+    />
+  </div>
+  <ComponentHost
+    v-else-if="node.type === 'component'"
+    :node_id="node.id"
+    :component-ref="node.component"
+    @component-event="emit('component-event', $event)"
+  >
+    <template v-if="node.component.children && node.component.children.length > 0" #children>
+      <LayoutNodeRenderer
+        v-for="(child, index) in node.component.children"
+        :key="childKey(child, index)"
+        :node="child"
+        @component-event="emit('component-event', $event)"
+      />
+    </template>
+  </ComponentHost>
+  <div v-else class="f9-layout-unknown" role="alert">未知布局节点类型</div>
+</template>
+
+<style scoped>
+.f9-layout-stack,
+.f9-layout-grid,
+.f9-layout-flex {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.f9-layout-grid__cell {
+  min-width: 0;
+}
+
+.f9-layout-unknown {
+  padding: var(--f9-space-sm);
+  border: 1px dashed var(--f9-color-danger);
+  color: var(--f9-color-danger);
+  font-family: var(--f9-font-base);
+  font-size: var(--f9-font-size-sm);
+}
+</style>

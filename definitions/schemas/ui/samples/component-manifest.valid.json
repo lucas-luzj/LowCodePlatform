@@ -1,0 +1,67 @@
+{
+  "component_id": "data.data_list",
+  "version": "1.0.0",
+  "description": "BQM 绑定只读列表组件",
+  "author": {
+    "name": "form9 core team",
+    "organization": "form9",
+    "contact": "core@form9.local"
+  },
+  "package_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+  "signature": {
+    "algorithm": "ed25519",
+    "key_id": "form9-core-2026",
+    "value": "c2lnbmF0dXJlLWRlbW8tdmFsdWUtMDAwMDAwMDAwMDAw"
+  },
+  "permissions": ["render", "input", "focus"],
+  "capabilities": ["data_display", "data_list", "pagination", "selection"],
+  "network_access": {
+    "allowed": false
+  },
+  "data_bindings": {
+    "supported_kinds": ["bqm_query"],
+    "max_bindings": 1
+  },
+  "supported_runtime_abi": "1.0",
+  "props_schema": {
+    "type": "object",
+    "properties": {
+      "binding_id": {
+        "type": "string",
+        "format": "identifier"
+      },
+      "title": {
+        "type": "string",
+        "max_length": 200
+      },
+      "page_size": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 200,
+        "default": 20
+      },
+      "columns": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "field_id": {
+              "type": "string",
+              "format": "identifier"
+            },
+            "title": {
+              "type": "string",
+              "max_length": 100
+            },
+            "format": {
+              "type": "enum",
+              "enum": ["plain_text", "money", "date"]
+            }
+          },
+          "required": ["field_id"]
+        }
+      }
+    },
+    "required": ["binding_id", "columns"]
+  }
+}

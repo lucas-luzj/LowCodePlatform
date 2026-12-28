@@ -17,11 +17,22 @@ public sealed class AdminAuthenticationOptions : AuthenticationSchemeOptions
 }
 
 /// <summary>
-/// A-1/A-2/A-3 authentication: validates a configured admin API key supplied either via
-/// <c>Authorization: Bearer &lt;key&gt;</c> or <c>X-Admin-Api-Key</c>, and additionally resolves
-/// real multi-user principals from <c>auth.principal</c> by API key SHA-256 hash. The admin
-/// key path never touches the <c>auth.*</c> schema so legacy databases keep working; database
-/// lookup failures safely degrade to an authentication failure and never grant access.
+/// A-1/A-2/A-3 authentication: validates the configured operational Admin API key (primary key
+/// plus optional rotation keys in <c>Admin:PreviousApiKeys</c>) supplied via
+/// <c>Authorization: Bearer &lt;key&gt;</c> or <c>X-Admin-Api-Key</c>, and resolves real
+/// multi-user principals from <c>auth.principal</c> by API key SHA-256 hash.
+/// <para>
+/// The Admin key is a bootstrap/operations credential only: it is mapped to a fixed
+/// <c>ops_admin</c> principal flagged <see cref="PrincipalContext.IsBootstrapCredential"/> and is
+/// rejected on business runtime endpoints. It never touches the <c>auth.*</c> schema so legacy
+/// databases keep working. Database lookup failures safely degrade to an authentication failure
+/// and never grant access.
+/// </para>
+/// <para>
+/// A client may request an active department via the <c>X-Active-Department-Id</c> header. The
+/// value is only accepted after the server verifies it is an active membership of the resolved
+/// principal; otherwise the request is rejected with 403 <c>AUTH_DEPARTMENT_FORBIDDEN</c>.
+/// </para>
 /// </summary>
 public sealed class AdminAuthenticationHandler : AuthenticationHandler<AdminAuthenticationOptions>
 {
@@ -48,18 +59,29 @@ public sealed class AdminAuthenticationHandler : AuthenticationHandler<AdminAuth
             return AuthenticateResult.NoResult();
         }
 
-        var configuredKey = ResolveConfiguredKey();
-        if (!string.IsNullOrWhiteSpace(configuredKey) && FixedTimeEquals(credential, configuredKey))
+        var requestedDepartmentId = ResolveRequestedDepartment();
+
+        var primaryKey = ResolveConfiguredKey();
+        if (MatchesAnyConfiguredKey(credential, primaryKey))
         {
-            var operatorId = ResolveOperatorId(configuredKey);
+            if (requestedDepartmentId is not null)
+            {
+                throw AuthorizationException.Forbidden(
+                    AuthorizationErrorCodes.DepartmentForbidden,
+                    "The bootstrap Admin API key has no department memberships and cannot select an active department.");
+            }
+
+            var operatorId = ResolveOperatorId(primaryKey);
             var adminContext = new PrincipalContext(
                 PrincipalId: operatorId,
                 Username: "admin",
                 DisplayName: "admin",
-                DepartmentId: null,
-                RoleCodes: ["admin"],
+                ActiveDepartmentId: null,
+                RoleCodes: [AuthorizationContractConstants.OpsAdminRole],
                 ManagedDepartmentIds: [],
-                IsActive: true);
+                IsActive: true,
+                DepartmentMemberships: [],
+                IsBootstrapCredential: true);
             return BuildSuccess(operatorId, operatorId.ToString("D"), adminContext);
         }
 
@@ -69,7 +91,7 @@ public sealed class AdminAuthenticationHandler : AuthenticationHandler<AdminAuth
             {
                 var apiKeyHash = ApiKeyHasher.ComputeSha256Hex(credential);
                 var principal = await _principalDirectory
-                    .FindByApiKeyHashAsync(apiKeyHash, Context.RequestAborted)
+                    .FindByApiKeyHashAsync(apiKeyHash, requestedDepartmentId, Context.RequestAborted)
                     .ConfigureAwait(false);
                 if (principal is not null)
                 {
@@ -80,6 +102,11 @@ public sealed class AdminAuthenticationHandler : AuthenticationHandler<AdminAuth
             {
                 throw;
             }
+            catch (AuthorizationException)
+            {
+                // Invalid active department selection must surface as 403, not 401.
+                throw;
+            }
             catch (Exception exception)
             {
                 // Legacy databases created before migration 004 have no auth.* schema; a lookup
@@ -88,7 +115,7 @@ public sealed class AdminAuthenticationHandler : AuthenticationHandler<AdminAuth
             }
         }
 
-        return string.IsNullOrWhiteSpace(configuredKey)
+        return string.IsNullOrWhiteSpace(primaryKey)
             ? AuthenticateResult.Fail("Admin API key is not configured.")
             : AuthenticateResult.Fail("Invalid admin API key.");
     }
@@ -133,12 +160,40 @@ public sealed class AdminAuthenticationHandler : AuthenticationHandler<AdminAuth
             }
         }
 
+        if (principalContext.ActiveDepartmentId is { } activeDepartmentId)
+        {
+            claims.Add(new Claim("active_department_id", activeDepartmentId.ToString("D")));
+        }
+
+        if (principalContext.IsBootstrapCredential)
+        {
+            claims.Add(new Claim("credential_kind", "bootstrap"));
+        }
+
         var identity = new ClaimsIdentity(claims, Scheme.Name);
         var claimsPrincipal = new ClaimsPrincipal(identity);
         Context.Items[AdminAuthenticationDefaults.OperatorIdItemKey] = principalId;
         Context.Items[AdminAuthenticationDefaults.PrincipalContextItemKey] = principalContext;
 
         return AuthenticateResult.Success(new AuthenticationTicket(claimsPrincipal, Scheme.Name));
+    }
+
+    private Guid? ResolveRequestedDepartment()
+    {
+        var raw = Request.Headers[AdminAuthenticationDefaults.ActiveDepartmentHeader].ToString();
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        if (!Guid.TryParse(raw.Trim(), out var departmentId) || departmentId == Guid.Empty)
+        {
+            throw AuthorizationException.Forbidden(
+                AuthorizationErrorCodes.DepartmentForbidden,
+                $"The {AdminAuthenticationDefaults.ActiveDepartmentHeader} header must be a valid non-empty UUID.");
+        }
+
+        return departmentId;
     }
 
     private string? ResolveConfiguredKey()
@@ -152,7 +207,44 @@ public sealed class AdminAuthenticationHandler : AuthenticationHandler<AdminAuth
         return key;
     }
 
-    private Guid ResolveOperatorId(string configuredKey)
+    private bool MatchesAnyConfiguredKey(string credential, string? primaryKey)
+    {
+        if (!string.IsNullOrWhiteSpace(primaryKey) && FixedTimeEquals(credential, primaryKey))
+        {
+            return true;
+        }
+
+        foreach (var previousKey in ResolvePreviousKeys())
+        {
+            if (FixedTimeEquals(credential, previousKey))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private IReadOnlyList<string> ResolvePreviousKeys()
+    {
+        var raw = _configuration["Admin:PreviousApiKeys"];
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            raw = _configuration["ADMIN_PREVIOUS_API_KEYS"];
+        }
+
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return [];
+        }
+
+        return raw
+            .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(static key => key.Length > 0)
+            .ToArray();
+    }
+
+    private Guid ResolveOperatorId(string? configuredKey)
     {
         var configured = _configuration["Admin:OperatorId"];
         if (string.IsNullOrWhiteSpace(configured))
@@ -160,9 +252,12 @@ public sealed class AdminAuthenticationHandler : AuthenticationHandler<AdminAuth
             configured = _configuration["ADMIN_OPERATOR_ID"];
         }
 
-        return !string.IsNullOrWhiteSpace(configured) && Guid.TryParse(configured, out var operatorId)
-            ? operatorId
-            : DeriveOperatorId(configuredKey);
+        if (!string.IsNullOrWhiteSpace(configured) && Guid.TryParse(configured, out var operatorId))
+        {
+            return operatorId;
+        }
+
+        return DeriveOperatorId(configuredKey!);
     }
 
     private static string? ExtractCredential(HttpRequest request)

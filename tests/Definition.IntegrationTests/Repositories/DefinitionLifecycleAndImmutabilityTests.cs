@@ -268,6 +268,179 @@ public sealed class DefinitionLifecycleAndImmutabilityTests : IAsyncLifetime
         Assert.Equal(409, exception.HttpStatusCode);
     }
 
+    [PostgresFact]
+    public async Task PublishedVersion_MetadataColumnsCannotBeModifiedEvenByRawSql()
+    {
+        var repository = _database.Definitions;
+        var created = await CreateDefinitionAsync("immutable_metadata");
+        var published = await repository.UpdateStatusAsync(
+            ApplicationCode,
+            DefinitionContractConstants.TypeEntity,
+            "immutable_metadata",
+            created.Version,
+            DefinitionLifecycleStatus.Published);
+
+        await using var connection = await _database.OpenConnectionAsync();
+
+        string[] tamperingUpdates =
+        [
+            "UPDATE definition.definition_version SET created_at = created_at + interval '1 day' WHERE id = @version_id",
+            "UPDATE definition.definition_version SET created_by = gen_random_uuid() WHERE id = @version_id",
+            "UPDATE definition.definition_version SET validated_at = now() WHERE id = @version_id",
+            "UPDATE definition.definition_version SET published_at = published_at + interval '1 day' WHERE id = @version_id",
+            "UPDATE definition.definition_version SET schema_version = '9.9.9' WHERE id = @version_id",
+            "UPDATE definition.definition_version SET version = 99 WHERE id = @version_id",
+            "UPDATE definition.definition_version SET base_version = 1 WHERE id = @version_id",
+            "UPDATE definition.definition_version SET status = 'published' WHERE id = @version_id",
+            "UPDATE definition.definition_version SET status = 'deprecated', published_at = published_at + interval '1 day' WHERE id = @version_id"
+        ];
+
+        foreach (var sql in tamperingUpdates)
+        {
+            await using var command = new NpgsqlCommand(sql, connection);
+            command.Parameters.AddWithValue("version_id", created.Id);
+            var exception = await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync());
+            Assert.Equal("23000", exception.SqlState);
+        }
+
+        // Only the bare published -> deprecated transition succeeds and leaves metadata intact.
+        await using (var deprecateCommand = new NpgsqlCommand(
+            "UPDATE definition.definition_version SET status = 'deprecated' WHERE id = @version_id",
+            connection))
+        {
+            deprecateCommand.Parameters.AddWithValue("version_id", created.Id);
+            Assert.Equal(1, await deprecateCommand.ExecuteNonQueryAsync());
+        }
+
+        var deprecated = await repository.GetAsync(
+            ApplicationCode,
+            DefinitionContractConstants.TypeEntity,
+            "immutable_metadata",
+            version: created.Version);
+        Assert.NotNull(deprecated);
+        Assert.Equal(DefinitionLifecycleStatus.Deprecated, deprecated!.Status);
+        Assert.Equal(published.CreatedAt, deprecated.CreatedAt);
+        Assert.Equal(published.CreatedBy, deprecated.CreatedBy);
+        Assert.Equal(published.ValidatedAt, deprecated.ValidatedAt);
+        Assert.Equal(published.PublishedAt, deprecated.PublishedAt);
+    }
+
+    [PostgresFact]
+    public async Task CurrentVersionPointer_OutOfBandStaleOrMissingVersion_FailsAtCommit()
+    {
+        var repository = _database.Definitions;
+        var created = await CreateDefinitionAsync("pointer_consistency");
+
+        await using var connection = await _database.OpenConnectionAsync();
+        var definitionDbId = await GetDefinitionDbIdAsync(connection, "pointer_consistency");
+
+        // 1) Moving current_version to a non-existent version must fail at COMMIT.
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            await using var update = new NpgsqlCommand(
+                "UPDATE definition.definition SET current_version = 99 WHERE id = @definition_id",
+                connection,
+                transaction);
+            update.Parameters.AddWithValue("definition_id", definitionDbId);
+            await update.ExecuteNonQueryAsync();
+
+            var exception = await Assert.ThrowsAsync<PostgresException>(() => transaction.CommitAsync());
+            Assert.Equal("23000", exception.SqlState);
+        }
+
+        // 2) Inserting a newer version without advancing the pointer must fail at COMMIT and roll back.
+        await using (var transaction = await connection.BeginTransactionAsync())
+        {
+            await using (var insert = new NpgsqlCommand(
+                """
+                INSERT INTO definition.definition_version
+                    (id, definition_id, version, schema_version, status, base_version, content, content_hash)
+                VALUES
+                    (@id, @definition_id, 2, '1.0.0', 'draft', 1, '{}'::jsonb, @content_hash)
+                """,
+                connection,
+                transaction))
+            {
+                insert.Parameters.AddWithValue("id", Guid.NewGuid());
+                insert.Parameters.AddWithValue("definition_id", definitionDbId);
+                insert.Parameters.AddWithValue("content_hash", "sha256:" + new string('1', 64));
+                await insert.ExecuteNonQueryAsync();
+            }
+
+            var exception = await Assert.ThrowsAsync<PostgresException>(() => transaction.CommitAsync());
+            Assert.Equal("23000", exception.SqlState);
+        }
+
+        var versions = await repository.ListVersionsAsync(
+            ApplicationCode,
+            DefinitionContractConstants.TypeEntity,
+            "pointer_consistency");
+        var onlyVersion = Assert.Single(versions);
+        Assert.Equal(1, onlyVersion.Version);
+        Assert.Equal(created.Version, onlyVersion.Version);
+    }
+
+    [PostgresFact]
+    public async Task UpdateStatusAsync_ConcurrentPublish_OnlyOneSucceedsAndPointerStaysConsistent()
+    {
+        var repository = _database.Definitions;
+        var created = await CreateDefinitionAsync("concurrent_publish");
+
+        async Task<(bool Succeeded, DefinitionDomainException? Exception)> AttemptPublishAsync()
+        {
+            try
+            {
+                await repository.UpdateStatusAsync(
+                    ApplicationCode,
+                    DefinitionContractConstants.TypeEntity,
+                    "concurrent_publish",
+                    created.Version,
+                    DefinitionLifecycleStatus.Published);
+                return (true, null);
+            }
+            catch (DefinitionDomainException exception)
+            {
+                return (false, exception);
+            }
+        }
+
+        var results = await Task.WhenAll(AttemptPublishAsync(), AttemptPublishAsync());
+
+        Assert.Equal(1, results.Count(static result => result.Succeeded));
+        var failure = Assert.Single(results, static result => !result.Succeeded).Exception;
+        Assert.NotNull(failure);
+        Assert.Equal(DiagnosticCode.DefinitionVersionImmutable, failure!.Code);
+        Assert.Equal(409, failure.HttpStatusCode);
+
+        await using var connection = await _database.OpenConnectionAsync();
+        await using (var pointerCommand = new NpgsqlCommand(
+            """
+            SELECT d.current_version, dv.status, dv.version
+            FROM definition.definition d
+            JOIN definition.definition_version dv
+              ON dv.definition_id = d.id AND dv.version = d.current_version
+            WHERE d.definition_code = 'concurrent_publish'
+            """,
+            connection))
+        {
+            await using var reader = await pointerCommand.ExecuteReaderAsync();
+            Assert.True(await reader.ReadAsync());
+            Assert.Equal(1, reader.GetInt32(0));
+            Assert.Equal(DefinitionLifecycleStatus.Published, reader.GetString(1));
+            Assert.Equal(1, reader.GetInt32(2));
+        }
+    }
+
+    private static async Task<Guid> GetDefinitionDbIdAsync(NpgsqlConnection connection, string definitionCode)
+    {
+        await using var command = new NpgsqlCommand(
+            "SELECT id FROM definition.definition WHERE definition_code = @code",
+            connection);
+        command.Parameters.AddWithValue("code", definitionCode);
+        var result = await command.ExecuteScalarAsync();
+        return result is Guid id ? id : throw new InvalidOperationException("Definition was not found.");
+    }
+
     private async Task<StoredDefinitionRecord> CreateDefinitionAsync(string definitionId)
     {
         var document = TestDefinitionFactory.CreateDocument(ApplicationCode, definitionId);

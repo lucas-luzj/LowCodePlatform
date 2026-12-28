@@ -6,6 +6,7 @@ using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.Definition.Contracts;
 using LowCodePlatform.Query.Application.Abstractions;
+using LowCodePlatform.Query.Application.Compilation;
 using LowCodePlatform.Query.Contracts;
 using LowCodePlatform.Query.Domain.Filtering;
 
@@ -27,7 +28,7 @@ public sealed class QueryValidator : IQueryValidator
     private const string RelationshipOneToMany = "one_to_many";
     private const string RelationshipManyToOne = "many_to_one";
     private const string RelationshipManyToMany = "many_to_many";
-    private const int CursorMaxLength = 512;
+    private const int CursorMaxLength = HmacQueryCursorProtector.MaxCursorLength;
 
     private static readonly Regex IdentifierPattern =
         new(@"^[a-z][a-z0-9_]{0,149}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -116,7 +117,8 @@ public sealed class QueryValidator : IQueryValidator
             Principal: principal,
             RecordScope: decision.RecordScope,
             FieldPolicies: decision.FieldPolicies,
-            Fields: fields);
+            Fields: fields,
+            EntityDefinitionVersion: entity.DefinitionVersion);
     }
 
     private async Task<ResolvedEntityDefinition> ResolveEntityAsync(

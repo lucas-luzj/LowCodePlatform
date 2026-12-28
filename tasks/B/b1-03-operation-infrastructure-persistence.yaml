@@ -1,0 +1,68 @@
+task_id: B1-03
+title: Operation Infrastructure Persistence
+phase: B
+wave: B-W1
+owner: operation-infra-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "database/migrations/006_operation_workflow_runtime.sql"
+  - "src/backend/Modules/Operation/Operation.Application/Abstractions/**"
+
+dependencies:
+  - "B1-02"
+
+scope:
+  allowed_paths:
+    - "src/backend/Modules/Operation/Operation.Infrastructure/**"
+    - "tests/Operation.IntegrationTests/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "Operation 定义/执行/幂等/审计/Outbox 仓储"
+  - "单事务提交与回滚"
+  - "PostgreSQL 集成测试"
+
+acceptance:
+  - id: B1-03-AC-01
+    given: "业务写入后注入故障"
+    when: "提交事务"
+    then: "业务/审计/Outbox 全部回滚"
+  - id: B1-03-AC-02
+    given: "并发 20 个相同幂等请求"
+    when: "执行"
+    then: "最多一次真实执行"
+
+verification_commands:
+  - "dotnet test tests/Operation.IntegrationTests/Operation.IntegrationTests.csproj"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

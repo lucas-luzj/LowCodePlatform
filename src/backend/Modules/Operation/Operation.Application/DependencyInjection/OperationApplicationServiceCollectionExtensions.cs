@@ -1,0 +1,31 @@
+using LowCodePlatform.Operation.Application.Abstractions;
+using LowCodePlatform.Operation.Application.Bep;
+using LowCodePlatform.Operation.Application.Services;
+using LowCodePlatform.Operation.Application.Validation;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace LowCodePlatform.Operation.Application.DependencyInjection;
+
+public static class OperationApplicationServiceCollectionExtensions
+{
+    /// <summary>
+    /// Registers the Operation application services: definition validator, runtime and the
+    /// default no-op fault injector. Persistence abstractions are supplied by
+    /// <c>AddOperationInfrastructure()</c>; authorization/BusinessData services come from their
+    /// own modules.
+    /// </summary>
+    public static IServiceCollection AddOperationApplication(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.TryAddSingleton<TimeProvider>(_ => TimeProvider.System);
+        services.TryAddSingleton(_ => OperationDefinitionValidator.CreateDefault());
+        services.TryAddSingleton<IOperationFaultInjector, NoOpOperationFaultInjector>();
+        services.TryAddSingleton<IOutboxDeliveryHandler, NoOpOutboxDeliveryHandler>();
+        services.TryAddScoped<IOperationRuntime, OperationRuntime>();
+        services.TryAddScoped<IBepRuntime, BepRuntime>();
+
+        return services;
+    }
+}

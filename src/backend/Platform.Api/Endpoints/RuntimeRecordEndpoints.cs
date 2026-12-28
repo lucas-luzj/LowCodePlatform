@@ -247,14 +247,15 @@ internal static class RuntimeApiSupport
 
     public static BusinessExecutionContext BuildExecutionContext(HttpContext context)
     {
-        // Principal/initiator always come from the server-side authenticated operator.
-        var operatorId = AdminIdentity.RequireOperatorId(context);
+        // Principal, initiator and active department always come from the server-side
+        // authenticated business principal (never from client-supplied headers or body).
+        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
         return new BusinessExecutionContext
         {
             ExecutionId = Guid.NewGuid(),
-            PrincipalId = operatorId,
-            InitiatorId = operatorId,
-            CurrentDepartmentId = null,
+            PrincipalId = principal.PrincipalId,
+            InitiatorId = principal.PrincipalId,
+            CurrentDepartmentId = principal.ActiveDepartmentId,
             Source = "api",
             CorrelationId = CorrelationId.GetOrCreate(context),
             ApplicationReleaseId = string.Empty

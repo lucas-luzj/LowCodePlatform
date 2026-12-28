@@ -77,7 +77,9 @@ public abstract class SalesScenarioTestBase : QueryApiTestBase
             isActive: true,
             departmentId: DepartmentSalesId,
             displayName: "销售经理");
-        // scope_department_id drives PrincipalContext.ManagedDepartmentIds.
+        // Membership manager attribute drives PrincipalContext.ManagedDepartmentIds;
+        // the role is scoped to the sales department active context.
+        await Database.UpsertMembershipAsync(PrincipalManagerId, DepartmentSalesId, isPrimary: true, isManager: true);
         await Database.AssignRoleAsync(PrincipalManagerId, SalesManagerRole, scopeDepartmentId: DepartmentSalesId);
 
         // Sales rep: own records only; address is hidden, phone and order_no are masked.

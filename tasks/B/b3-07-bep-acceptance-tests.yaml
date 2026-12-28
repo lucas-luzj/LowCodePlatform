@@ -1,0 +1,61 @@
+task_id: B3-07
+title: BEP Acceptance Tests
+phase: B
+wave: B-W8
+owner: test-agent
+status: READY
+
+base:
+  repository: lucas-dxg/form9
+  branch: master
+  baseline_commit: "8e926a7"
+  required_contracts:
+    - definition-contract/1.0.0
+    - business-data-contract/1.0.0
+    - authorization-contract/1.0.0
+    - bqm-query-contract/1.0.0
+    - operation-contract/1.0.0
+
+read_first:
+  - "docs/B_C_开发任务分配与验收标准.md"
+
+dependencies:
+  - "B3-05"
+  - "B3-06"
+
+scope:
+  allowed_paths:
+    - "tests/Operation.IntegrationTests/Bep/**"
+  forbidden_changes:
+    - "definitions/schemas/definition/**"
+    - "definitions/schemas/query/**"
+    - "definitions/schemas/storage/**"
+    - "database/migrations/001*"
+    - "database/migrations/002*"
+    - "database/migrations/003*"
+    - "database/migrations/004*"
+    - "database/migrations/005*"
+    - "database/migrations/006*"
+    - "database/migrations/007*"
+    - "src/backend/Modules/Definition/**"
+    - "src/backend/Modules/BusinessData/**"
+    - "src/backend/Modules/Authorization/**"
+    - "src/backend/Modules/Query/**"
+
+deliverables:
+  - "B-3 验收标准 1-10 自动化测试"
+
+acceptance:
+  - id: B3-07-AC-01
+    given: "B-3 验收标准 1-10"
+    when: "逐项测试"
+    then: "全部通过"
+
+verification_commands:
+  - "dotnet test tests/Operation.IntegrationTests/Operation.IntegrationTests.csproj"
+
+change_manifest:
+  required: true
+  path: "tasks/change-manifest-template.md"
+
+notes: ""

@@ -1,0 +1,19 @@
+{
+  "workflow_id": "invalid_workflow",
+  "version": 1,
+  "name": "人工任务缺少 task 配置样例",
+  "steps": [
+    {
+      "step_id": "approval",
+      "type": "human_task",
+      "transitions": [
+        { "to": "done" }
+      ]
+    },
+    {
+      "step_id": "done",
+      "type": "end",
+      "transitions": []
+    }
+  ]
+}

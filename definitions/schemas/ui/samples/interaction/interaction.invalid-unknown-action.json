@@ -1,0 +1,10 @@
+{
+  "interaction_id": "run_arbitrary",
+  "trigger": {
+    "type": "click"
+  },
+  "action": {
+    "type": "run_script",
+    "script": "alert(1)"
+  }
+}

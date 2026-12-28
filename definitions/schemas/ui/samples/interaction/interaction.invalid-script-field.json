@@ -1,0 +1,12 @@
+{
+  "interaction_id": "show_toast_with_script",
+  "trigger": {
+    "type": "click"
+  },
+  "action": {
+    "type": "presentation",
+    "operation": "show_toast",
+    "message": "hello",
+    "js": "alert(1)"
+  }
+}

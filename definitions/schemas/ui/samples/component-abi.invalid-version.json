@@ -1,0 +1,8 @@
+{
+  "abi_version": "2.0",
+  "prop_types": {
+    "string": {
+      "type": "string"
+    }
+  }
+}

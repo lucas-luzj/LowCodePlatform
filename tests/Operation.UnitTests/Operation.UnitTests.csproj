@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>LowCodePlatform.Operation.UnitTests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4">
+      <IncludeAssets>runtime; build; native; contentfiles; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="JsonSchema.Net" Version="7.4.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\backend\Modules\Operation\Operation.Contracts\Operation.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Operation\Operation.Domain\Operation.Domain.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Operation\Operation.Application\Operation.Application.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Workflow\Workflow.Contracts\Workflow.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Workflow\Workflow.Domain\Workflow.Domain.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Workflow\Workflow.Application\Workflow.Application.csproj" />
+  </ItemGroup>
+</Project>

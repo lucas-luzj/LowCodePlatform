@@ -25,7 +25,7 @@ internal static class QueryValidationTestData
         PrincipalId: Guid.Parse("99999999-0000-0000-0000-000000000001"),
         Username: "sales_a",
         DisplayName: "销售员A",
-        DepartmentId: Guid.Parse("99999999-0000-0000-0000-000000000002"),
+        ActiveDepartmentId: Guid.Parse("99999999-0000-0000-0000-000000000002"),
         RoleCodes: ["sales"],
         ManagedDepartmentIds: [],
         IsActive: true);

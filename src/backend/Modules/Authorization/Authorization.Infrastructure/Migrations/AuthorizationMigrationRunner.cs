@@ -12,7 +12,8 @@ public sealed class AuthorizationMigrationRunner
 {
     public static readonly IReadOnlyList<string> MigrationFileNames =
     [
-        "004_authorization_schema.sql"
+        "004_authorization_schema.sql",
+        "005_principal_department.sql"
     ];
 
     private const string ProbeFile = "004_authorization_schema.sql";

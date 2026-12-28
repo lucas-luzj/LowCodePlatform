@@ -50,7 +50,7 @@ public static class QueryEndpoints
         CancellationToken cancellationToken)
     {
         var rawRequest = await QueryApiSupport.ReadJsonBodyAsync(context, cancellationToken).ConfigureAwait(false);
-        var principal = AdminIdentity.RequirePrincipalContext(context);
+        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
         var result = await runtime
             .QueryAsync(applicationCode, rawRequest, principal, cancellationToken)
             .ConfigureAwait(false);
@@ -64,7 +64,7 @@ public static class QueryEndpoints
         CancellationToken cancellationToken)
     {
         var rawRequest = await QueryApiSupport.ReadJsonBodyAsync(context, cancellationToken).ConfigureAwait(false);
-        var principal = AdminIdentity.RequirePrincipalContext(context);
+        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
         var result = await runtime
             .AggregateAsync(applicationCode, rawRequest, principal, cancellationToken)
             .ConfigureAwait(false);

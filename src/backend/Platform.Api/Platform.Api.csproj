@@ -4,6 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.1" />
+    <!-- Pin patched transitive dependency to clear NU1903 (GHSA-v5pm-xwqc-g5wc in 2.0.0). -->
+    <PackageReference Include="Microsoft.OpenApi" Version="2.7.5" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Platform.Application\Platform.Application.csproj" />
@@ -20,5 +22,11 @@
     <ProjectReference Include="..\Modules\Query\Query.Contracts\Query.Contracts.csproj" />
     <ProjectReference Include="..\Modules\Query\Query.Application\Query.Application.csproj" />
     <ProjectReference Include="..\Modules\Query\Query.Infrastructure\Query.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Operation\Operation.Contracts\Operation.Contracts.csproj" />
+    <ProjectReference Include="..\Modules\Operation\Operation.Application\Operation.Application.csproj" />
+    <ProjectReference Include="..\Modules\Operation\Operation.Infrastructure\Operation.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Workflow\Workflow.Contracts\Workflow.Contracts.csproj" />
+    <ProjectReference Include="..\Modules\Workflow\Workflow.Application\Workflow.Application.csproj" />
+    <ProjectReference Include="..\Modules\Workflow\Workflow.Infrastructure\Workflow.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

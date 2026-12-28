@@ -8,6 +8,7 @@ public sealed class InMemoryPrincipalDirectoryTests
 {
     private static readonly Guid PrincipalId = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid DepartmentId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+    private static readonly Guid OtherDepartmentId = Guid.Parse("44444444-4444-4444-4444-444444444444");
     private static readonly Guid ManagedDepartmentId = Guid.Parse("33333333-3333-3333-3333-333333333333");
 
     [Fact]
@@ -21,7 +22,7 @@ public sealed class InMemoryPrincipalDirectoryTests
         Assert.NotNull(found);
         Assert.Equal(PrincipalId, found!.PrincipalId);
         Assert.Equal("alice", found.Username);
-        Assert.Equal(DepartmentId, found.DepartmentId);
+        Assert.Equal(DepartmentId, found.ActiveDepartmentId);
         Assert.Equal(["sales"], found.RoleCodes);
         Assert.Equal([ManagedDepartmentId], found.ManagedDepartmentIds);
     }
@@ -163,9 +164,47 @@ public sealed class InMemoryPrincipalDirectoryTests
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => directory.GetByIdAsync(PrincipalId, cts.Token));
+            () => directory.GetByIdAsync(PrincipalId, cancellationToken: cts.Token));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => directory.FindByApiKeyHashAsync("hash", cts.Token));
+            () => directory.FindByApiKeyHashAsync("hash", cancellationToken: cts.Token));
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_RequestedDepartmentMember_SwitchesActiveDepartment()
+    {
+        var directory = new InMemoryPrincipalDirectory();
+        directory.Register(CreatePrincipal());
+
+        var found = await directory.GetByIdAsync(PrincipalId, OtherDepartmentId);
+
+        Assert.NotNull(found);
+        Assert.Equal(OtherDepartmentId, found!.ActiveDepartmentId);
+        Assert.Equal(2, found.DepartmentMemberships.Count);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_RequestedDepartmentNotMember_ThrowsDepartmentForbidden()
+    {
+        var directory = new InMemoryPrincipalDirectory();
+        directory.Register(CreatePrincipal());
+
+        var exception = await Assert.ThrowsAsync<AuthorizationException>(
+            () => directory.GetByIdAsync(PrincipalId, Guid.NewGuid()));
+
+        Assert.Equal(AuthorizationErrorCodes.DepartmentForbidden, exception.Code);
+        Assert.Equal(403, exception.HttpStatusCode);
+    }
+
+    [Fact]
+    public async Task FindByApiKeyHashAsync_RequestedDepartmentNotMember_ThrowsDepartmentForbidden()
+    {
+        var directory = new InMemoryPrincipalDirectory();
+        directory.Register(CreatePrincipal(), "hash");
+
+        var exception = await Assert.ThrowsAsync<AuthorizationException>(
+            () => directory.FindByApiKeyHashAsync("hash", Guid.NewGuid()));
+
+        Assert.Equal(AuthorizationErrorCodes.DepartmentForbidden, exception.Code);
     }
 
     private static PrincipalContext CreatePrincipal(
@@ -180,5 +219,9 @@ public sealed class InMemoryPrincipalDirectoryTests
             DepartmentId,
             roleCodes ?? ["sales"],
             managedDepartmentIds ?? [ManagedDepartmentId],
-            isActive);
+            isActive,
+            [
+                new DepartmentMembership(DepartmentId, IsPrimary: true),
+                new DepartmentMembership(OtherDepartmentId)
+            ]);
 }
