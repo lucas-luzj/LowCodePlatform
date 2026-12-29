@@ -191,7 +191,7 @@ GitHub Actions 首次真实运行、required status checks 与 branch protection
 
 | 审计项 | 落地结果 | 证据 |
 |---|---|---|
-| BC-AUDIT-008 GitHub CI 工作流 | `.github/workflows/ci.yml` 随 `6bdf4fc` 提交并推送；GitHub Actions 真实运行全绿 | Run #1（`6bdf4fc`）：backend / frontend / e2e / merge-gate 均 success（run 52408647705）；Run #2（Wave 2 `6db7ce5`）：同样四项 success（run 52413542289） |
+| BC-AUDIT-008 GitHub CI 工作流 | `.github/workflows/ci.yml` 随 `6bdf4fc` 提交并推送；GitHub Actions 真实运行全绿 | Run #1（`6bdf4fc`）：backend / frontend / e2e / merge-gate 均 success（run 52408647705）；Run #2（Wave 2 `6db7ce5`）：四项 success（run 52413542289）；Run #3（Wave 3–4 `374e933`）：四项 success |
 | BC-AUDIT-009 Playwright 真实 E2E | `e2e/` 独立工程 + runner；真实 Chromium + `Platform.Api` + PostgreSQL 18；`tasks/active/BC-FIX-007B.yaml` 归档至 `tasks/completed/` | 本轮本地运行 `node e2e/scripts/run-e2e.mjs`：**4/4 通过**，测试阶段 11.5s，runner 总 24.4s；结束输出 `Dropped temporary database`、进程停止 |
 | BC-AUDIT-010 文档/提交/任务状态统一 | README 修正 CI 与 E2E 描述；`docs/ci-gates.md` 已知限制更新；`BC-FIX-007B.yaml` 移入 completed；Phase D 两份文档显式标注“规划稿（未实施）” | 本轮提交 |
 
@@ -229,4 +229,5 @@ GitHub Actions 首次真实运行、required status checks 与 branch protection
 未关闭项与保留取舍：
 
 - 无未解决的 P1；P2 项（P2-01 任务参与者实例访问、P2-02 CI 落地、P2-03 真实 E2E）均已闭环。
+- 非阻断残留（P3，建议下一阶段处理）：共享 `src/frontend/src/shared/api-client/api-client.ts` 仍保留可选 `getApiKey → X-Api-Key` 头路径；app-shell 运行时已统一使用 `Authorization: Bearer`，后端不识别 `X-Api-Key`（缺 Bearer 即 401，fail-closed），且无生产调用方传入该选项，仅部分前端测试仍断言该头。本轮未改动以控制范围。
 - 保留的已知设计取舍：BEP `Parallel` 为逻辑并行、Workflow 执行 Operation 未传 `expected_version`、`verified_package` 组件真实签名与密钥管理不在 v1、Outbox 与 Workflow Timer 后台默认关闭、组件仅内置白名单。
