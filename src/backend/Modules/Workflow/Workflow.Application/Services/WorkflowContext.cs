@@ -94,6 +94,12 @@ internal sealed class WorkflowContext
             ? text
             : null;
 
+    public string? StepPrincipalId =>
+        Metadata.TryGetPropertyValue("step_principal_id", out var value) && value is JsonValue jsonValue
+        && jsonValue.TryGetValue<string>(out var text)
+            ? text
+            : null;
+
     public string? CorrelationId =>
         Metadata.TryGetPropertyValue("correlation_id", out var value) && value is JsonValue jsonValue
         && jsonValue.TryGetValue<string>(out var text)

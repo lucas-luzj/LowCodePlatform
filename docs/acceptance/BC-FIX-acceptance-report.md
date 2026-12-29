@@ -159,3 +159,31 @@ Playwright 断言；CI 的 `merge-gate` 已包含 `e2e`。
 
 GitHub Actions 首次真实运行、required status checks 与 branch protection 仍需推送后
 在仓库设置中确认。
+
+### Wave 2：Workflow 可靠性（BC-AUDIT-004 ~ 007）
+
+在 Wave 1 durable event inbox 基础上，补齐统一恢复协议：
+
+| 审计项 | 落地结果 |
+|---|---|
+| BC-AUDIT-004 事件持久化与恢复 | 未完成 inbox 由 Worker 自动扫描；崩溃后按 payload/event id 恢复；失去 wait 竞态的陈旧事件永久完成为忽略，不进入无限 Retry |
+| BC-AUDIT-005 Timer 推进与恢复 | due/completed/expired Wait 均可重入；`Running` 且无当前步骤的实例从 definition entry 恢复；并发 Worker 仅一方推进 |
+| BC-AUDIT-006 HumanTask 状态推进原子性 | 同实例 PostgreSQL advisory lock 串行化完成/拒绝/恢复；相同完成请求幂等，冲突输入仍拒绝；Operation 副作用按持久化的 step actor 恢复，避免跨 principal 重复执行 |
+| BC-AUDIT-007 TaskParticipant 实例访问策略 | 当前受理人或候选审批人可只读关联实例；Resume/Cancel 仍要求发起人、部门负责人或管理员；转派后新受理人可读，原受理人仅因仍是候选人而保留读取 |
+
+恢复/锁实现位于 `WorkflowRuntime` 与 `PostgresWorkflowStore`：
+
+- 对同一实例使用事务级 `pg_try_advisory_xact_lock`，锁等待不占用连接池等待连接；
+- Timer Worker 可恢复 `Running`、已终止但未推进的 Task/Wait、到期 Timer，以及可重试事件；
+- 每个步骤开始前把 acting principal 写入 Workflow 上下文，崩溃恢复时恢复原 principal，
+  保持 Operation principal-scoped idempotency 的一致性；
+- 事件活跃租约期间，通用恢复扫描不会从 `Running` 状态并发推进同一事件。
+
+故障与并发验收覆盖：
+
+- 事件登记/Wait 更新/推进后崩溃与无重复投递自动恢复；
+- 事件竞态失败方终结，不无限 Retry；
+- Timer 已完成但推进前崩溃，两个 Worker 并发恢复仅执行一次 Operation；
+- HumanTask 已完成但推进前崩溃，两个相同完成请求并发恢复仅执行一次 Operation；
+- 新实例 `Running/current_step_id=NULL` 的入口恢复；
+- Task candidate/assignee 只读实例；Resume/Cancel/跨部门/无关用户拒绝。

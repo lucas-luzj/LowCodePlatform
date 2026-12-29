@@ -99,6 +99,15 @@ public sealed class NoopWorkflowEventFaultInjector : IWorkflowEventFaultInjector
 /// </summary>
 public interface IWorkflowStore
 {
+    Task<T> ExecuteWithInstanceLockAsync<T>(
+        Guid instanceId,
+        Func<CancellationToken, Task<T>> action,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<Guid>> ListRecoverableInstanceIdsAsync(
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default);
+
     Task CreateInstanceAsync(WorkflowInstance instance, CancellationToken cancellationToken = default);
 
     Task<WorkflowInstance?> GetInstanceAsync(Guid instanceId, CancellationToken cancellationToken = default);

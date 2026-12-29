@@ -112,6 +112,38 @@ public sealed class WorkflowEventInboxRecoveryTests : WorkflowIntegrationTestBas
     }
 
     [PostgresFact]
+    public async Task CrashDuringAdvancement_WorkerRecoversWithoutRedelivery()
+    {
+        var started = await StartEventWorkflowAsync("wf_inbox_worker_recovery");
+        var fault = new ThrowOnceFaultInjector(WorkflowEventFaultPoint.AfterAdvancement);
+        var faultFactory = CreateFactory(services =>
+            services.AddSingleton<IWorkflowEventFaultInjector>(fault));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => WithRuntimeAsync(
+            runtime => runtime.DeliverEventAsync(
+                started.Instance.Id,
+                "payment_event",
+                "evt-worker-recovery",
+                Json("""{"paid":true,"recovered":"worker"}""")),
+            faultFactory));
+        await ExpireInboxLeaseAsync(started.Instance.Id);
+
+        var processed = await WithRuntimeAsync(
+            runtime => runtime.ProcessDueTimersAsync());
+
+        Assert.Equal(1, processed);
+        var principal = await GetPrincipalAsync(OperatorId);
+        var recovered = await WithRuntimeAsync(
+            runtime => runtime.GetInstanceAsync(started.Instance.Id, principal));
+        Assert.Equal(WorkflowContractConstants.InstanceStatusCompleted, recovered.Instance.Status);
+        Assert.Equal("worker", recovered.Instance.Context!.Value.GetProperty("recovered").GetString());
+        Assert.Equal(
+            WorkflowContractConstants.EventInboxStatusCompleted,
+            await GetInboxStatusAsync(started.Instance.Id));
+        Assert.Equal(1, await Database.CountProcessedEventsAsync(started.Instance.Id));
+    }
+
+    [PostgresFact]
     public async Task CrashDuringAdvancement_ResumeUsesWorkflowOwnerForOperationStep()
     {
         await RegisterWorkflowAsync(new WorkflowDefinitionDocument
@@ -220,6 +252,32 @@ public sealed class WorkflowEventInboxRecoveryTests : WorkflowIntegrationTestBas
         Assert.True(duplicate.Duplicate);
         Assert.False(duplicate.Advanced);
         Assert.Equal(1, await Database.CountProcessedEventsAsync(started.Instance.Id));
+    }
+
+    [PostgresFact]
+    public async Task LosingEventAfterWaitExpiry_IsTerminallyIgnoredNotRetriedForever()
+    {
+        var started = await StartEventWorkflowAsync("wf_inbox_superseded");
+        var wait = Assert.Single(started.WaitStates);
+        await Database.ExecuteSqlAsync(
+            $$"""
+            UPDATE workflow.wait_state
+            SET status = 'Expired', completed_at = now()
+            WHERE id = '{{wait.Id:D}}'
+            """);
+
+        var result = await WithRuntimeAsync(runtime => runtime.DeliverEventAsync(
+            started.Instance.Id,
+            "payment_event",
+            "evt-too-late",
+            Json("""{"paid":true}""")));
+
+        Assert.True(result.Duplicate);
+        Assert.False(result.Advanced);
+        Assert.Equal(WorkflowContractConstants.EventInboxStatusCompleted, result.Status);
+        Assert.Equal(
+            WorkflowContractConstants.EventInboxStatusCompleted,
+            await GetInboxStatusAsync(started.Instance.Id));
     }
 
     [PostgresFact]

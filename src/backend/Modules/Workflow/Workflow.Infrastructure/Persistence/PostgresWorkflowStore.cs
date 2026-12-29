@@ -15,6 +15,7 @@ namespace LowCodePlatform.Workflow.Infrastructure.Persistence;
 /// </summary>
 public sealed class PostgresWorkflowStore : IWorkflowStore
 {
+    private static readonly SemaphoreSlim InstanceLockSlots = new(32, 32);
     private readonly Func<CancellationToken, Task<NpgsqlConnection>> _openConnection;
 
     public PostgresWorkflowStore(PostgresConnectionFactory connectionFactory)
@@ -36,6 +37,133 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
             return connection;
         };
+    }
+
+    public async Task<T> ExecuteWithInstanceLockAsync<T>(
+        Guid instanceId,
+        Func<CancellationToken, Task<T>> action,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        await InstanceLockSlots.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            while (true)
+            {
+                await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+                await using var transaction = await connection
+                    .BeginTransactionAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                bool acquired;
+                await using (var command = new NpgsqlCommand(
+                           "SELECT pg_try_advisory_xact_lock(hashtextextended(@key, 0))",
+                           connection,
+                           transaction))
+                {
+                    command.Parameters.AddWithValue("key", $"workflow.instance:{instanceId:D}");
+                    acquired = (bool)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)
+                        ?? false);
+                }
+
+                if (!acquired)
+                {
+                    await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                    await Task.Delay(TimeSpan.FromMilliseconds(10), cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                try
+                {
+                    var result = await action(cancellationToken).ConfigureAwait(false);
+                    await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                    return result;
+                }
+                catch
+                {
+                    await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                    throw;
+                }
+            }
+        }
+        finally
+        {
+            InstanceLockSlots.Release();
+        }
+    }
+
+    public async Task<IReadOnlyList<Guid>> ListRecoverableInstanceIdsAsync(
+        DateTimeOffset now,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT DISTINCT i.id
+            FROM workflow.instance AS i
+            WHERE (
+                    i.status = 'Running'
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM workflow.event_inbox AS active_event
+                        WHERE active_event.instance_id = i.id
+                          AND active_event.status <> 'Completed'
+                    )
+                  )
+               OR (
+                    i.status = 'Waiting'
+                    AND (
+                        EXISTS (
+                            SELECT 1
+                            FROM workflow.human_task AS t
+                            WHERE t.instance_id = i.id
+                              AND t.step_id = i.current_step_id
+                              AND (
+                                    t.status IN ('Completed', 'Rejected', 'Expired', 'Cancelled')
+                                    OR (
+                                        t.status IN ('Pending', 'Claimed')
+                                        AND t.due_at IS NOT NULL
+                                        AND t.due_at <= @now
+                                    )
+                                  )
+                        )
+                        OR EXISTS (
+                            SELECT 1
+                            FROM workflow.wait_state AS w
+                            WHERE w.instance_id = i.id
+                              AND w.step_id = i.current_step_id
+                              AND (
+                                    w.status IN ('Completed', 'Expired', 'Cancelled')
+                                    OR (
+                                        w.status = 'Waiting'
+                                        AND w.due_at IS NOT NULL
+                                        AND w.due_at <= @now
+                                    )
+                                  )
+                        )
+                    )
+               )
+               OR (
+                    i.status IN ('Running', 'Waiting', 'Completed')
+                    AND EXISTS (
+                    SELECT 1
+                    FROM workflow.event_inbox AS e
+                    WHERE e.instance_id = i.id
+                      AND e.status <> 'Completed'
+                      AND e.next_attempt_at <= @now
+                      AND (e.lease_until IS NULL OR e.lease_until <= @now)
+                    )
+               )
+            ORDER BY i.id
+            """;
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("now", NpgsqlDbType.TimestampTz) { Value = now });
+        var ids = new List<Guid>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            ids.Add(reader.GetGuid(0));
+        }
+
+        return ids;
     }
 
     public async Task CreateInstanceAsync(WorkflowInstance instance, CancellationToken cancellationToken = default)

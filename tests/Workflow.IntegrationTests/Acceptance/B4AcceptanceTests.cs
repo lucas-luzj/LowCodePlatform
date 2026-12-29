@@ -325,7 +325,7 @@ public sealed class B4AcceptanceTests : WorkflowIntegrationTestBase
     }
 
     [PostgresFact]
-    public async Task B4_06_CompletedOrCancelledTask_CannotCompleteAgain()
+    public async Task B4_06_CompletedTask_SameRequestIsIdempotentButCancelledTaskCannotComplete()
     {
         await RegisterWorkflowAsync(BuildDoc(
             "wf_terminal_task",
@@ -343,10 +343,19 @@ public sealed class B4AcceptanceTests : WorkflowIntegrationTestBase
             await runtime.ClaimTaskAsync(firstTaskId, manager);
             await runtime.CompleteTaskAsync(firstTaskId, manager, Json("""{"decision":"approved"}"""));
 
-            var again = await Assert.ThrowsAsync<WorkflowException>(
-                () => runtime.CompleteTaskAsync(firstTaskId, manager, Json("""{"decision":"approved"}""")));
-            Assert.Equal(WorkflowErrorCodes.TaskTransitionInvalid, again.Code);
-            Assert.Equal(409, again.HttpStatusCode);
+            var again = await runtime.CompleteTaskAsync(
+                firstTaskId,
+                manager,
+                Json("""{"decision":"approved"}"""));
+            Assert.Equal(WorkflowContractConstants.InstanceStatusCompleted, again.Instance.Status);
+            Assert.Equal(WorkflowContractConstants.TaskStatusCompleted, Assert.Single(again.HumanTasks).Status);
+
+            var conflicting = await Assert.ThrowsAsync<WorkflowException>(
+                () => runtime.CompleteTaskAsync(
+                    firstTaskId,
+                    manager,
+                    Json("""{"decision":"rejected"}""")));
+            Assert.Equal(WorkflowErrorCodes.TaskTransitionInvalid, conflicting.Code);
         });
 
         var second = await StartWorkflowAsync("wf_terminal_task");

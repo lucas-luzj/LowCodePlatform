@@ -208,6 +208,66 @@ public sealed class WorkflowInstanceAuthorizationTests : WorkflowIntegrationTest
     }
 
     [PostgresFact]
+    public async Task Workflow_TaskParticipants_CanReadInstanceButCannotResumeOrCancel()
+    {
+        var definition = BuildApprovalWorkflow("wf_auth_task_participant");
+        var review = definition.Steps[0] with
+        {
+            Task = definition.Steps[0].Task! with
+            {
+                CandidateDepartments = [DepartmentId.ToString("D")]
+            }
+        };
+        await RegisterWorkflowAsync(definition with { Steps = [review, definition.Steps[1]] });
+        var started = await StartWorkflowAsync("wf_auth_task_participant");
+        var manager = await GetPrincipalAsync(ManagerId);
+        var manager2 = await GetPrincipalAsync(Manager2Id);
+        var outsider = await GetPrincipalAsync(OutsiderId);
+        var otherDepartmentId = await Database.CreateDepartmentAsync(
+            "wf_other_department",
+            "Workflow Other Department");
+        var crossDepartmentId = await Database.CreatePrincipalAsync(
+            "wf.cross.department",
+            null,
+            isActive: true,
+            departmentId: otherDepartmentId,
+            displayName: "Cross Department Manager");
+        await Database.AssignRoleAsync(crossDepartmentId, SalesManagerRole);
+        await Database.UpsertMembershipAsync(
+            crossDepartmentId,
+            otherDepartmentId,
+            isPrimary: true);
+        var crossDepartment = await GetPrincipalAsync(crossDepartmentId);
+
+        await WithRuntimeAsync(async runtime =>
+        {
+            var loaded = await runtime.GetInstanceAsync(started.Instance.Id, manager);
+            Assert.Equal(started.Instance.Id, loaded.Instance.Id);
+
+            var resume = await Assert.ThrowsAsync<WorkflowException>(
+                () => runtime.ResumeAsync(started.Instance.Id, manager));
+            Assert.Equal(WorkflowErrorCodes.Forbidden, resume.Code);
+            var cancel = await Assert.ThrowsAsync<WorkflowException>(
+                () => runtime.CancelAsync(started.Instance.Id, manager));
+            Assert.Equal(WorkflowErrorCodes.Forbidden, cancel.Code);
+
+            await Assert.ThrowsAsync<WorkflowException>(
+                () => runtime.GetInstanceAsync(started.Instance.Id, outsider));
+            await Assert.ThrowsAsync<WorkflowException>(
+                () => runtime.GetInstanceAsync(started.Instance.Id, crossDepartment));
+
+            var taskId = Assert.Single(started.HumanTasks).Id;
+            await runtime.ClaimTaskAsync(taskId, manager);
+            await runtime.TransferTaskAsync(taskId, manager, Manager2Id);
+
+            var originalCandidateRead = await runtime.GetInstanceAsync(started.Instance.Id, manager);
+            var currentAssigneeRead = await runtime.GetInstanceAsync(started.Instance.Id, manager2);
+            Assert.Equal(taskId, Assert.Single(originalCandidateRead.HumanTasks).Id);
+            Assert.Equal(taskId, Assert.Single(currentAssigneeRead.HumanTasks).Id);
+        });
+    }
+
+    [PostgresFact]
     public async Task Workflow_I09_Http_Unauthenticated401_Bootstrap403_BusinessPrincipalAuthorized()
     {
         await RegisterWorkflowAsync(BuildApprovalWorkflow("wf_auth_http"));
