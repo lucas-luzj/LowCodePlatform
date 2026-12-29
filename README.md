@@ -14,9 +14,11 @@
 | B | Operation / BEP / Workflow 运行时 | ✅ 已完成 |
 | C | Vue 3 UI Runtime 与 Designer 工作台 | ✅ 已完成 |
 | BC-FIX | 幂等与授权顺序、记录/字段级授权、实例访问控制、系统调度隔离、定义不可变、组件扩展边界、CI 门禁规范 | ✅ 已完成 |
+| BC-FIX Wave 1–2 | 审查整改：认领人权限、幂等重放统一脱敏、前后端认证协议统一、Workflow 事件/Timer/HumanTask 恢复与原子推进、TaskParticipant 实例访问 | ✅ 已完成（`6bdf4fc`、`6db7ce5`） |
+| BC-FIX Wave 3–4 | 真实浏览器 E2E 闭环、CI 真实运行、文档/任务状态统一、独立终审 | ✅ 已完成 |
 
 - 基线契约版本：`definition-contract/1.0.0`、`business-data-contract/1.0.0`、`authorization-contract/1.0.0`、`bqm-query-contract/1.0.0`、`operation` / `bep` / `workflow` / `ui-definition` 1.0.0。
-- 最新全量验证：后端 **1863 通过 / 0 失败 / 0 跳过**（PG 18，逐工程串行）；前端 **36 个测试文件 / 333 项测试通过**，`typecheck / lint / test / build` 全部通过。详见 [BC-FIX 验收报告](docs/acceptance/BC-FIX-acceptance-report.md)。
+- 最新全量验证（2026-12-29）：后端 **1883 通过 / 0 失败 / 0 跳过**（13 个测试工程逐工程串行，真实 PostgreSQL 18）；前端 **36 个测试文件 / 333 项测试通过**，`typecheck / lint / test / build` 全部通过；真实浏览器 E2E **4/4**；GitHub Actions CI 全绿。详见 [BC-FIX 验收报告](docs/acceptance/BC-FIX-acceptance-report.md)。
 
 ## 核心模块
 
@@ -265,6 +267,9 @@ CI 门禁清单、分支保护建议与更多说明见 [`docs/ci-gates.md`](docs
 | [`docs/contracts/`](docs/contracts/) | 契约修订说明 |
 | [`docs/acceptance/`](docs/acceptance/) | 各阶段验收报告 |
 | [`docs/ci-gates.md`](docs/ci-gates.md) | CI 门禁与本地等价命令 |
+| [`docs/testing/e2e-local.md`](docs/testing/e2e-local.md) | 本地真实浏览器 E2E 运行指南 |
+| [`docs/Phase D 详细开发任务计划.md`](docs/Phase%20D%20详细开发任务计划.md) | Phase D 规划稿（**未实施**，待 B/C 整改终审后从 D0 启动） |
+| [`docs/LowCodePlatform Phase D 详细开发任务计划.md`](docs/LowCodePlatform%20Phase%20D%20详细开发任务计划.md) | Phase D 多 Agent 任务书规划稿（**未实施**） |
 | [`database/migrations/README.md`](database/migrations/README.md) | 数据库迁移清单 |
 | [`deployment/development/README.md`](deployment/development/README.md) | 本地开发环境配置 |
 | [`definitions/schemas/ui/README.md`](definitions/schemas/ui/README.md) | UI 协议 Schema 说明 |
@@ -273,8 +278,9 @@ CI 门禁清单、分支保护建议与更多说明见 [`docs/ci-gates.md`](docs
 
 ## 已知限制
 
-- 真实浏览器 Playwright E2E 尚未接入；前端测试基于 Vitest + jsdom，`#/tasks` 审批入口目前为契约/Mock 级验证。
-- 集成测试依赖本机 PostgreSQL 18，无法脱离 PG 运行；需设置 `PG_TEST_CONNECTION_STRING`，否则集成测试会被跳过。
+- 真实浏览器 Playwright E2E 已接入（`e2e/`，真实 Chromium + `Platform.Api` + PostgreSQL 18），作为关键业务 Smoke 切片，不替代后端全量契约/集成测试。
+- 集成测试依赖 PostgreSQL 18，无法脱离 PG 运行；需设置 `PG_TEST_CONNECTION_STRING`，否则集成测试会被跳过（CI 中已注入）。
 - `verified_package` 组件的真实签名校验、密钥管理与分发通道不在 v1 范围；当前仅支持内置组件白名单。
-- 当前仓库尚未提交 `.github/workflows/ci.yml`，CI 门禁规范与本地等价命令见 `docs/ci-gates.md`；首次接入后需在 GitHub Actions 验证。
+- CI 工作流 `.github/workflows/ci.yml` 已提交并在 GitHub Actions 实际运行通过；门禁清单与本地等价命令见 `docs/ci-gates.md`。
+- Phase D（Business Module Studio）仅有规划稿，尚未实施；启动以 B/C 整改终审通过后的 D0 协议冻结为前置条件。
 - 不计多租户；第一阶段为模块化单体部署，尚未拆分为独立 Worker 进程。

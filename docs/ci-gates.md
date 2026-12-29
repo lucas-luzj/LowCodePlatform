@@ -112,7 +112,7 @@ Get-ChildItem tests/*/*.csproj | ForEach-Object {
 
 ## 4. 已知限制
 
-1. **GitHub Actions 真实运行需推送后确认**：当前工作区执行只构成本地等价验证，不能替代 GitHub Actions 日志；首次推送后需确认 `e2e` 与 `merge-gate` 的真实结果。
+1. **GitHub Actions 已真实运行通过**：`main` 上的推送已触发并完成真实运行——Run #1（`6bdf4fc`，Wave 0–1）与 Run #2（`6db7ce5`，Wave 2）的 `backend`、`frontend`、`e2e`、`merge-gate` 四个 job 均为 success。required status checks 与 branch protection 需在仓库 Settings 中另行开启，不在工作流文件内。
 2. **E2E 浏览器范围**：Playwright 使用真实 Chromium、`Platform.Api` 和 PostgreSQL 18，不以 Mock/Stub/内存数据库代替；它是关键业务烟雾切片，不替代后端全量契约/集成测试。
 3. **集成测试依赖 service 容器**：`PG_TEST_CONNECTION_STRING` 指向 job 内 `postgres:18` service；若 GitHub 托管 runner 的 Docker/service 网络策略变化导致 5432 不可达，需调整 `options` 健康检查或改用本地 PG 安装方式。
 4. **无部署/发布步骤**：工作流仅做构建与测试门禁，不包含镜像构建、环境部署、版本发布或任何凭据操作。

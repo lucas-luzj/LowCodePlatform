@@ -6,12 +6,11 @@
 - **运行环境**：Windows 11 / `.NET SDK 11.0.101` / `net10.0` / 本机 PostgreSQL 18（无 Docker）/ Node 22 / Vue 3.5 / Vitest 3.2
 - **准入结论**：**GO** — 审查报告 4 项 P1 + 3 项 P2 全部修复并验收；后端全量 **1863 通过 / 0 失败 / 0 跳过**，前端 **36 文件 / 333 测试通过**；`lowcode_test_%` 残留 0。
 
-> **当前 GitHub 基线说明（2026-12-28 复核）**：本工作区唯一配置的 `origin` 为
-> `https://github.com/lucas-luzj/LowCodePlatform`，权威开发分支为 `main`，当前
-> HEAD 为 `b6918452d0df3a2d5ab2a40c42611bf6e330f10e`。历史验收提交 `3a378c3`
-> 及第 2 节中的中间提交不在该 GitHub `main` 可见提交链中，因此以下内容保留为
-> 原验收记录，不作为当前 GitHub HEAD 的完整性证明。后续 Wave 1 验收必须直接
-> 关联本地生成的新提交或明确的 GitHub SHA。
+> **当前 GitHub 基线说明（2026-12-29 更新）**：`origin` 为
+> `https://github.com/lucas-luzj/LowCodePlatform`，权威分支 `main`。此前记录的
+> `b6918452` 已由 Wave 0–2 提交覆盖：`6bdf4fc`（Wave 0–1）、`6db7ce5`（Wave 2）。
+> 历史验收提交 `3a378c3` 及第 2 节中间提交不在该 `main` 可见链中，仅作为原验收
+> 记录保留；当前有效证据以第 4 节 Wave 1–4 的实测与 GitHub Actions 运行结果为准。
 
 ---
 
@@ -187,3 +186,47 @@ GitHub Actions 首次真实运行、required status checks 与 branch protection
 - HumanTask 已完成但推进前崩溃，两个相同完成请求并发恢复仅执行一次 Operation；
 - 新实例 `Running/current_step_id=NULL` 的入口恢复；
 - Task candidate/assignee 只读实例；Resume/Cancel/跨部门/无关用户拒绝。
+
+### Wave 3：工程质量（BC-AUDIT-008 ~ 010）
+
+| 审计项 | 落地结果 | 证据 |
+|---|---|---|
+| BC-AUDIT-008 GitHub CI 工作流 | `.github/workflows/ci.yml` 随 `6bdf4fc` 提交并推送；GitHub Actions 真实运行全绿 | Run #1（`6bdf4fc`）：backend / frontend / e2e / merge-gate 均 success（run 52408647705）；Run #2（Wave 2 `6db7ce5`）：同样四项 success（run 52413542289） |
+| BC-AUDIT-009 Playwright 真实 E2E | `e2e/` 独立工程 + runner；真实 Chromium + `Platform.Api` + PostgreSQL 18；`tasks/active/BC-FIX-007B.yaml` 归档至 `tasks/completed/` | 本轮本地运行 `node e2e/scripts/run-e2e.mjs`：**4/4 通过**，测试阶段 11.5s，runner 总 24.4s；结束输出 `Dropped temporary database`、进程停止 |
+| BC-AUDIT-010 文档/提交/任务状态统一 | README 修正 CI 与 E2E 描述；`docs/ci-gates.md` 已知限制更新；`BC-FIX-007B.yaml` 移入 completed；Phase D 两份文档显式标注“规划稿（未实施）” | 本轮提交 |
+
+### Wave 4：独立终审（本轮实测）
+
+| 检查项 | 结果 |
+|---|---|
+| `dotnet build LowCodePlatform.sln`（含 `TreatWarningsAsErrors`） | 0 警告 / 0 错误 |
+| 后端全量测试（13 个测试工程，逐工程串行，真实 PG 18） | **1883 通过 / 0 失败 / 0 跳过** |
+| 前端 `typecheck` / `lint` / `test` / `build` | 全部通过；`test` 36 文件 / 333 测试 |
+| 真实浏览器 E2E | 4/4 通过（见 Wave 3） |
+| 迁移 | `001`–`010` 共 10 个迁移；E2E runner 与集成测试均从空库按序执行通过 |
+| 临时库清理 | 遗留清理后重跑 `Definition.IntegrationTests`（73 通过）残留为 0 |
+| 架构依赖静态核查 | `Platform.Api` 不引用 `Npgsql`；`Authorization`/`Query` Infrastructure 互不引用；各模块 Infrastructure 仅引用他模块 `Contracts`（`BusinessData.Infrastructure → Definition.Application` 为既有允许项）；`ArchitectureBoundaryTests` 随全量通过 |
+| 契约一致性 | `Definition.ContractTests` 19 通过；契约冻结文件未在本轮改动 |
+
+逐工程测试明细（通过数）：
+
+| 工程 | 通过 |
+|---|---|
+| Authorization.UnitTests | 162 |
+| BusinessData.IntegrationTests | 74 |
+| BusinessData.UnitTests | 185 |
+| Definition.ContractTests | 19 |
+| Definition.IntegrationTests | 73 |
+| Definition.UnitTests | 558 |
+| Operation.IntegrationTests | 89 |
+| Operation.UnitTests | 312 |
+| Query.IntegrationTests | 53 |
+| Query.UnitTests | 219 |
+| Ui.IntegrationTests | 14 |
+| Workflow.IntegrationTests | 42 |
+| Workflow.UnitTests | 83 |
+
+未关闭项与保留取舍：
+
+- 无未解决的 P1；P2 项（P2-01 任务参与者实例访问、P2-02 CI 落地、P2-03 真实 E2E）均已闭环。
+- 保留的已知设计取舍：BEP `Parallel` 为逻辑并行、Workflow 执行 Operation 未传 `expected_version`、`verified_package` 组件真实签名与密钥管理不在 v1、Outbox 与 Workflow Timer 后台默认关闭、组件仅内置白名单。

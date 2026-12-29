@@ -102,6 +102,16 @@
   - `BC-FIX-007` ✅ 合并 `3a378c3`（分支提交 `fad187d`）：新增 `.github/workflows/ci.yml`（backend 串行跑 13 个测试工程 + PG 18 service；frontend typecheck/lint/test/build；merge-gate）与 `docs/ci-gates.md`。
 - **W4 终审完成（2026-12-28）**：验收报告 `docs/acceptance/BC-FIX-acceptance-report.md`；任务包已归档至 `tasks/completed/BC-FIX-001..007.yaml`；最终 master `3a378c3` 已推送；`lowcode_test_%` 残留 0；临时 `.pgtest.env` 与 worktree 已清理。
 
+## 代码审查整改调度（BC-AUDIT Wave 0 ~ 4）
+
+2026-12-29 外部代码审查（GitHub `main` 基线）后按四波次整改，结论与证据以 `docs/acceptance/BC-FIX-acceptance-report.md` 的 Wave 1–4 章节为准：
+
+- **Wave 0–1（`6bdf4fc`，已推送）**：BC-AUDIT-001 人工任务认领人权限（`claimed_by` 条件 + 状态规则）、002 Operation 幂等重放安全（记录存在性前置 + `OperationReplayOutputProjector` 统一输出脱敏）、003 前后端认证协议统一（`Authorization: Bearer`）、CI 工作流落地、Playwright E2E 工程与迁移 `010_bc_fix_workflow_event_inbox.sql`。
+- **Wave 2（`6db7ce5`，已推送）**：BC-AUDIT-004 事件持久化与恢复、005 Timer 推进与恢复、006 HumanTask 状态推进原子性（`pg_try_advisory_xact_lock` + 持久化 step actor）、007 TaskParticipant 实例访问策略。
+- **Wave 3（本轮）**：BC-AUDIT-008 GitHub Actions 真实运行全绿（run #1 `6bdf4fc` / run #2 `6db7ce5`）；009 Playwright E2E 本地 4/4 并归档 `BC-FIX-007B.yaml` 至 `tasks/completed/`；010 README / ci-gates / 验收报告 / Phase D 规划文档状态统一。
+- **Wave 4（本轮）**：build 0/0；后端 13 工程串行 **1883 通过 / 0 失败 / 0 跳过**；前端 36 文件 333 测试 + typecheck/lint/build 通过；E2E 4/4；临时库残留 0；无未解决 P1。
+- **Phase D**：仅有两份规划稿（`docs/Phase D 详细开发任务计划.md`、`docs/LowCodePlatform Phase D 详细开发任务计划.md`），**未实施**，待 D0 协议冻结评审后启动。
+
 | 波次 | 并行任务 | 说明 |
 |---|---|---|
 | W1 | `BC-FIX-001`（Operation 幂等与授权顺序）、`BC-FIX-003`（BEP/Workflow 实例授权）、`BC-FIX-006`（组件扩展边界） | 目录互不重叠，可同时派发 |

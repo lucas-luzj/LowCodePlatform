@@ -21,3 +21,6 @@ appsettings.Local.json
 # OS
 .DS_Store
 Thumbs.db
+
+# WorkBuddy local workspace data
+.workbuddy/
