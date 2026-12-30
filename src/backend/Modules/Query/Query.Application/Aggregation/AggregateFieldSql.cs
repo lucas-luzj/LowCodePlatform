@@ -69,6 +69,22 @@ internal static class AggregateFieldSql
         }
     }
 
+    public static void EnsureFieldUsage(
+        ValidatedQueryPlan plan,
+        string fieldId,
+        string usage,
+        string context)
+    {
+        if (plan.FieldPolicies.TryGetValue(fieldId, out var rule)
+            && rule.Usages is not null
+            && !rule.Usages.Contains(usage, StringComparer.Ordinal))
+        {
+            throw QueryException.Forbidden(
+                QueryErrorCodes.QueryFieldUsageForbidden,
+                $"Field '{fieldId}' is not permitted for usage '{usage}' in {context}.");
+        }
+    }
+
     public static string CurrencyExpressionFor(string moneyFieldId)
     {
         EnsureIdentifier(moneyFieldId, "money_field_id");

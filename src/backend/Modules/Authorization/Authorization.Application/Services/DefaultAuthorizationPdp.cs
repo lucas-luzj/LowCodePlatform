@@ -155,18 +155,7 @@ public sealed class DefaultAuthorizationPdp : IAuthorizationPdp
 
     private static void ValidateFieldPolicies(IReadOnlyDictionary<string, FieldPolicyRule>? fieldPolicies)
     {
-        if (fieldPolicies is null)
-        {
-            return;
-        }
-
-        foreach (var (field, rule) in fieldPolicies)
-        {
-            if (string.IsNullOrWhiteSpace(field) || rule is null || !Enum.IsDefined(rule.Level))
-            {
-                throw AuthorizationException.PolicyInvalid("Field policy is invalid.");
-            }
-        }
+        FieldPolicyValidation.ValidateFieldPolicies(fieldPolicies);
     }
 
     private static IReadOnlyDictionary<string, FieldPolicyRule> MergeFieldPolicies(IEnumerable<EntityAccessPolicy> policies)
@@ -205,15 +194,17 @@ public sealed class DefaultAuthorizationPdp : IAuthorizationPdp
 
     private static FieldPolicyRule MergeRules(IReadOnlyList<FieldPolicyRule> rules)
     {
+        var mergedUsages = MergeUsages(rules);
+
         if (rules.Any(static rule => rule.Level == FieldPermissionLevel.Hidden))
         {
-            return new FieldPolicyRule(FieldPermissionLevel.Hidden);
+            return new FieldPolicyRule(FieldPermissionLevel.Hidden, null, mergedUsages);
         }
 
         var writeOnly = rules.FirstOrDefault(static rule => rule.Level == FieldPermissionLevel.WriteOnly);
         if (writeOnly is not null)
         {
-            return new FieldPolicyRule(FieldPermissionLevel.WriteOnly, writeOnly.MaskStrategy);
+            return new FieldPolicyRule(FieldPermissionLevel.WriteOnly, writeOnly.MaskStrategy, mergedUsages);
         }
 
         var best = rules[0];
@@ -232,7 +223,41 @@ public sealed class DefaultAuthorizationPdp : IAuthorizationPdp
             }
         }
 
-        return new FieldPolicyRule(best.Level, best.MaskStrategy);
+        return new FieldPolicyRule(best.Level, best.MaskStrategy, mergedUsages);
+    }
+
+    /// <summary>
+    /// Least-privilege merge of field usage whitelists: a rule with <c>null</c> usages imposes no
+    /// usage restriction, so the merged whitelist is the intersection of all non-null lists.
+    /// When every rule has <c>null</c> usages the legacy behaviour (<c>null</c>) is preserved.
+    /// </summary>
+    private static IReadOnlyList<string>? MergeUsages(IReadOnlyList<FieldPolicyRule> rules)
+    {
+        List<string>? intersection = null;
+        foreach (var rule in rules)
+        {
+            if (rule.Usages is null)
+            {
+                continue;
+            }
+
+            var normalized = rule.Usages
+                .Where(static usage => !string.IsNullOrWhiteSpace(usage))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (intersection is null)
+            {
+                intersection = normalized;
+            }
+            else
+            {
+                intersection = intersection
+                    .Where(usage => normalized.Contains(usage, StringComparer.Ordinal))
+                    .ToList();
+            }
+        }
+
+        return intersection;
     }
 
     private static int ReadRank(FieldPermissionLevel level) => level switch

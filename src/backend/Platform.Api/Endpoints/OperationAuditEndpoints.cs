@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using LowCodePlatform.Api.Auth;
 using LowCodePlatform.Api.Middleware;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.Contracts;
@@ -64,7 +65,8 @@ public static class OperationAuditEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var management = endpoints.MapGroup(ManagementBasePath).WithTags("Management - Operation Audit");
+        var management = endpoints.MapGroup(ManagementBasePath).WithTags("Management - Operation Audit")
+            .RequireAuthorization(PlatformAdminPolicy.Name);
 
         management.MapGet("/audit", QueryAuditAsync)
             .WithName("QueryOperationAudit")

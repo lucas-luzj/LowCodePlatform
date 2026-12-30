@@ -52,7 +52,8 @@ public static class OperationEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var management = endpoints.MapGroup(ManagementBasePath).WithTags("Management - Operations");
+        var management = endpoints.MapGroup(ManagementBasePath).WithTags("Management - Operations")
+            .RequireAuthorization(PlatformAdminPolicy.Name);
 
         management.MapPost("", RegisterOperationAsync)
             .WithName("RegisterOperation")

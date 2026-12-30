@@ -71,7 +71,8 @@ public static class OperationOutboxEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var management = endpoints.MapGroup(ManagementBasePath).WithTags("Management - Outbox");
+        var management = endpoints.MapGroup(ManagementBasePath).WithTags("Management - Outbox")
+            .RequireAuthorization(PlatformAdminPolicy.Name);
 
         management.MapPost("/dispatch", DispatchOutboxAsync)
             .WithName("DispatchOutbox")

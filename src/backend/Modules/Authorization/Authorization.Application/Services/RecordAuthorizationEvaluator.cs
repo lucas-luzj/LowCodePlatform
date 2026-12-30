@@ -14,7 +14,8 @@ namespace LowCodePlatform.Authorization.Application.Services;
 /// </para>
 /// <para>
 /// Field write policies: a field without an explicit rule is writable; <c>Edit</c> and
-/// <c>WriteOnly</c> are writable; <c>Read</c>, <c>Masked</c>, <c>Hidden</c> and undefined levels
+/// <c>WriteOnly</c> are writable only when the rule has no <c>usages</c> whitelist or the
+/// whitelist contains <c>write</c>; <c>Read</c>, <c>Masked</c>, <c>Hidden</c> and undefined levels
 /// deny.
 /// </para>
 /// </summary>
@@ -189,6 +190,12 @@ public sealed class DefaultRecordAuthorizationEvaluator : IRecordAuthorizationEv
 
             if (rule.Level is FieldPermissionLevel.Edit or FieldPermissionLevel.WriteOnly)
             {
+                if (rule.Usages is not null
+                    && !rule.Usages.Contains(AuthorizationContractConstants.FieldUsageWrite, StringComparer.Ordinal))
+                {
+                    denied.Add(field);
+                }
+
                 continue;
             }
 

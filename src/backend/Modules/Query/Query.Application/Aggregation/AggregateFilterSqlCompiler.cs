@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Query.Application.Abstractions;
 using LowCodePlatform.Query.Application.Compilation;
 using LowCodePlatform.Query.Contracts;
@@ -42,6 +43,11 @@ internal static class AggregateFilterSqlCompiler
         {
             var binding = AggregateFieldSql.ResolveField(_plan, fieldId, "filter");
             AggregateFieldSql.EnsureFieldReadable(_plan, fieldId, "filter");
+            AggregateFieldSql.EnsureFieldUsage(
+                _plan,
+                fieldId,
+                AuthorizationContractConstants.FieldUsageFilter,
+                "filter");
 
             // Numeric-cast expressions are not text-searchable; LIKE operators are rejected for
             // money/quantity/decimal/integer fields, consistent with the Q1/Q2 compiler.

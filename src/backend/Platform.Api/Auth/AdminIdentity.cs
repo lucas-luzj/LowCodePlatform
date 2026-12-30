@@ -16,9 +16,21 @@ public static class AdminAuthenticationDefaults
 
 public static class AdminIdentity
 {
-    public static Guid RequireOperatorId(HttpContext context)
+    /// <summary>
+    /// Returns the server-resolved operator id for management endpoints. Defense in depth: even
+    /// if an endpoint forgets to attach <see cref="PlatformAdminPolicy.Name"/>, non-admin
+    /// principals are rejected with 403 <see cref="AuthorizationErrorCodes.AdminPermissionRequired"/>.
+    /// </summary>
+    public static Guid RequireAdminOperatorId(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+
+        if (!PlatformAdminPolicy.IsPlatformAdmin(context))
+        {
+            throw AuthorizationException.Forbidden(
+                AuthorizationErrorCodes.AdminPermissionRequired,
+                "Platform administrator permission is required to access this endpoint.");
+        }
 
         if (context.Items.TryGetValue(AdminAuthenticationDefaults.OperatorIdItemKey, out var value)
             && value is Guid operatorId)
@@ -38,6 +50,12 @@ public static class AdminIdentity
             "The authenticated operator identity is missing.",
             StatusCodes.Status401Unauthorized);
     }
+
+    /// <summary>
+    /// Backwards-compatible alias for <see cref="RequireAdminOperatorId"/>; all callers are
+    /// management endpoints and therefore require platform administrator permission.
+    /// </summary>
+    public static Guid RequireOperatorId(HttpContext context) => RequireAdminOperatorId(context);
 
     /// <summary>
     /// Returns the server-resolved <see cref="PrincipalContext"/> built by the authentication

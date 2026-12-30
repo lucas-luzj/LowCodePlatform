@@ -126,6 +126,7 @@ public sealed class PostgresAuthorizationPolicyStore : IAuthorizationPolicyStore
                     fieldPoliciesJson,
                     JsonOptions)
                 ?? new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal);
+            FieldPolicyValidation.ValidateFieldPolicies(fieldPolicies);
 
             policies.Add(new EntityAccessPolicy(
                 Id: reader.GetGuid(0),
@@ -148,6 +149,7 @@ public sealed class PostgresAuthorizationPolicyStore : IAuthorizationPolicyStore
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(policy);
+        FieldPolicyValidation.ValidateFieldPolicies(policy.FieldPolicies);
 
         var recordScopeJson = JsonSerializer.Serialize(policy.RecordScope ?? RecordScopeAst.None(), JsonOptions);
         var fieldPoliciesJson = JsonSerializer.Serialize(

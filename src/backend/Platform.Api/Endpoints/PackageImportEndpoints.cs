@@ -21,7 +21,8 @@ public static class PackageImportEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var group = endpoints.MapGroup(BasePath).WithTags("Management - Packages");
+        var group = endpoints.MapGroup(BasePath).WithTags("Management - Packages")
+            .RequireAuthorization(PlatformAdminPolicy.Name);
 
         group.MapPost("/import", ImportPackageAsync)
             .WithName("ImportDefinitionPackage")

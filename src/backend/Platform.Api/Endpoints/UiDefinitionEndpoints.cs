@@ -39,7 +39,8 @@ public static class UiDefinitionEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var group = endpoints.MapGroup(BasePath).WithTags("Management - UI Definitions");
+        var group = endpoints.MapGroup(BasePath).WithTags("Management - UI Definitions")
+            .RequireAuthorization(PlatformAdminPolicy.Name);
 
         group.MapGet("", ListUiDefinitionsAsync)
             .WithName("ListUiDefinitions")

@@ -62,7 +62,7 @@ public sealed class PackageImportIntegrationTests : PackageImportTestBase
         var listResponse = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/definitions?applicationId=sales_demo",
-            authenticated: false);
+            authenticated: true);
         Assert.Equal(200, (int)listResponse.StatusCode);
         var listed = await ReadJsonAsync(listResponse);
         Assert.Equal(8, listed.GetArrayLength());
@@ -78,7 +78,7 @@ public sealed class PackageImportIntegrationTests : PackageImportTestBase
             var getResponse = await SendAsync(
                 HttpMethod.Get,
                 $"/api/v1/management/definitions/sales_demo/{definitionType}/{definitionId}",
-                authenticated: false);
+                authenticated: true);
             Assert.Equal(200, (int)getResponse.StatusCode);
             var stored = await ReadJsonAsync(getResponse);
             var storedContent = stored.GetProperty("content");
@@ -92,7 +92,7 @@ public sealed class PackageImportIntegrationTests : PackageImportTestBase
         var applicationResponse = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/applications/sales_demo",
-            authenticated: false);
+            authenticated: true);
         Assert.Equal(200, (int)applicationResponse.StatusCode);
     }
 
@@ -173,7 +173,7 @@ public sealed class PackageImportIntegrationTests : PackageImportTestBase
         var applicationResponse = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/applications/sales_demo",
-            authenticated: false);
+            authenticated: true);
         Assert.Equal(404, (int)applicationResponse.StatusCode);
     }
 
@@ -263,7 +263,7 @@ public sealed class PackageImportIntegrationTests : PackageImportTestBase
         var applicationResponse = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/applications/sales_demo",
-            authenticated: false);
+            authenticated: true);
         Assert.Equal(200, (int)applicationResponse.StatusCode);
         var application = await ReadJsonAsync(applicationResponse);
         Assert.Equal(originalApplication.GetProperty("id").GetGuid(), application.GetProperty("id").GetGuid());
@@ -273,7 +273,7 @@ public sealed class PackageImportIntegrationTests : PackageImportTestBase
         var listResponse = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/definitions?applicationId=sales_demo",
-            authenticated: false);
+            authenticated: true);
         Assert.Equal(200, (int)listResponse.StatusCode);
         var listed = await ReadJsonAsync(listResponse);
         Assert.Equal(8, listed.GetArrayLength());

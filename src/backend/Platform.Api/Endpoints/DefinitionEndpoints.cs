@@ -17,7 +17,8 @@ public static class DefinitionEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var group = endpoints.MapGroup(BasePath).WithTags("Management - Definitions");
+        var group = endpoints.MapGroup(BasePath).WithTags("Management - Definitions")
+            .RequireAuthorization(PlatformAdminPolicy.Name);
 
         group.MapPost("", CreateDefinitionAsync)
             .WithName("CreateDefinition")

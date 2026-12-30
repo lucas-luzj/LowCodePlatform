@@ -1,4 +1,5 @@
 using System.Text;
+using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Query.Application.Abstractions;
 using LowCodePlatform.Query.Contracts;
 
@@ -84,6 +85,11 @@ public sealed class AggregateSqlCompiler : IAggregateSqlCompiler
         {
             var binding = AggregateFieldSql.ResolveField(plan, fieldId, "group_by");
             AggregateFieldSql.EnsureFieldReadable(plan, fieldId, "group_by");
+            AggregateFieldSql.EnsureFieldUsage(
+                plan,
+                fieldId,
+                AuthorizationContractConstants.FieldUsageRead,
+                "group_by");
             if (!outputAliases.Add(fieldId))
             {
                 throw QueryException.BadRequest(
@@ -140,6 +146,11 @@ public sealed class AggregateSqlCompiler : IAggregateSqlCompiler
 
             var binding = AggregateFieldSql.ResolveField(plan, aggregate.FieldId, "aggregates");
             AggregateFieldSql.EnsureFieldReadable(plan, aggregate.FieldId, "aggregates");
+            AggregateFieldSql.EnsureFieldUsage(
+                plan,
+                aggregate.FieldId,
+                AuthorizationContractConstants.FieldUsageAggregate,
+                "aggregates");
 
             string aggregateExpression;
             switch (function)

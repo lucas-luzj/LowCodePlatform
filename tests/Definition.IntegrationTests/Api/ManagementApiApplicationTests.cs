@@ -38,7 +38,7 @@ public sealed class ManagementApiApplicationTests : ManagementApiTestBase
         Assert.NotEqual(forgedOperator, created.GetProperty("created_by").GetGuid());
         Assert.Equal(JsonValueKind.Null, created.GetProperty("modified_by").ValueKind);
 
-        var listResponse = await SendAsync(HttpMethod.Get, "/api/v1/management/applications", authenticated: false);
+        var listResponse = await SendAsync(HttpMethod.Get, "/api/v1/management/applications", authenticated: true);
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
         var list = await ReadJsonAsync(listResponse);
         Assert.Equal(1, list.GetArrayLength());
@@ -47,7 +47,7 @@ public sealed class ManagementApiApplicationTests : ManagementApiTestBase
         var getResponse = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/applications/sales_demo",
-            authenticated: false);
+            authenticated: true);
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
         var fetched = await ReadJsonAsync(getResponse);
         Assert.Equal(created.GetProperty("id").GetGuid(), fetched.GetProperty("id").GetGuid());
@@ -132,7 +132,7 @@ public sealed class ManagementApiApplicationTests : ManagementApiTestBase
     [PostgresFact]
     public async Task GetApplication_Missing_Returns404WithCorrelationId()
     {
-        var request = CreateRequest(HttpMethod.Get, "/api/v1/management/applications/missing_app", authenticated: false);
+        var request = CreateRequest(HttpMethod.Get, "/api/v1/management/applications/missing_app", authenticated: true);
         request.Headers.Add("X-Correlation-Id", "corr-app-404");
 
         var response = await Client.SendAsync(request);

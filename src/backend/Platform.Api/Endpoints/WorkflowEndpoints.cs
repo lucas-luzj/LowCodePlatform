@@ -80,7 +80,7 @@ public static class WorkflowEndpoints
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
             .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
             .Produces<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)
-            .RequireAuthorization();
+            .RequireAuthorization(PlatformAdminPolicy.Name);
 
         management.MapPost("/{applicationCode}/{workflowId}/publish", PublishWorkflowAsync)
             .WithName("PublishWorkflow")
@@ -89,13 +89,13 @@ public static class WorkflowEndpoints
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
             .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
             .Produces<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)
-            .RequireAuthorization();
+            .RequireAuthorization(PlatformAdminPolicy.Name);
 
         management.MapGet("/{applicationCode}/{workflowId}", GetWorkflowAsync)
             .WithName("GetPublishedWorkflow")
             .Produces<WorkflowDefinitionResponse>(StatusCodes.Status200OK)
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
-            .RequireAuthorization();
+            .RequireAuthorization(PlatformAdminPolicy.Name);
 
         management.MapPost("/process-due-timers", ProcessDueTimersAsync)
             .WithName("ProcessDueWorkflowTimers")

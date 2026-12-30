@@ -21,6 +21,8 @@ using LowCodePlatform.Query.Application.DependencyInjection;
 using LowCodePlatform.Query.Infrastructure.DependencyInjection;
 using LowCodePlatform.Workflow.Application.DependencyInjection;
 using LowCodePlatform.Workflow.Infrastructure.DependencyInjection;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Policy;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -66,7 +68,14 @@ builder.Services
     .AddScheme<AdminAuthenticationOptions, AdminAuthenticationHandler>(
         AdminAuthenticationDefaults.Scheme,
         _ => { });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(PlatformAdminPolicy.Name, PlatformAdminPolicy.Create());
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
+builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, PlatformAdminAuthorizationResultHandler>();
 
 var app = builder.Build();
 
@@ -78,7 +87,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<AuditMiddleware>();
 
-app.MapOpenApi();
+app.MapOpenApi().AllowAnonymous();
 
 app.MapGet("/health", () => Results.Ok(new
 {
@@ -88,6 +97,7 @@ app.MapGet("/health", () => Results.Ok(new
     contract_version = "1.0.0",
     timestamp = DateTimeOffset.UtcNow
 }))
+.AllowAnonymous()
 .WithName("HealthCheck");
 
 app.MapApplicationEndpoints();

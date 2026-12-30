@@ -52,7 +52,8 @@ public static class BepEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var management = endpoints.MapGroup(ManagementBasePath).WithTags("Management - BEPs");
+        var management = endpoints.MapGroup(ManagementBasePath).WithTags("Management - BEPs")
+            .RequireAuthorization(PlatformAdminPolicy.Name);
 
         management.MapPost("", RegisterBepAsync)
             .WithName("RegisterBep")

@@ -299,6 +299,7 @@ public sealed class QueryValidator : IQueryValidator
 
             EnsureFieldExists(item.FieldId, fields, context);
             EnsureFieldReadable(item.FieldId, policies, context);
+            EnsureFieldUsage(item.FieldId, policies, AuthorizationContractConstants.FieldUsageRead, context);
             result.Add(item);
         }
 
@@ -341,6 +342,7 @@ public sealed class QueryValidator : IQueryValidator
                 EnsureIdentifier(condition.FieldId, $"{context}.field_id");
                 EnsureFieldExists(condition.FieldId, fields, context);
                 EnsureFieldReadable(condition.FieldId, policies, context);
+                EnsureFieldUsage(condition.FieldId, policies, AuthorizationContractConstants.FieldUsageFilter, context);
                 break;
 
             default:
@@ -375,6 +377,7 @@ public sealed class QueryValidator : IQueryValidator
 
             EnsureFieldExists(fieldId, fields, "group_by");
             EnsureFieldReadable(fieldId, policies, "group_by");
+            EnsureFieldUsage(fieldId, policies, AuthorizationContractConstants.FieldUsageRead, "group_by");
         }
     }
 
@@ -434,6 +437,7 @@ public sealed class QueryValidator : IQueryValidator
             EnsureIdentifier(aggregate.FieldId, "aggregates.field_id");
             var metadata = EnsureFieldExists(aggregate.FieldId, fields, "aggregates");
             EnsureFieldReadable(aggregate.FieldId, policies, "aggregates");
+            EnsureFieldUsage(aggregate.FieldId, policies, AuthorizationContractConstants.FieldUsageAggregate, "aggregates");
 
             if (isCount)
             {
@@ -736,6 +740,7 @@ public sealed class QueryValidator : IQueryValidator
 
             EnsureFieldExists(item.FieldId, fields, "sort");
             EnsureFieldReadable(item.FieldId, policies, "sort");
+            EnsureFieldUsage(item.FieldId, policies, AuthorizationContractConstants.FieldUsageSort, "sort");
         }
     }
 
@@ -956,6 +961,27 @@ public sealed class QueryValidator : IQueryValidator
             throw QueryException.Forbidden(
                 QueryErrorCodes.QueryFieldForbidden,
                 $"Field '{fieldId}' is not readable ({rule.Level}) in {context}.");
+        }
+    }
+
+    /// <summary>
+    /// Enforces the optional per-field usage whitelist. A rule without <c>usages</c> keeps the
+    /// legacy level-only behaviour; a rule with <c>usages</c> permits only the listed usages.
+    /// The base read check (<see cref="EnsureFieldReadable"/>) is always applied first.
+    /// </summary>
+    private static void EnsureFieldUsage(
+        string fieldId,
+        IReadOnlyDictionary<string, FieldPolicyRule> policies,
+        string usage,
+        string context)
+    {
+        if (policies.TryGetValue(fieldId, out var rule)
+            && rule.Usages is not null
+            && !rule.Usages.Contains(usage, StringComparer.Ordinal))
+        {
+            throw QueryException.Forbidden(
+                QueryErrorCodes.QueryFieldUsageForbidden,
+                $"Field '{fieldId}' is not permitted for usage '{usage}' in {context}.");
         }
     }
 

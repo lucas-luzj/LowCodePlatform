@@ -18,7 +18,7 @@ public sealed class ManagementApiDefinitionTests : ManagementApiTestBase
         var getResponse = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/definitions/sales_demo/entity/customer",
-            authenticated: false);
+            authenticated: true);
         Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
         var customer = await ReadJsonAsync(getResponse);
         Assert.Equal("customer", customer.GetProperty("definition_id").GetString());
@@ -32,7 +32,7 @@ public sealed class ManagementApiDefinitionTests : ManagementApiTestBase
         var listResponse = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/definitions?applicationId=sales_demo",
-            authenticated: false);
+            authenticated: true);
         Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
         var all = await ReadJsonAsync(listResponse);
         Assert.Equal(4, all.GetArrayLength());
@@ -40,7 +40,7 @@ public sealed class ManagementApiDefinitionTests : ManagementApiTestBase
         var entityListResponse = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/definitions?applicationId=sales_demo&definitionType=entity",
-            authenticated: false);
+            authenticated: true);
         var entities = await ReadJsonAsync(entityListResponse);
         Assert.Equal(2, entities.GetArrayLength());
         Assert.All(entities.EnumerateArray(), item => Assert.Equal("entity", item.GetProperty("definition_type").GetString()));
@@ -48,7 +48,7 @@ public sealed class ManagementApiDefinitionTests : ManagementApiTestBase
         var versionsResponse = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/definitions/sales_demo/entity/customer/versions",
-            authenticated: false);
+            authenticated: true);
         Assert.Equal(HttpStatusCode.OK, versionsResponse.StatusCode);
         var versions = await ReadJsonAsync(versionsResponse);
         Assert.Equal(1, versions.GetArrayLength());
@@ -56,7 +56,7 @@ public sealed class ManagementApiDefinitionTests : ManagementApiTestBase
         var versionResponse = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/definitions/sales_demo/entity/customer/versions/1",
-            authenticated: false);
+            authenticated: true);
         Assert.Equal(HttpStatusCode.OK, versionResponse.StatusCode);
         var versionOne = await ReadJsonAsync(versionResponse);
         Assert.Equal(customer.GetProperty("content_hash").GetString(), versionOne.GetProperty("content_hash").GetString());
@@ -64,13 +64,13 @@ public sealed class ManagementApiDefinitionTests : ManagementApiTestBase
         var missingVersion = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/definitions/sales_demo/entity/customer/versions/99",
-            authenticated: false);
+            authenticated: true);
         await AssertErrorAsync(missingVersion, 404, DiagnosticCode.DefinitionNotFound);
 
         var missingDefinition = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/definitions/sales_demo/entity/missing_entity",
-            authenticated: false);
+            authenticated: true);
         await AssertErrorAsync(missingDefinition, 404, DiagnosticCode.DefinitionNotFound);
     }
 
@@ -80,7 +80,7 @@ public sealed class ManagementApiDefinitionTests : ManagementApiTestBase
         var response = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/definitions",
-            authenticated: false);
+            authenticated: true);
 
         await AssertErrorAsync(response, 400, "INVALID_REQUEST");
     }
@@ -298,7 +298,7 @@ public sealed class ManagementApiDefinitionTests : ManagementApiTestBase
         var fetchedResponse = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/definitions/sales_demo/entity/chinese_customer",
-            authenticated: false);
+            authenticated: true);
         Assert.Equal(HttpStatusCode.OK, fetchedResponse.StatusCode);
         var fetched = await ReadJsonAsync(fetchedResponse);
         Assert.Equal(expectedName, fetched.GetProperty("name").GetString());
@@ -314,7 +314,7 @@ public sealed class ManagementApiDefinitionTests : ManagementApiTestBase
         var versionResponse = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/definitions/sales_demo/entity/chinese_customer/versions/1",
-            authenticated: false);
+            authenticated: true);
         Assert.Equal(HttpStatusCode.OK, versionResponse.StatusCode);
         var version = await ReadJsonAsync(versionResponse);
         Assert.Equal(expectedName, version.GetProperty("name").GetString());
@@ -408,7 +408,7 @@ public sealed class ManagementApiDefinitionTests : ManagementApiTestBase
         var fetchedResponse = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/definitions/sales_demo/entity/decimal_precision_entity",
-            authenticated: false);
+            authenticated: true);
         Assert.Equal(HttpStatusCode.OK, fetchedResponse.StatusCode);
         var fetched = await ReadJsonAsync(fetchedResponse);
         Assert.Equal(expectedHash, fetched.GetProperty("content_hash").GetString());
@@ -529,7 +529,7 @@ public sealed class ManagementApiDefinitionTests : ManagementApiTestBase
         var missingResponse = await SendAsync(
             HttpMethod.Get,
             "/api/v1/management/definitions/sales_demo/entity/forged_audit_entity",
-            authenticated: false);
+            authenticated: true);
         await AssertErrorAsync(missingResponse, 404, DiagnosticCode.DefinitionNotFound);
     }
 

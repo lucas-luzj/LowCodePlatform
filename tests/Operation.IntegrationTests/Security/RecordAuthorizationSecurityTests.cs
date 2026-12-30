@@ -346,6 +346,69 @@ public sealed class RecordAuthorizationSecurityTests : OperationApiTestBase
         Assert.Equal(1, await Database.CountIdempotencyAsync());
     }
 
+    [PostgresFact]
+    public async Task I09_FieldPolicyEditWithUsageWhitelistMissingWrite_ModifyingField_Returns403FieldForbidden()
+    {
+        await SaveOperatorPolicyAsync(
+            RecordScopeAst.All(),
+            new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["business_status"] = new(
+                    FieldPermissionLevel.Edit,
+                    null,
+                    [AuthorizationContractConstants.FieldUsageRead])
+            });
+
+        using (var response = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(OrderId, "rec-scope-i09-usage-deny", expectedVersion: 1)))
+        {
+            await AssertErrorAsync(response, 403, "OPERATION_FIELD_FORBIDDEN");
+        }
+
+        var record = await Database.GetRecordStateAsync(OrderId);
+        Assert.NotNull(record);
+        Assert.Equal(1, record!.Version);
+        Assert.Equal("draft", ReadBusinessStatus(record.DataJson));
+        Assert.Equal(0, await Database.CountExecutionAsync());
+        Assert.Equal(0, await Database.CountIdempotencyAsync());
+        Assert.Equal(0, await Database.CountAuditAsync());
+        Assert.Equal(0, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
+    public async Task I10_FieldPolicyEditWithWriteUsage_ModifyingField_Succeeds()
+    {
+        await SaveOperatorPolicyAsync(
+            RecordScopeAst.All(),
+            new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["business_status"] = new(
+                    FieldPermissionLevel.Edit,
+                    null,
+                    [AuthorizationContractConstants.FieldUsageWrite])
+            });
+
+        using (var response = await ExecuteOperationAsync(
+                   SubmitOperationId,
+                   BuildExecuteBody(OrderId, "rec-scope-i10-usage-allow", expectedVersion: 1)))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var json = await ReadJsonAsync(response);
+            Assert.Equal("Succeeded", json.GetProperty("status").GetString());
+            Assert.False(json.GetProperty("idempotency_replayed").GetBoolean());
+        }
+
+        var record = await Database.GetRecordStateAsync(OrderId);
+        Assert.NotNull(record);
+        Assert.Equal(2, record!.Version);
+        Assert.Equal("submitted", ReadBusinessStatus(record.DataJson));
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+    }
+
     private async Task SaveOperatorPolicyAsync(
         RecordScopeAst recordScope,
         IReadOnlyDictionary<string, FieldPolicyRule>? fieldPolicies = null)

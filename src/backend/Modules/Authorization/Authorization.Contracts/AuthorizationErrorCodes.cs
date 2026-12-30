@@ -10,4 +10,5 @@ public static class AuthorizationErrorCodes
     public const string AggregateForbidden = "AUTH_AGGREGATE_FORBIDDEN";
     public const string DepartmentForbidden = "AUTH_DEPARTMENT_FORBIDDEN";
     public const string BootstrapCredentialForbidden = "AUTH_BOOTSTRAP_CREDENTIAL_FORBIDDEN";
+    public const string AdminPermissionRequired = "AUTH_ADMIN_PERMISSION_REQUIRED";
 }

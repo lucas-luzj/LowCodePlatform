@@ -44,6 +44,7 @@ public sealed class InMemoryAuthorizationPolicyStore : IAuthorizationPolicyStore
     {
         ArgumentNullException.ThrowIfNull(policy);
         cancellationToken.ThrowIfCancellationRequested();
+        FieldPolicyValidation.ValidateFieldPolicies(policy.FieldPolicies);
 
         lock (_sync)
         {

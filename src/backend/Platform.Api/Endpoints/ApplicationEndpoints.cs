@@ -13,7 +13,8 @@ public static class ApplicationEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        var group = endpoints.MapGroup(BasePath).WithTags("Management - Applications");
+        var group = endpoints.MapGroup(BasePath).WithTags("Management - Applications")
+            .RequireAuthorization(PlatformAdminPolicy.Name);
 
         group.MapPost("", CreateApplicationAsync)
             .WithName("CreateApplication")

@@ -33,7 +33,7 @@ public sealed class ManagementApiVersionAndLifecycleTests : ManagementApiTestBas
         var staleResponse = await Client.SendAsync(staleRequest);
         await AssertErrorAsync(staleResponse, 409, DiagnosticCode.DefinitionVersionConflict);
 
-        var versionsResponse = await SendAsync(HttpMethod.Get, $"{CustomerPath}/versions", authenticated: false);
+        var versionsResponse = await SendAsync(HttpMethod.Get, $"{CustomerPath}/versions", authenticated: true);
         var versions = await ReadJsonAsync(versionsResponse);
         Assert.Equal(1, versions.GetArrayLength());
     }
@@ -66,11 +66,11 @@ public sealed class ManagementApiVersionAndLifecycleTests : ManagementApiTestBas
         Assert.NotEqual(forgedOperator, v2.GetProperty("created_by").GetGuid());
         Assert.NotEqual(v1Hash, v2.GetProperty("content_hash").GetString());
 
-        var currentResponse = await SendAsync(HttpMethod.Get, CustomerPath, authenticated: false);
+        var currentResponse = await SendAsync(HttpMethod.Get, CustomerPath, authenticated: true);
         var current = await ReadJsonAsync(currentResponse);
         Assert.Equal(2, current.GetProperty("definition_version").GetInt32());
 
-        var v1Response = await SendAsync(HttpMethod.Get, $"{CustomerPath}/versions/1", authenticated: false);
+        var v1Response = await SendAsync(HttpMethod.Get, $"{CustomerPath}/versions/1", authenticated: true);
         var versionOne = await ReadJsonAsync(v1Response);
         Assert.Equal(1, versionOne.GetProperty("definition_version").GetInt32());
         Assert.Equal(v1Hash, versionOne.GetProperty("content_hash").GetString());
@@ -94,7 +94,7 @@ public sealed class ManagementApiVersionAndLifecycleTests : ManagementApiTestBas
         var staleResponse = await Client.SendAsync(staleRequest);
         await AssertErrorAsync(staleResponse, 409, DiagnosticCode.DefinitionVersionConflict);
 
-        var versionsResponse = await SendAsync(HttpMethod.Get, $"{CustomerPath}/versions", authenticated: false);
+        var versionsResponse = await SendAsync(HttpMethod.Get, $"{CustomerPath}/versions", authenticated: true);
         var versions = await ReadJsonAsync(versionsResponse);
         Assert.Equal(3, versions.GetArrayLength());
         Assert.Equal(1, versions[0].GetProperty("definition_version").GetInt32());
@@ -178,7 +178,7 @@ public sealed class ManagementApiVersionAndLifecycleTests : ManagementApiTestBas
             publishResult.GetProperty("diagnostics").EnumerateArray(),
             diagnostic => diagnostic.GetProperty("code").GetString() == DiagnosticCode.ReferenceTargetEntityNotFound);
 
-        var afterPublish = await SendAsync(HttpMethod.Get, invalidPath, authenticated: false);
+        var afterPublish = await SendAsync(HttpMethod.Get, invalidPath, authenticated: true);
         var stored = await ReadJsonAsync(afterPublish);
         Assert.Equal("draft", stored.GetProperty("status").GetString());
     }
@@ -213,12 +213,12 @@ public sealed class ManagementApiVersionAndLifecycleTests : ManagementApiTestBas
         Assert.Equal(2, v2.GetProperty("definition_version").GetInt32());
         Assert.Equal("draft", v2.GetProperty("status").GetString());
 
-        var publishedV1Response = await SendAsync(HttpMethod.Get, $"{CustomerPath}/versions/1", authenticated: false);
+        var publishedV1Response = await SendAsync(HttpMethod.Get, $"{CustomerPath}/versions/1", authenticated: true);
         var publishedV1 = await ReadJsonAsync(publishedV1Response);
         Assert.Equal("published", publishedV1.GetProperty("status").GetString());
         Assert.Equal(v1Hash, publishedV1.GetProperty("content_hash").GetString());
 
-        var currentResponse = await SendAsync(HttpMethod.Get, CustomerPath, authenticated: false);
+        var currentResponse = await SendAsync(HttpMethod.Get, CustomerPath, authenticated: true);
         var current = await ReadJsonAsync(currentResponse);
         Assert.Equal(2, current.GetProperty("definition_version").GetInt32());
         Assert.Equal("draft", current.GetProperty("status").GetString());
@@ -306,7 +306,7 @@ public sealed class ManagementApiVersionAndLifecycleTests : ManagementApiTestBas
         Assert.Equal(1, created.GetProperty("base_version").GetInt32());
         await AssertErrorAsync(conflictResponse, 409, DiagnosticCode.DefinitionVersionConflict);
 
-        var versionsResponse = await SendAsync(HttpMethod.Get, $"{CustomerPath}/versions", authenticated: false);
+        var versionsResponse = await SendAsync(HttpMethod.Get, $"{CustomerPath}/versions", authenticated: true);
         Assert.Equal(HttpStatusCode.OK, versionsResponse.StatusCode);
         var versions = await ReadJsonAsync(versionsResponse);
         Assert.Equal(2, versions.GetArrayLength());
@@ -314,7 +314,7 @@ public sealed class ManagementApiVersionAndLifecycleTests : ManagementApiTestBas
         Assert.Equal(2, versions[1].GetProperty("definition_version").GetInt32());
         Assert.Equal(1, versions[1].GetProperty("base_version").GetInt32());
 
-        var currentResponse = await SendAsync(HttpMethod.Get, CustomerPath, authenticated: false);
+        var currentResponse = await SendAsync(HttpMethod.Get, CustomerPath, authenticated: true);
         var current = await ReadJsonAsync(currentResponse);
         Assert.Equal(2, current.GetProperty("definition_version").GetInt32());
     }
@@ -380,7 +380,7 @@ public sealed class ManagementApiVersionAndLifecycleTests : ManagementApiTestBas
             }
         }
 
-        var currentResponse = await SendAsync(HttpMethod.Get, CustomerPath, authenticated: false);
+        var currentResponse = await SendAsync(HttpMethod.Get, CustomerPath, authenticated: true);
         Assert.Equal(HttpStatusCode.OK, currentResponse.StatusCode);
         var current = await ReadJsonAsync(currentResponse);
         Assert.Equal("published", current.GetProperty("status").GetString());
@@ -388,7 +388,7 @@ public sealed class ManagementApiVersionAndLifecycleTests : ManagementApiTestBas
         Assert.Equal(publishedAt, current.GetProperty("published_at").GetDateTimeOffset());
         Assert.Equal(publishedCanonical, hasher.Canonicalize(current.GetProperty("content")));
 
-        var versionsResponse = await SendAsync(HttpMethod.Get, $"{CustomerPath}/versions", authenticated: false);
+        var versionsResponse = await SendAsync(HttpMethod.Get, $"{CustomerPath}/versions", authenticated: true);
         var versions = await ReadJsonAsync(versionsResponse);
         Assert.Equal(1, versions.GetArrayLength());
         Assert.Equal("published", versions[0].GetProperty("status").GetString());

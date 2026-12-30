@@ -95,7 +95,10 @@ public sealed record RecordScopeAst(
 
 public sealed record FieldPolicyRule(
     [property: JsonPropertyName("level")] FieldPermissionLevel Level,
-    [property: JsonPropertyName("mask_strategy")] string? MaskStrategy = null);
+    [property: JsonPropertyName("mask_strategy")] string? MaskStrategy = null,
+    [property: JsonPropertyName("usages")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<string>? Usages = null);
 
 public sealed record EntityAccessPolicy(
     Guid Id,

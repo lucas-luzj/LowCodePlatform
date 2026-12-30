@@ -220,8 +220,7 @@ public sealed class AuditQueryAndMaskingTests : OperationApiTestBase
 
         using (var response = await SendAsync(
                    HttpMethod.Get,
-                   $"/api/v1/management/operations/audit?application_code={SalesDemoApplication}&limit=10&offset=1",
-                   OperatorApiKey))
+                   $"/api/v1/management/operations/audit?application_code={SalesDemoApplication}&limit=10&offset=1"))
         {
             Assert.Equal(200, (int)response.StatusCode);
             var body = await ReadJsonAsync(response);
