@@ -149,7 +149,31 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime
             throw RecordNotFound(entity.EntityCode, query.RecordId);
         }
 
-        return ToResult(entity.EntityCode, record);
+        // Interpret the record through the exact published definition version and mapping it was
+        // bound to, never by falling back to the latest version and never by provisioning on read.
+        var boundEntity = record.DefinitionVersion == entity.DefinitionVersion
+            ? entity
+            : await _identityResolver
+                .ResolvePublishedEntityAsync(query.ApplicationCode, query.EntityCode, record.DefinitionVersion, cancellationToken)
+                .ConfigureAwait(false);
+        var mapping = await _mappingResolver
+            .ResolveExistingAsync(boundEntity, cancellationToken)
+            .ConfigureAwait(false);
+        if (mapping is null)
+        {
+            throw BusinessDataException.NotFound(
+                BusinessDataErrorCodes.StorageMappingNotFound,
+                $"Storage mapping for entity '{boundEntity.EntityCode}' definition version {record.DefinitionVersion} was not found; the definition version has not been provisioned.");
+        }
+
+        if (mapping.MappingVersion != record.MappingVersion)
+        {
+            throw BusinessDataException.Unprocessable(
+                BusinessDataErrorCodes.StorageMappingVersionMismatch,
+                $"Record '{record.Id}' is bound to mapping version {record.MappingVersion} but definition version {record.DefinitionVersion} is provisioned as mapping version {mapping.MappingVersion}.");
+        }
+
+        return ToResult(boundEntity.EntityCode, record);
     }
 
     public async Task<BusinessRecordResult> UpdateAsync(

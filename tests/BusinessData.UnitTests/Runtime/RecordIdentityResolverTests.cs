@@ -109,7 +109,7 @@ public sealed class RecordIdentityResolverTests
     [InlineData(DefinitionLifecycleStatus.Draft)]
     [InlineData(DefinitionLifecycleStatus.Validated)]
     [InlineData(DefinitionLifecycleStatus.Deprecated)]
-    public async Task ResolvePublishedEntityAsync_NonPublishedEntity_ThrowsEntityDefinitionNotPublished(string status)
+    public async Task ResolvePublishedEntityAsync_NoPublishedVersion_ThrowsEntityDefinitionNotFound(string status)
     {
         var harness = new RuntimeHarness();
         harness.Applications.Add(RuntimeTestData.Application(RuntimeTestData.ApplicationDbId, RuntimeTestData.ApplicationCode));
@@ -124,8 +124,77 @@ public sealed class RecordIdentityResolverTests
         var exception = await Assert.ThrowsAsync<BusinessDataException>(() =>
             harness.IdentityResolver.ResolvePublishedEntityAsync(RuntimeTestData.ApplicationCode, RuntimeTestData.CustomerEntityCode));
 
+        Assert.Equal(BusinessDataErrorCodes.EntityDefinitionNotFound, exception.Code);
+        Assert.Equal(404, exception.HttpStatusCode);
+    }
+
+    [Theory]
+    [InlineData(DefinitionLifecycleStatus.Draft)]
+    [InlineData(DefinitionLifecycleStatus.Validated)]
+    [InlineData(DefinitionLifecycleStatus.Deprecated)]
+    public async Task ResolvePublishedEntityAsync_ExplicitNonPublishedVersion_ThrowsEntityDefinitionNotPublished(string status)
+    {
+        var harness = new RuntimeHarness();
+        harness.Applications.Add(RuntimeTestData.Application(RuntimeTestData.ApplicationDbId, RuntimeTestData.ApplicationCode));
+        harness.Definitions.Add(RuntimeTestData.EntityDefinition(
+            RuntimeTestData.ApplicationDbId,
+            RuntimeTestData.ApplicationCode,
+            RuntimeTestData.CustomerEntityId,
+            RuntimeTestData.CustomerEntityCode,
+            """[{ "field_id": "name", "type": "string", "required": true }]""",
+            status: status));
+
+        var exception = await Assert.ThrowsAsync<BusinessDataException>(() =>
+            harness.IdentityResolver.ResolvePublishedEntityAsync(
+                RuntimeTestData.ApplicationCode,
+                RuntimeTestData.CustomerEntityCode,
+                version: 1));
+
         Assert.Equal(BusinessDataErrorCodes.EntityDefinitionNotPublished, exception.Code);
         Assert.Equal(422, exception.HttpStatusCode);
+    }
+
+    [Fact]
+    public async Task ResolvePublishedEntityAsync_NewerDraft_IsIgnoredAndLatestPublishedIsReturned()
+    {
+        var harness = new RuntimeHarness();
+        harness.Applications.Add(RuntimeTestData.Application(RuntimeTestData.ApplicationDbId, "versioned_app"));
+        harness.Definitions.Add(RuntimeTestData.EntityDefinition(
+            RuntimeTestData.ApplicationDbId,
+            "versioned_app",
+            RuntimeTestData.ApplicationDbId,
+            "order",
+            """[{ "field_id": "name", "type": "string", "required": true }]""",
+            version: 1,
+            status: DefinitionLifecycleStatus.Published));
+        harness.Definitions.Add(RuntimeTestData.EntityDefinition(
+            RuntimeTestData.ApplicationDbId,
+            "versioned_app",
+            RuntimeTestData.ApplicationDbId,
+            "order",
+            """[{ "field_id": "name", "type": "string", "required": true }, { "field_id": "note", "type": "string", "required": false }]""",
+            version: 2,
+            status: DefinitionLifecycleStatus.Draft));
+
+        var entity = await harness.IdentityResolver.ResolvePublishedEntityAsync("versioned_app", "order");
+
+        Assert.Equal(1, entity.DefinitionVersion);
+        Assert.Equal(DefinitionLifecycleStatus.Published, entity.Status);
+    }
+
+    [Fact]
+    public async Task ResolvePublishedEntityAsync_ExplicitMissingVersion_ThrowsEntityDefinitionNotFound()
+    {
+        var harness = RuntimeHarness.CreateSalesDemo();
+
+        var exception = await Assert.ThrowsAsync<BusinessDataException>(() =>
+            harness.IdentityResolver.ResolvePublishedEntityAsync(
+                RuntimeTestData.ApplicationCode,
+                RuntimeTestData.CustomerEntityCode,
+                version: 99));
+
+        Assert.Equal(BusinessDataErrorCodes.EntityDefinitionNotFound, exception.Code);
+        Assert.Equal(404, exception.HttpStatusCode);
     }
 
     [Fact]
@@ -199,7 +268,7 @@ public sealed class RecordIdentityResolverTests
     }
 
     [Fact]
-    public async Task ResolvePublishedRelationshipAsync_NonPublishedRelationship_ThrowsEntityDefinitionNotPublished()
+    public async Task ResolvePublishedRelationshipAsync_NoPublishedVersion_ThrowsRelationshipNotFound()
     {
         var harness = new RuntimeHarness();
         harness.Applications.Add(RuntimeTestData.Application(RuntimeTestData.ApplicationDbId, RuntimeTestData.ApplicationCode));
@@ -229,8 +298,32 @@ public sealed class RecordIdentityResolverTests
         var exception = await Assert.ThrowsAsync<BusinessDataException>(() =>
             harness.IdentityResolver.ResolvePublishedRelationshipAsync(RuntimeTestData.ApplicationCode, "customer_orders"));
 
-        Assert.Equal(BusinessDataErrorCodes.EntityDefinitionNotPublished, exception.Code);
-        Assert.Equal(422, exception.HttpStatusCode);
+        Assert.Equal(BusinessDataErrorCodes.RelationshipNotFound, exception.Code);
+        Assert.Equal(404, exception.HttpStatusCode);
+    }
+
+    [Fact]
+    public async Task ResolvePublishedRelationshipAsync_NewerDraft_IsIgnoredAndLatestPublishedIsReturned()
+    {
+        var harness = RuntimeHarness.CreateSalesDemo();
+        harness.Definitions.Add(RuntimeTestData.RelationshipDefinition(
+            RuntimeTestData.ApplicationDbId,
+            RuntimeTestData.ApplicationCode,
+            RuntimeTestData.CustomerOrdersRelationshipId,
+            "customer_orders",
+            "one_to_many",
+            RuntimeTestData.CustomerEntityCode,
+            RuntimeTestData.SalesOrderEntityCode,
+            targetFieldId: "customer_id",
+            version: 2,
+            status: DefinitionLifecycleStatus.Draft));
+
+        var relationship = await harness.IdentityResolver.ResolvePublishedRelationshipAsync(
+            RuntimeTestData.ApplicationCode,
+            "customer_orders");
+
+        Assert.Equal(1, relationship.DefinitionVersion);
+        Assert.Equal(DefinitionLifecycleStatus.Published, relationship.Status);
     }
 
     private static RuntimeHarness CreateVersionedHarness()

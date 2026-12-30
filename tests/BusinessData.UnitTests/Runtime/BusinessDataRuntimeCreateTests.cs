@@ -300,7 +300,7 @@ public sealed class BusinessDataRuntimeCreateTests
     }
 
     [Fact]
-    public async Task CreateAsync_DraftEntity_ThrowsEntityDefinitionNotPublished()
+    public async Task CreateAsync_DraftOnlyEntity_HasNoPublishedVersionAndThrowsNotFound()
     {
         var harness = new RuntimeHarness();
         harness.Applications.Add(RuntimeTestData.Application(RuntimeTestData.ApplicationDbId, RuntimeTestData.ApplicationCode));
@@ -317,8 +317,10 @@ public sealed class BusinessDataRuntimeCreateTests
                 RuntimeTestData.CustomerEntityCode,
                 """{ "name": "x" }""")));
 
-        Assert.Equal(BusinessDataErrorCodes.EntityDefinitionNotPublished, exception.Code);
-        Assert.Equal(422, exception.HttpStatusCode);
+        Assert.Equal(BusinessDataErrorCodes.EntityDefinitionNotFound, exception.Code);
+        Assert.Equal(404, exception.HttpStatusCode);
+        Assert.Equal(0, harness.Compiler.CompileCount);
+        Assert.Empty(harness.Records.All);
     }
 
     private static RuntimeHarness CreateMetricHarness()

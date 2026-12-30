@@ -35,17 +35,11 @@ public sealed class RecordIdentityResolver : IRecordIdentityResolver
         ArgumentException.ThrowIfNullOrWhiteSpace(entityCode);
 
         var application = await GetApplicationAsync(applicationCode, cancellationToken).ConfigureAwait(false);
-        var entityRecord = await _definitions
-            .GetAsync(applicationCode, DefinitionContractConstants.TypeEntity, entityCode, version, cancellationToken)
-            .ConfigureAwait(false);
-        if (entityRecord is null)
-        {
-            throw BusinessDataException.NotFound(
-                BusinessDataErrorCodes.EntityDefinitionNotFound,
-                $"Entity definition '{entityCode}' was not found in application '{applicationCode}'.");
-        }
-
-        EnsurePublished(entityRecord, entityCode);
+        var entityRecord = await ResolvePublishedEntityRecordAsync(
+            applicationCode,
+            entityCode,
+            version,
+            cancellationToken).ConfigureAwait(false);
         var entityDbId = await ResolveDefinitionMasterIdAsync(
             applicationCode,
             DefinitionContractConstants.TypeEntity,
@@ -92,16 +86,14 @@ public sealed class RecordIdentityResolver : IRecordIdentityResolver
 
         var application = await GetApplicationAsync(applicationCode, cancellationToken).ConfigureAwait(false);
         var relationship = await _definitions
-            .GetAsync(applicationCode, DefinitionContractConstants.TypeRelationship, relationshipCode, version: null, cancellationToken)
+            .GetLatestPublishedAsync(applicationCode, DefinitionContractConstants.TypeRelationship, relationshipCode, cancellationToken)
             .ConfigureAwait(false);
         if (relationship is null)
         {
             throw BusinessDataException.NotFound(
                 BusinessDataErrorCodes.RelationshipNotFound,
-                $"Relationship definition '{relationshipCode}' was not found in application '{applicationCode}'.");
+                $"Relationship definition '{relationshipCode}' was not found or has no published version in application '{applicationCode}'.");
         }
-
-        EnsurePublished(relationship, relationshipCode);
 
         var parts = RelationshipDefinitionParser.TryParse(relationship);
         if (parts is null)
@@ -186,43 +178,73 @@ public sealed class RecordIdentityResolver : IRecordIdentityResolver
         return application;
     }
 
+    private async Task<StoredDefinitionRecord> ResolvePublishedEntityRecordAsync(
+        string applicationCode,
+        string entityCode,
+        int? version,
+        CancellationToken cancellationToken)
+    {
+        if (version.HasValue)
+        {
+            var published = await _definitions
+                .GetPublishedAsync(applicationCode, DefinitionContractConstants.TypeEntity, entityCode, version.Value, cancellationToken)
+                .ConfigureAwait(false);
+            if (published is not null)
+            {
+                return published;
+            }
+
+            var requested = await _definitions
+                .GetAsync(applicationCode, DefinitionContractConstants.TypeEntity, entityCode, version.Value, cancellationToken)
+                .ConfigureAwait(false);
+            if (requested is null)
+            {
+                throw BusinessDataException.NotFound(
+                    BusinessDataErrorCodes.EntityDefinitionNotFound,
+                    $"Entity definition '{entityCode}' version {version.Value} was not found in application '{applicationCode}'.");
+            }
+
+            EnsurePublished(requested, entityCode);
+            return requested;
+        }
+
+        var latestPublished = await _definitions
+            .GetLatestPublishedAsync(applicationCode, DefinitionContractConstants.TypeEntity, entityCode, cancellationToken)
+            .ConfigureAwait(false);
+        if (latestPublished is null)
+        {
+            throw BusinessDataException.NotFound(
+                BusinessDataErrorCodes.EntityDefinitionNotFound,
+                $"Entity definition '{entityCode}' has no published version in application '{applicationCode}'.");
+        }
+
+        return latestPublished;
+    }
+
     private async Task<StoredDefinitionRecord> GetPublishedEntityRecordAsync(
         ApplicationRecord application,
         string entityCode,
         CancellationToken cancellationToken)
     {
         var entityRecord = await _definitions
-            .GetAsync(application.ApplicationCode, DefinitionContractConstants.TypeEntity, entityCode, version: null, cancellationToken)
+            .GetLatestPublishedAsync(application.ApplicationCode, DefinitionContractConstants.TypeEntity, entityCode, cancellationToken)
             .ConfigureAwait(false);
         if (entityRecord is null)
         {
             throw BusinessDataException.NotFound(
                 BusinessDataErrorCodes.EntityDefinitionNotFound,
-                $"Entity definition '{entityCode}' was not found in application '{application.ApplicationCode}'.");
+                $"Entity definition '{entityCode}' has no published version in application '{application.ApplicationCode}'.");
         }
 
-        EnsurePublished(entityRecord, entityCode);
         return entityRecord;
     }
 
     private async Task<IReadOnlyList<StoredDefinitionRecord>> ListPublishedRelationshipsAsync(
         string applicationCode,
-        CancellationToken cancellationToken)
-    {
-        var records = await _definitions
-            .ListAsync(applicationCode, DefinitionContractConstants.TypeRelationship, cancellationToken)
+        CancellationToken cancellationToken) =>
+        await _definitions
+            .ListLatestPublishedAsync(applicationCode, DefinitionContractConstants.TypeRelationship, cancellationToken)
             .ConfigureAwait(false);
-        var published = new List<StoredDefinitionRecord>();
-        foreach (var record in records)
-        {
-            if (string.Equals(record.Status, DefinitionLifecycleStatus.Published, StringComparison.Ordinal))
-            {
-                published.Add(record);
-            }
-        }
-
-        return published;
-    }
 
     private static void EnsurePublished(StoredDefinitionRecord record, string definitionCode)
     {

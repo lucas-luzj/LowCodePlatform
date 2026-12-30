@@ -105,6 +105,97 @@ public sealed class PostgresDefinitionRepository : IDefinitionRepository
             : null;
     }
 
+    public async Task<StoredDefinitionRecord?> GetLatestPublishedAsync(
+        string applicationId,
+        string definitionType,
+        string definitionId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(applicationId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(definitionType);
+        ArgumentException.ThrowIfNullOrWhiteSpace(definitionId);
+
+        const string sql = $"""
+            SELECT {VersionSelectColumns}
+            {VersionSelectFrom}
+            WHERE a.application_code = @application_code
+              AND d.definition_type = @definition_type
+              AND d.definition_code = @definition_code
+              AND dv.status = 'published'
+            ORDER BY dv.version DESC
+            LIMIT 1
+            """;
+
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        AddDefinitionKeyParameters(command, applicationId, definitionType, definitionId);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
+            ? Map(reader)
+            : null;
+    }
+
+    public async Task<StoredDefinitionRecord?> GetPublishedAsync(
+        string applicationId,
+        string definitionType,
+        string definitionId,
+        int version,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(applicationId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(definitionType);
+        ArgumentException.ThrowIfNullOrWhiteSpace(definitionId);
+
+        const string sql = $"""
+            SELECT {VersionSelectColumns}
+            {VersionSelectFrom}
+            WHERE a.application_code = @application_code
+              AND d.definition_type = @definition_type
+              AND d.definition_code = @definition_code
+              AND dv.version = @version
+              AND dv.status = 'published'
+            LIMIT 1
+            """;
+
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        AddDefinitionKeyParameters(command, applicationId, definitionType, definitionId);
+        command.Parameters.Add(new NpgsqlParameter("version", NpgsqlDbType.Integer) { Value = version });
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
+            ? Map(reader)
+            : null;
+    }
+
+    public async Task<IReadOnlyList<StoredDefinitionRecord>> ListLatestPublishedAsync(
+        string applicationId,
+        string? definitionType = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(applicationId);
+
+        const string sql = $"""
+            SELECT DISTINCT ON (d.definition_type, d.definition_code) {VersionSelectColumns}
+            {VersionSelectFrom}
+            WHERE a.application_code = @application_code
+              AND dv.status = 'published'
+              AND (@definition_type IS NULL OR d.definition_type = @definition_type)
+            ORDER BY d.definition_type ASC, d.definition_code ASC, dv.version DESC
+            """;
+
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("application_code", NpgsqlDbType.Varchar)
+        {
+            Value = applicationId
+        });
+        command.AddNullableText("definition_type", definitionType);
+
+        return await ReadListAsync(command, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<IReadOnlyList<StoredDefinitionRecord>> ListAsync(
         string applicationId,
         string? definitionType = null,
@@ -650,6 +741,26 @@ public sealed class PostgresDefinitionRepository : IDefinitionRepository
         Content = definition.Content,
         Extensions = definition.Extensions
     };
+
+    private static void AddDefinitionKeyParameters(
+        NpgsqlCommand command,
+        string applicationCode,
+        string definitionType,
+        string definitionCode)
+    {
+        command.Parameters.Add(new NpgsqlParameter("application_code", NpgsqlDbType.Varchar)
+        {
+            Value = applicationCode
+        });
+        command.Parameters.Add(new NpgsqlParameter("definition_type", NpgsqlDbType.Varchar)
+        {
+            Value = definitionType
+        });
+        command.Parameters.Add(new NpgsqlParameter("definition_code", NpgsqlDbType.Varchar)
+        {
+            Value = definitionCode
+        });
+    }
 
     private static async Task<Guid?> FindApplicationDbIdAsync(
         NpgsqlConnection connection,

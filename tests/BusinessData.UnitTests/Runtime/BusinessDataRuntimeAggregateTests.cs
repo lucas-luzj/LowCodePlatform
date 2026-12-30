@@ -237,7 +237,7 @@ public sealed class BusinessDataRuntimeAggregateTests
     }
 
     [Fact]
-    public async Task CreateAsync_ChildrenKeyUnpublishedRelationship_IsRejected()
+    public async Task CreateAsync_ChildrenKeyUnpublishedRelationship_IsRejectedAsNotFound()
     {
         var harness = CreateCustomParentChildHarness("one_to_many", relationshipStatus: "draft");
         await harness.Runtime.CreateAsync(RuntimeTestData.CreateCommand(
@@ -251,8 +251,8 @@ public sealed class BusinessDataRuntimeAggregateTests
                 """{ "name": "parent2" }""",
                 children: Children("parent_children", """{ "name": "child" }"""))));
 
-        Assert.Equal(BusinessDataErrorCodes.EntityDefinitionNotPublished, exception.Code);
-        Assert.Equal(422, exception.HttpStatusCode);
+        Assert.Equal(BusinessDataErrorCodes.RelationshipNotFound, exception.Code);
+        Assert.Equal(404, exception.HttpStatusCode);
         Assert.Equal(recordCountBefore, harness.Records.All.Count);
     }
 

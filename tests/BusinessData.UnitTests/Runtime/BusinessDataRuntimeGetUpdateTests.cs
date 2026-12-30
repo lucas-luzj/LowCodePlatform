@@ -89,6 +89,65 @@ public sealed class BusinessDataRuntimeGetUpdateTests
     }
 
     [Fact]
+    public async Task GetAsync_MissingProvisionedMapping_ThrowsStorageMappingNotFoundWithoutWriting()
+    {
+        var harness = RuntimeHarness.CreateSalesDemo();
+        var recordId = Guid.NewGuid();
+        harness.Records.Put(RuntimeTestData.Record(
+            RuntimeTestData.ApplicationDbId,
+            RuntimeTestData.CustomerEntityId,
+            recordId,
+            RuntimeTestData.CustomerJson()));
+        var compileCount = harness.Compiler.CompileCount;
+        var saveCount = harness.StorageMappings.SaveCallCount;
+
+        var exception = await Assert.ThrowsAsync<BusinessDataException>(() =>
+            harness.Runtime.GetAsync(RuntimeTestData.GetQuery(RuntimeTestData.CustomerEntityCode, recordId)));
+
+        Assert.Equal(BusinessDataErrorCodes.StorageMappingNotFound, exception.Code);
+        Assert.Equal(404, exception.HttpStatusCode);
+        Assert.Equal(compileCount, harness.Compiler.CompileCount);
+        Assert.Equal(saveCount, harness.StorageMappings.SaveCallCount);
+        Assert.Empty(harness.StorageMappings.All);
+    }
+
+    [Fact]
+    public async Task GetAsync_RecordBoundToUnpublishedDefinitionVersion_ThrowsExplicitError()
+    {
+        var harness = RuntimeHarness.CreateSalesDemo();
+        var recordId = Guid.NewGuid();
+        harness.Records.Put(RuntimeTestData.Record(
+            RuntimeTestData.ApplicationDbId,
+            RuntimeTestData.CustomerEntityId,
+            recordId,
+            RuntimeTestData.CustomerJson(),
+            definitionVersion: 2));
+
+        var exception = await Assert.ThrowsAsync<BusinessDataException>(() =>
+            harness.Runtime.GetAsync(RuntimeTestData.GetQuery(RuntimeTestData.CustomerEntityCode, recordId)));
+
+        Assert.Equal(BusinessDataErrorCodes.EntityDefinitionNotFound, exception.Code);
+        Assert.Equal(404, exception.HttpStatusCode);
+        Assert.Equal(0, harness.Compiler.CompileCount);
+    }
+
+    [Fact]
+    public async Task GetAsync_RecordBoundVersionMappingMismatch_ThrowsStorageMappingVersionMismatch()
+    {
+        var harness = RuntimeHarness.CreateSalesDemo();
+        var created = await harness.Runtime.CreateAsync(
+            RuntimeTestData.CreateCommand(RuntimeTestData.CustomerEntityCode, RuntimeTestData.CustomerJson()));
+        var stored = Assert.Single(harness.Records.All, record => record.Id == created.Id);
+        harness.Records.Put(stored with { MappingVersion = 7 });
+
+        var exception = await Assert.ThrowsAsync<BusinessDataException>(() =>
+            harness.Runtime.GetAsync(RuntimeTestData.GetQuery(RuntimeTestData.CustomerEntityCode, created.Id)));
+
+        Assert.Equal(BusinessDataErrorCodes.StorageMappingVersionMismatch, exception.Code);
+        Assert.Equal(422, exception.HttpStatusCode);
+    }
+
+    [Fact]
     public async Task UpdateAsync_MergesMissingNullAndValue_AndIncrementsVersion()
     {
         var harness = RuntimeHarness.CreateSalesDemo();

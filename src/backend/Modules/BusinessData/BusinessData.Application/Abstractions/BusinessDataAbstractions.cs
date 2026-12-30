@@ -135,9 +135,22 @@ public interface IStorageMappingRepository
 
 public interface IStorageMappingResolver
 {
+    /// <summary>
+    /// Explicit provisioning point (write path only): returns the mapping bound to the entity
+    /// definition version, compiling and persisting it on first use.
+    /// </summary>
     Task<StorageMapping> ResolveOrCompileAsync(
         ResolvedEntityDefinition entity,
         IBusinessExecutionContext context,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Pure read: returns the already persisted mapping bound to
+    /// <c>(applicationId, entityId, definitionVersion)</c>, or null when not provisioned.
+    /// Never compiles and never writes; safe for historical/read paths.
+    /// </summary>
+    Task<StorageMapping?> ResolveExistingAsync(
+        ResolvedEntityDefinition entity,
         CancellationToken cancellationToken = default);
 }
 

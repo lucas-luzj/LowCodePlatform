@@ -58,6 +58,35 @@ public interface IDefinitionRepository
         int? version = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Returns the highest-version <c>published</c> version of a definition, ignoring newer drafts.
+    /// Management reads keep using <see cref="GetAsync"/> (current_version semantics).
+    /// </summary>
+    Task<StoredDefinitionRecord?> GetLatestPublishedAsync(
+        string applicationId,
+        string definitionType,
+        string definitionId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns the specified version only when it exists and its lifecycle status is <c>published</c>.
+    /// </summary>
+    Task<StoredDefinitionRecord?> GetPublishedAsync(
+        string applicationId,
+        string definitionType,
+        string definitionId,
+        int version,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lists the highest-version <c>published</c> version of every definition in an application,
+    /// ignoring newer drafts. Optionally filtered by definition type.
+    /// </summary>
+    Task<IReadOnlyList<StoredDefinitionRecord>> ListLatestPublishedAsync(
+        string applicationId,
+        string? definitionType = null,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<StoredDefinitionRecord>> ListAsync(
         string applicationId,
         string? definitionType = null,

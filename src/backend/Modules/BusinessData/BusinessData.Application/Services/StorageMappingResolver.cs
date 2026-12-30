@@ -27,6 +27,17 @@ public sealed class StorageMappingResolver : IStorageMappingResolver
         _fieldTypes = fieldTypes ?? throw new ArgumentNullException(nameof(fieldTypes));
     }
 
+    public async Task<StorageMapping?> ResolveExistingAsync(
+        ResolvedEntityDefinition entity,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+
+        return await _mappings
+            .GetByEntityAndDefinitionVersionAsync(entity.ApplicationDbId, entity.EntityDbId, entity.DefinitionVersion, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     public async Task<StorageMapping> ResolveOrCompileAsync(
         ResolvedEntityDefinition entity,
         IBusinessExecutionContext context,

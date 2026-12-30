@@ -78,6 +78,55 @@ internal sealed class InMemoryDefinitionRepository : IDefinitionRepository
         return GetAsync(match.ApplicationId, match.DefinitionType, match.DefinitionId, version, cancellationToken);
     }
 
+    public Task<StoredDefinitionRecord?> GetLatestPublishedAsync(
+        string applicationId,
+        string definitionType,
+        string definitionId,
+        CancellationToken cancellationToken = default)
+    {
+        var published = _records
+            .Where(record => string.Equals(record.ApplicationId, applicationId, StringComparison.Ordinal)
+                && string.Equals(record.DefinitionType, definitionType, StringComparison.Ordinal)
+                && string.Equals(record.DefinitionId, definitionId, StringComparison.Ordinal)
+                && string.Equals(record.Status, DefinitionLifecycleStatus.Published, StringComparison.Ordinal))
+            .OrderByDescending(record => record.Version)
+            .FirstOrDefault();
+        return Task.FromResult<StoredDefinitionRecord?>(published);
+    }
+
+    public Task<StoredDefinitionRecord?> GetPublishedAsync(
+        string applicationId,
+        string definitionType,
+        string definitionId,
+        int version,
+        CancellationToken cancellationToken = default)
+    {
+        var published = _records.FirstOrDefault(record =>
+            string.Equals(record.ApplicationId, applicationId, StringComparison.Ordinal)
+            && string.Equals(record.DefinitionType, definitionType, StringComparison.Ordinal)
+            && string.Equals(record.DefinitionId, definitionId, StringComparison.Ordinal)
+            && record.Version == version
+            && string.Equals(record.Status, DefinitionLifecycleStatus.Published, StringComparison.Ordinal));
+        return Task.FromResult<StoredDefinitionRecord?>(published);
+    }
+
+    public Task<IReadOnlyList<StoredDefinitionRecord>> ListLatestPublishedAsync(
+        string applicationId,
+        string? definitionType = null,
+        CancellationToken cancellationToken = default)
+    {
+        var list = _records
+            .Where(record => string.Equals(record.ApplicationId, applicationId, StringComparison.Ordinal)
+                && (definitionType is null || string.Equals(record.DefinitionType, definitionType, StringComparison.Ordinal))
+                && string.Equals(record.Status, DefinitionLifecycleStatus.Published, StringComparison.Ordinal))
+            .GroupBy(record => (record.DefinitionType, record.DefinitionId))
+            .Select(group => group.OrderByDescending(record => record.Version).First())
+            .OrderBy(record => record.DefinitionType, StringComparer.Ordinal)
+            .ThenBy(record => record.DefinitionId, StringComparer.Ordinal)
+            .ToList();
+        return Task.FromResult<IReadOnlyList<StoredDefinitionRecord>>(list);
+    }
+
     public Task<IReadOnlyList<StoredDefinitionRecord>> ListAsync(
         string applicationId,
         string? definitionType = null,

@@ -142,6 +142,41 @@ public sealed class StorageMappingResolverTests
         Assert.Equal(0, harness.StorageMappings.SaveCallCount);
     }
 
+    [Fact]
+    public async Task ResolveExistingAsync_MissingMapping_ReturnsNullWithoutCompilingOrWriting()
+    {
+        var harness = RuntimeHarness.CreateSalesDemo();
+        var entity = await harness.IdentityResolver.ResolvePublishedEntityAsync(
+            RuntimeTestData.ApplicationCode,
+            RuntimeTestData.SalesOrderEntityCode);
+
+        var mapping = await harness.MappingResolver.ResolveExistingAsync(entity);
+
+        Assert.Null(mapping);
+        Assert.Equal(0, harness.Compiler.CompileCount);
+        Assert.Equal(0, harness.StorageMappings.SaveCallCount);
+        Assert.Empty(harness.StorageMappings.All);
+    }
+
+    [Fact]
+    public async Task ResolveExistingAsync_ReturnsPersistedMappingWithoutCompilingOrWriting()
+    {
+        var harness = RuntimeHarness.CreateSalesDemo();
+        var entity = await harness.IdentityResolver.ResolvePublishedEntityAsync(
+            RuntimeTestData.ApplicationCode,
+            RuntimeTestData.SalesOrderEntityCode);
+        var provisioned = await harness.MappingResolver.ResolveOrCompileAsync(entity, RuntimeTestData.Context());
+        var compileCount = harness.Compiler.CompileCount;
+        var saveCount = harness.StorageMappings.SaveCallCount;
+
+        var existing = await harness.MappingResolver.ResolveExistingAsync(entity);
+
+        Assert.NotNull(existing);
+        Assert.Equal(provisioned.MappingId, existing!.MappingId);
+        Assert.Equal(compileCount, harness.Compiler.CompileCount);
+        Assert.Equal(saveCount, harness.StorageMappings.SaveCallCount);
+    }
+
     private static RuntimeHarness CreateVersionedEntityHarness(string version1Fields, string version2Fields)
     {
         var harness = new RuntimeHarness();
