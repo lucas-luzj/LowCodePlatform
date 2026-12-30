@@ -11,7 +11,7 @@ namespace LowCodePlatform.Operation.Application.Services;
 public sealed class OperationReplayOutputProjector
 {
     private static readonly HashSet<string> OutputProperties =
-        new(["record_id", "version", "data"], StringComparer.Ordinal);
+        new(["record_id", "version", "data", "deleted", "children"], StringComparer.Ordinal);
 
     private static readonly HashSet<string> EventPayloadProperties =
         new(["record_id", "version", "data", "operation_id", "operation_version"], StringComparer.Ordinal);
@@ -29,11 +29,27 @@ public sealed class OperationReplayOutputProjector
     public JsonElement ProjectOutput(
         JsonElement output,
         Guid expectedRecordId,
-        IReadOnlyDictionary<string, FieldPolicyRule> fieldPolicies)
+        IReadOnlyDictionary<string, FieldPolicyRule> fieldPolicies,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>? childFieldPolicies = null)
     {
         ArgumentNullException.ThrowIfNull(fieldPolicies);
         var root = RequireObject(output, OutputProperties);
+        if (root.ContainsKey("deleted"))
+        {
+            return ToJsonElement(ProjectDeleteEnvelope(root, expectedRecordId));
+        }
+
+        if (root.ContainsKey("children") && childFieldPolicies is null)
+        {
+            throw ProjectionFailure();
+        }
+
         var projected = ProjectRecordEnvelope(root, expectedRecordId, fieldPolicies);
+        if (root.TryGetPropertyValue("children", out var childrenNode))
+        {
+            projected["children"] = ProjectChildren(childrenNode, childFieldPolicies!);
+        }
+
         return ToJsonElement(projected);
     }
 
@@ -63,6 +79,68 @@ public sealed class OperationReplayOutputProjector
         projected["operation_id"] = expectedOperationId;
         projected["operation_version"] = expectedOperationVersion;
         return ToJsonElement(projected);
+    }
+
+    private static JsonObject ProjectDeleteEnvelope(JsonObject root, Guid expectedRecordId)
+    {
+        if (root.ContainsKey("version") || root.ContainsKey("data") || root.ContainsKey("children")
+            || !root.TryGetPropertyValue("record_id", out var recordIdNode)
+            || recordIdNode is not JsonValue recordIdValue
+            || !recordIdValue.TryGetValue<string>(out var recordIdText)
+            || !Guid.TryParse(recordIdText, out var recordId)
+            || recordId != expectedRecordId
+            || !root.TryGetPropertyValue("deleted", out var deletedNode)
+            || deletedNode is not JsonValue deletedValue
+            || !deletedValue.TryGetValue<bool>(out var deleted)
+            || !deleted)
+        {
+            throw ProjectionFailure();
+        }
+
+        return new JsonObject
+        {
+            ["record_id"] = expectedRecordId.ToString("D"),
+            ["deleted"] = true
+        };
+    }
+
+    private JsonObject ProjectChildren(
+        JsonNode? childrenNode,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>> childFieldPolicies)
+    {
+        if (childrenNode is not JsonObject children)
+        {
+            throw ProjectionFailure();
+        }
+
+        var projectedChildren = new JsonObject();
+        foreach (var (relationshipId, collectionNode) in children)
+        {
+            if (collectionNode is not JsonArray collection
+                || !childFieldPolicies.TryGetValue(relationshipId, out var policies))
+            {
+                throw ProjectionFailure();
+            }
+
+            var projectedCollection = new JsonArray();
+            foreach (var item in collection)
+            {
+                if (item is not JsonObject itemObject
+                    || !itemObject.TryGetPropertyValue("record_id", out var recordIdNode)
+                    || recordIdNode is not JsonValue recordIdValue
+                    || !recordIdValue.TryGetValue<string>(out var recordIdText)
+                    || !Guid.TryParse(recordIdText, out var childRecordId))
+                {
+                    throw ProjectionFailure();
+                }
+
+                projectedCollection.Add(ProjectRecordEnvelope(itemObject, childRecordId, policies));
+            }
+
+            projectedChildren[relationshipId] = projectedCollection;
+        }
+
+        return projectedChildren;
     }
 
     private JsonObject ProjectRecordEnvelope(

@@ -36,7 +36,10 @@ internal sealed class RuntimeApiFactory : WebApplicationFactory<Program>
                 // test databases are always selected through the in-memory configuration.
                 ["Database:ConnectionStringEnvVar"] = "LOWCODE_RUNTIME_API_TEST_UNUSED_ENV_VAR",
                 ["Admin:ApiKey"] = _apiKey,
-                ["Admin:OperatorId"] = _operatorId.ToString("D")
+                ["Admin:OperatorId"] = _operatorId.ToString("D"),
+                // Migration window regression: these API tests intentionally exercise the legacy
+                // runtime CRUD endpoints with the explicit migration switch enabled.
+                ["Runtime:LegacyRecordWrites:Enabled"] = "true"
             });
         });
     }

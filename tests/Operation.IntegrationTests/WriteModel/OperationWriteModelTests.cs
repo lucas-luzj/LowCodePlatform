@@ -1,0 +1,1215 @@
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Operation.IntegrationTests.Support;
+using Xunit;
+
+namespace LowCodePlatform.Operation.IntegrationTests.WriteModel;
+
+public sealed class OperationWriteModelTests : OperationApiTestBase
+{
+    private const string WriteApplication = "write_app";
+
+    [PostgresFact]
+    public async Task Create_ViaOperation_PersistsRecordWithAuditOutboxAndIdempotentReplay()
+    {
+        await SavePolicyAsync(SalesDemoApplication, "customer", SalesOperatorRole, RecordScopeAst.All());
+        await RegisterAndPublishForAppAsync(SalesDemoApplication, "create_customer", BuildCreateCustomerDefinition("create_customer"));
+
+        var body = BuildCreateExecuteBody(
+            """{ "customer_code": "C-OP-001", "name": "操作创建客户", "contact_phone": "13800138000", "address": "测试地址" }""",
+            "create-customer-key-1");
+
+        Guid recordId;
+        Guid executionId;
+        using (var response = await ExecuteForAppAsync(SalesDemoApplication, "create_customer", body))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var json = await ReadJsonAsync(response);
+            Assert.Equal("Succeeded", json.GetProperty("status").GetString());
+            Assert.False(json.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.NotEqual(JsonValueKind.Null, json.GetProperty("audit_id").ValueKind);
+            Assert.Equal(1, json.GetProperty("events").GetArrayLength());
+
+            var output = json.GetProperty("output");
+            recordId = output.GetProperty("record_id").GetGuid();
+            executionId = json.GetProperty("execution_id").GetGuid();
+            Assert.Equal(1, output.GetProperty("version").GetInt32());
+            Assert.Equal("C-OP-001", output.GetProperty("data").GetProperty("customer_code").GetString());
+            Assert.Equal("操作创建客户", output.GetProperty("data").GetProperty("name").GetString());
+        }
+
+        var record = await Database.GetRecordStateAsync(recordId);
+        Assert.NotNull(record);
+        Assert.Equal(1, record!.Version);
+        Assert.Equal(DepartmentId, record.OwnerDepartmentId);
+        Assert.Equal(OperatorId, record.ModifiedBy);
+        using (var data = JsonDocument.Parse(record.DataJson))
+        {
+            Assert.Equal("C-OP-001", data.RootElement.GetProperty("customer_code").GetString());
+            Assert.Equal("操作创建客户", data.RootElement.GetProperty("name").GetString());
+        }
+
+        Assert.Equal(2, await Database.CountBusinessRecordsAsync(SalesDemoApplication, "customer"));
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+
+        var audit = Assert.Single(await Database.ListAuditsAsync());
+        Assert.Equal(recordId, audit.TargetRecordId);
+        Assert.Equal("customer.write", audit.Action);
+        Assert.Equal("Succeeded", audit.Result);
+        var outbox = Assert.Single(await Database.ListOutboxAsync());
+        Assert.Equal("customer.created", outbox.EventType);
+        Assert.Equal(recordId, outbox.AggregateId);
+
+        // Same idempotency key + identical input replays without creating a second record.
+        using (var replay = await ExecuteForAppAsync(SalesDemoApplication, "create_customer", body))
+        {
+            Assert.Equal(200, (int)replay.StatusCode);
+            var json = await ReadJsonAsync(replay);
+            Assert.Equal("Succeeded", json.GetProperty("status").GetString());
+            Assert.True(json.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(executionId, json.GetProperty("execution_id").GetGuid());
+            Assert.Equal(recordId, json.GetProperty("output").GetProperty("record_id").GetGuid());
+        }
+
+        Assert.Equal(2, await Database.CountBusinessRecordsAsync(SalesDemoApplication, "customer"));
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
+    public async Task Create_FieldWritePolicyDenied_Returns403FieldForbiddenWithoutWrites()
+    {
+        await SavePolicyAsync(
+            SalesDemoApplication,
+            "customer",
+            SalesOperatorRole,
+            RecordScopeAst.All(),
+            new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["name"] = new(FieldPermissionLevel.Hidden)
+            });
+        await RegisterAndPublishForAppAsync(SalesDemoApplication, "create_customer_denied", BuildCreateCustomerDefinition("create_customer_denied"));
+
+        using var response = await ExecuteForAppAsync(
+            SalesDemoApplication,
+            "create_customer_denied",
+            BuildCreateExecuteBody(
+                """{ "customer_code": "C-DENIED-1", "name": "字段策略拒绝" }""",
+                "create-denied-key-1"));
+
+        await AssertErrorAsync(response, 403, "OPERATION_FIELD_FORBIDDEN");
+        Assert.Equal(1, await Database.CountBusinessRecordsAsync(SalesDemoApplication, "customer"));
+        Assert.Equal(0, await Database.CountExecutionAsync());
+        Assert.Equal(0, await Database.CountIdempotencyAsync());
+        Assert.Equal(0, await Database.CountAuditAsync());
+        Assert.Equal(0, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
+    public async Task Create_BusinessValidationFailure_Returns422WithoutWrites()
+    {
+        await SavePolicyAsync(SalesDemoApplication, "customer", SalesOperatorRole, RecordScopeAst.All());
+        await RegisterAndPublishForAppAsync(SalesDemoApplication, "create_customer_invalid", BuildCreateCustomerDefinition("create_customer_invalid"));
+
+        using var response = await ExecuteForAppAsync(
+            SalesDemoApplication,
+            "create_customer_invalid",
+            BuildCreateExecuteBody(
+                """{ "customer_code": "C-INVALID-1", "name": "" }""",
+                "create-invalid-key-1"));
+
+        Assert.Equal(422, (int)response.StatusCode);
+        Assert.Equal(1, await Database.CountBusinessRecordsAsync(SalesDemoApplication, "customer"));
+        Assert.Equal(0, await Database.CountExecutionAsync());
+        Assert.Equal(0, await Database.CountIdempotencyAsync());
+        Assert.Equal(0, await Database.CountAuditAsync());
+        Assert.Equal(0, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
+    public async Task Delete_ViaOperation_SoftDeletesIncrementsVersionAndEnforcesConcurrency()
+    {
+        await SavePolicyAsync(SalesDemoApplication, "customer", SalesOperatorRole, RecordScopeAst.All());
+        await RegisterAndPublishForAppAsync(SalesDemoApplication, "delete_customer", BuildDeleteCustomerDefinition("delete_customer"));
+
+        var deleteBody = BuildDeleteExecuteBody(CustomerId, expectedVersion: 1, idempotencyKey: "delete-customer-key-1");
+        using (var response = await ExecuteForAppAsync(SalesDemoApplication, "delete_customer", deleteBody))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var json = await ReadJsonAsync(response);
+            Assert.Equal("Succeeded", json.GetProperty("status").GetString());
+            Assert.Equal(CustomerId, json.GetProperty("output").GetProperty("record_id").GetGuid());
+            Assert.True(json.GetProperty("output").GetProperty("deleted").GetBoolean());
+        }
+
+        var state = await Database.GetRecordDeleteStateAsync(CustomerId);
+        Assert.NotNull(state);
+        Assert.Equal(2, state!.Version);
+        Assert.NotNull(state.DeletedAt);
+        Assert.Equal(OperatorId, state.DeletedBy);
+        Assert.Equal(OperatorId, state.ModifiedBy);
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+
+        // Replay with the same idempotency key returns the stored result.
+        using (var replay = await ExecuteForAppAsync(SalesDemoApplication, "delete_customer", deleteBody))
+        {
+            Assert.Equal(200, (int)replay.StatusCode);
+            var json = await ReadJsonAsync(replay);
+            Assert.Equal("Succeeded", json.GetProperty("status").GetString());
+            Assert.True(json.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.True(json.GetProperty("output").GetProperty("deleted").GetBoolean());
+        }
+
+        Assert.Equal(1, await Database.CountExecutionAsync());
+
+        // Repeating the delete without replay is rejected (already deleted).
+        using (var repeat = await ExecuteForAppAsync(
+                   SalesDemoApplication,
+                   "delete_customer",
+                   BuildDeleteExecuteBody(CustomerId, expectedVersion: 1, idempotencyKey: "delete-customer-key-2")))
+        {
+            await AssertErrorAsync(repeat, 409, "OPERATION_CONCURRENCY_CONFLICT");
+        }
+
+        // Stale expected_version against an active record is a concurrency conflict.
+        var freshCustomerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-DEL-002", "name": "并发冲突客户" }""");
+        using (var conflict = await ExecuteForAppAsync(
+                   SalesDemoApplication,
+                   "delete_customer",
+                   BuildDeleteExecuteBody(freshCustomerId, expectedVersion: 99, idempotencyKey: "delete-customer-key-3")))
+        {
+            await AssertErrorAsync(conflict, 409, "OPERATION_CONCURRENCY_CONFLICT");
+        }
+
+        var freshState = await Database.GetRecordDeleteStateAsync(freshCustomerId);
+        Assert.Equal(1, freshState!.Version);
+        Assert.Null(freshState.DeletedAt);
+
+        // expected_version is mandatory for delete.
+        using (var missingVersion = await ExecuteForAppAsync(
+                   SalesDemoApplication,
+                   "delete_customer",
+                   BuildDeleteExecuteBody(freshCustomerId, expectedVersion: null, idempotencyKey: "delete-customer-key-4")))
+        {
+            await AssertErrorAsync(missingVersion, 409, "OPERATION_CONCURRENCY_CONFLICT");
+        }
+    }
+
+    [PostgresFact]
+    public async Task Delete_ConcurrentRequestsWithSameExpectedVersion_OnlyOneSucceeds()
+    {
+        await SavePolicyAsync(SalesDemoApplication, "customer", SalesOperatorRole, RecordScopeAst.All());
+        await RegisterAndPublishForAppAsync(SalesDemoApplication, "delete_customer", BuildDeleteCustomerDefinition("delete_customer"));
+
+        var recordId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-DEL-CONCURRENT", "name": "并发删除客户" }""");
+
+        var first = ExecuteForAppAsync(
+            SalesDemoApplication,
+            "delete_customer",
+            BuildDeleteExecuteBody(recordId, expectedVersion: 1, idempotencyKey: "delete-concurrent-key-1"));
+        var second = ExecuteForAppAsync(
+            SalesDemoApplication,
+            "delete_customer",
+            BuildDeleteExecuteBody(recordId, expectedVersion: 1, idempotencyKey: "delete-concurrent-key-2"));
+        var responses = await Task.WhenAll(first, second);
+
+        var succeeded = responses.Count(static response => (int)response.StatusCode == 200);
+        var conflicts = responses.Count(static response => (int)response.StatusCode == 409);
+        foreach (var response in responses)
+        {
+            response.Dispose();
+        }
+
+        Assert.Equal(1, succeeded);
+        Assert.Equal(1, conflicts);
+
+        var state = await Database.GetRecordDeleteStateAsync(recordId);
+        Assert.NotNull(state);
+        Assert.Equal(2, state!.Version);
+        Assert.NotNull(state.DeletedAt);
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+    }
+
+    [PostgresFact]
+    public async Task CreateAggregate_WithChildCollections_InsertsParentAndChildrenAtomically()
+    {
+        await SeedWriteApplicationAsync();
+        await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.All());
+        await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.All());
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "create_w_parent",
+            BuildCreateParentDefinition("create_w_parent", withChildren: true));
+
+        var body = BuildCreateExecuteBody(
+            """{ "title": "P-1", "items": [ { "label": "C-1" }, { "label": "C-2" } ] }""",
+            "aggregate-create-key-1");
+        using var response = await ExecuteForAppAsync(WriteApplication, "create_w_parent", body);
+
+        Assert.Equal(200, (int)response.StatusCode);
+        var json = await ReadJsonAsync(response);
+        Assert.Equal("Succeeded", json.GetProperty("status").GetString());
+        var output = json.GetProperty("output");
+        var parentId = output.GetProperty("record_id").GetGuid();
+        Assert.Equal(1, output.GetProperty("version").GetInt32());
+
+        var children = output.GetProperty("children").GetProperty("w_parent_children");
+        Assert.Equal(2, children.GetArrayLength());
+        foreach (var child in children.EnumerateArray())
+        {
+            Assert.Equal(1, child.GetProperty("version").GetInt32());
+            Assert.Equal(parentId, child.GetProperty("data").GetProperty("parent_id").GetGuid());
+        }
+
+        Assert.Equal("C-1", children[0].GetProperty("data").GetProperty("label").GetString());
+        Assert.Equal("C-2", children[1].GetProperty("data").GetProperty("label").GetString());
+        Assert.Equal(1, await Database.CountBusinessRecordsAsync(WriteApplication, "w_parent"));
+        Assert.Equal(2, await Database.CountBusinessRecordsAsync(WriteApplication, "w_child"));
+
+        var childRecord = await Database.GetRecordStateAsync(children[0].GetProperty("record_id").GetGuid());
+        Assert.NotNull(childRecord);
+        using (var data = JsonDocument.Parse(childRecord!.DataJson))
+        {
+            Assert.Equal(parentId, data.RootElement.GetProperty("parent_id").GetGuid());
+            Assert.Equal("C-1", data.RootElement.GetProperty("label").GetString());
+        }
+
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
+    public async Task CreateAggregate_ChildFailureOrInvalidRelationship_RollsBackWholeTransaction()
+    {
+        await SeedWriteApplicationAsync();
+        await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.All());
+        await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.All());
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "create_w_parent",
+            BuildCreateParentDefinition("create_w_parent", withChildren: true));
+
+        // 1) Child business validation failure (missing required label) -> 422 and full rollback.
+        using (var validationFailure = await ExecuteForAppAsync(
+                   WriteApplication,
+                   "create_w_parent",
+                   BuildCreateExecuteBody(
+                       """{ "title": "P-BAD-VALIDATION", "items": [ { "label": "OK" }, { } ] }""",
+                       "aggregate-bad-validation-key")))
+        {
+            Assert.Equal(422, (int)validationFailure.StatusCode);
+        }
+
+        Assert.Equal(0, await Database.CountBusinessRecordsAsync(WriteApplication, "w_parent"));
+        Assert.Equal(0, await Database.CountBusinessRecordsAsync(WriteApplication, "w_child"));
+        Assert.Equal(0, await Database.CountExecutionAsync());
+        Assert.Equal(0, await Database.CountIdempotencyAsync());
+        Assert.Equal(0, await Database.CountAuditAsync());
+        Assert.Equal(0, await Database.CountOutboxAsync());
+
+        // 2) Child field write policy denial -> 403 and full rollback.
+        await SavePolicyAsync(
+            WriteApplication,
+            "w_child",
+            SalesOperatorRole,
+            RecordScopeAst.All(),
+            new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["label"] = new(FieldPermissionLevel.Hidden)
+            });
+        using (var policyFailure = await ExecuteForAppAsync(
+                   WriteApplication,
+                   "create_w_parent",
+                   BuildCreateExecuteBody(
+                       """{ "title": "P-BAD-POLICY", "items": [ { "label": "DENIED" } ] }""",
+                       "aggregate-bad-policy-key")))
+        {
+            await AssertErrorAsync(policyFailure, 403, "OPERATION_FIELD_FORBIDDEN");
+        }
+
+        Assert.Equal(0, await Database.CountBusinessRecordsAsync(WriteApplication, "w_parent"));
+        Assert.Equal(0, await Database.CountBusinessRecordsAsync(WriteApplication, "w_child"));
+        Assert.Equal(0, await Database.CountExecutionAsync());
+
+        // 3) Unknown / invalid relationship in definition -> 422 and no partial writes.
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "create_w_parent_bad_rel",
+            BuildCreateParentDefinition("create_w_parent_bad_rel", withChildren: true, relationshipId: "missing_relationship"));
+        using (var relationshipFailure = await ExecuteForAppAsync(
+                   WriteApplication,
+                   "create_w_parent_bad_rel",
+                   BuildCreateExecuteBody(
+                       """{ "title": "P-BAD-REL", "items": [ { "label": "OK" } ] }""",
+                       "aggregate-bad-rel-key")))
+        {
+            Assert.Equal(422, (int)relationshipFailure.StatusCode);
+        }
+
+        Assert.Equal(0, await Database.CountBusinessRecordsAsync(WriteApplication, "w_parent"));
+        Assert.Equal(0, await Database.CountBusinessRecordsAsync(WriteApplication, "w_child"));
+        Assert.Equal(0, await Database.CountExecutionAsync());
+    }
+
+    [PostgresFact]
+    public async Task ParentBinding_RequiresAuthorizedVisibleParent_AndInjectsForeignKey()
+    {
+        await SeedWriteApplicationAsync();
+        await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.CurrentDepartment());
+        await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.All());
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "create_w_child",
+            BuildCreateChildWithParentBindingDefinition("create_w_child"));
+
+        // Seed an active parent through the explicit legacy migration window, then move it to
+        // another department so the operator's current_department scope cannot see it.
+        var parentId = await CreateWriteAppParentAsync("P-CROSS-DEPT");
+        var otherDepartmentId = await Database.CreateDepartmentAsync("dept_write_other", "其他部门");
+        await Database.SetRecordOwnerDepartmentAsync(parentId, otherDepartmentId);
+
+        using (var crossDepartment = await ExecuteForAppAsync(
+                   WriteApplication,
+                   "create_w_child",
+                   BuildCreateExecuteBody(
+                       $$"""{ "parent_id": "{{parentId:D}}", "label": "CROSS-DEPT" }""",
+                       "parent-binding-cross-dept")))
+        {
+            await AssertErrorAsync(crossDepartment, 403, "OPERATION_FORBIDDEN");
+        }
+
+        Assert.Equal(0, await Database.CountBusinessRecordsAsync(WriteApplication, "w_child"));
+        Assert.Equal(0, await Database.CountExecutionAsync());
+
+        // Forged / nonexistent parent UUID is rejected.
+        using (var forged = await ExecuteForAppAsync(
+                   WriteApplication,
+                   "create_w_child",
+                   BuildCreateExecuteBody(
+                       $$"""{ "parent_id": "{{Guid.NewGuid():D}}", "label": "FORGED" }""",
+                       "parent-binding-forged")))
+        {
+            await AssertErrorAsync(forged, 404, "OPERATION_TARGET_NOT_FOUND");
+        }
+
+        Assert.Equal(0, await Database.CountBusinessRecordsAsync(WriteApplication, "w_child"));
+
+        // Principal without child entity PDP permission is rejected.
+        using (var denied = await ExecuteForAppAsync(
+                   WriteApplication,
+                   "create_w_child",
+                   BuildCreateExecuteBody(
+                       $$"""{ "parent_id": "{{parentId:D}}", "label": "DENIED" }""",
+                       "parent-binding-denied"),
+                   DeniedApiKey))
+        {
+            await AssertErrorAsync(denied, 403, "OPERATION_FORBIDDEN");
+        }
+
+        // Restore ownership to the operator's active department -> authorized binding succeeds.
+        await Database.SetRecordOwnerDepartmentAsync(parentId, DepartmentId);
+        using (var allowed = await ExecuteForAppAsync(
+                   WriteApplication,
+                   "create_w_child",
+                   BuildCreateExecuteBody(
+                       $$"""{ "parent_id": "{{parentId:D}}", "label": "ALLOWED" }""",
+                       "parent-binding-allowed")))
+        {
+            Assert.Equal(200, (int)allowed.StatusCode);
+            var json = await ReadJsonAsync(allowed);
+            Assert.Equal("Succeeded", json.GetProperty("status").GetString());
+            var childId = json.GetProperty("output").GetProperty("record_id").GetGuid();
+            Assert.Equal(parentId, json.GetProperty("output").GetProperty("data").GetProperty("parent_id").GetGuid());
+
+            var child = await Database.GetRecordStateAsync(childId);
+            Assert.NotNull(child);
+            using var data = JsonDocument.Parse(child!.DataJson);
+            Assert.Equal(parentId, data.RootElement.GetProperty("parent_id").GetGuid());
+            Assert.Equal("ALLOWED", data.RootElement.GetProperty("label").GetString());
+        }
+
+        Assert.Equal(1, await Database.CountBusinessRecordsAsync(WriteApplication, "w_child"));
+    }
+
+    [PostgresFact]
+    public async Task Create_ConcurrentSameIdempotencyKey_OnlyOneRecordIsCreated()
+    {
+        await SavePolicyAsync(SalesDemoApplication, "customer", SalesOperatorRole, RecordScopeAst.All());
+        await RegisterAndPublishForAppAsync(SalesDemoApplication, "create_customer", BuildCreateCustomerDefinition("create_customer"));
+
+        var body = BuildCreateExecuteBody(
+            """{ "customer_code": "C-CONCURRENT-1", "name": "并发创建" }""",
+            "create-concurrent-key-1");
+        var tasks = Enumerable.Range(0, 8)
+            .Select(_ => ExecuteForAppAsync(SalesDemoApplication, "create_customer", body))
+            .ToArray();
+        var responses = await Task.WhenAll(tasks);
+
+        var succeededRecordIds = new HashSet<Guid>();
+        var executionIds = new HashSet<Guid>();
+        var nonReplayed = 0;
+        foreach (var response in responses)
+        {
+            using (response)
+            {
+                Assert.Equal(200, (int)response.StatusCode);
+                var json = await ReadJsonAsync(response);
+                var status = json.GetProperty("status").GetString();
+                Assert.Contains(status, new[] { "Succeeded", "InProgress" });
+                if (status == "Succeeded")
+                {
+                    executionIds.Add(json.GetProperty("execution_id").GetGuid());
+                    succeededRecordIds.Add(json.GetProperty("output").GetProperty("record_id").GetGuid());
+                }
+
+                if (!json.GetProperty("idempotency_replayed").GetBoolean())
+                {
+                    nonReplayed++;
+                }
+            }
+        }
+
+        Assert.Single(executionIds);
+        Assert.Single(succeededRecordIds);
+        Assert.Equal(1, nonReplayed);
+        Assert.Equal(2, await Database.CountBusinessRecordsAsync(SalesDemoApplication, "customer"));
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
+    public async Task LegacyCrudWriteEndpoints_DisabledByDefault_AndReadEndpointsStillWork()
+    {
+        await using var strictFactory = new OperationApiFactory(
+            Database.ConnectionString,
+            DefaultApiKey,
+            DefaultOperatorId,
+            legacyRecordWritesEnabled: null);
+        using var strictClient = strictFactory.CreateClient();
+
+        async Task<HttpResponseMessage> SendStrictAsync(
+            HttpMethod method,
+            string path,
+            string? json = null,
+            string? apiKey = RuntimeWriterApiKey,
+            Action<HttpRequestMessage>? configure = null)
+        {
+            var request = new HttpRequestMessage(method, path);
+            if (apiKey is not null)
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            }
+
+            if (json is not null)
+            {
+                request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+            }
+
+            configure?.Invoke(request);
+            return await strictClient.SendAsync(request);
+        }
+
+        var recordsPath = $"/api/v1/runtime/applications/{SalesDemoApplication}/entities/customer/records";
+        using (var create = await SendStrictAsync(
+                   HttpMethod.Post,
+                   recordsPath,
+                   """{ "data": { "customer_code": "C-LEGACY", "name": "旧入口" } }"""))
+        {
+            await AssertErrorAsync(create, 403, "LEGACY_WRITE_DISABLED");
+        }
+
+        using (var update = await SendStrictAsync(
+                   HttpMethod.Patch,
+                   $"{recordsPath}/{CustomerId:D}",
+                   """{ "data": { "name": "旧入口修改" } }""",
+                   configure: request => request.Headers.TryAddWithoutValidation("If-Match", "\"1\"")))
+        {
+            await AssertErrorAsync(update, 403, "LEGACY_WRITE_DISABLED");
+        }
+
+        using (var delete = await SendStrictAsync(
+                   HttpMethod.Delete,
+                   $"{recordsPath}/{CustomerId:D}",
+                   configure: request => request.Headers.TryAddWithoutValidation("If-Match", "\"1\"")))
+        {
+            await AssertErrorAsync(delete, 403, "LEGACY_WRITE_DISABLED");
+        }
+
+        var linksPath = $"/api/v1/runtime/applications/{SalesDemoApplication}/relationships/customer_orders/links";
+        using (var createLink = await SendStrictAsync(
+                   HttpMethod.Post,
+                   linksPath,
+                   $$"""{ "source_record_id": "{{CustomerId:D}}", "target_record_id": "{{OrderId:D}}" }"""))
+        {
+            await AssertErrorAsync(createLink, 403, "LEGACY_WRITE_DISABLED");
+        }
+
+        using (var deleteLink = await SendStrictAsync(
+                   HttpMethod.Delete,
+                   $"{linksPath}?source_record_id={CustomerId:D}&target_record_id={OrderId:D}"))
+        {
+            await AssertErrorAsync(deleteLink, 403, "LEGACY_WRITE_DISABLED");
+        }
+
+        // Read endpoints remain available (record GET and a many_to_many relation list).
+        using (var get = await SendStrictAsync(HttpMethod.Get, $"{recordsPath}/{CustomerId:D}"))
+        {
+            Assert.Equal(200, (int)get.StatusCode);
+            var json = await ReadJsonAsync(get);
+            Assert.Equal(CustomerId, json.GetProperty("id").GetGuid());
+        }
+
+        await SeedRelationApplicationAsync();
+        var articleId = await CreateLegacyRecordAsync("rel_app", "rel_article", """{ "title": "文章" }""");
+        var tagId = await CreateLegacyRecordAsync("rel_app", "rel_tag", """{ "name": "标签" }""");
+        using (var listLinks = await SendStrictAsync(
+                   HttpMethod.Get,
+                   $"/api/v1/runtime/applications/rel_app/relationships/rel_article_tags/links?source_record_id={articleId:D}"))
+        {
+            Assert.Equal(200, (int)listLinks.StatusCode);
+            var body = await ReadJsonAsync(listLinks);
+            Assert.Equal(JsonValueKind.Array, body.ValueKind);
+            Assert.Equal(0, body.GetArrayLength());
+        }
+
+        Assert.NotEqual(Guid.Empty, tagId);
+
+        var state = await Database.GetRecordStateAsync(CustomerId);
+        Assert.NotNull(state);
+        Assert.Equal(1, state!.Version);
+    }
+
+    private async Task SeedRelationApplicationAsync()
+    {
+        var documents = new[]
+        {
+            """
+            {
+              "definition_id": "rel_app",
+              "definition_type": "application",
+              "schema_version": "1.0.0",
+              "definition_version": 1,
+              "application_id": "rel_app",
+              "name": "关系测试应用",
+              "content": {
+                "code": "rel_app",
+                "display_name": "关系测试应用",
+                "settings": {
+                  "default_currency": "CNY",
+                  "timezone": "Asia/Shanghai",
+                  "default_language": "zh-CN"
+                },
+                "definition_references": {
+                  "entities": ["rel_article", "rel_tag", "rel_article_tag"],
+                  "relationships": ["rel_article_tags"]
+                }
+              }
+            }
+            """,
+            """
+            {
+              "definition_id": "rel_article",
+              "definition_type": "entity",
+              "schema_version": "1.0.0",
+              "definition_version": 1,
+              "application_id": "rel_app",
+              "name": "文章",
+              "content": {
+                "code": "RelArticle",
+                "identity": { "strategy": "uuid" },
+                "fields": [
+                  { "field_id": "title", "name": "标题", "type": "string", "required": true }
+                ]
+              }
+            }
+            """,
+            """
+            {
+              "definition_id": "rel_tag",
+              "definition_type": "entity",
+              "schema_version": "1.0.0",
+              "definition_version": 1,
+              "application_id": "rel_app",
+              "name": "标签",
+              "content": {
+                "code": "RelTag",
+                "identity": { "strategy": "uuid" },
+                "fields": [
+                  { "field_id": "name", "name": "名称", "type": "string", "required": true }
+                ]
+              }
+            }
+            """,
+            """
+            {
+              "definition_id": "rel_article_tag",
+              "definition_type": "entity",
+              "schema_version": "1.0.0",
+              "definition_version": 1,
+              "application_id": "rel_app",
+              "name": "文章标签关联",
+              "content": {
+                "code": "RelArticleTag",
+                "identity": { "strategy": "uuid" },
+                "fields": [
+                  {
+                    "field_id": "article_id",
+                    "name": "文章",
+                    "type": "reference",
+                    "required": true,
+                    "type_config": { "target_entity_id": "rel_article" }
+                  },
+                  {
+                    "field_id": "tag_id",
+                    "name": "标签",
+                    "type": "reference",
+                    "required": true,
+                    "type_config": { "target_entity_id": "rel_tag" }
+                  }
+                ]
+              }
+            }
+            """,
+            """
+            {
+              "definition_id": "rel_article_tags",
+              "definition_type": "relationship",
+              "schema_version": "1.0.0",
+              "definition_version": 1,
+              "application_id": "rel_app",
+              "name": "文章标签关系",
+              "content": {
+                "relationship_type": "many_to_many",
+                "source": { "entity_id": "rel_article" },
+                "target": { "entity_id": "rel_tag" },
+                "mapping": {
+                  "junction_entity_id": "rel_article_tag",
+                  "source_field_id": "article_id",
+                  "target_field_id": "tag_id"
+                },
+                "ownership": "independent",
+                "lifecycle": { "delete_policy": "restrict" }
+              }
+            }
+            """
+        };
+
+        var body = "[" + string.Join(",", documents) + "]";
+        using var import = await SendAsync(HttpMethod.Post, "/api/v1/management/packages/import", body);
+        Assert.Equal(201, (int)import.StatusCode);
+
+        foreach (var (type, id) in new[]
+                 {
+                     ("entity", "rel_article"),
+                     ("entity", "rel_tag"),
+                     ("entity", "rel_article_tag"),
+                     ("relationship", "rel_article_tags")
+                 })
+        {
+            using var publish = await SendAsync(
+                HttpMethod.Post,
+                $"/api/v1/management/definitions/rel_app/{type}/{id}/publish");
+            Assert.Equal(200, (int)publish.StatusCode);
+        }
+    }
+
+    private async Task<Guid> CreateLegacyRecordAsync(string applicationCode, string entityCode, string dataJson)
+    {
+        using var response = await SendAsync(
+            HttpMethod.Post,
+            $"/api/v1/runtime/applications/{applicationCode}/entities/{entityCode}/records",
+            $$"""{ "data": {{dataJson}} }""",
+            RuntimeWriterApiKey);
+        Assert.Equal(201, (int)response.StatusCode);
+        var body = await ReadJsonAsync(response);
+        return body.GetProperty("id").GetGuid();
+    }
+
+    private async Task SeedWriteApplicationAsync()
+    {
+        var documents = new[]
+        {
+            """
+            {
+              "definition_id": "write_app",
+              "definition_type": "application",
+              "schema_version": "1.0.0",
+              "definition_version": 1,
+              "application_id": "write_app",
+              "name": "写入模型测试应用",
+              "content": {
+                "code": "write_app",
+                "display_name": "写入模型测试应用",
+                "settings": {
+                  "default_currency": "CNY",
+                  "timezone": "Asia/Shanghai",
+                  "default_language": "zh-CN"
+                },
+                "definition_references": {
+                  "entities": ["w_parent", "w_child"],
+                  "relationships": ["w_parent_children"]
+                }
+              }
+            }
+            """,
+            """
+            {
+              "definition_id": "w_parent",
+              "definition_type": "entity",
+              "schema_version": "1.0.0",
+              "definition_version": 1,
+              "application_id": "write_app",
+              "name": "写入父实体",
+              "content": {
+                "code": "WParent",
+                "identity": { "strategy": "uuid" },
+                "fields": [
+                  { "field_id": "title", "name": "标题", "type": "string", "required": true }
+                ]
+              }
+            }
+            """,
+            """
+            {
+              "definition_id": "w_child",
+              "definition_type": "entity",
+              "schema_version": "1.0.0",
+              "definition_version": 1,
+              "application_id": "write_app",
+              "name": "写入子实体",
+              "content": {
+                "code": "WChild",
+                "identity": { "strategy": "uuid" },
+                "fields": [
+                  {
+                    "field_id": "parent_id",
+                    "name": "父记录",
+                    "type": "reference",
+                    "required": true,
+                    "type_config": { "target_entity_id": "w_parent" }
+                  },
+                  { "field_id": "label", "name": "标签", "type": "string", "required": true }
+                ]
+              }
+            }
+            """,
+            """
+            {
+              "definition_id": "w_parent_children",
+              "definition_type": "relationship",
+              "schema_version": "1.0.0",
+              "definition_version": 1,
+              "application_id": "write_app",
+              "name": "写入父子关系",
+              "content": {
+                "relationship_type": "one_to_many",
+                "source": { "entity_id": "w_parent" },
+                "target": { "entity_id": "w_child" },
+                "mapping": { "source_key": "id", "target_field_id": "parent_id" },
+                "ownership": "aggregate_child",
+                "lifecycle": { "delete_policy": "cascade" }
+              }
+            }
+            """
+        };
+
+        var body = "[" + string.Join(",", documents) + "]";
+        using var import = await SendAsync(HttpMethod.Post, "/api/v1/management/packages/import", body);
+        Assert.Equal(201, (int)import.StatusCode);
+
+        foreach (var (type, id) in new[]
+                 {
+                     ("entity", "w_parent"),
+                     ("entity", "w_child"),
+                     ("relationship", "w_parent_children")
+                 })
+        {
+            using var publish = await SendAsync(
+                HttpMethod.Post,
+                $"/api/v1/management/definitions/{WriteApplication}/{type}/{id}/publish");
+            Assert.Equal(200, (int)publish.StatusCode);
+        }
+    }
+
+    private async Task<Guid> CreateWriteAppParentAsync(string title)
+    {
+        using var response = await SendAsync(
+            HttpMethod.Post,
+            $"/api/v1/runtime/applications/{WriteApplication}/entities/w_parent/records",
+            $$"""{ "data": { "title": "{{title}}" } }""",
+            RuntimeWriterApiKey);
+        Assert.Equal(201, (int)response.StatusCode);
+        var body = await ReadJsonAsync(response);
+        return body.GetProperty("id").GetGuid();
+    }
+
+    private async Task SavePolicyAsync(
+        string applicationCode,
+        string entityCode,
+        string roleCode,
+        RecordScopeAst recordScope,
+        Dictionary<string, FieldPolicyRule>? fieldPolicies = null)
+    {
+        var applicationId = await Database.GetApplicationDbIdAsync(applicationCode)
+            ?? throw new InvalidOperationException($"Application '{applicationCode}' was not seeded.");
+        var policy = new EntityAccessPolicy(
+            Id: Guid.NewGuid(),
+            ApplicationId: applicationId,
+            EntityCode: entityCode,
+            RoleCode: roleCode,
+            Effect: AuthorizationContractConstants.EffectPermit,
+            RecordScope: recordScope,
+            FieldPolicies: fieldPolicies ?? new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal),
+            AllowAggregate: false,
+            Priority: 100,
+            IsActive: true);
+        await Database.Policies.SavePolicyAsync(policy);
+    }
+
+    private async Task RegisterAndPublishForAppAsync(string applicationCode, string operationId, JsonObject definition)
+    {
+        using (var register = await SendAsync(
+                   HttpMethod.Post,
+                   "/api/v1/management/operations",
+                   $$"""{ "application_code": "{{applicationCode}}", "definition": {{definition.ToJsonString()}} }"""))
+        {
+            Assert.Equal(201, (int)register.StatusCode);
+        }
+
+        using var publish = await SendAsync(
+            HttpMethod.Post,
+            $"/api/v1/management/operations/{applicationCode}/{operationId}/publish");
+        Assert.Equal(200, (int)publish.StatusCode);
+    }
+
+    private Task<HttpResponseMessage> ExecuteForAppAsync(
+        string applicationCode,
+        string operationId,
+        string bodyJson,
+        string? apiKey = OperatorApiKey) =>
+        SendAsync(
+            HttpMethod.Post,
+            $"/api/v1/runtime/applications/{applicationCode}/operations/{operationId}/execute",
+            bodyJson,
+            apiKey);
+
+    private static string BuildCreateExecuteBody(string inputJson, string? idempotencyKey)
+    {
+        var node = new JsonObject
+        {
+            ["input"] = JsonNode.Parse(inputJson)
+        };
+        if (idempotencyKey is not null)
+        {
+            node["idempotency_key"] = idempotencyKey;
+        }
+
+        return node.ToJsonString();
+    }
+
+    private static string BuildDeleteExecuteBody(Guid targetRecordId, int? expectedVersion, string? idempotencyKey)
+    {
+        var node = new JsonObject
+        {
+            ["input"] = new JsonObject(),
+            ["target_record_id"] = targetRecordId.ToString("D")
+        };
+        if (expectedVersion is { } version)
+        {
+            node["expected_version"] = version;
+        }
+
+        if (idempotencyKey is not null)
+        {
+            node["idempotency_key"] = idempotencyKey;
+        }
+
+        return node.ToJsonString();
+    }
+
+    private static JsonObject BuildCreateCustomerDefinition(string operationId) =>
+        new()
+        {
+            ["operation_id"] = operationId,
+            ["operation_kind"] = "create",
+            ["version"] = 1,
+            ["name"] = "创建客户",
+            ["description"] = null,
+            ["target"] = new JsonObject { ["entity_id"] = "customer" },
+            ["input_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("customer_code", "name"),
+                ["properties"] = new JsonObject
+                {
+                    ["customer_code"] = new JsonObject { ["type"] = "string" },
+                    ["name"] = new JsonObject { ["type"] = "string" },
+                    ["contact_phone"] = new JsonObject { ["type"] = "string" },
+                    ["address"] = new JsonObject { ["type"] = "string" }
+                }
+            },
+            ["output_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("record_id", "version", "data"),
+                ["properties"] = new JsonObject
+                {
+                    ["record_id"] = new JsonObject { ["type"] = "string" },
+                    ["version"] = new JsonObject { ["type"] = "integer" },
+                    ["data"] = new JsonObject { ["type"] = "object" }
+                }
+            },
+            ["preconditions"] = new JsonArray(),
+            ["authorization"] = new JsonObject { ["action"] = "customer.write" },
+            ["invariants"] = new JsonArray(),
+            ["rules"] = new JsonArray(),
+            ["state_transitions"] = new JsonArray(),
+            ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
+            ["concurrency_policy"] = new JsonObject { ["mode"] = "none" },
+            ["idempotency_policy"] = new JsonObject { ["required"] = false, ["retention_seconds"] = 86400 },
+            ["effects"] = new JsonArray
+            {
+                SetField("customer_code", InputRef("customer_code")),
+                SetField("name", InputRef("name"))
+            },
+            ["domain_events"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["event_type"] = "customer.created",
+                    ["payload_schema"] = new JsonObject { ["type"] = "object" }
+                }
+            },
+            ["audit_policy"] = new JsonObject { ["strong"] = true, ["sensitive_fields"] = new JsonArray() },
+            ["failure_policy"] = FailurePolicy(),
+            ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
+        };
+
+    private static JsonObject BuildDeleteCustomerDefinition(string operationId) =>
+        new()
+        {
+            ["operation_id"] = operationId,
+            ["operation_kind"] = "delete",
+            ["version"] = 1,
+            ["name"] = "删除客户",
+            ["description"] = null,
+            ["target"] = new JsonObject { ["entity_id"] = "customer" },
+            ["input_schema"] = new JsonObject { ["type"] = "object", ["additionalProperties"] = false },
+            ["output_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("record_id", "deleted"),
+                ["properties"] = new JsonObject
+                {
+                    ["record_id"] = new JsonObject { ["type"] = "string" },
+                    ["deleted"] = new JsonObject { ["type"] = "boolean" }
+                }
+            },
+            ["preconditions"] = new JsonArray(),
+            ["authorization"] = new JsonObject { ["action"] = "customer.delete" },
+            ["invariants"] = new JsonArray(),
+            ["rules"] = new JsonArray(),
+            ["state_transitions"] = new JsonArray(),
+            ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
+            ["concurrency_policy"] = new JsonObject { ["mode"] = "version", ["field_id"] = "version" },
+            ["idempotency_policy"] = new JsonObject { ["required"] = false, ["retention_seconds"] = 86400 },
+            ["effects"] = new JsonArray(),
+            ["domain_events"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["event_type"] = "customer.deleted",
+                    ["payload_schema"] = new JsonObject { ["type"] = "object" }
+                }
+            },
+            ["audit_policy"] = new JsonObject { ["strong"] = true, ["sensitive_fields"] = new JsonArray() },
+            ["failure_policy"] = FailurePolicy(),
+            ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
+        };
+
+    private static JsonObject BuildCreateParentDefinition(
+        string operationId,
+        bool withChildren,
+        string relationshipId = "w_parent_children")
+    {
+        var node = new JsonObject
+        {
+            ["operation_id"] = operationId,
+            ["operation_kind"] = "create",
+            ["version"] = 1,
+            ["name"] = "创建父记录",
+            ["description"] = null,
+            ["target"] = new JsonObject { ["entity_id"] = "w_parent" },
+            ["input_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("title"),
+                ["properties"] = new JsonObject
+                {
+                    ["title"] = new JsonObject { ["type"] = "string" },
+                    ["items"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["items"] = new JsonObject { ["type"] = "object" }
+                    }
+                }
+            },
+            ["output_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = withChildren
+                    ? new JsonArray("record_id", "version", "data", "children")
+                    : new JsonArray("record_id", "version", "data"),
+                ["properties"] = new JsonObject
+                {
+                    ["record_id"] = new JsonObject { ["type"] = "string" },
+                    ["version"] = new JsonObject { ["type"] = "integer" },
+                    ["data"] = new JsonObject { ["type"] = "object" },
+                    ["children"] = new JsonObject { ["type"] = "object" }
+                }
+            },
+            ["preconditions"] = new JsonArray(),
+            ["authorization"] = new JsonObject { ["action"] = "w_parent.write" },
+            ["invariants"] = new JsonArray(),
+            ["rules"] = new JsonArray(),
+            ["state_transitions"] = new JsonArray(),
+            ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
+            ["concurrency_policy"] = new JsonObject { ["mode"] = "none" },
+            ["idempotency_policy"] = new JsonObject { ["required"] = false, ["retention_seconds"] = 86400 },
+            ["effects"] = new JsonArray
+            {
+                SetField("title", InputRef("title"))
+            },
+            ["domain_events"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["event_type"] = "w_parent.created",
+                    ["payload_schema"] = new JsonObject { ["type"] = "object" }
+                }
+            },
+            ["audit_policy"] = new JsonObject { ["strong"] = true, ["sensitive_fields"] = new JsonArray() },
+            ["failure_policy"] = FailurePolicy(),
+            ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
+        };
+
+        if (withChildren)
+        {
+            node["child_collections"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["relationship_id"] = relationshipId,
+                    ["input_field"] = "items"
+                }
+            };
+        }
+
+        return node;
+    }
+
+    private static JsonObject BuildCreateChildWithParentBindingDefinition(string operationId) =>
+        new()
+        {
+            ["operation_id"] = operationId,
+            ["operation_kind"] = "create",
+            ["version"] = 1,
+            ["name"] = "创建子记录",
+            ["description"] = null,
+            ["target"] = new JsonObject { ["entity_id"] = "w_child" },
+            ["input_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("parent_id", "label"),
+                ["properties"] = new JsonObject
+                {
+                    ["parent_id"] = new JsonObject { ["type"] = "string" },
+                    ["label"] = new JsonObject { ["type"] = "string" }
+                }
+            },
+            ["output_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("record_id", "version", "data"),
+                ["properties"] = new JsonObject
+                {
+                    ["record_id"] = new JsonObject { ["type"] = "string" },
+                    ["version"] = new JsonObject { ["type"] = "integer" },
+                    ["data"] = new JsonObject { ["type"] = "object" }
+                }
+            },
+            ["preconditions"] = new JsonArray(),
+            ["authorization"] = new JsonObject { ["action"] = "w_child.create" },
+            ["invariants"] = new JsonArray(),
+            ["rules"] = new JsonArray(),
+            ["state_transitions"] = new JsonArray(),
+            ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
+            ["concurrency_policy"] = new JsonObject { ["mode"] = "none" },
+            ["idempotency_policy"] = new JsonObject { ["required"] = false, ["retention_seconds"] = 86400 },
+            ["effects"] = new JsonArray
+            {
+                SetField("label", InputRef("label"))
+            },
+            ["parent_binding"] = new JsonObject
+            {
+                ["relationship_id"] = "w_parent_children",
+                ["input_field"] = "parent_id"
+            },
+            ["domain_events"] = new JsonArray(),
+            ["audit_policy"] = new JsonObject { ["strong"] = true, ["sensitive_fields"] = new JsonArray() },
+            ["failure_policy"] = FailurePolicy(),
+            ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
+        };
+
+    private static JsonObject SetField(string fieldId, JsonObject expression) =>
+        new()
+        {
+            ["type"] = "set_field",
+            ["field_id"] = fieldId,
+            ["value"] = expression
+        };
+
+    private static JsonObject InputRef(string path) =>
+        new()
+        {
+            ["kind"] = "input_ref",
+            ["path"] = path
+        };
+
+    private static JsonObject FailurePolicy() =>
+        new()
+        {
+            ["business_rejection"] = "Rejected",
+            ["technical_failure"] = "Failed",
+            ["outcome_unknown"] = "OutcomeUnknown",
+            ["retry_on_unknown"] = false
+        };
+}

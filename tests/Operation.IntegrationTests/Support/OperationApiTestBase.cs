@@ -20,17 +20,20 @@ public sealed class OperationApiFactory : WebApplicationFactory<Program>
     private readonly string _apiKey;
     private readonly Guid _operatorId;
     private readonly Action<IServiceCollection>? _configureServices;
+    private readonly bool? _legacyRecordWritesEnabled;
 
     public OperationApiFactory(
         string connectionString,
         string apiKey,
         Guid operatorId,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        bool? legacyRecordWritesEnabled = true)
     {
         _connectionString = connectionString;
         _apiKey = apiKey;
         _operatorId = operatorId;
         _configureServices = configureServices;
+        _legacyRecordWritesEnabled = legacyRecordWritesEnabled;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -38,14 +41,22 @@ public sealed class OperationApiFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Development");
         builder.ConfigureAppConfiguration((_, configuration) =>
         {
-            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            var settings = new Dictionary<string, string?>
             {
                 ["ConnectionStrings:PostgreSQL"] = _connectionString,
                 ["Database:ConnectionStringEnvVar"] = "LOWCODE_OPERATION_API_TEST_UNUSED_ENV_VAR",
                 ["Admin:ApiKey"] = _apiKey,
                 ["Admin:OperatorId"] = _operatorId.ToString("D"),
                 ["Query:CursorSigningKey"] = "operation-api-test-cursor-signing-key-0123456789"
-            });
+            };
+            if (_legacyRecordWritesEnabled is { } legacyEnabled)
+            {
+                // Migration window regression: legacy seeding helpers in this fixture still use
+                // the old runtime CRUD endpoints. New default-deny tests pass null/false.
+                settings["Runtime:LegacyRecordWrites:Enabled"] = legacyEnabled ? "true" : "false";
+            }
+
+            configuration.AddInMemoryCollection(settings);
         });
 
         if (_configureServices is not null)

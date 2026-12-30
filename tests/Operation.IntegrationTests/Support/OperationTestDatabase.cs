@@ -12,6 +12,12 @@ public sealed record BusinessRecordState(
     Guid ModifiedBy,
     DateTimeOffset ModifiedAt);
 
+public sealed record BusinessRecordDeleteState(
+    long Version,
+    DateTimeOffset? DeletedAt,
+    Guid? DeletedBy,
+    Guid ModifiedBy);
+
 public sealed record ExecutionRow(
     Guid Id,
     string Status,
@@ -292,6 +298,66 @@ public sealed class OperationTestDatabase : IAsyncLifetime
             reader.IsDBNull(2) ? null : reader.GetGuid(2),
             reader.GetGuid(3),
             reader.GetFieldValue<DateTimeOffset>(4));
+    }
+
+    public async Task<BusinessRecordDeleteState?> GetRecordDeleteStateAsync(Guid recordId)
+    {
+        await using var connection = await OpenConnectionAsync().ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT version, deleted_at, deleted_by, modified_by
+            FROM business.business_record
+            WHERE id = @id
+            """,
+            connection);
+        command.Parameters.AddWithValue("id", recordId);
+        await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+        if (!await reader.ReadAsync().ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        return new BusinessRecordDeleteState(
+            reader.GetInt64(0),
+            reader.IsDBNull(1) ? null : reader.GetFieldValue<DateTimeOffset>(1),
+            reader.IsDBNull(2) ? null : reader.GetGuid(2),
+            reader.GetGuid(3));
+    }
+
+    public async Task<long> CountBusinessRecordsAsync(string applicationCode, string entityCode)
+    {
+        await using var connection = await OpenConnectionAsync().ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT COUNT(*)
+            FROM business.business_record br
+            JOIN definition.application a ON a.id = br.application_id
+            JOIN definition.definition d ON d.id = br.entity_id
+            WHERE a.application_code = @application_code
+              AND d.definition_type = 'entity'
+              AND d.definition_code = @entity_code
+            """,
+            connection);
+        command.Parameters.AddWithValue("application_code", applicationCode);
+        command.Parameters.AddWithValue("entity_code", entityCode);
+        return Convert.ToInt64(
+            await command.ExecuteScalarAsync().ConfigureAwait(false),
+            CultureInfo.InvariantCulture);
+    }
+
+    public async Task SetRecordOwnerDepartmentAsync(Guid recordId, Guid? departmentId)
+    {
+        await using var connection = await OpenConnectionAsync().ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            """
+            UPDATE business.business_record
+            SET owner_department_id = @department_id
+            WHERE id = @id
+            """,
+            connection);
+        command.Parameters.AddWithValue("department_id", (object?)departmentId ?? DBNull.Value);
+        command.Parameters.AddWithValue("id", recordId);
+        await command.ExecuteNonQueryAsync().ConfigureAwait(false);
     }
 
     public Task<long> CountExecutionAsync() => CountAsync("SELECT COUNT(*) FROM operation.execution");

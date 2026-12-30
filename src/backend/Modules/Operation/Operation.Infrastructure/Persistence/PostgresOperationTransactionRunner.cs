@@ -151,6 +151,124 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction
             OwnerUserId: reader.IsDBNull(6) ? null : reader.GetGuid(6),
             CreatedBy: reader.GetGuid(7));
 
+    public async Task<OperationRecordSnapshot?> LockRecordIncludingDeletedAsync(
+        Guid applicationId,
+        Guid entityId,
+        Guid recordId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT id, application_id, entity_id, version, data::text,
+                   owner_department_id, owner_user_id, created_by
+            FROM business.business_record
+            WHERE id = @id
+              AND application_id = @application_id
+              AND entity_id = @entity_id
+            FOR UPDATE
+            """;
+
+        await using var command = CreateCommand(sql);
+        command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = recordId });
+        command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = applicationId });
+        command.Parameters.Add(new NpgsqlParameter("entity_id", NpgsqlDbType.Uuid) { Value = entityId });
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        return ReadSnapshot(reader);
+    }
+
+    public async Task<bool> RecordExistsIncludingDeletedAsync(
+        Guid applicationId,
+        Guid entityId,
+        Guid recordId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT EXISTS (
+                SELECT 1
+                FROM business.business_record
+                WHERE id = @id
+                  AND application_id = @application_id
+                  AND entity_id = @entity_id
+            )
+            """;
+
+        await using var command = CreateCommand(sql);
+        command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = recordId });
+        command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = applicationId });
+        command.Parameters.Add(new NpgsqlParameter("entity_id", NpgsqlDbType.Uuid) { Value = entityId });
+        return (bool)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
+    }
+
+    public async Task InsertRecordAsync(
+        OperationRecordInsert record,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        const string sql = """
+            INSERT INTO business.business_record
+                (id, application_id, entity_id, definition_version, mapping_version,
+                 owner_department_id, owner_user_id, created_by, created_at,
+                 modified_by, modified_at, deleted_at, deleted_by, version, data)
+            VALUES
+                (@id, @application_id, @entity_id, @definition_version, @mapping_version,
+                 @owner_department_id, @owner_user_id, @created_by, @created_at,
+                 @modified_by, @modified_at, NULL, NULL, 1, @data)
+            """;
+
+        await using var command = CreateCommand(sql);
+        command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = record.Id });
+        command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = record.ApplicationId });
+        command.Parameters.Add(new NpgsqlParameter("entity_id", NpgsqlDbType.Uuid) { Value = record.EntityId });
+        command.Parameters.Add(new NpgsqlParameter("definition_version", NpgsqlDbType.Integer) { Value = record.DefinitionVersion });
+        command.Parameters.Add(new NpgsqlParameter("mapping_version", NpgsqlDbType.Integer) { Value = record.MappingVersion });
+        AddNullableUuid(command, "owner_department_id", record.OwnerDepartmentId);
+        AddNullableUuid(command, "owner_user_id", record.OwnerUserId);
+        command.Parameters.Add(new NpgsqlParameter("created_by", NpgsqlDbType.Uuid) { Value = record.CreatedBy });
+        command.Parameters.Add(new NpgsqlParameter("created_at", NpgsqlDbType.TimestampTz) { Value = record.CreatedAt });
+        command.Parameters.Add(new NpgsqlParameter("modified_by", NpgsqlDbType.Uuid) { Value = record.ModifiedBy });
+        command.Parameters.Add(new NpgsqlParameter("modified_at", NpgsqlDbType.TimestampTz) { Value = record.ModifiedAt });
+        command.Parameters.Add(new NpgsqlParameter("data", NpgsqlDbType.Jsonb) { Value = JsonSerializer.Serialize(record.Data) });
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<bool> SoftDeleteRecordAsync(
+        Guid recordId,
+        Guid applicationId,
+        Guid entityId,
+        long expectedVersion,
+        Guid deletedBy,
+        DateTimeOffset deletedAt,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            UPDATE business.business_record
+            SET deleted_at = @deleted_at,
+                deleted_by = @deleted_by,
+                modified_by = @deleted_by,
+                modified_at = @deleted_at,
+                version = version + 1
+            WHERE id = @id
+              AND application_id = @application_id
+              AND entity_id = @entity_id
+              AND version = @expected_version
+              AND deleted_at IS NULL
+            """;
+
+        await using var command = CreateCommand(sql);
+        command.Parameters.Add(new NpgsqlParameter("deleted_at", NpgsqlDbType.TimestampTz) { Value = deletedAt });
+        command.Parameters.Add(new NpgsqlParameter("deleted_by", NpgsqlDbType.Uuid) { Value = deletedBy });
+        command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = recordId });
+        command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = applicationId });
+        command.Parameters.Add(new NpgsqlParameter("entity_id", NpgsqlDbType.Uuid) { Value = entityId });
+        command.Parameters.Add(new NpgsqlParameter("expected_version", NpgsqlDbType.Bigint) { Value = expectedVersion });
+        var affected = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        return affected == 1;
+    }
+
     public async Task<bool> UpdateRecordAsync(
         Guid recordId,
         Guid applicationId,

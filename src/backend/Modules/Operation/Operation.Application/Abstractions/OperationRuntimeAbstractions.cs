@@ -56,6 +56,21 @@ public sealed record OperationRecordSnapshot(
     Guid? OwnerUserId,
     Guid CreatedBy);
 
+/// <summary>Insert payload for a new <c>business.business_record</c> row created by an Operation.</summary>
+public sealed record OperationRecordInsert(
+    Guid Id,
+    Guid ApplicationId,
+    Guid EntityId,
+    int DefinitionVersion,
+    int MappingVersion,
+    Guid? OwnerDepartmentId,
+    Guid? OwnerUserId,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    Guid ModifiedBy,
+    DateTimeOffset ModifiedAt,
+    JsonElement Data);
+
 /// <summary>Persistence model for <c>operation.execution</c>.</summary>
 public sealed record OperationExecutionRecord(
     Guid Id,
@@ -149,6 +164,23 @@ public interface IOperationTransaction
         Guid recordId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Locks a business record including soft-deleted rows (used by delete idempotency replay to
+    /// re-check record scope after the record was soft-deleted).
+    /// </summary>
+    Task<OperationRecordSnapshot?> LockRecordIncludingDeletedAsync(
+        Guid applicationId,
+        Guid entityId,
+        Guid recordId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Returns whether a record row exists (including soft-deleted rows).</summary>
+    Task<bool> RecordExistsIncludingDeletedAsync(
+        Guid applicationId,
+        Guid entityId,
+        Guid recordId,
+        CancellationToken cancellationToken = default);
+
     Task<bool> UpdateRecordAsync(
         Guid recordId,
         Guid applicationId,
@@ -157,6 +189,24 @@ public interface IOperationTransaction
         JsonElement data,
         Guid modifiedBy,
         DateTimeOffset modifiedAt,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Inserts a new business record (version=1, deleted_at=null).</summary>
+    Task InsertRecordAsync(
+        OperationRecordInsert record,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Soft-deletes a business record with optimistic version check
+    /// (<c>WHERE version=@expected AND deleted_at IS NULL</c>), incrementing version by one.
+    /// </summary>
+    Task<bool> SoftDeleteRecordAsync(
+        Guid recordId,
+        Guid applicationId,
+        Guid entityId,
+        long expectedVersion,
+        Guid deletedBy,
+        DateTimeOffset deletedAt,
         CancellationToken cancellationToken = default);
 
     Task InsertExecutionAsync(

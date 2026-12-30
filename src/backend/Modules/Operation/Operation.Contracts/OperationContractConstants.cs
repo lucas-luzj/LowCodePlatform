@@ -53,6 +53,16 @@ public static class OperationContractConstants
     // active_department_id, target_record_id, expected_version and input are bound into the request fingerprint.
     public const string IdempotencyScopePrincipal = "principal";
 
+    // Operation write kinds (operation-contract/1.0.0 amendment, backwards compatible).
+    // Omitted operation_kind is equivalent to 'update'.
+    public const string OperationKindUpdate = "update";
+    public const string OperationKindCreate = "create";
+    public const string OperationKindDelete = "delete";
+
+    // PDP actions used for aggregate child creation and parent binding authorization.
+    public const string ChildPdpActionCreate = "create";
+    public const string ParentPdpActionUpdate = "update";
+
     // Effect types.
     public const string EffectTypeSetField = "set_field";
 
@@ -136,6 +146,13 @@ public static class OperationContractConstants
         BepNodeTypeParallel,
         BepNodeTypeJoin,
         BepNodeTypeEnd
+    ];
+
+    public static readonly IReadOnlyList<string> OperationKinds =
+    [
+        OperationKindUpdate,
+        OperationKindCreate,
+        OperationKindDelete
     ];
 
     public static readonly IReadOnlyList<string> BepPortTypes =

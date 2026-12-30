@@ -120,6 +120,7 @@ public sealed class BepAcceptanceTests : OperationApiTestBase
                 sp.GetRequiredService<IAuthorizationPdp>(),
                 sp.GetRequiredService<IRecordAuthorizationEvaluator>(),
                 sp.GetRequiredService<IRecordIdentityResolver>(),
+                sp.GetRequiredService<IStorageMappingResolver>(),
                 sp.GetRequiredService<IBusinessValueValidator>(),
                 sp.GetRequiredService<OperationDefinitionValidator>(),
                 sp.GetRequiredService<OperationReplayOutputProjector>(),

@@ -22,6 +22,7 @@ public static class RuntimeRelationEndpoints
             .Produces<RecordRelationResult>(StatusCodes.Status201Created)
             .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
             .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
             .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
             .Produces<ApiErrorResponse>(StatusCodes.Status413PayloadTooLarge)
@@ -42,6 +43,7 @@ public static class RuntimeRelationEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
             .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
             .Produces<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)
             .RequireAuthorization();
@@ -53,9 +55,15 @@ public static class RuntimeRelationEndpoints
         string applicationCode,
         string relationshipCode,
         HttpContext context,
+        IConfiguration configuration,
         IBusinessDataRuntime runtime,
         CancellationToken cancellationToken)
     {
+        if (!LegacyWritePolicy.IsEnabled(configuration))
+        {
+            return LegacyWritePolicy.Disabled(context);
+        }
+
         var body = await RuntimeApiSupport.ReadJsonBodyAsync(context, cancellationToken).ConfigureAwait(false);
         var request = body.Deserialize<CreateRelationRequest>(RequestJsonOptions);
         if (request is null
@@ -103,9 +111,15 @@ public static class RuntimeRelationEndpoints
         string applicationCode,
         string relationshipCode,
         HttpContext context,
+        IConfiguration configuration,
         IBusinessDataRuntime runtime,
         CancellationToken cancellationToken)
     {
+        if (!LegacyWritePolicy.IsEnabled(configuration))
+        {
+            return LegacyWritePolicy.Disabled(context);
+        }
+
         var sourceRecordId = RequireGuidQuery(context.Request, "source_record_id");
         var targetRecordId = RequireGuidQuery(context.Request, "target_record_id");
         var executionContext = RuntimeApiSupport.BuildExecutionContext(context);

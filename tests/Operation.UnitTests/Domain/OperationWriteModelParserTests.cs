@@ -1,0 +1,227 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using LowCodePlatform.Operation.Application.Validation;
+using LowCodePlatform.Operation.Contracts;
+using LowCodePlatform.Operation.Domain.Operations;
+using Xunit;
+
+namespace LowCodePlatform.Operation.UnitTests.Domain;
+
+public sealed class OperationWriteModelParserTests
+{
+    private static readonly OperationDefinitionValidator Validator = OperationDefinitionValidator.CreateDefault();
+
+    [Fact]
+    public void Parse_DefaultsOperationKindToUpdate_ForLegacyDefinition()
+    {
+        var definition = OperationDefinitionParser.Parse(BaseDefinition(null).ToJsonString());
+
+        Assert.Equal(OperationContractConstants.OperationKindUpdate, definition.OperationKind);
+        Assert.False(definition.IsCreate);
+        Assert.False(definition.IsDelete);
+        Assert.Empty(definition.ChildCollections);
+        Assert.Null(definition.ParentBinding);
+    }
+
+    [Fact]
+    public void ValidateDocument_AcceptsCreateWithChildCollections()
+    {
+        var node = BaseDefinition(OperationContractConstants.OperationKindCreate);
+        node["child_collections"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["relationship_id"] = "order_items",
+                ["input_field"] = "items"
+            }
+        };
+
+        var validated = Validator.ValidateDocument(JsonSerializer.SerializeToElement(node));
+
+        Assert.True(validated.Definition.IsCreate);
+        var collection = Assert.Single(validated.Definition.ChildCollections);
+        Assert.Equal("order_items", collection.RelationshipId);
+        Assert.Equal("items", collection.InputField);
+    }
+
+    [Fact]
+    public void ValidateDocument_AcceptsCreateWithParentBinding()
+    {
+        var node = BaseDefinition(OperationContractConstants.OperationKindCreate);
+        node["parent_binding"] = new JsonObject
+        {
+            ["relationship_id"] = "order_items",
+            ["input_field"] = "parent_id"
+        };
+
+        var validated = Validator.ValidateDocument(JsonSerializer.SerializeToElement(node));
+
+        Assert.NotNull(validated.Definition.ParentBinding);
+        Assert.Equal("order_items", validated.Definition.ParentBinding!.RelationshipId);
+        Assert.Equal("parent_id", validated.Definition.ParentBinding.InputField);
+    }
+
+    [Fact]
+    public void ValidateDocument_AcceptsDeleteWithoutEffects()
+    {
+        var node = BaseDefinition(OperationContractConstants.OperationKindDelete);
+
+        var validated = Validator.ValidateDocument(JsonSerializer.SerializeToElement(node));
+
+        Assert.True(validated.Definition.IsDelete);
+        Assert.Empty(validated.Definition.Effects);
+    }
+
+    [Fact]
+    public void ValidateDocument_RejectsCreateWithVersionConcurrency()
+    {
+        var node = BaseDefinition(OperationContractConstants.OperationKindCreate);
+        node["concurrency_policy"] = new JsonObject { ["mode"] = "version", ["field_id"] = "version" };
+
+        var exception = Assert.Throws<OperationException>(
+            () => Validator.ValidateDocument(JsonSerializer.SerializeToElement(node)));
+        Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
+    }
+
+    [Fact]
+    public void ValidateDocument_RejectsCreateWithoutEffects()
+    {
+        var node = BaseDefinition(OperationContractConstants.OperationKindCreate);
+        node["effects"] = new JsonArray();
+
+        var exception = Assert.Throws<OperationException>(
+            () => Validator.ValidateDocument(JsonSerializer.SerializeToElement(node)));
+        Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
+    }
+
+    [Fact]
+    public void ValidateDocument_RejectsDeleteWithEffects()
+    {
+        var node = BaseDefinition(OperationContractConstants.OperationKindDelete);
+        node["effects"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["type"] = "set_field",
+                ["field_id"] = "customer_code",
+                ["value"] = new JsonObject { ["kind"] = "literal", ["value"] = "x" }
+            }
+        };
+
+        var exception = Assert.Throws<OperationException>(
+            () => Validator.ValidateDocument(JsonSerializer.SerializeToElement(node)));
+        Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
+    }
+
+    [Fact]
+    public void Parse_RejectsChildCollectionsAndParentBindingOnUpdate()
+    {
+        var withChildren = BaseDefinition(null);
+        withChildren["child_collections"] = new JsonArray
+        {
+            new JsonObject { ["relationship_id"] = "order_items", ["input_field"] = "items" }
+        };
+        var exception = Assert.Throws<OperationException>(() => OperationDefinitionParser.Parse(withChildren.ToJsonString()));
+        Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
+
+        var withBinding = BaseDefinition(null);
+        withBinding["parent_binding"] = new JsonObject { ["relationship_id"] = "order_items", ["input_field"] = "parent_id" };
+        var bindingException = Assert.Throws<OperationException>(() => OperationDefinitionParser.Parse(withBinding.ToJsonString()));
+        Assert.Equal(OperationErrorCodes.DefinitionInvalid, bindingException.Code);
+    }
+
+    [Fact]
+    public void Parse_RejectsInvalidRelationshipIdInputFieldAndDuplicateRelationship()
+    {
+        var node = BaseDefinition(OperationContractConstants.OperationKindCreate);
+        node["child_collections"] = new JsonArray
+        {
+            new JsonObject { ["relationship_id"] = "Bad Relationship", ["input_field"] = "Bad-Field" },
+            new JsonObject { ["relationship_id"] = "order_items", ["input_field"] = "items" },
+            new JsonObject { ["relationship_id"] = "order_items", ["input_field"] = "other_items" }
+        };
+
+        var exception = Assert.Throws<OperationException>(() => OperationDefinitionParser.Parse(node.ToJsonString()));
+        Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
+        Assert.Contains(exception.Diagnostics, d => d.Path == "$.child_collections[0].relationship_id");
+        Assert.Contains(exception.Diagnostics, d => d.Path == "$.child_collections[0].input_field");
+        Assert.Contains(exception.Diagnostics, d => d.Path == "$.child_collections[2].relationship_id");
+    }
+
+    private static JsonObject BaseDefinition(string? operationKind)
+    {
+        var isDelete = string.Equals(operationKind, OperationContractConstants.OperationKindDelete, StringComparison.Ordinal);
+        var isCreate = string.Equals(operationKind, OperationContractConstants.OperationKindCreate, StringComparison.Ordinal);
+        var node = new JsonObject
+        {
+            ["operation_id"] = "customer_write",
+            ["version"] = 1,
+            ["name"] = "客户写入",
+            ["description"] = null,
+            ["target"] = new JsonObject { ["entity_id"] = "customer" },
+            ["input_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("customer_code", "name"),
+                ["properties"] = new JsonObject
+                {
+                    ["customer_code"] = new JsonObject { ["type"] = "string" },
+                    ["name"] = new JsonObject { ["type"] = "string" },
+                    ["parent_id"] = new JsonObject { ["type"] = "string" }
+                }
+            },
+            ["output_schema"] = new JsonObject { ["type"] = "object" },
+            ["preconditions"] = new JsonArray(),
+            ["authorization"] = new JsonObject { ["action"] = "customer.write" },
+            ["invariants"] = new JsonArray(),
+            ["rules"] = new JsonArray(),
+            ["state_transitions"] = new JsonArray(),
+            ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
+            ["concurrency_policy"] = new JsonObject
+            {
+                ["mode"] = isCreate ? "none" : "version",
+                ["field_id"] = "version"
+            },
+            ["idempotency_policy"] = new JsonObject { ["required"] = false },
+            ["effects"] = isDelete
+                ? new JsonArray()
+                : new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["type"] = "set_field",
+                        ["field_id"] = "customer_code",
+                        ["value"] = new JsonObject { ["kind"] = "input_ref", ["path"] = "customer_code" }
+                    },
+                    new JsonObject
+                    {
+                        ["type"] = "set_field",
+                        ["field_id"] = "name",
+                        ["value"] = new JsonObject { ["kind"] = "input_ref", ["path"] = "name" }
+                    }
+                },
+            ["domain_events"] = new JsonArray(),
+            ["audit_policy"] = new JsonObject
+            {
+                ["strong"] = true,
+                ["sensitive_fields"] = new JsonArray()
+            },
+            ["failure_policy"] = new JsonObject
+            {
+                ["business_rejection"] = "Rejected",
+                ["technical_failure"] = "Failed",
+                ["outcome_unknown"] = "OutcomeUnknown",
+                ["retry_on_unknown"] = false
+            },
+            ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
+        };
+
+        if (operationKind is not null)
+        {
+            node["operation_kind"] = operationKind;
+        }
+
+        return node;
+    }
+}

@@ -24,6 +24,7 @@ public static class RuntimeRecordEndpoints
             .Produces<BusinessRecordResult>(StatusCodes.Status201Created)
             .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
             .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
             .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
             .Produces<ApiErrorResponse>(StatusCodes.Status413PayloadTooLarge)
@@ -43,6 +44,7 @@ public static class RuntimeRecordEndpoints
             .Produces<BusinessRecordResult>(StatusCodes.Status200OK)
             .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
             .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
             .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
             .Produces<ApiErrorResponse>(StatusCodes.Status413PayloadTooLarge)
@@ -54,6 +56,7 @@ public static class RuntimeRecordEndpoints
             .WithName("DeleteBusinessRecord")
             .Produces(StatusCodes.Status204NoContent)
             .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
             .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
             .Produces<ApiErrorResponse>(StatusCodes.Status428PreconditionRequired)
@@ -66,9 +69,15 @@ public static class RuntimeRecordEndpoints
         string applicationCode,
         string entityCode,
         HttpContext context,
+        IConfiguration configuration,
         IBusinessDataRuntime runtime,
         CancellationToken cancellationToken)
     {
+        if (!LegacyWritePolicy.IsEnabled(configuration))
+        {
+            return LegacyWritePolicy.Disabled(context);
+        }
+
         var body = await RuntimeApiSupport.ReadJsonBodyAsync(context, cancellationToken).ConfigureAwait(false);
         var request = body.Deserialize<CreateRecordRequest>(RequestJsonOptions);
         if (request is null || request.Data.ValueKind != JsonValueKind.Object)
@@ -115,9 +124,15 @@ public static class RuntimeRecordEndpoints
         string entityCode,
         Guid recordId,
         HttpContext context,
+        IConfiguration configuration,
         IBusinessDataRuntime runtime,
         CancellationToken cancellationToken)
     {
+        if (!LegacyWritePolicy.IsEnabled(configuration))
+        {
+            return LegacyWritePolicy.Disabled(context);
+        }
+
         var expectedVersion = RuntimeApiSupport.ParseIfMatchVersion(context.Request);
 
         var body = await RuntimeApiSupport.ReadJsonBodyAsync(context, cancellationToken).ConfigureAwait(false);
@@ -149,9 +164,15 @@ public static class RuntimeRecordEndpoints
         string entityCode,
         Guid recordId,
         HttpContext context,
+        IConfiguration configuration,
         IBusinessDataRuntime runtime,
         CancellationToken cancellationToken)
     {
+        if (!LegacyWritePolicy.IsEnabled(configuration))
+        {
+            return LegacyWritePolicy.Disabled(context);
+        }
+
         var expectedVersion = RuntimeApiSupport.ParseIfMatchVersion(context.Request);
         var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
         await runtime.DeleteAsync(

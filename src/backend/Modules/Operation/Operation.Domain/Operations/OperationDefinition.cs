@@ -12,6 +12,10 @@ public sealed record OperationRuleDefinition(string RuleId, int Version, string 
 
 public sealed record OperationEffectDefinition(string Type, string FieldId, RuleExpression Value);
 
+public sealed record OperationChildCollectionDefinition(string RelationshipId, string InputField);
+
+public sealed record OperationParentBindingDefinition(string RelationshipId, string InputField);
+
 /// <summary>
 /// Validated domain model of an operation definition. Expressions are parsed into the restricted
 /// typed AST; runtime execution records are separate and never stored inside this model.
@@ -19,6 +23,12 @@ public sealed record OperationEffectDefinition(string Type, string FieldId, Rule
 public sealed record OperationDefinition
 {
     public string OperationId { get; init; } = string.Empty;
+
+    public string OperationKind { get; init; } = OperationContractConstants.OperationKindUpdate;
+
+    public IReadOnlyList<OperationChildCollectionDefinition> ChildCollections { get; init; } = [];
+
+    public OperationParentBindingDefinition? ParentBinding { get; init; }
 
     public int Version { get; init; }
 
@@ -60,4 +70,8 @@ public sealed record OperationDefinition
 
     public IEnumerable<OperationRuleDefinition> RulesInPhase(string phase) =>
         Rules.Where(rule => string.Equals(rule.Phase, phase, StringComparison.Ordinal));
+
+    public bool IsCreate => string.Equals(OperationKind, OperationContractConstants.OperationKindCreate, StringComparison.Ordinal);
+
+    public bool IsDelete => string.Equals(OperationKind, OperationContractConstants.OperationKindDelete, StringComparison.Ordinal);
 }

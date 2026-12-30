@@ -42,6 +42,7 @@ public sealed class OperationRuntime : IOperationRuntime
     private readonly IAuthorizationPdp _pdp;
     private readonly IRecordAuthorizationEvaluator _recordAuthorizationEvaluator;
     private readonly IRecordIdentityResolver _identityResolver;
+    private readonly IStorageMappingResolver _storageMappingResolver;
     private readonly IBusinessValueValidator _valueValidator;
     private readonly OperationDefinitionValidator _validator;
     private readonly OperationReplayOutputProjector _replayOutputProjector;
@@ -54,6 +55,7 @@ public sealed class OperationRuntime : IOperationRuntime
         IAuthorizationPdp pdp,
         IRecordAuthorizationEvaluator recordAuthorizationEvaluator,
         IRecordIdentityResolver identityResolver,
+        IStorageMappingResolver storageMappingResolver,
         IBusinessValueValidator valueValidator,
         OperationDefinitionValidator validator,
         OperationReplayOutputProjector replayOutputProjector,
@@ -66,6 +68,8 @@ public sealed class OperationRuntime : IOperationRuntime
         _recordAuthorizationEvaluator = recordAuthorizationEvaluator
             ?? throw new ArgumentNullException(nameof(recordAuthorizationEvaluator));
         _identityResolver = identityResolver ?? throw new ArgumentNullException(nameof(identityResolver));
+        _storageMappingResolver = storageMappingResolver
+            ?? throw new ArgumentNullException(nameof(storageMappingResolver));
         _valueValidator = valueValidator ?? throw new ArgumentNullException(nameof(valueValidator));
         _validator = validator ?? throw new ArgumentNullException(nameof(validator));
         _replayOutputProjector = replayOutputProjector
@@ -132,6 +136,14 @@ public sealed class OperationRuntime : IOperationRuntime
             ? inputElement.Clone()
             : EmptyObject();
         _validator.ValidateInput(definition.InputSchema, input);
+
+        if (definition.IsCreate && request.TargetRecordId is not null)
+        {
+            throw new OperationException(
+                OperationErrorCodes.InputInvalid,
+                "target_record_id must not be provided for create operations.",
+                400);
+        }
 
         // 3. Idempotency policy validation (required / length). No idempotency lookup here:
         //    authorization must be decided before any idempotency read.
@@ -217,7 +229,7 @@ public sealed class OperationRuntime : IOperationRuntime
         // 6b. Record-level authorization pre-check (non-locking) before any idempotency
         //     lookup/replay. Write permissions are intentionally checked only for a new
         //     execution, so a read-authorized replay is not denied by a later policy change.
-        if (request.TargetRecordId is { } precheckRecordId)
+        if (!definition.IsCreate && request.TargetRecordId is { } precheckRecordId)
         {
             var precheckSnapshot = await _transactions.ExecuteAsync(
                 (tx, token) => tx.GetRecordSnapshotAsync(
@@ -306,6 +318,7 @@ public sealed class OperationRuntime : IOperationRuntime
         var ruleVersions = BuildRuleVersions(definition);
         var executionId = Guid.NewGuid();
         var startedAt = _timeProvider.GetUtcNow();
+        var newRecordId = definition.IsCreate ? Guid.NewGuid() : (Guid?)null;
 
         try
         {
@@ -328,6 +341,7 @@ public sealed class OperationRuntime : IOperationRuntime
                     correlationId,
                     ruleContext,
                     ruleVersions,
+                    newRecordId,
                     token),
                 cancellationToken).ConfigureAwait(false);
         }
@@ -378,9 +392,10 @@ public sealed class OperationRuntime : IOperationRuntime
         string correlationId,
         IReadOnlyDictionary<string, RuleValue> ruleContext,
         JsonElement ruleVersions,
+        Guid? newRecordId,
         CancellationToken cancellationToken)
     {
-        var targetRecordId = request.TargetRecordId;
+        var targetRecordId = definition.IsCreate ? newRecordId : request.TargetRecordId;
 
         var executionRecord = new OperationExecutionRecord(
             Id: executionId,
@@ -429,6 +444,53 @@ public sealed class OperationRuntime : IOperationRuntime
 
             // Throws IdempotencyClaimConflictException on uq_operation_idempotency_principal violation.
             await tx.InsertIdempotencyAsync(idempotencyRecord, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (definition.IsCreate)
+        {
+            return await ExecuteCreateInTransactionAsync(
+                tx,
+                executionId,
+                startedAt,
+                definition,
+                request,
+                principal,
+                applicationCode,
+                applicationId,
+                entity,
+                authorizationDecision,
+                input,
+                inputHash,
+                idempotencyKey,
+                correlationId,
+                ruleContext,
+                ruleVersions,
+                newRecordId ?? throw new OperationException(OperationErrorCodes.Failed, "Create record id was not allocated.", 500),
+                idempotencyRecord,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        if (definition.IsDelete)
+        {
+            return await ExecuteDeleteInTransactionAsync(
+                tx,
+                executionId,
+                startedAt,
+                definition,
+                request,
+                principal,
+                applicationCode,
+                applicationId,
+                entity,
+                authorizationDecision,
+                input,
+                inputHash,
+                idempotencyKey,
+                correlationId,
+                ruleContext,
+                ruleVersions,
+                idempotencyRecord,
+                cancellationToken).ConfigureAwait(false);
         }
 
         if (targetRecordId is null)
@@ -830,6 +892,970 @@ public sealed class OperationRuntime : IOperationRuntime
         };
     }
 
+    private async Task<OperationExecutionResult> ExecuteCreateInTransactionAsync(
+        IOperationTransaction tx,
+        Guid executionId,
+        DateTimeOffset startedAt,
+        OperationDefinition definition,
+        OperationRequest request,
+        PrincipalContext principal,
+        string applicationCode,
+        Guid applicationId,
+        ResolvedEntityDefinition entity,
+        AuthorizationDecision authorizationDecision,
+        JsonElement input,
+        string inputHash,
+        string? idempotencyKey,
+        string correlationId,
+        IReadOnlyDictionary<string, RuleValue> ruleContext,
+        JsonElement ruleVersions,
+        Guid newRecordId,
+        OperationIdempotencyRecord? idempotencyRecord,
+        CancellationToken cancellationToken)
+    {
+        var emptyRecord = EmptyObject();
+        var syntheticSnapshot = new OperationRecordSnapshot(
+            Id: newRecordId,
+            ApplicationId: applicationId,
+            EntityId: entity.EntityDbId,
+            Version: 1,
+            Data: emptyRecord,
+            OwnerDepartmentId: principal.ActiveDepartmentId,
+            OwnerUserId: principal.PrincipalId,
+            CreatedBy: principal.PrincipalId);
+
+        // Preconditions are evaluated against the empty record plus the operation input.
+        foreach (var precondition in definition.Preconditions)
+        {
+            var evaluation = new RuleEvaluationContext(emptyRecord, input, ruleContext);
+            if (!RuleEvaluator.EvaluateCondition(precondition.Expression, evaluation))
+            {
+                var message = string.IsNullOrWhiteSpace(precondition.Message)
+                    ? $"Precondition '{precondition.PreconditionId}' failed."
+                    : precondition.Message;
+                return await CompleteRejectedAsync(
+                    tx,
+                    executionId,
+                    definition,
+                    principal,
+                    applicationCode,
+                    applicationId,
+                    syntheticSnapshot,
+                    input,
+                    inputHash,
+                    idempotencyKey,
+                    correlationId,
+                    ruleVersions,
+                    idempotencyRecord,
+                    OperationErrorCodes.PreconditionFailed,
+                    message,
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        // Rules before effects (pre_condition / validation / decision).
+        foreach (var phase in PreEffectRulePhases)
+        {
+            foreach (var rule in definition.RulesInPhase(phase))
+            {
+                var evaluation = new RuleEvaluationContext(emptyRecord, input, ruleContext);
+                if (!RuleEvaluator.EvaluateCondition(rule.Expression, evaluation))
+                {
+                    return await CompleteRejectedAsync(
+                        tx,
+                        executionId,
+                        definition,
+                        principal,
+                        applicationCode,
+                        applicationId,
+                        syntheticSnapshot,
+                        input,
+                        inputHash,
+                        idempotencyKey,
+                        correlationId,
+                        ruleVersions,
+                        idempotencyRecord,
+                        OperationErrorCodes.PreconditionFailed,
+                        $"Rule '{rule.RuleId}' ({phase}) evaluated to false.",
+                        cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        // Effects produce the new record's initial fields from input and the empty record.
+        var mutableData = new JsonObject();
+        var changedFieldIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var effect in definition.Effects)
+        {
+            if (!string.Equals(effect.Type, OperationContractConstants.EffectTypeSetField, StringComparison.Ordinal))
+            {
+                throw new OperationException(
+                    OperationErrorCodes.Unsupported,
+                    $"Effect type '{effect.Type}' is not supported.",
+                    501);
+            }
+
+            var fieldsForEffect = JsonElementFromNode(mutableData);
+            var evaluation = new RuleEvaluationContext(fieldsForEffect, input, ruleContext);
+            var value = RuleEvaluator.Evaluate(effect.Value, evaluation);
+            mutableData[effect.FieldId] = RuleValueToJsonNode(value);
+            changedFieldIds.Add(effect.FieldId);
+        }
+
+        // Optional parent binding: lock and authorize the existing parent record before creating
+        // the child record, then inject the server-resolved parent foreign key.
+        if (definition.ParentBinding is { } parentBinding)
+        {
+            await ApplyParentBindingAsync(
+                tx,
+                parentBinding,
+                input,
+                mutableData,
+                changedFieldIds,
+                principal,
+                applicationId,
+                applicationCode,
+                entity,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        // Field write-policy authorization on the fields actually written, before any write.
+        var fieldAuthorization = EvaluateRecordAuthorization(
+            principal,
+            authorizationDecision,
+            syntheticSnapshot,
+            changedFieldIds);
+        if (!fieldAuthorization.Allowed)
+        {
+            throw BuildRecordAuthorizationException(fieldAuthorization);
+        }
+
+        var createdData = JsonElementFromNode(mutableData);
+
+        // Invariants and post-effect rules on the new record data.
+        foreach (var invariant in definition.Invariants)
+        {
+            var evaluation = new RuleEvaluationContext(createdData, input, ruleContext);
+            if (!RuleEvaluator.EvaluateCondition(invariant.Expression, evaluation))
+            {
+                var message = string.IsNullOrWhiteSpace(invariant.Message)
+                    ? $"Invariant '{invariant.InvariantId}' was violated."
+                    : invariant.Message;
+                return await CompleteRejectedAsync(
+                    tx,
+                    executionId,
+                    definition,
+                    principal,
+                    applicationCode,
+                    applicationId,
+                    syntheticSnapshot,
+                    input,
+                    inputHash,
+                    idempotencyKey,
+                    correlationId,
+                    ruleVersions,
+                    idempotencyRecord,
+                    OperationErrorCodes.InvariantViolated,
+                    message,
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        foreach (var phase in PostEffectRulePhases)
+        {
+            foreach (var rule in definition.RulesInPhase(phase))
+            {
+                var evaluation = new RuleEvaluationContext(createdData, input, ruleContext);
+                if (!RuleEvaluator.EvaluateCondition(rule.Expression, evaluation))
+                {
+                    return await CompleteRejectedAsync(
+                        tx,
+                        executionId,
+                        definition,
+                        principal,
+                        applicationCode,
+                        applicationId,
+                        syntheticSnapshot,
+                        input,
+                        inputHash,
+                        idempotencyKey,
+                        correlationId,
+                        ruleVersions,
+                        idempotencyRecord,
+                        OperationErrorCodes.InvariantViolated,
+                        $"Rule '{rule.RuleId}' ({phase}) evaluated to false.",
+                        cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        // Validate the new record against the A-2 business value validator in Create mode.
+        var validation = _valueValidator.Validate(
+            entity.EntityRecord,
+            createdData,
+            BusinessValidationMode.Create,
+            out var normalizedData);
+        if (!validation.Valid)
+        {
+            var message = validation.Diagnostics.Count > 0
+                ? validation.Diagnostics[0].Message
+                : "Created business data failed validation.";
+            throw new OperationException(
+                OperationErrorCodes.InvariantViolated,
+                message,
+                422,
+                ConvertDiagnostics(validation.Diagnostics));
+        }
+
+        var businessContext = BuildBusinessContext(executionId, principal, correlationId);
+        var mapping = await _storageMappingResolver
+            .ResolveOrCompileAsync(entity, businessContext, cancellationToken)
+            .ConfigureAwait(false);
+
+        var completedAt = _timeProvider.GetUtcNow();
+        await tx.InsertRecordAsync(
+            new OperationRecordInsert(
+                Id: newRecordId,
+                ApplicationId: applicationId,
+                EntityId: entity.EntityDbId,
+                DefinitionVersion: entity.DefinitionVersion,
+                MappingVersion: mapping.MappingVersion,
+                OwnerDepartmentId: principal.ActiveDepartmentId,
+                OwnerUserId: principal.PrincipalId,
+                CreatedBy: principal.PrincipalId,
+                CreatedAt: completedAt,
+                ModifiedBy: principal.PrincipalId,
+                ModifiedAt: completedAt,
+                Data: normalizedData),
+            cancellationToken).ConfigureAwait(false);
+
+        // Optional child collections: inserted inside the same transaction after the parent row.
+        JsonObject? childrenOutput = null;
+        var childFieldPolicies = new Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>(StringComparer.Ordinal);
+        if (definition.ChildCollections.Count > 0)
+        {
+            childrenOutput = new JsonObject();
+            foreach (var collection in definition.ChildCollections)
+            {
+                var childRecords = await ProcessChildCollectionAsync(
+                    tx,
+                    collection,
+                    input,
+                    principal,
+                    applicationCode,
+                    applicationId,
+                    entity,
+                    newRecordId,
+                    executionId,
+                    correlationId,
+                    completedAt,
+                    childFieldPolicies,
+                    cancellationToken).ConfigureAwait(false);
+                childrenOutput[collection.RelationshipId] = childRecords;
+            }
+        }
+
+        // Build and validate output.
+        var outputObject = new JsonObject
+        {
+            ["record_id"] = newRecordId.ToString("D"),
+            ["version"] = 1,
+            ["data"] = JsonNode.Parse(normalizedData.GetRawText())
+        };
+        if (childrenOutput is not null)
+        {
+            outputObject["children"] = childrenOutput;
+        }
+
+        var output = JsonElementFromNode(outputObject);
+        _validator.ValidateOutput(definition.OutputSchema, output);
+        var projectedOutput = _replayOutputProjector.ProjectOutput(
+            output,
+            newRecordId,
+            authorizationDecision.FieldPolicies,
+            definition.ChildCollections.Count > 0 ? childFieldPolicies : null);
+
+        // Build domain events.
+        var outboxRecords = new List<OperationOutboxRecord>();
+        var projectedEvents = new List<OperationEmittedEvent>();
+        foreach (var domainEvent in definition.DomainEvents)
+        {
+            var payloadObject = new JsonObject
+            {
+                ["record_id"] = newRecordId.ToString("D"),
+                ["version"] = 1,
+                ["data"] = JsonNode.Parse(normalizedData.GetRawText()),
+                ["operation_id"] = definition.OperationId,
+                ["operation_version"] = definition.Version
+            };
+            var payload = JsonElementFromNode(payloadObject);
+            outboxRecords.Add(new OperationOutboxRecord(
+                Id: Guid.NewGuid(),
+                ExecutionId: executionId,
+                ApplicationId: applicationId,
+                EventType: domainEvent.EventType,
+                AggregateType: definition.Target.EntityId,
+                AggregateId: newRecordId,
+                Payload: payload,
+                CorrelationId: correlationId,
+                CreatedAt: completedAt));
+            projectedEvents.Add(new OperationEmittedEvent
+            {
+                EventType = domainEvent.EventType,
+                Payload = _replayOutputProjector.ProjectEventPayload(
+                    payload,
+                    newRecordId,
+                    definition.OperationId,
+                    definition.Version,
+                    authorizationDecision.FieldPolicies)
+            });
+        }
+
+        await tx.UpdateExecutionAsync(
+            executionId,
+            OperationContractConstants.ExecutionStatusSucceeded,
+            null,
+            null,
+            output,
+            completedAt,
+            cancellationToken).ConfigureAwait(false);
+        if (idempotencyRecord is not null)
+        {
+            await tx.UpdateIdempotencyAsync(
+                idempotencyRecord.Id,
+                OperationContractConstants.IdempotencyStatusCompleted,
+                completedAt,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        var auditId = Guid.NewGuid();
+        var auditPayload = BuildAuditPayload(
+            definition,
+            input,
+            output,
+            null,
+            normalizedData,
+            null,
+            null,
+            idempotencyKey);
+        var faultContext = new OperationFaultContext(
+            executionId,
+            applicationCode,
+            definition.OperationId,
+            definition.Version,
+            newRecordId,
+            principal.PrincipalId,
+            OperationContractConstants.ExecutionStatusSucceeded);
+        await WriteAuditAsync(
+            tx,
+            auditId,
+            completedAt,
+            executionId,
+            applicationId,
+            definition,
+            principal,
+            newRecordId,
+            applicationCode,
+            correlationId,
+            inputHash,
+            ruleVersions,
+            auditPayload,
+            OperationContractConstants.ExecutionStatusSucceeded,
+            cancellationToken).ConfigureAwait(false);
+
+        await WriteOutboxAsync(tx, outboxRecords, faultContext, cancellationToken).ConfigureAwait(false);
+        await InvokeCommitAsync(faultContext, cancellationToken).ConfigureAwait(false);
+
+        return new OperationExecutionResult
+        {
+            ExecutionId = executionId,
+            Status = OperationContractConstants.ExecutionStatusSucceeded,
+            OperationId = definition.OperationId,
+            OperationVersion = definition.Version,
+            Output = projectedOutput,
+            Error = null,
+            IdempotencyReplayed = false,
+            CorrelationId = correlationId,
+            AuditId = auditId,
+            Events = projectedEvents,
+            CompletedAt = completedAt
+        };
+    }
+
+    private async Task<OperationExecutionResult> ExecuteDeleteInTransactionAsync(
+        IOperationTransaction tx,
+        Guid executionId,
+        DateTimeOffset startedAt,
+        OperationDefinition definition,
+        OperationRequest request,
+        PrincipalContext principal,
+        string applicationCode,
+        Guid applicationId,
+        ResolvedEntityDefinition entity,
+        AuthorizationDecision authorizationDecision,
+        JsonElement input,
+        string inputHash,
+        string? idempotencyKey,
+        string correlationId,
+        IReadOnlyDictionary<string, RuleValue> ruleContext,
+        JsonElement ruleVersions,
+        OperationIdempotencyRecord? idempotencyRecord,
+        CancellationToken cancellationToken)
+    {
+        if (request.TargetRecordId is not { } targetRecordId)
+        {
+            throw new OperationException(
+                OperationErrorCodes.TargetNotFound,
+                "target_record_id is required for delete operations.",
+                404);
+        }
+
+        if (request.ExpectedVersion is null)
+        {
+            throw new OperationException(
+                OperationErrorCodes.ConcurrencyConflict,
+                "expected_version is required for delete operations.",
+                409);
+        }
+
+        var snapshot = await tx
+            .LockRecordAsync(applicationId, entity.EntityDbId, targetRecordId, cancellationToken)
+            .ConfigureAwait(false);
+        if (snapshot is null)
+        {
+            if (await tx.RecordExistsIncludingDeletedAsync(applicationId, entity.EntityDbId, targetRecordId, cancellationToken)
+                    .ConfigureAwait(false))
+            {
+                throw new OperationException(
+                    OperationErrorCodes.ConcurrencyConflict,
+                    $"Target record '{targetRecordId:D}' has already been deleted.",
+                    409);
+            }
+
+            throw new OperationException(
+                OperationErrorCodes.TargetNotFound,
+                $"Target record '{targetRecordId:D}' was not found.",
+                404);
+        }
+
+        var lockedAuthorization = EvaluateRecordAuthorization(
+            principal,
+            authorizationDecision,
+            snapshot,
+            fieldsToWrite: null);
+        if (!lockedAuthorization.Allowed)
+        {
+            throw BuildRecordAuthorizationException(lockedAuthorization);
+        }
+
+        if (snapshot.Version != request.ExpectedVersion.Value)
+        {
+            throw new OperationException(
+                OperationErrorCodes.ConcurrencyConflict,
+                $"Expected version {request.ExpectedVersion} does not match the current version {snapshot.Version}.",
+                409);
+        }
+
+        foreach (var precondition in definition.Preconditions)
+        {
+            var evaluation = new RuleEvaluationContext(snapshot.Data, input, ruleContext);
+            if (!RuleEvaluator.EvaluateCondition(precondition.Expression, evaluation))
+            {
+                var message = string.IsNullOrWhiteSpace(precondition.Message)
+                    ? $"Precondition '{precondition.PreconditionId}' failed."
+                    : precondition.Message;
+                return await CompleteRejectedAsync(
+                    tx,
+                    executionId,
+                    definition,
+                    principal,
+                    applicationCode,
+                    applicationId,
+                    snapshot,
+                    input,
+                    inputHash,
+                    idempotencyKey,
+                    correlationId,
+                    ruleVersions,
+                    idempotencyRecord,
+                    OperationErrorCodes.PreconditionFailed,
+                    message,
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        foreach (var phase in PreEffectRulePhases)
+        {
+            foreach (var rule in definition.RulesInPhase(phase))
+            {
+                var evaluation = new RuleEvaluationContext(snapshot.Data, input, ruleContext);
+                if (!RuleEvaluator.EvaluateCondition(rule.Expression, evaluation))
+                {
+                    return await CompleteRejectedAsync(
+                        tx,
+                        executionId,
+                        definition,
+                        principal,
+                        applicationCode,
+                        applicationId,
+                        snapshot,
+                        input,
+                        inputHash,
+                        idempotencyKey,
+                        correlationId,
+                        ruleVersions,
+                        idempotencyRecord,
+                        OperationErrorCodes.PreconditionFailed,
+                        $"Rule '{rule.RuleId}' ({phase}) evaluated to false.",
+                        cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        var completedAt = _timeProvider.GetUtcNow();
+        var deleted = await tx.SoftDeleteRecordAsync(
+            targetRecordId,
+            applicationId,
+            entity.EntityDbId,
+            snapshot.Version,
+            principal.PrincipalId,
+            completedAt,
+            cancellationToken).ConfigureAwait(false);
+        if (!deleted)
+        {
+            throw new OperationException(
+                OperationErrorCodes.ConcurrencyConflict,
+                "The target record was modified concurrently.",
+                409);
+        }
+
+        var newVersion = snapshot.Version + 1;
+        var outputObject = new JsonObject
+        {
+            ["record_id"] = targetRecordId.ToString("D"),
+            ["deleted"] = true
+        };
+        var output = JsonElementFromNode(outputObject);
+        _validator.ValidateOutput(definition.OutputSchema, output);
+        var projectedOutput = _replayOutputProjector.ProjectOutput(
+            output,
+            targetRecordId,
+            authorizationDecision.FieldPolicies);
+
+        var outboxRecords = new List<OperationOutboxRecord>();
+        var projectedEvents = new List<OperationEmittedEvent>();
+        foreach (var domainEvent in definition.DomainEvents)
+        {
+            var payloadObject = new JsonObject
+            {
+                ["record_id"] = targetRecordId.ToString("D"),
+                ["version"] = newVersion,
+                ["data"] = JsonNode.Parse(snapshot.Data.GetRawText()),
+                ["operation_id"] = definition.OperationId,
+                ["operation_version"] = definition.Version
+            };
+            var payload = JsonElementFromNode(payloadObject);
+            outboxRecords.Add(new OperationOutboxRecord(
+                Id: Guid.NewGuid(),
+                ExecutionId: executionId,
+                ApplicationId: applicationId,
+                EventType: domainEvent.EventType,
+                AggregateType: definition.Target.EntityId,
+                AggregateId: targetRecordId,
+                Payload: payload,
+                CorrelationId: correlationId,
+                CreatedAt: completedAt));
+            projectedEvents.Add(new OperationEmittedEvent
+            {
+                EventType = domainEvent.EventType,
+                Payload = _replayOutputProjector.ProjectEventPayload(
+                    payload,
+                    targetRecordId,
+                    definition.OperationId,
+                    definition.Version,
+                    authorizationDecision.FieldPolicies)
+            });
+        }
+
+        await tx.UpdateExecutionAsync(
+            executionId,
+            OperationContractConstants.ExecutionStatusSucceeded,
+            null,
+            null,
+            output,
+            completedAt,
+            cancellationToken).ConfigureAwait(false);
+        if (idempotencyRecord is not null)
+        {
+            await tx.UpdateIdempotencyAsync(
+                idempotencyRecord.Id,
+                OperationContractConstants.IdempotencyStatusCompleted,
+                completedAt,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        var auditId = Guid.NewGuid();
+        var auditPayload = BuildAuditPayload(
+            definition,
+            input,
+            output,
+            snapshot.Data,
+            null,
+            null,
+            null,
+            idempotencyKey);
+        var faultContext = new OperationFaultContext(
+            executionId,
+            applicationCode,
+            definition.OperationId,
+            definition.Version,
+            targetRecordId,
+            principal.PrincipalId,
+            OperationContractConstants.ExecutionStatusSucceeded);
+        await WriteAuditAsync(
+            tx,
+            auditId,
+            completedAt,
+            executionId,
+            applicationId,
+            definition,
+            principal,
+            targetRecordId,
+            applicationCode,
+            correlationId,
+            inputHash,
+            ruleVersions,
+            auditPayload,
+            OperationContractConstants.ExecutionStatusSucceeded,
+            cancellationToken).ConfigureAwait(false);
+
+        await WriteOutboxAsync(tx, outboxRecords, faultContext, cancellationToken).ConfigureAwait(false);
+        await InvokeCommitAsync(faultContext, cancellationToken).ConfigureAwait(false);
+
+        return new OperationExecutionResult
+        {
+            ExecutionId = executionId,
+            Status = OperationContractConstants.ExecutionStatusSucceeded,
+            OperationId = definition.OperationId,
+            OperationVersion = definition.Version,
+            Output = projectedOutput,
+            Error = null,
+            IdempotencyReplayed = false,
+            CorrelationId = correlationId,
+            AuditId = auditId,
+            Events = projectedEvents,
+            CompletedAt = completedAt
+        };
+    }
+
+    private async Task<JsonArray> ProcessChildCollectionAsync(
+        IOperationTransaction tx,
+        OperationChildCollectionDefinition collection,
+        JsonElement input,
+        PrincipalContext principal,
+        string applicationCode,
+        Guid applicationId,
+        ResolvedEntityDefinition parentEntity,
+        Guid parentRecordId,
+        Guid executionId,
+        string correlationId,
+        DateTimeOffset createdAt,
+        Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>> childFieldPolicies,
+        CancellationToken cancellationToken)
+    {
+        var relationship = await ResolveRelationshipForWriteAsync(applicationCode, collection.RelationshipId, cancellationToken)
+            .ConfigureAwait(false);
+        var supportedType = string.Equals(relationship.RelationshipType, "one_to_many", StringComparison.Ordinal)
+            || string.Equals(relationship.RelationshipType, "one_to_one", StringComparison.Ordinal);
+        if (!supportedType
+            || relationship.SourceEntityDbId != parentEntity.EntityDbId
+            || string.IsNullOrWhiteSpace(relationship.TargetFieldId))
+        {
+            throw new OperationException(
+                OperationErrorCodes.InputInvalid,
+                $"Relationship '{collection.RelationshipId}' cannot be used for aggregate children of entity '{parentEntity.EntityCode}'.",
+                422);
+        }
+
+        if (input.ValueKind != JsonValueKind.Object
+            || !input.TryGetProperty(collection.InputField, out var itemsElement)
+            || itemsElement.ValueKind != JsonValueKind.Array)
+        {
+            throw new OperationException(
+                OperationErrorCodes.InputInvalid,
+                $"input.{collection.InputField} must be an array of child records for relationship '{collection.RelationshipId}'.",
+                422);
+        }
+
+        var requestedCount = itemsElement.GetArrayLength();
+        if (string.Equals(relationship.RelationshipType, "one_to_one", StringComparison.Ordinal) && requestedCount > 1)
+        {
+            throw new OperationException(
+                OperationErrorCodes.InputInvalid,
+                $"Relationship '{collection.RelationshipId}' is one_to_one and accepts at most one child record.",
+                422);
+        }
+
+        var childEntity = await ResolveEntityForWriteAsync(applicationCode, relationship.TargetEntityCode, cancellationToken)
+            .ConfigureAwait(false);
+        var childMapping = await _storageMappingResolver
+            .ResolveOrCompileAsync(childEntity, BuildBusinessContext(executionId, principal, correlationId), cancellationToken)
+            .ConfigureAwait(false);
+        var childDecision = await _pdp
+            .EvaluateAsync(
+                new AuthorizationRequest(
+                    principal,
+                    applicationId,
+                    applicationCode,
+                    childEntity.EntityCode,
+                    OperationContractConstants.ChildPdpActionCreate),
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (childDecision.Decision != AuthorizationDecisionType.Permit)
+        {
+            throw new OperationException(
+                OperationErrorCodes.Forbidden,
+                $"The principal is not authorized to create '{childEntity.EntityCode}' records.",
+                403);
+        }
+
+        childFieldPolicies[collection.RelationshipId] = childDecision.FieldPolicies;
+
+        var recordsOutput = new JsonArray();
+        foreach (var item in itemsElement.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.InputInvalid,
+                    $"input.{collection.InputField} must contain JSON objects.",
+                    422);
+            }
+
+            var injected = InjectField(item, relationship.TargetFieldId, parentRecordId);
+            var validation = _valueValidator.Validate(
+                childEntity.EntityRecord,
+                injected,
+                BusinessValidationMode.Create,
+                out var normalizedChild);
+            if (!validation.Valid)
+            {
+                var message = validation.Diagnostics.Count > 0
+                    ? validation.Diagnostics[0].Message
+                    : $"Child record for relationship '{collection.RelationshipId}' failed validation.";
+                throw new OperationException(
+                    OperationErrorCodes.InvariantViolated,
+                    message,
+                    422,
+                    ConvertDiagnostics(validation.Diagnostics));
+            }
+
+            var writtenFields = normalizedChild.ValueKind == JsonValueKind.Object
+                ? normalizedChild.EnumerateObject().Select(static property => property.Name).ToArray()
+                : [];
+            var childRecordId = Guid.NewGuid();
+            var childSnapshot = new OperationRecordSnapshot(
+                Id: childRecordId,
+                ApplicationId: applicationId,
+                EntityId: childEntity.EntityDbId,
+                Version: 1,
+                Data: EmptyObject(),
+                OwnerDepartmentId: principal.ActiveDepartmentId,
+                OwnerUserId: principal.PrincipalId,
+                CreatedBy: principal.PrincipalId);
+            var childAuthorization = EvaluateRecordAuthorization(
+                principal,
+                childDecision,
+                childSnapshot,
+                writtenFields);
+            if (!childAuthorization.Allowed)
+            {
+                throw BuildRecordAuthorizationException(childAuthorization);
+            }
+
+            await tx.InsertRecordAsync(
+                new OperationRecordInsert(
+                    Id: childRecordId,
+                    ApplicationId: applicationId,
+                    EntityId: childEntity.EntityDbId,
+                    DefinitionVersion: childEntity.DefinitionVersion,
+                    MappingVersion: childMapping.MappingVersion,
+                    OwnerDepartmentId: principal.ActiveDepartmentId,
+                    OwnerUserId: principal.PrincipalId,
+                    CreatedBy: principal.PrincipalId,
+                    CreatedAt: createdAt,
+                    ModifiedBy: principal.PrincipalId,
+                    ModifiedAt: createdAt,
+                    Data: normalizedChild),
+                cancellationToken).ConfigureAwait(false);
+
+            recordsOutput.Add(new JsonObject
+            {
+                ["record_id"] = childRecordId.ToString("D"),
+                ["version"] = 1,
+                ["data"] = JsonNode.Parse(normalizedChild.GetRawText())
+            });
+        }
+
+        return recordsOutput;
+    }
+
+    private async Task ApplyParentBindingAsync(
+        IOperationTransaction tx,
+        OperationParentBindingDefinition binding,
+        JsonElement input,
+        JsonObject mutableData,
+        HashSet<string> changedFieldIds,
+        PrincipalContext principal,
+        Guid applicationId,
+        string applicationCode,
+        ResolvedEntityDefinition childEntity,
+        CancellationToken cancellationToken)
+    {
+        if (input.ValueKind != JsonValueKind.Object
+            || !input.TryGetProperty(binding.InputField, out var parentValueElement)
+            || parentValueElement.ValueKind != JsonValueKind.String
+            || !Guid.TryParse(parentValueElement.GetString(), out var parentRecordId)
+            || parentRecordId == Guid.Empty)
+        {
+            throw new OperationException(
+                OperationErrorCodes.InputInvalid,
+                $"input.{binding.InputField} must be a parent record UUID.",
+                422);
+        }
+
+        var relationship = await ResolveRelationshipForWriteAsync(applicationCode, binding.RelationshipId, cancellationToken)
+            .ConfigureAwait(false);
+        var supportedType = string.Equals(relationship.RelationshipType, "one_to_many", StringComparison.Ordinal)
+            || string.Equals(relationship.RelationshipType, "one_to_one", StringComparison.Ordinal);
+        if (!supportedType
+            || relationship.TargetEntityDbId != childEntity.EntityDbId
+            || string.IsNullOrWhiteSpace(relationship.TargetFieldId))
+        {
+            throw new OperationException(
+                OperationErrorCodes.InputInvalid,
+                $"Relationship '{binding.RelationshipId}' cannot bind a '{childEntity.EntityCode}' record to a parent record.",
+                422);
+        }
+
+        var parentEntity = await ResolveEntityForWriteAsync(applicationCode, relationship.SourceEntityCode, cancellationToken)
+            .ConfigureAwait(false);
+        var parentSnapshot = await tx
+            .LockRecordAsync(applicationId, parentEntity.EntityDbId, parentRecordId, cancellationToken)
+            .ConfigureAwait(false);
+        if (parentSnapshot is null)
+        {
+            if (await tx.RecordExistsIncludingDeletedAsync(applicationId, parentEntity.EntityDbId, parentRecordId, cancellationToken)
+                    .ConfigureAwait(false))
+            {
+                throw new OperationException(
+                    OperationErrorCodes.PreconditionFailed,
+                    $"Parent record '{parentRecordId:D}' is not active.",
+                    409);
+            }
+
+            throw new OperationException(
+                OperationErrorCodes.TargetNotFound,
+                $"Parent record '{parentRecordId:D}' was not found for entity '{parentEntity.EntityCode}'.",
+                404);
+        }
+
+        var parentDecision = await _pdp
+            .EvaluateAsync(
+                new AuthorizationRequest(
+                    principal,
+                    applicationId,
+                    applicationCode,
+                    parentEntity.EntityCode,
+                    OperationContractConstants.ParentPdpActionUpdate),
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (parentDecision.Decision != AuthorizationDecisionType.Permit)
+        {
+            throw new OperationException(
+                OperationErrorCodes.Forbidden,
+                $"The principal is not authorized to bind records to '{parentEntity.EntityCode}'.",
+                403);
+        }
+
+        var parentAuthorization = EvaluateRecordAuthorization(
+            principal,
+            parentDecision,
+            parentSnapshot,
+            fieldsToWrite: null);
+        if (!parentAuthorization.Allowed)
+        {
+            throw BuildRecordAuthorizationException(parentAuthorization);
+        }
+
+        mutableData[relationship.TargetFieldId] = parentRecordId.ToString("D");
+        changedFieldIds.Add(relationship.TargetFieldId);
+    }
+
+    private async Task<ResolvedRelationshipDefinition> ResolveRelationshipForWriteAsync(
+        string applicationCode,
+        string relationshipId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _identityResolver
+                .ResolvePublishedRelationshipAsync(applicationCode, relationshipId, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (BusinessDataException exception)
+        {
+            throw new OperationException(
+                OperationErrorCodes.InputInvalid,
+                $"Relationship '{relationshipId}' is not available: {exception.Message}",
+                422,
+                innerException: exception);
+        }
+    }
+
+    private async Task<ResolvedEntityDefinition> ResolveEntityForWriteAsync(
+        string applicationCode,
+        string entityCode,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _identityResolver
+                .ResolvePublishedEntityAsync(applicationCode, entityCode, null, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (BusinessDataException exception)
+        {
+            throw new OperationException(
+                OperationErrorCodes.DefinitionInvalid,
+                $"Entity '{entityCode}' is not available: {exception.Message}",
+                422,
+                innerException: exception);
+        }
+    }
+
+    private static IBusinessExecutionContext BuildBusinessContext(
+        Guid executionId,
+        PrincipalContext principal,
+        string correlationId) =>
+        new BusinessExecutionContext
+        {
+            ExecutionId = executionId,
+            PrincipalId = principal.PrincipalId,
+            InitiatorId = principal.PrincipalId,
+            CurrentDepartmentId = principal.ActiveDepartmentId,
+            Source = "operation",
+            CorrelationId = correlationId,
+            ApplicationReleaseId = string.Empty
+        };
+
+    private static JsonElement InjectField(JsonElement data, string fieldId, Guid value)
+    {
+        var node = JsonNode.Parse(data.GetRawText())!.AsObject();
+        node[fieldId] = value.ToString("D");
+        return JsonSerializer.SerializeToElement(node);
+    }
+
     private async Task<OperationExecutionResult> CompleteRejectedAsync(
         IOperationTransaction tx,
         Guid executionId,
@@ -1009,31 +2035,55 @@ public sealed class OperationRuntime : IOperationRuntime
             throw new OperationException(initialDecision.ErrorCode!, initialDecision.Reason!, 409);
         }
 
-        if (request.TargetRecordId is not { } targetRecordId
-            || existing.TargetRecordId != targetRecordId)
+        Guid targetRecordId;
+        if (definition.IsCreate)
         {
-            throw new OperationException(
-                OperationErrorCodes.TargetNotFound,
-                "target_record_id is missing or does not identify the replay target.",
-                404);
+            targetRecordId = existing.TargetRecordId
+                ?? throw new OperationException(
+                    OperationErrorCodes.TargetNotFound,
+                    "The idempotency record does not identify the created target record.",
+                    404);
+        }
+        else
+        {
+            if (request.TargetRecordId is not { } requestedTargetRecordId
+                || existing.TargetRecordId != requestedTargetRecordId)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.TargetNotFound,
+                    "target_record_id is missing or does not identify the replay target.",
+                    404);
+            }
+
+            targetRecordId = requestedTargetRecordId;
         }
 
-        var snapshot = await tx
-            .LockRecordAsync(applicationId, entity.EntityDbId, targetRecordId, cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new OperationException(
-                OperationErrorCodes.TargetNotFound,
-                $"Target record '{targetRecordId:D}' was not found.",
-                404);
-
-        var lockedAuthorization = EvaluateRecordAuthorization(
-            principal,
-            authorizationDecision,
-            snapshot,
-            fieldsToWrite: null);
-        if (!lockedAuthorization.Allowed)
+        var snapshot = definition.IsDelete
+            ? await tx.LockRecordIncludingDeletedAsync(applicationId, entity.EntityDbId, targetRecordId, cancellationToken)
+                .ConfigureAwait(false)
+            : await tx.LockRecordAsync(applicationId, entity.EntityDbId, targetRecordId, cancellationToken)
+                .ConfigureAwait(false);
+        if (snapshot is null)
         {
-            throw BuildRecordAuthorizationException(lockedAuthorization);
+            if (!definition.IsCreate)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.TargetNotFound,
+                    $"Target record '{targetRecordId:D}' was not found.",
+                    404);
+            }
+        }
+        else
+        {
+            var lockedAuthorization = EvaluateRecordAuthorization(
+                principal,
+                authorizationDecision,
+                snapshot,
+                fieldsToWrite: null);
+            if (!lockedAuthorization.Allowed)
+            {
+                throw BuildRecordAuthorizationException(lockedAuthorization);
+            }
         }
 
         // Re-read after the target lock: if this transaction followed a concurrent winner,
@@ -1141,6 +2191,48 @@ public sealed class OperationRuntime : IOperationRuntime
             throw UnsafeReplayException();
         }
 
+        Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>? childFieldPolicies = null;
+        if (definition.ChildCollections.Count > 0)
+        {
+            childFieldPolicies = new Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>(StringComparer.Ordinal);
+            foreach (var collection in definition.ChildCollections)
+            {
+                try
+                {
+                    var relationship = await _identityResolver
+                        .ResolvePublishedRelationshipAsync(entity.ApplicationCode, collection.RelationshipId, cancellationToken)
+                        .ConfigureAwait(false);
+                    var childEntity = await _identityResolver
+                        .ResolvePublishedEntityAsync(entity.ApplicationCode, relationship.TargetEntityCode, null, cancellationToken)
+                        .ConfigureAwait(false);
+                    var childDecision = await _pdp
+                        .EvaluateAsync(
+                            new AuthorizationRequest(
+                                principal,
+                                applicationId,
+                                entity.ApplicationCode,
+                                childEntity.EntityCode,
+                                OperationContractConstants.ChildPdpActionCreate),
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                    if (childDecision.Decision != AuthorizationDecisionType.Permit)
+                    {
+                        throw UnsafeReplayException();
+                    }
+
+                    childFieldPolicies[collection.RelationshipId] = childDecision.FieldPolicies;
+                }
+                catch (OperationException)
+                {
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    throw UnsafeReplayException(exception);
+                }
+            }
+        }
+
         JsonElement? projectedOutput;
         try
         {
@@ -1155,7 +2247,8 @@ public sealed class OperationRuntime : IOperationRuntime
                 projectedOutput = _replayOutputProjector.ProjectOutput(
                     output,
                     targetRecordId,
-                    authorizationDecision.FieldPolicies);
+                    authorizationDecision.FieldPolicies,
+                    childFieldPolicies);
             }
             else
             {

@@ -16,11 +16,13 @@ public static class OperationDefinitionParser
     public const string OperationIdPattern = "^[a-z][a-z0-9_]{0,149}$";
     public const string FieldIdPattern = "^[a-z][a-z0-9_]{0,149}$";
     public const string EntityIdPattern = "^[A-Za-z][A-Za-z0-9_]{0,149}$";
+    public const string RelationshipIdPattern = "^[A-Za-z][A-Za-z0-9_-]{0,149}$";
     public const string EventTypePattern = "^[a-z][a-z0-9_.]{0,199}$";
 
     private static readonly Regex OperationIdRegex = new(OperationIdPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex FieldIdRegex = new(FieldIdPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex EntityIdRegex = new(EntityIdPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex RelationshipIdRegex = new(RelationshipIdPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex EventTypeRegex = new(EventTypePattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -102,6 +104,18 @@ public static class OperationDefinitionParser
         if (string.IsNullOrWhiteSpace(document.Name) || document.Name.Length > 200)
         {
             AddError(diagnostics, "$.name", "name is required and must be at most 200 characters.");
+        }
+
+        var operationKind = string.IsNullOrWhiteSpace(document.OperationKind)
+            ? OperationContractConstants.OperationKindUpdate
+            : document.OperationKind;
+        if (!IsOneOf(
+                operationKind,
+                OperationContractConstants.OperationKindUpdate,
+                OperationContractConstants.OperationKindCreate,
+                OperationContractConstants.OperationKindDelete))
+        {
+            AddError(diagnostics, "$.operation_kind", "operation_kind must be one of update, create, delete.");
         }
 
         if (document.Description is { Length: > 2000 })
@@ -267,6 +281,40 @@ public static class OperationDefinitionParser
         var stateTransitions = ValidateStateTransitions(document.StateTransitions, diagnostics);
         var effects = ParseEffects(document.Effects, diagnostics);
         var domainEvents = ValidateDomainEvents(document.DomainEvents, diagnostics);
+        var childCollections = ParseChildCollections(document.ChildCollections, diagnostics);
+        var parentBinding = ParseParentBinding(document.ParentBinding, diagnostics);
+
+        if (string.Equals(operationKind, OperationContractConstants.OperationKindCreate, StringComparison.Ordinal))
+        {
+            if (document.ConcurrencyPolicy is not null
+                && !string.Equals(document.ConcurrencyPolicy.Mode, OperationContractConstants.ConcurrencyModeNone, StringComparison.Ordinal))
+            {
+                AddError(diagnostics, "$.concurrency_policy.mode", "create operations require concurrency_policy.mode = 'none'.");
+            }
+
+            if (effects.Count == 0)
+            {
+                AddError(diagnostics, "$.effects", "create operations require at least one effect.");
+            }
+        }
+        else
+        {
+            if (childCollections.Count > 0)
+            {
+                AddError(diagnostics, "$.child_collections", "child_collections is only supported for create operations.");
+            }
+
+            if (parentBinding is not null)
+            {
+                AddError(diagnostics, "$.parent_binding", "parent_binding is only supported for create operations.");
+            }
+
+            if (string.Equals(operationKind, OperationContractConstants.OperationKindDelete, StringComparison.Ordinal)
+                && effects.Count > 0)
+            {
+                AddError(diagnostics, "$.effects", "delete operations must not declare effects.");
+            }
+        }
 
         if (diagnostics.Count > 0)
         {
@@ -279,6 +327,9 @@ public static class OperationDefinitionParser
         return new OperationDefinition
         {
             OperationId = document.OperationId,
+            OperationKind = operationKind,
+            ChildCollections = childCollections,
+            ParentBinding = parentBinding,
             Version = document.Version,
             Name = document.Name,
             Description = document.Description,
@@ -457,6 +508,59 @@ public static class OperationDefinitionParser
         }
 
         return result;
+    }
+
+    private static List<OperationChildCollectionDefinition> ParseChildCollections(
+        IReadOnlyList<OperationChildCollection>? collections,
+        List<OperationDiagnostic> diagnostics)
+    {
+        var result = new List<OperationChildCollectionDefinition>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var index = 0;
+        foreach (var collection in collections ?? [])
+        {
+            var path = $"$.child_collections[{index}]";
+            if (string.IsNullOrEmpty(collection.RelationshipId) || !RelationshipIdRegex.IsMatch(collection.RelationshipId))
+            {
+                AddError(diagnostics, path + ".relationship_id", $"relationship_id must match {RelationshipIdPattern}.");
+            }
+            else if (!seen.Add(collection.RelationshipId))
+            {
+                AddError(diagnostics, path + ".relationship_id", $"Duplicate relationship_id '{collection.RelationshipId}'.");
+            }
+
+            if (string.IsNullOrEmpty(collection.InputField) || !FieldIdRegex.IsMatch(collection.InputField))
+            {
+                AddError(diagnostics, path + ".input_field", $"input_field must match {FieldIdPattern}.");
+            }
+
+            result.Add(new OperationChildCollectionDefinition(collection.RelationshipId, collection.InputField));
+            index++;
+        }
+
+        return result;
+    }
+
+    private static OperationParentBindingDefinition? ParseParentBinding(
+        OperationParentBinding? binding,
+        List<OperationDiagnostic> diagnostics)
+    {
+        if (binding is null)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrEmpty(binding.RelationshipId) || !RelationshipIdRegex.IsMatch(binding.RelationshipId))
+        {
+            AddError(diagnostics, "$.parent_binding.relationship_id", $"relationship_id must match {RelationshipIdPattern}.");
+        }
+
+        if (string.IsNullOrEmpty(binding.InputField) || !FieldIdRegex.IsMatch(binding.InputField))
+        {
+            AddError(diagnostics, "$.parent_binding.input_field", $"input_field must match {FieldIdPattern}.");
+        }
+
+        return new OperationParentBindingDefinition(binding.RelationshipId, binding.InputField);
     }
 
     private static List<OperationDomainEventDefinition> ValidateDomainEvents(

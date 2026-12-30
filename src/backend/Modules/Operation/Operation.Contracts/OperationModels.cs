@@ -123,6 +123,26 @@ public sealed record OperationEffect
     public JsonElement? Value { get; init; }
 }
 
+/// <summary>Create-time child collection declaration bound to a relationship definition.</summary>
+public sealed record OperationChildCollection
+{
+    [JsonPropertyName("relationship_id")]
+    public string RelationshipId { get; init; } = string.Empty;
+
+    [JsonPropertyName("input_field")]
+    public string InputField { get; init; } = string.Empty;
+}
+
+/// <summary>Create-time binding of a child record to an existing parent record identified by an input field.</summary>
+public sealed record OperationParentBinding
+{
+    [JsonPropertyName("relationship_id")]
+    public string RelationshipId { get; init; } = string.Empty;
+
+    [JsonPropertyName("input_field")]
+    public string InputField { get; init; } = string.Empty;
+}
+
 public sealed record OperationDomainEventDefinition
 {
     [JsonPropertyName("event_type")]
@@ -178,6 +198,15 @@ public sealed record OperationDefinitionDocument
 {
     [JsonPropertyName("operation_id")]
     public string OperationId { get; init; } = string.Empty;
+
+    [JsonPropertyName("operation_kind")]
+    public string? OperationKind { get; init; }
+
+    [JsonPropertyName("child_collections")]
+    public IReadOnlyList<OperationChildCollection>? ChildCollections { get; init; }
+
+    [JsonPropertyName("parent_binding")]
+    public OperationParentBinding? ParentBinding { get; init; }
 
     [JsonPropertyName("version")]
     public int Version { get; init; }

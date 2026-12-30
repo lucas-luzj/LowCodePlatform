@@ -38,7 +38,9 @@ public sealed class WorkflowApiFactory : WebApplicationFactory<Program>
                 ["Database:ConnectionStringEnvVar"] = "LOWCODE_WORKFLOW_API_TEST_UNUSED_ENV_VAR",
                 ["Admin:ApiKey"] = _apiKey,
                 ["Admin:OperatorId"] = _operatorId.ToString("D"),
-                ["Query:CursorSigningKey"] = "workflow-api-test-cursor-signing-key-0123456789"
+                ["Query:CursorSigningKey"] = "workflow-api-test-cursor-signing-key-0123456789",
+                // Migration window regression: workflow scenario seeding still uses legacy runtime records.
+                ["Runtime:LegacyRecordWrites:Enabled"] = "true"
             });
         });
 
