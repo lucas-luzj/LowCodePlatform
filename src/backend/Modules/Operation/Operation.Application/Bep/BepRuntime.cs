@@ -70,7 +70,7 @@ public sealed class BepRuntime : IBepRuntime
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
-        ArgumentNullException.ThrowIfNull(command.Principal);
+        EnsureBusinessPrincipal(command.Principal);
 
         var applicationCode = command.ApplicationCode?.Trim() ?? string.Empty;
         var bepId = command.BepId?.Trim() ?? string.Empty;
