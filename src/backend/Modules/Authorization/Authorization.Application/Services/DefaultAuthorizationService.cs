@@ -96,14 +96,9 @@ public sealed class DefaultAuthorizationService : IAuthorizationService
             return false;
         }
 
-        if (principal.ActiveDepartmentId is { } activeDept)
+        if (!ResourceAuthorizationRegistry.ValidateDepartmentContext(principal, DateTimeOffset.UtcNow, out _))
         {
-            if (activeDept == Guid.Empty
-                || (principal.DepartmentMemberships.Count > 0
-                    && !principal.DepartmentMemberships.Any(m => m.DepartmentId == activeDept)))
-            {
-                return false;
-            }
+            return false;
         }
 
         if (!ResourceAuthorizationRegistry.ValidateResourceAndAction(
