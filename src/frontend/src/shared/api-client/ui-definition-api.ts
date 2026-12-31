@@ -41,6 +41,13 @@ export interface UiDefinitionPreviewResponse {
   definition: UiDefinition;
 }
 
+export interface PageInteractAuthorizationResponse {
+  permitted: boolean;
+  application_code: string;
+  page_id: string;
+  action: 'interact';
+}
+
 export interface UiDefinitionApiClientConfig {
   apiClient?: ApiClient;
   baseUrl?: string;
@@ -133,6 +140,23 @@ export class UiDefinitionApiClient {
   ): Promise<UiDefinitionRecord> {
     return this.client.get<UiDefinitionRecord>(
       `/api/v1/runtime/applications/${encodeURIComponent(applicationCode)}/ui-definitions/${encodeURIComponent(pageId)}`,
+      options,
+    );
+  }
+
+  /**
+   * Checks the independent A3 page.interact permission before any operation is dispatched
+   * from this page. This is intentionally evaluated for each user interaction rather than
+   * inferred from page.read or from the Operation permission.
+   */
+  async authorizeInteract(
+    applicationCode: string,
+    pageId: string,
+    options?: ApiCallOptions,
+  ): Promise<PageInteractAuthorizationResponse> {
+    return this.client.post<PageInteractAuthorizationResponse>(
+      `/api/v1/runtime/applications/${encodeURIComponent(applicationCode)}/ui-definitions/${encodeURIComponent(pageId)}/interact/authorize`,
+      {},
       options,
     );
   }
