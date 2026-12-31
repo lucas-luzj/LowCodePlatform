@@ -77,7 +77,8 @@ internal static class QueryFieldCatalog
                     IsSystemField: false,
                     TargetEntityCode: targetEntityCode,
                     Precision: precision,
-                    Scale: scale);
+                    Scale: scale,
+                    IsDerived: IsDerivedField(fieldElement, logicalType));
             }
         }
 
@@ -85,6 +86,7 @@ internal static class QueryFieldCatalog
         // so aggregation can group by currency or lock a single currency in filters.
         var moneyFields = fields
             .Where(pair => !pair.Value.IsSystemField
+                && !pair.Value.IsDerived
                 && string.Equals(pair.Value.LogicalType, MoneyLogicalType, StringComparison.Ordinal))
             .Select(pair => pair.Key)
             .ToArray();
@@ -99,6 +101,67 @@ internal static class QueryFieldCatalog
         }
 
         return fields;
+    }
+
+    private static bool IsDerivedField(JsonElement fieldElement, string logicalType)
+    {
+        if (logicalType is "computed" or "formula" or "derived")
+        {
+            return true;
+        }
+
+        if (HasDerivedMarker(fieldElement))
+        {
+            return true;
+        }
+
+        if (fieldElement.TryGetProperty("type_config", out var typeConfig)
+            && typeConfig.ValueKind == JsonValueKind.Object
+            && HasDerivedMarker(typeConfig))
+        {
+            return true;
+        }
+
+        if (fieldElement.TryGetProperty("extensions", out var extensions)
+            && extensions.ValueKind == JsonValueKind.Object
+            && HasDerivedMarker(extensions))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasDerivedMarker(JsonElement container)
+    {
+        if (container.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        if (container.TryGetProperty("is_computed", out var isComputed)
+            && isComputed.ValueKind == JsonValueKind.True)
+        {
+            return true;
+        }
+
+        if (container.TryGetProperty("computed", out var computed)
+            && computed.ValueKind is JsonValueKind.Object or JsonValueKind.True)
+        {
+            return true;
+        }
+
+        foreach (var key in new[] { "formula", "expression", "derived_from" })
+        {
+            if (container.TryGetProperty(key, out var marker)
+                && marker.ValueKind is JsonValueKind.Object or JsonValueKind.Array or JsonValueKind.String
+                && !(marker.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(marker.GetString())))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string? GetString(JsonElement element, string propertyName) =>

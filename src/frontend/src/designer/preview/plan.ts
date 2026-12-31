@@ -31,6 +31,8 @@ export interface PreviewPlanOptions {
   revision?: number;
   resolver?: DesignerReferenceResolver;
   testData?: Record<string, unknown>;
+  /** 是否注入预览测试数据（默认 true；false 用于与生产编译逐字段一致性验证）。 */
+  injectTestData?: boolean;
 }
 
 export interface PreviewResponsiveOptions {
@@ -65,29 +67,48 @@ function injectPreviewData(node: LayoutNode, testData: Record<string, unknown>):
 }
 
 /**
- * 生成预览用 Render Plan：复用正式编译与校验，仅在副本中注入预览测试数据，
- * 不修改设计器文档本身。
+ * 在克隆后的 UiDefinition 上注入预览测试数据，原文档保持不变；注入后的定义随后
+ * 交由唯一权威编译器（compileRuntimePlan）统一校验与编译，不在编译结果上二次分叉。
+ */
+function preparePreviewDocument(document: UiDefinition, options: PreviewPlanOptions): UiDefinition {
+  if (options.injectTestData === false) {
+    return document;
+  }
+  let cloned: UiDefinition;
+  try {
+    cloned = deepClone(document);
+  } catch {
+    // 循环/不可序列化文档交由权威编译器返回结构化诊断。
+    return document;
+  }
+  if (typeof cloned !== 'object' || cloned === null) {
+    return document;
+  }
+  const views = Array.isArray(cloned.views) ? cloned.views : [];
+  const view = options.activeViewId
+    ? (views.find((item) => item && item.view_id === options.activeViewId) ?? views[0])
+    : views[0];
+  if (view && view.layout) {
+    const testData = { ...DEFAULT_PREVIEW_TEST_DATA, ...(options.testData ?? {}) };
+    injectPreviewData(view.layout, testData);
+  }
+  return cloned;
+}
+
+/**
+ * 生成预览用 Render Plan：克隆 UiDefinition → 注入预览测试数据 → 调用与生产
+ * RuntimePageHost 相同的权威编译链（compileToRenderPlan → compileRuntimePlan）。
  */
 export function createPreviewPlan(
   document: UiDefinition,
   options: PreviewPlanOptions = {},
 ): CompileRenderPlanResult {
-  const result = compileToRenderPlan(document, {
+  const prepared = preparePreviewDocument(document, options);
+  return compileToRenderPlan(prepared, {
     ...(options.activeViewId !== undefined ? { activeViewId: options.activeViewId } : {}),
     ...(options.revision !== undefined ? { revision: options.revision } : {}),
     ...(options.resolver ? { resolver: options.resolver } : {}),
   });
-  if (!result.ok) {
-    return result;
-  }
-  const rootLayout = deepClone(result.plan.root_layout);
-  const testData = { ...DEFAULT_PREVIEW_TEST_DATA, ...(options.testData ?? {}) };
-  injectPreviewData(rootLayout, testData);
-  return {
-    ok: true,
-    plan: { ...result.plan, root_layout: rootLayout },
-    diagnostics: result.diagnostics,
-  };
 }
 
 /**
@@ -108,7 +129,7 @@ export function resolvePreviewPlan(
 }
 
 /**
- * 一步生成响应式预览计划：compile → 注入测试数据 → resolveResponsivePlan。
+ * 一步生成响应式预览计划：compile → resolveResponsivePlan。
  * 仍复用正式 Renderer 消费的 Render Plan 结构。
  */
 export function createResponsivePreviewPlan(

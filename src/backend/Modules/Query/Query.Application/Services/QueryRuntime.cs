@@ -255,13 +255,18 @@ public sealed class QueryRuntime : IQueryRuntime
                 }
 
                 var policy = ResolvePolicy(policies, item.FieldId);
-                if (policy is not null && IsUnreadable(policy.Level))
+                if (!IsFieldReadAllowed(policy))
+                {
+                    continue;
+                }
+
+                if (fields.TryGetValue(item.FieldId, out var metadata) && metadata.IsDerived)
                 {
                     continue;
                 }
 
                 var key = item.Alias ?? item.FieldId;
-                if (fields.TryGetValue(item.FieldId, out var metadata) && metadata.IsSystemField)
+                if (fields.TryGetValue(item.FieldId, out var systemMetadata) && systemMetadata.IsSystemField)
                 {
                     result[key] = ApplyMask(ResolveSystemField(item.FieldId, rawData, rowId, rowVersion), policy);
                     continue;
@@ -276,8 +281,13 @@ public sealed class QueryRuntime : IQueryRuntime
 
         foreach (var (fieldId, value) in rawData)
         {
+            if (fields.TryGetValue(fieldId, out var metadata) && metadata.IsDerived)
+            {
+                continue;
+            }
+
             var policy = ResolvePolicy(policies, fieldId);
-            if (policy is not null && IsUnreadable(policy.Level))
+            if (!IsFieldReadAllowed(policy))
             {
                 continue;
             }
@@ -310,6 +320,27 @@ public sealed class QueryRuntime : IQueryRuntime
 
     private static bool IsUnreadable(FieldPermissionLevel level) =>
         level is FieldPermissionLevel.Hidden or FieldPermissionLevel.WriteOnly;
+
+    /// <summary>
+    /// Unified read guard for field shaping: Hidden/WriteOnly is never readable, and a usage
+    /// whitelist that omits <c>read</c> also forbids returning the field (including implicit
+    /// projections that do not go through <c>QueryValidator.ValidateProjection</c>).
+    /// </summary>
+    private static bool IsFieldReadAllowed(FieldPolicyRule? policy)
+    {
+        if (policy is null)
+        {
+            return true;
+        }
+
+        if (IsUnreadable(policy.Level))
+        {
+            return false;
+        }
+
+        return policy.Usages is null
+            || policy.Usages.Contains(AuthorizationContractConstants.FieldUsageRead, StringComparer.Ordinal);
+    }
 
     private static JsonElement? ResolveSystemField(
         string fieldId,

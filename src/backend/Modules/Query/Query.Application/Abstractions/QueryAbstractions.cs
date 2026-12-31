@@ -11,7 +11,8 @@ public sealed record QueryFieldMetadata(
     bool IsSystemField,
     string? TargetEntityCode = null,
     int? Precision = null,
-    int? Scale = null);
+    int? Scale = null,
+    bool IsDerived = false);
 
 public sealed record QueryRelationshipPlan(
     string Alias,

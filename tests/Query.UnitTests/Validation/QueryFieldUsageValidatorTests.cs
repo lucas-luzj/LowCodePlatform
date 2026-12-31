@@ -228,4 +228,60 @@ public sealed class QueryFieldUsageValidatorTests
 
         await ExpectAsync(fixture, request, QueryErrorCodes.QueryFieldUsageForbidden, 403);
     }
+
+    [Fact]
+    public async Task RelationshipProjection_WithUsageWhitelistMissingRead_ThrowsUsageForbidden()
+    {
+        var fixture = new QueryValidationFixture();
+        var customerPolicies = Policies("name", FieldPermissionLevel.Read, "filter");
+        fixture.Pdp.Handler = request => request.EntityCode == QueryValidationTestData.Customer
+            ? FakeAuthorizationPdp.Permit(request, fieldPolicies: customerPolicies)
+            : FakeAuthorizationPdp.Permit(request);
+        var request = QueryValidationTestData.Query(
+            QueryValidationTestData.SalesOrder,
+            relationships:
+            [
+                new QueryRelationshipSpec(
+                    "order_customer",
+                    "customer",
+                    "project",
+                    [new QueryProjectionItem("name")])
+            ]);
+
+        await ExpectAsync(fixture, request, QueryErrorCodes.QueryFieldUsageForbidden, 403);
+    }
+
+    [Fact]
+    public async Task Aggregate_WithRelationships_IsRejectedExplicitly()
+    {
+        var fixture = new QueryValidationFixture();
+        var request = QueryValidationTestData.Query(
+            QueryValidationTestData.SalesOrder,
+            relationships:
+            [
+                new QueryRelationshipSpec("order_customer", "customer", "project")
+            ],
+            aggregates: [new AggregateSpec("count", null, "cnt")]);
+
+        await ExpectAsync(fixture, request, QueryErrorCodes.QueryAggregateInvalid, 422);
+    }
+
+    [Fact]
+    public async Task Projection_OnDerivedField_IsRejectedExplicitly()
+    {
+        var fixture = new QueryValidationFixture();
+        fixture.Resolver.AddEntity(QueryValidationTestData.Entity(
+            "order_with_profit",
+            """
+            [
+              { "field_id": "revenue", "type": "money" },
+              { "field_id": "profit", "type": "money", "extensions": { "is_computed": true } }
+            ]
+            """));
+        var request = QueryValidationTestData.Query(
+            "order_with_profit",
+            projection: [new QueryProjectionItem("profit")]);
+
+        await ExpectAsync(fixture, request, QueryErrorCodes.QueryDerivedFieldUnsupported, 422);
+    }
 }

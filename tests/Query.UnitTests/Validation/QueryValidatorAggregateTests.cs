@@ -400,8 +400,10 @@ public sealed class QueryValidatorAggregateTests
     }
 
     [Fact]
-    public async Task Validate_MoneySumWithRelationshipFilter_DoesNotLockRootCurrency()
+    public async Task Validate_AggregateWithRelationship_IsRejectedExplicitly()
     {
+        // Previously relationship filters were validated but silently ignored by the aggregate
+        // compiler; PCR-004 requires explicit rejection instead of ignoring scope/filter semantics.
         var fixture = new QueryValidationFixture();
         var request = MoneySumQuery(relationships:
         [
@@ -423,7 +425,30 @@ public sealed class QueryValidatorAggregateTests
         await ExpectQueryExceptionAsync(
             fixture,
             request,
-            QueryErrorCodes.QueryCurrencyMixingForbidden,
+            QueryErrorCodes.QueryAggregateInvalid,
+            422);
+    }
+
+    [Fact]
+    public async Task Validate_AggregateOnDerivedField_IsRejectedExplicitly()
+    {
+        var fixture = new QueryValidationFixture();
+        fixture.Resolver.AddEntity(QueryValidationTestData.Entity(
+            "order_with_profit",
+            """
+            [
+              { "field_id": "revenue", "type": "money" },
+              { "field_id": "profit", "type": "money", "extensions": { "is_computed": true } }
+            ]
+            """));
+        var request = QueryValidationTestData.Query(
+            "order_with_profit",
+            aggregates: [new AggregateSpec("sum", "profit", "profit_sum")]);
+
+        await ExpectQueryExceptionAsync(
+            fixture,
+            request,
+            QueryErrorCodes.QueryDerivedFieldUnsupported,
             422);
     }
 

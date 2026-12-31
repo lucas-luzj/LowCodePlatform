@@ -78,6 +78,15 @@ public sealed class QueryValidator : IQueryValidator
 
         var decision = await AuthorizeAsync(entity, principal, isAggregate, cache, cancellationToken)
             .ConfigureAwait(false);
+        if (isAggregate && request.Relationships is { Count: > 0 })
+        {
+            // Aggregate compilation never joins related entities; silently ignoring the
+            // relationship would drop its scope/filter semantics. Reject explicitly.
+            throw QueryException.Unprocessable(
+                QueryErrorCodes.QueryAggregateInvalid,
+                "Relationship queries are not supported in aggregate queries.");
+        }
+
         var fields = QueryFieldCatalog.Build(entity);
 
         var projection = ValidateProjection(request.Projection, fields, decision.FieldPolicies, "projection");
@@ -945,6 +954,15 @@ public sealed class QueryValidator : IQueryValidator
             throw QueryException.BadRequest(
                 QueryErrorCodes.QueryFieldUnknown,
                 $"Field '{fieldId}' is not defined for the queried entity ({context}).");
+        }
+
+        if (metadata.IsDerived)
+        {
+            // The baseline has no computed/derived field engine; a derived field declaration
+            // must be rejected explicitly instead of being read as an empty stored value.
+            throw QueryException.Unprocessable(
+                QueryErrorCodes.QueryDerivedFieldUnsupported,
+                $"Derived field '{fieldId}' is not supported by the query engine ({context}).");
         }
 
         return metadata;
