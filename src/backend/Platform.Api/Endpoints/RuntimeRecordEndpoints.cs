@@ -6,6 +6,7 @@ using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
+using LowCodePlatform.Definition.Application.Abstractions;
 
 namespace LowCodePlatform.Api.Endpoints;
 
@@ -110,6 +111,7 @@ public static class RuntimeRecordEndpoints
         Guid recordId,
         HttpContext context,
         IBusinessDataRuntime runtime,
+        IApplicationRepository applications,
         IRecordIdentityResolver identityResolver,
         IApplicationAccessEvaluator applicationAccess,
         IAuthorizationPdp entityPdp,
@@ -123,15 +125,16 @@ public static class RuntimeRecordEndpoints
             throw AuthorizationException.Unauthorized("The business principal is inactive.");
         }
 
-        var entity = await identityResolver.ResolvePublishedEntityAsync(
-            applicationCode,
-            entityCode,
-            version: null,
-            cancellationToken).ConfigureAwait(false);
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        if (application is null || !string.Equals(application.Status, "active", StringComparison.Ordinal))
+        {
+            throw AuthorizationException.ResourceMismatch("The application was not found.");
+        }
+
         var applicationDecision = await applicationAccess.EvaluateAsync(
             principal,
-            entity.ApplicationDbId,
-            entity.ApplicationCode,
+            application.Id,
+            application.ApplicationCode,
             cancellationToken).ConfigureAwait(false);
         if (!applicationDecision.Allowed)
         {
@@ -142,6 +145,12 @@ public static class RuntimeRecordEndpoints
 
             throw AuthorizationException.ApplicationAccessDenied("The principal is not authorized to access this application.");
         }
+
+        var entity = await identityResolver.ResolvePublishedEntityAsync(
+            applicationCode,
+            entityCode,
+            version: null,
+            cancellationToken).ConfigureAwait(false);
 
         var entityDecision = await entityPdp.EvaluateAsync(
             new AuthorizationRequest(
