@@ -97,35 +97,17 @@ public static class RuntimeRecordEndpoints
                 "The request body must contain a 'data' JSON object.");
         }
 
-        // Child aggregates must be created through Operation so each child action, row scope,
-        // field policy and transaction is checked by the authoritative Operation pipeline.
-        if (request.Children is { Count: > 0 })
-        {
-            throw AuthorizationException.Forbidden(
-                AuthorizationErrorCodes.Forbidden,
-                "Legacy direct writes cannot create child aggregates; use the Operation runtime.");
-        }
-
-        var authorized = await RuntimeApiSupport.AuthorizeEntityWriteAsync(
+        var authorized = await RuntimeApiSupport.AuthorizeAggregateCreateAsync(
             applicationCode,
             entityCode,
-            "create",
+            request,
             context,
             applications,
             identityResolver,
             applicationAccess,
             entityPdp,
-            cancellationToken).ConfigureAwait(false);
-        RuntimeApiSupport.EnsureRecordWriteAccess(
             recordAuthorization,
-            authorized.Principal,
-            authorized.Decision,
-            new RecordAuthorizationResource(
-                Guid.NewGuid(),
-                authorized.Principal.ActiveDepartmentId,
-                authorized.Principal.PrincipalId,
-                authorized.Principal.PrincipalId),
-            request.Data.EnumerateObject().Select(property => property.Name).ToArray());
+            cancellationToken).ConfigureAwait(false);
 
         var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
         var result = await runtime.CreateAsync(
@@ -137,9 +119,34 @@ public static class RuntimeRecordEndpoints
                 executionContext),
             cancellationToken).ConfigureAwait(false);
 
+        IReadOnlyDictionary<string, IReadOnlyList<BusinessRecordResult>>? projectedChildren = null;
+        if (result.Children is not null)
+        {
+            var children = new Dictionary<string, IReadOnlyList<BusinessRecordResult>>(StringComparer.Ordinal);
+            foreach (var (relationshipCode, records) in result.Children)
+            {
+                if (!authorized.ChildDecisions.TryGetValue(relationshipCode, out var childDecision))
+                {
+                    // The runtime may only persist child groups that were pre-authorized.
+                    throw AuthorizationException.ResourceIndeterminate(
+                        $"Authorization for aggregate relationship '{relationshipCode}' was not established.");
+                }
+
+                children[relationshipCode] = records
+                    .Select(child => child with
+                    {
+                        Data = fieldAccess.ProjectReadableData(childDecision.FieldPolicies, child.Data)
+                    })
+                    .ToArray();
+            }
+
+            projectedChildren = children;
+        }
+
         var safeResult = result with
         {
-            Data = fieldAccess.ProjectReadableData(authorized.Decision.FieldPolicies, result.Data)
+            Data = fieldAccess.ProjectReadableData(authorized.ParentDecision.FieldPolicies, result.Data),
+            Children = projectedChildren
         };
         context.Response.Headers.ETag = RuntimeApiSupport.FormatETag(safeResult.Version);
         var location = RuntimeApiSupport.BuildRecordLocation(applicationCode, entityCode, safeResult.Id);
@@ -386,6 +393,96 @@ public static class RuntimeRecordEndpoints
 internal static class RuntimeApiSupport
 {
     private const string InvalidRequestCode = "INVALID_REQUEST";
+
+    public static async Task<(
+        PrincipalContext Principal,
+        AuthorizationDecision ParentDecision,
+        IReadOnlyDictionary<string, AuthorizationDecision> ChildDecisions)>
+        AuthorizeAggregateCreateAsync(
+            string applicationCode,
+            string entityCode,
+            CreateRecordRequest request,
+            HttpContext context,
+            IApplicationRepository applications,
+            IRecordIdentityResolver identityResolver,
+            IApplicationAccessEvaluator applicationAccess,
+            IAuthorizationPdp entityPdp,
+            IRecordAuthorizationEvaluator recordAuthorization,
+            CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var parent = await AuthorizeEntityWriteAsync(
+            applicationCode,
+            entityCode,
+            "create",
+            context,
+            applications,
+            identityResolver,
+            applicationAccess,
+            entityPdp,
+            cancellationToken).ConfigureAwait(false);
+
+        EnsureRecordWriteAccess(
+            recordAuthorization,
+            parent.Principal,
+            parent.Decision,
+            new RecordAuthorizationResource(
+                Guid.NewGuid(),
+                parent.Principal.ActiveDepartmentId,
+                parent.Principal.PrincipalId,
+                parent.Principal.PrincipalId),
+            request.Data.EnumerateObject().Select(property => property.Name).ToArray());
+
+        var childDecisions = new Dictionary<string, AuthorizationDecision>(StringComparer.Ordinal);
+        if (request.Children is not null)
+        {
+            foreach (var (relationshipCode, childItems) in request.Children)
+            {
+                // Resolve only after independent application access has been granted. The
+                // relationship resolver also enforces published-definition and application scope.
+                var relationship = await identityResolver.ResolvePublishedRelationshipAsync(
+                    applicationCode,
+                    relationshipCode,
+                    cancellationToken).ConfigureAwait(false);
+
+                var child = await AuthorizeEntityWriteAsync(
+                    applicationCode,
+                    relationship.TargetEntityCode,
+                    "create",
+                    context,
+                    applications,
+                    identityResolver,
+                    applicationAccess,
+                    entityPdp,
+                    cancellationToken).ConfigureAwait(false);
+
+                foreach (var childItem in childItems)
+                {
+                    // Invalid JSON shapes are rejected by BusinessDataRuntime's validation
+                    // before persistence. For object payloads, authorize every client-supplied
+                    // field. The relationship FK is injected server-side and is not client input.
+                    var fieldsToWrite = childItem.ValueKind == JsonValueKind.Object
+                        ? childItem.EnumerateObject().Select(property => property.Name).ToArray()
+                        : Array.Empty<string>();
+
+                    EnsureRecordWriteAccess(
+                        recordAuthorization,
+                        child.Principal,
+                        child.Decision,
+                        new RecordAuthorizationResource(
+                            Guid.NewGuid(),
+                            child.Principal.ActiveDepartmentId,
+                            child.Principal.PrincipalId,
+                            child.Principal.PrincipalId),
+                        fieldsToWrite);
+                }
+
+                childDecisions[relationshipCode] = child.Decision;
+            }
+        }
+
+        return (parent.Principal, parent.Decision, childDecisions);
+    }
 
     public static async Task<(PrincipalContext Principal, ApplicationRecord Application)>
         AuthorizeApplicationAccessAsync(
