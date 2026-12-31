@@ -23,6 +23,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
     private readonly IOperationRuntime _operations;
     private readonly IOperationDefinitionRepository _operationDefinitions;
     private readonly IPrincipalDirectory _principalDirectory;
+    private readonly IApplicationAccessEvaluator _applicationAccessEvaluator;
     private readonly TimeProvider _timeProvider;
     private readonly IWorkflowEventFaultInjector _eventFaultInjector;
 
@@ -32,6 +33,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         IOperationRuntime operations,
         IOperationDefinitionRepository operationDefinitions,
         IPrincipalDirectory principalDirectory,
+        IApplicationAccessEvaluator applicationAccessEvaluator,
         TimeProvider timeProvider,
         IWorkflowEventFaultInjector eventFaultInjector)
     {
@@ -40,6 +42,8 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _operationDefinitions = operationDefinitions ?? throw new ArgumentNullException(nameof(operationDefinitions));
         _principalDirectory = principalDirectory ?? throw new ArgumentNullException(nameof(principalDirectory));
+        _applicationAccessEvaluator = applicationAccessEvaluator
+            ?? throw new ArgumentNullException(nameof(applicationAccessEvaluator));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _eventFaultInjector = eventFaultInjector ?? throw new ArgumentNullException(nameof(eventFaultInjector));
     }
@@ -70,6 +74,25 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
                 WorkflowErrorCodes.DefinitionNotFound,
                 $"Published workflow '{workflowId}' was not found in application '{applicationCode}'.",
                 404);
+        }
+
+        var applicationDecision = await _applicationAccessEvaluator.EvaluateAsync(
+            command.Principal,
+            record.ApplicationDbId,
+            applicationCode,
+            cancellationToken).ConfigureAwait(false);
+        if (!applicationDecision.Allowed)
+        {
+            var unavailable = string.Equals(
+                applicationDecision.ReasonCode,
+                AuthorizationErrorCodes.ServiceUnavailable,
+                StringComparison.Ordinal);
+            throw new WorkflowException(
+                unavailable ? AuthorizationErrorCodes.ServiceUnavailable : AuthorizationErrorCodes.ApplicationAccessDenied,
+                unavailable
+                    ? "Authorization service is temporarily unavailable."
+                    : "The principal is not authorized to access this application.",
+                unavailable ? 503 : 403);
         }
 
         var definition = record.Document;
