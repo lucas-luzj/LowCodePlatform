@@ -5,6 +5,7 @@ using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
+using LowCodePlatform.Definition.Application.Abstractions;
 
 namespace LowCodePlatform.Api.Endpoints;
 
@@ -99,6 +100,7 @@ public static class RuntimeRelationEndpoints
         string relationshipCode,
         HttpContext context,
         IBusinessDataRuntime runtime,
+        IApplicationRepository applications,
         IRecordIdentityResolver identityResolver,
         IApplicationAccessEvaluator applicationAccess,
         IAuthorizationPdp entityPdp,
@@ -112,16 +114,16 @@ public static class RuntimeRelationEndpoints
         }
 
         var sourceRecordId = RequireGuidQuery(context.Request, "source_record_id");
-        var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
-        var relationship = await identityResolver.ResolvePublishedRelationshipAsync(
-            applicationCode,
-            relationshipCode,
-            cancellationToken).ConfigureAwait(false);
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        if (application is null || !string.Equals(application.Status, "active", StringComparison.Ordinal))
+        {
+            throw AuthorizationException.ResourceMismatch("The application was not found.");
+        }
 
         var applicationDecision = await applicationAccess.EvaluateAsync(
             principal,
-            relationship.ApplicationDbId,
-            relationship.ApplicationCode,
+            application.Id,
+            application.ApplicationCode,
             cancellationToken).ConfigureAwait(false);
         if (!applicationDecision.Allowed)
         {
@@ -132,6 +134,14 @@ public static class RuntimeRelationEndpoints
 
             throw AuthorizationException.ApplicationAccessDenied("The principal is not authorized to access this application.");
         }
+
+        // Do not resolve or disclose relationship definitions until the caller has
+        // passed the independent application.access check.
+        var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
+        var relationship = await identityResolver.ResolvePublishedRelationshipAsync(
+            applicationCode,
+            relationshipCode,
+            cancellationToken).ConfigureAwait(false);
 
         var sourceEntity = await identityResolver.ResolvePublishedEntityAsync(
             applicationCode,
