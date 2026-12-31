@@ -126,6 +126,7 @@ function makeHostSetup(
   options: {
     revision?: number;
     missingCode?: string;
+    pageInteractStatus?: number;
     operationResponder?: (body: Record<string, unknown>, operationId: string) => Response;
   } = {},
 ) {
@@ -150,6 +151,26 @@ function makeHostSetup(
         });
       }
       return mockResponse({ body: uiRecord('sales_order_entry', definition, options.revision ?? 1) });
+    }
+    if (/\\/ui-definitions\\/[^/]+\\/interact\\/authorize$/.test(path) && method === 'POST') {
+      const status = options.pageInteractStatus ?? 200;
+      return status === 200
+        ? mockResponse({
+            body: {
+              permitted: true,
+              application_code: 'sales_demo',
+              page_id: 'sales_order_entry',
+              action: 'interact',
+            },
+          })
+        : mockResponse({
+            status,
+            body: {
+              code: 'PAGE_ACCESS_DENIED',
+              message: 'The principal is not authorized to interact with this page.',
+              correlation_id: 'corr-page-interact-denied',
+            },
+          });
     }
     const opMatch = /^\/api\/v1\/runtime\/applications\/[^/]+\/operations\/([^/]+)\/execute$/.exec(path);
     if (opMatch && method === 'POST') {
@@ -673,11 +694,43 @@ describe('C7 RuntimePageHost 加载、状态与渲染', () => {
     expect(forbidden.text()).toContain('无权执行该操作');
     expect(forbidden.attributes('data-error-code')).toBe('OPERATION_FORBIDDEN');
 
-    // 全部为正式 Operation API 调用，未出现 A2 records 写入
+    // Each operation has an independent page.interact check immediately before dispatch.
+    const interactCalls = calls.filter((call) => call.url.endsWith('/interact/authorize'));
     const executeCalls = calls.filter((call) => call.url.includes('/operations/'));
+    expect(interactCalls).toHaveLength(4);
+    expect(interactCalls.every((call) => call.method === 'POST')).toBe(true);
     expect(executeCalls).toHaveLength(4);
     expect(executeCalls.every((call) => call.url.endsWith('/execute') && call.method === 'POST')).toBe(true);
+    for (const execute of executeCalls) {
+      const executeIndex = calls.indexOf(execute);
+      expect(calls[executeIndex - 1]?.url).toContain('/interact/authorize');
+    }
     expect(calls.some((call) => call.url.includes('/records'))).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('page.interact 被拒绝时不向 Operation Runtime 发送请求', async () => {
+    const doc = buildOrderPage();
+    const { apiClient, uiClient, calls } = makeHostSetup(doc, { pageInteractStatus: 403 });
+    const wrapper = mount(RuntimePageHost, {
+      props: {
+        appCode: 'sales_demo',
+        pageId: 'sales_order_entry',
+        apiClient,
+        uiDefinitionApiClient: uiClient,
+      },
+    });
+    await flushPromises();
+
+    await wrapper.find('.f9-button').trigger('click');
+    await flushPromises();
+
+    const feedback = wrapper.find('[data-testid="interaction-feedback"][data-interaction-id="submit_order"]');
+    expect(feedback.attributes('data-status')).toBe('failed');
+    expect(feedback.attributes('data-error-code')).toBe('PAGE_ACCESS_DENIED');
+    expect(feedback.text()).toContain('not authorized to interact');
+    expect(calls.filter((call) => call.url.endsWith('/interact/authorize'))).toHaveLength(1);
+    expect(calls.some((call) => call.url.includes('/operations/') && call.method === 'POST')).toBe(false);
     wrapper.unmount();
   });
 });
