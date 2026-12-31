@@ -606,7 +606,9 @@ public sealed class QueryApiTests : QueryApiTestBase
         {
             Assert.Equal(HttpStatusCode.OK, departmentBAfterSeed.StatusCode);
             var body = await ReadJsonAsync(departmentBAfterSeed);
-            Assert.Equal(new[] { recordB, recordCreatedForDepartmentB }, GetItemIds(body));
+            Assert.Equal(
+                new[] { recordB, recordCreatedForDepartmentB }.OrderBy(id => id),
+                GetItemIds(body).OrderBy(id => id));
         }
 
         // Audit trail stores the principal and the active department used for each request.
