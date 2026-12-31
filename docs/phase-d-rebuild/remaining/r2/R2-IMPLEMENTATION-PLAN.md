@@ -1,0 +1,87 @@
+# Gate R2 实施计划（Batch A only）
+
+- 决策日期：2027-01-01
+- 状态：**APPROVED_TO_START**
+- 主线：`main`（单人开发期唯一工作主线；不创建 feature/fix 分支，不使用 PR）
+- 基线提交：`24a01cfb3d4692e892c344b03130a3ca27315e6f`（计划建立时 main HEAD）
+- 冻结批准：[DECISION-001.md §9](../DECISION-001.md)
+- 唯一协议基准：[R1-PROTOCOL-REGISTER.md](../r1/R1-PROTOCOL-REGISTER.md)
+
+## 1. 授权边界
+
+R2 只实施已冻结的 Batch A 34 项。实现必须遵守冻结 Schema、错误码、授权、事务、幂等/并发、版本和拒绝语义。
+
+Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定/动作运行时、字段权限状态通道）及 Batch C 3 项（stored 重算、异步导出/下载令牌）均未获准；可以只读调查，不得新增生产行为。未批准的多对多关系写入、任意 SQL/JavaScript、第二套授权/查询/表达式/UI Runtime 和 Phase E 产品功能均不在本轮范围。
+
+## 2. 冻结协议工作包
+
+| 工作包 | 冻结范围 | 权威生产方 |
+|---|---|---|
+| REM-001 计算字段 | REM-CF-001/002/003/004/005/007/008/009/010/011 | Definition + 共享表达式内核 + A3/BQM |
+| REM-002 Operation | REM-OP-001/002/003/004/005/007/009 | Operation + A3 + BusinessData；Workflow 通过 Operation.Contracts 端口 |
+| REM-003 BusinessModule | REM-BDM-001..009、014、015、017、018 | BusinessModule / Definition / Operation / A3 |
+| REM-005 UI Runtime | REM-UI-001/002/003/006 | C Runtime 唯一编译/渲染链 + D View 适配器 |
+
+## 3. 实施顺序
+
+### R2-0：主线基线与 CI 恢复
+
+确认 clean baseline；串行执行后端所有测试工程；运行前端 typecheck/lint/test/build 与真实 Platform.Api + Playwright E2E。复核 Query 测试播种迁移，确认测试不再通过配置重新启用旧写入口。失败必须修复根因，不得删/弱化断言，不得用 Mock 替代 PostgreSQL。CI 全绿前不得声称 main 是稳定基线。
+
+### R2-1：共享表达式内核与基础计算（REM-001）
+
+- 建立独立 `Platform.Expressions.Contracts` / `Platform.Expressions.Engine`；复用并迁移现有 Operation Rule AST、类型检查和 evaluator，禁止其他模块依赖 Operation.Domain。
+- AST v2、函数 Registry、类型系统、依赖图/环检测和预算执行只有一套权威实现。
+- 首版仅允许 `display` 与满足 DEC-07 授权条件的 `business`；`query` / `stored` fail-closed，使用冻结错误码。
+- 计算依赖必须按 A3 `compute` 用途验证，不可用字段不得被计算或通过错误/输出间接泄漏。
+- 定义发布时验证类型、依赖、环、预算和精确语义版本；历史定义固定使用发布时表达式/引擎版本。BQM display 只实现冻结 REM-CF-010 范围，不实现 Batch B 导出。
+- 验收：AST/函数/类型/预算测试；真实 PostgreSQL 中 display 正反向、依赖缺失/环、Hidden/WriteOnly/Masked、compute/read 不互相替代、错误不含值、历史版本不漂移。
+
+### R2-2：Operation 统一写入（REM-002）
+
+- 按冻结 REM-OP-001/002/003/004/005/007/009 落地 create/update/delete、允许的一层主从聚合命令、业务动作及 Workflow 动作受理端口。
+- Operation 是唯一业务写入权威入口；A3 是唯一授权裁决；BusinessData 通过正式事务协作端口提供聚合持久化，不复制存储映射/引用/删除规则。
+- 高风险动作强制幂等键；expected_version 冲突稳定 409；审计与 Outbox 按冻结边界原子提交；拒绝/失败不得留下业务、幂等、审计或 Outbox 部分状态。
+- 字段 compute、记录/子记录、应用和动作授权必须在实际调用点执行。
+- 旧 records/relations 写端点任何环境固定 403 `LEGACY_WRITE_DISABLED`。迁移后端测试/E2E/内部调用者并删除可重新启用的 `Runtime:LegacyRecordWrites:Enabled` 开关。旧路由如因未批准的 UI 绑定暂时保留，只能固定拒绝，不能回退直写。
+- 关系 link/unlink 若超出冻结 REM-OP 范围必须继续拒绝，不得私自引入 Batch B 的 REM-OP-006。
+- 验收：真实 PostgreSQL + HTTP 覆盖 CRUD、一层主从原子性、行/字段范围、跨应用、幂等、并发、故障回滚、审计/Outbox 和 Workflow 受理。
+
+### R2-3：BusinessModule 定义与发布底座（REM-003）
+
+实现草稿/修订/Schema 校验/依赖检查/编译产物/发布 job/租约/代次/收据/激活指针/历史纯读；管理端逐动作调用 A3 并审计；发布使用精确版本与 artifact_hash；失败不得半激活；重试按 publication_id/generation 幂等。按 DEC-05：Batch B 的 Query/UI/Permission 独立版本协议尚未冻结时，只允许模块草稿/验证/编译预览；缺上游精确版本必须 fail-closed，不得宣称完整 Published 生产快照就绪。REM-BDM-010/011/012/016 不得提前实现。
+
+### R2-4：统一 UI View 适配与 Runtime（REM-005）
+
+实现 View Definition → 标准 UiDefinition → 既有唯一 Compiler → RenderPlan → C Runtime 的确定性适配；预览/生产共享 Compiler/Registry/RenderPlan/条件语义；生产不读管理草稿；条件错误 fail-closed。仅实施 REM-UI-001/002/003/006；REM-UI-004/005 属 Batch B。若 REM-UI-006 必须依赖未冻结 REM-BDM-011，则暂停该子能力并记录依赖，不得发明第二版本轴。
+
+### R2-5：集成、安全及出口验收
+
+接入真实 Platform.Api；用真实 PostgreSQL/HTTP/前端/Playwright 做正负向纵向验收。至少覆盖未认证、bootstrap/inactive principal、归档应用、application.access 撤销、实体拒绝、记录越权、Hidden/WriteOnly/Masked、compute/read 混淆、版本漂移、发布并发/故障、重复幂等、旧写接口固定 403。输出逐协议实现矩阵、实施报告、测试报告及残余风险清单；高风险改动须保留独立 QA 复核证据。
+
+## 4. 强制工程规则
+
+1. 逻辑改动提交 main；一个功能闭环可包含多个文件的原子提交。
+2. 禁止 force push、重写共享历史、删除既有迁移、弱化测试断言。
+3. PostgreSQL 集成工程串行执行，避免连接数耗尽。
+4. 跨模块只通过冻结 Contracts/Schema/Port/Event Envelope；禁止读写其他模块私有表/类/Store。
+5. 缺 Batch B/C 依赖时 fail-closed；不得把旧草案误当冻结协议。
+6. 未取得对应证据不得宣称 R2/R3/R4 或 Phase D 完成。
+
+## 5. R2 出口条件
+
+- 34 项 Batch A 每项均有实现状态和测试证据；因 Batch B 依赖而不能生产启用的能力必须明确标注阻塞，不能假报完成。
+- 所有可启用能力通过真实 PostgreSQL/HTTP 正负向集成测试。
+- 后端/前端构建及测试、E2E、GitHub Actions 全绿。
+- 冻结协议消费者符合 Schema/错误码/授权/事务/幂等/版本语义。
+- 独立安全/架构复核无未处置 P0/P1；负责人审核 R2 报告后才进入 R3。
+
+## 6. 首轮执行队列
+
+1. R2-0：核验 main clean baseline 和最近 Actions，修复所有 CI 失败。
+2. R2-2a：迁移旧写入测试夹具并移除旧写开关；旧 API 保持固定拒绝。
+3. R2-1a：调查共享表达式内核并提交源码迁移映射，随后实现最小可编译闭环。
+4. R2-3a：先实现 BusinessModule Draft/Validate/Compile Preview；不启用依赖 Batch B 的 Published 生产路径。
+5. R2-4a：实现冻结范围 View Adapter/RenderPlan 接入；Batch B 绑定/动作依赖保持阻塞。
+
+任何冻结协议内部冲突都应停止该局部实现并提交 Protocol Change Request，不得由 Agent 自行改写。

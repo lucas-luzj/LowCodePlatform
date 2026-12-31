@@ -46,14 +46,14 @@
 
 - 状态：Gate R0 已通过，DECISION-001 已给出八项架构裁决。
 - 继续遵守 DEC-01 至 DEC-08；本阶段不重新发明 Query、Operation、A3、Workflow 或 C Runtime。
-- 当前 Gate R1 已获准启动，但未通过；Gate R2 / R3 未开始，Gate R4 未就绪。
+- 当前 Gate R1 已通过（PASSED_WITH_APPROVED_LIMITATIONS）；负责人已批准 Batch A 34 项；Gate R2 已获准启动（仅 Batch A），R3 未开始，R4 未就绪。
 
 ### D1：协议与契约冻结（当前第一优先级）
 
 R1 的职责是冻结接口，而不是提前实现业务功能。必须完成：
 
 1. 把五个工作包的 54 项提案统一编号，清除历史 PCR 编号冲突。
-2. 复核 DECISION-001 的 Batch 归类和数量。登记册称总计 54 项，而 Batch A/B/C 的统计 31 + 15 + 3 = 49；必须逐项对账，不得带着计数矛盾冻结。
+2. 复核 DECISION-001 的 Batch 归类和数量。当前登记册已逐项对账：Batch A 34 项、Batch B 17 项、Batch C 3 项，合计 54 项；以 R1-PROTOCOL-REGISTER 为唯一计数来源。
 3. 每个协议有唯一权威生产方、消费者、Schema、C# / TypeScript DTO 映射、错误码与 HTTP 状态、授权规则、事务边界、幂等/并发语义、版本绑定、兼容规则、正向与负向测试向量。
 4. 为协议生成契约测试；后端、前端和 OpenAPI 使用同一契约来源或自动一致性校验。
 5. 负责人审阅 R1 冻结清单并明确批准后，才进入 R2。
@@ -188,7 +188,7 @@ R1 必须形成一个唯一接口目录，逐项登记生产方、消费者、�
 
 ## 8. 总门禁和停止条件
 
-- R1 尚未正式通过：R1 已有 54 项登记册、11 个 Schema、73 条正负向量、14/14 契约测试及 `PASSED_WITH_APPROVED_LIMITATIONS` 自评；Batch A 34 项仍待负责人批准冻结，D7 P0 运行时授权旁路仍是独立门禁。批准前只可整理协议材料，不实现业务功能。
+- R1 已正式通过（11/11 出口条件满足）：54 项登记册、11 个 Schema、73 条正负向量和 14/14 契约测试。Batch A 34 项已冻结；Batch B 17 项保持 PROPOSED，Batch C 3 项保持 DEFERRED。R2 已获准仅实施 Batch A；不得提前实现 Batch B/C。
 - P0 安全门禁未关闭：不得将依赖该路径的功能标记完成。
 - 真实 PostgreSQL 集成测试缺失或失败：不得通过发布门禁。
 - 接口消费者没有契约测试：不得冻结或发布该接口。

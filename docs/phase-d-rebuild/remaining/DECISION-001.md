@@ -15,9 +15,9 @@
 
 - Gate R0：**PASSED**（维持通过）。
 - 架构裁决：**APPROVED_WITH_CONDITIONS**（八项架构方向全部批准，范围受下述限制）。
-- Gate R1：**AUTHORIZED_TO_START**（允许统一编号、修订协议、生成 Schema/契约/错误码/测试向量/契约测试，禁止实现业务功能）。
-- Gate R2：NOT_STARTED；Gate R3：NOT_STARTED；Gate R4：**NOT_READY**（Phase D 继续保持 NOT_READY）。
-- 54 项协议变更：**全部保持 PROPOSED**，不得视为已批准。
+- Gate R1：**PASSED_WITH_APPROVED_LIMITATIONS**（2027-01-01；负责人已批准 Batch A 34 项冻结清单）。
+- Gate R2：**AUTHORIZED_TO_START（仅 Batch A）**；Gate R3：NOT_STARTED；Gate R4：**NOT_READY**（Phase D 尚未通过实现与独立 QA 门禁）。
+- 54 项协议状态：Batch A 34 项 **FROZEN**；Batch B 17 项 **PROPOSED**；Batch C 3 项 **DEFERRED**。
 - R0 调查分支保留，不得在其上直接开始实现。
 
 ## 2. 八项架构裁决
@@ -88,8 +88,8 @@ R1 通过后才能对已批准协议对应工作包启动 R2；D0 不得自行�
 |---|---|
 | Gate R0 | PASSED |
 | 架构裁决 | APPROVED_WITH_CONDITIONS |
-| Gate R1 | AUTHORIZED_TO_START |
-| Gate R2 | NOT_STARTED |
+| Gate R1 | PASSED_WITH_APPROVED_LIMITATIONS（Batch A 已冻结）|
+| Gate R2 | AUTHORIZED_TO_START（仅 Batch A）|
 | Gate R3 | NOT_STARTED |
 | Gate R4 | NOT_READY |
 
@@ -100,6 +100,15 @@ R1 通过后才能对已批准协议对应工作包启动 R2；D0 不得自行�
 3. D0 更新架构裁决记录（本文件纳入 R0 文档索引）
 4. D1 启动 Gate R1（统一编号、整理协议、生成契约测试）
 5. 项目负责人 R1 审核（批准首版冻结清单；Agent 不得自行进入 R2）
+
+## 9. 项目负责人补充批准（2027-01-01）
+
+- 批准来源：项目负责人明确回复“同意，继续”，批准 R1 登记册 Batch A 全部 34 项作为首版 V1 冻结接口，并允许在此基础上启动 Gate R2 实际开发。
+- 批准范围：R1-PROTOCOL-REGISTER 批次 A 的 34 项当前内容，包括请求/响应、授权、错误码、事务、幂等/并发、兼容性及拒绝语义。冻结内容与原始 Schema URI 标识；不因冻结而原位修改 JSON Schema 约束或 `$id`。原 URI 中的 `-draft` 是已登记标识的一部分，后续语义升级须发布新版本 URI。
+- 不包含：Batch B 17 项仍为 `PROPOSED`；Batch C 3 项仍为 `DEFERRED`。R2 不得提前实现导出、Query/UI/Permission 独立版本化、完整 UI 绑定/动作运行时、stored/query 计算、异步导出或下载令牌。
+- 门禁结果：R1 第 11 项满足；R1 以 `PASSED_WITH_APPROVED_LIMITATIONS` 通过；R2 获准启动，但实施范围仅限 Batch A。R3/R4 仍未通过，Phase D 仍为 `NOT_READY`。
+- 变更规则：冻结协议语义不得原位修改。后续变更须提交 Protocol Change Request，说明兼容方案、迁移、消费者影响及正负向测试，批准后以新版本演进。
+- 执行任务书：[R2-IMPLEMENTATION-PLAN.md](r2/R2-IMPLEMENTATION-PLAN.md)。
 
 ## 8. 平台强制工程规则
 

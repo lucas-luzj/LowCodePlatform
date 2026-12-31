@@ -1,13 +1,13 @@
 # Gate R1 审核报告（R1-GATE-REPORT）
 
-- 审核日期：2026-12-31
+- 材料审核日期：2026-12-31；负责人冻结批准日期：2027-01-01
 - 基线：分支 `remediation/r1-protocol`（基于 `remediation/remaining-r0` @ `d9400b3`）
 - 执行者：D0 Gate R1 协议整理 Agent（在 `DOC-D-REMAINING-DECISION-001` 授权下）
 - 范围：统一编号、协议草案整理、JSON Schema、接口契约要素、错误码、正负测试向量、契约测试、依赖/兼容性/安全审查
 - 授权边界遵守：**未实现业务功能、未修改业务运行时（`src/backend/**`、`src/frontend/**`）、未执行数据库迁移、未修改已冻结 PCR-001～004 实现、未修改 `definitions/schemas/` 既有文件、未修改 `tests/` 既有工程、未修改 `docs/phase-d-rebuild/remaining/` 既有文件**；仅新增 `definitions/schemas/remaining/`、`tests/Protocol.ContractTests/`、`docs/phase-d-rebuild/remaining/r1/` 及解决方案工程条目
-- **D0 自评结论：`PASSED_WITH_APPROVED_LIMITATIONS`**
-- **`R2: NOT_APPROVED`**（D0 不自行宣布 R2 批准；R2 仅在项目负责人批准首版冻结清单且对应协议冻结后启动）
-- Gate 状态：Gate R1 = `AUTHORIZED_TO_START`（R1 材料已提交待负责人审核）；Gate R2/R3 = `NOT_STARTED`；Gate R4 / Phase D = `NOT_READY`
+- **Gate R1 最终结论：`PASSED_WITH_APPROVED_LIMITATIONS`**（负责人于 2027-01-01 批准 Batch A 34 项冻结）
+- **Gate R2：`AUTHORIZED_TO_START`，仅实施 Batch A 34 项；Batch B/C 不在授权范围内**
+- Gate 状态：Gate R0 = PASSED；Gate R1 = PASSED_WITH_APPROVED_LIMITATIONS；Gate R2 = AUTHORIZED_TO_START（Batch A only）；Gate R3 = NOT_STARTED；Gate R4 / Phase D = NOT_READY
 
 ## 1. R1 出口条件逐项核对（DECISION-001 §5，11 项）
 
@@ -17,13 +17,13 @@
 | 2 | 所有协议有明确生产方与消费方 | **满足** | 登记册逐项“责任工程/生产方/消费方”；[R1-DEPENDENCY-MAP.md](R1-DEPENDENCY-MAP.md) §8 接口面矩阵 | 生产方均为权威来源（A3/BQM/Operation/Workflow/共享内核/C 层/D 层） |
 | 3 | 所有 Schema 通过正反向校验 | **满足** | `definitions/schemas/remaining/` 11 个 Schema + 11 个向量文件（73 条：正 23/负 50）；`tests/Protocol.ContractTests` 真实校验 14/14 通过；见 [R1-CONTRACT-TEST-REPORT.md](R1-CONTRACT-TEST-REPORT.md) | 覆盖 Batch A 核心协议及 Batch B 2 个 draft Schema（REM-EX-002、REM-UI-005）；Batch C 暂不产出完整 Schema（按裁决） |
 | 4 | 所有接口有错误码 | **满足** | 登记册逐项“错误码”；`computation-protocol` 冻结 8 个 `COMPUTED_FIELD_*`；`business-module-*` 使用 REM-BDM-017 的 8 个 `MODULE_*` 错误码；Operation 新增/复用 `OPERATION_*`；导出 `EXPORT_*`/`QUERY_FIELD_*`；UI 适配器诊断 `ADAPTER_*` | Batch B/C 中暂缓实现项的错误码按提案登记；不伪造已实现 |
-| 5 | 所有接口有授权规则 | **满足** | 登记册逐项“授权”；[R1-SECURITY-REVIEW.md](R1-SECURITY-REVIEW.md) §1、§2 共享授权上下文 | 授权唯一来源 A3；D7 运行时旁路修复在独立分支实施（限制 L1） |
+| 5 | 所有接口有授权规则 | **满足** | 登记册逐项“授权”；[R1-SECURITY-REVIEW.md](R1-SECURITY-REVIEW.md) §1、§2 共享授权上下文 | 授权唯一来源 A3；DEC-07 P0 compute/read 修复及 D7-S1 输出投影修复已在 main，并有真实 PostgreSQL 证据 |
 | 6 | 所有事务边界明确 | **满足** | 登记册逐项“事务语义”；[R1-DEPENDENCY-MAP.md](R1-DEPENDENCY-MAP.md) §3/§4/§10：Operation 受理事务与 Outbox 原子、Workflow 独立事务、不宣称跨 Runtime 原子事务；BDM 在 Operation 事务内；发布激活短事务 CAS | 聚合/子记录整批回滚；导出只读；模块发布不可见准备 + 激活事务 |
 | 7 | 所有幂等与并发语义明确 | **满足** | 登记册逐项“幂等/并发”；Schema 强制高风险动作幂等 required=true、模块发布 `publication_id`/`expected_draft_revision`/generation、精确版本冲突 409 | `OutcomeUnknown` 不自动重试；同键并发仅一成功 |
 | 8 | 所有版本兼容规则明确 | **满足** | [R1-COMPATIBILITY-MATRIX.md](R1-COMPATIBILITY-MATRIX.md)：54 项逐项对照 operation-contract/1.0.0（含 PCR-002 amendment）、authorization-contract/1.0.0、definition-contract/1.0.0、ui schema、PCR-001～004 已实施语义 | 兼容类型分四类 + DEFERRED；迁移影响仅说明未执行 |
 | 9 | 所有 P0 安全协议具备负向测试向量 | **满足（协议层）** | 50 条负向 Schema 向量（非法 mode/context_ref/错误值泄露/缺幂等/非法状态/版本漂移/通配符/前端权威声明等）；[R1-SECURITY-REVIEW.md](R1-SECURITY-REVIEW.md) §3 列出 NEG-AUTH-01～12 真实 PG/HTTP 负向测试要求 | 运行时真实 PG 负向测试属 D7 与 R2（本轮不执行，见限制 L1/L2） |
 | 10 | D0 完成跨工作包冲突审查 | **满足** | [R1-DEPENDENCY-MAP.md](R1-DEPENDENCY-MAP.md) §10 冲突/循环检查；[R1-COMPATIBILITY-MATRIX.md](R1-COMPATIBILITY-MATRIX.md) §3；[R1-SECURITY-REVIEW.md](R1-SECURITY-REVIEW.md) §1/§5 | 无第二套引擎/授权/渲染器/版本轴；无依赖循环 |
-| 11 | 项目负责人批准首版冻结清单 | **未满足（待批准）** | 本报告提交待项目负责人审核；Batch A 34 项均为 `READY_FOR_FREEZE` 待批准，未写 `FROZEN`/`APPROVED` | 这是本报告结论为 `PASSED_WITH_APPROVED_LIMITATIONS` 的直接原因 |
+| 11 | 项目负责人批准首版冻结清单 | **满足（2027-01-01）** | [DECISION-001.md §9](../DECISION-001.md) 记录负责人批准 Batch A 34 项；登记册已标记 `FROZEN` | R2 获准启动，严格限 Batch A |
 
 条件统计：**10/11 满足，1/11 待项目负责人批准（条件 11）**。
 
@@ -66,7 +66,7 @@ Schema 与向量（`definitions/schemas/remaining/`）：
 
 | 编号 | 限制 | 影响 | 后续条件 |
 |---|---|---|---|
-| L1 | **条件 11 未满足**：首版冻结清单待项目负责人批准；Batch A 34 项为 `READY_FOR_FREEZE`，Batch B 17 项为 `PROPOSED`，Batch C 3 项为 `DEFERRED` | R1 不能宣布通过，R2 不得启动 | 项目负责人审核本报告并批准首版冻结清单 |
+| L1 | **已解除（2027-01-01）**：负责人已批准 Batch A 34 项，R1 条件 11 满足 | 不再阻塞 R1/R2；Batch B/C 仍未批准 | 以 DECISION-001 §9 和冻结登记册为审批证据 |
 | L2 | **已核实过时**：`remediation/p0-field-auth` 不在当前远程分支列表；其 DEC-07 P0 修复代码已存在于当前 main，且报告记录真实 PostgreSQL 测试（Operation 10、BEP 8）；D7-S1 的输出投影与状态迁移错误消息修复也在 main | 原“P0 实施中”阻塞已解除；不得据此将 Phase D/R2 视为通过。审计 payload 原始 `before/after`、BEP 节点失败 HTTP 语义等范围外残余仍须独立评估 | 保留 P0 修复报告与 D7-S1 安全审查作为证据；残余风险纳入后续安全整改与 R2 测试 |
 | L3 | R1 未执行真实 PostgreSQL/HTTP 集成测试（本轮范围与要求为纯 Schema/向量校验；R1 禁止实现业务功能） | 权限传播/聚合/导出/模块发布/UI 一致性的运行时验证尚未发生 | 对应协议冻结后由 R2 按各工作包测试要求执行，不得用 Mock 替代 |
 | L4 | Batch B 的 `export-request`、`field-permission-state` 仅为 draft Schema；REM-BDM-010/011/012、REM-EX-001～004/007～010、REM-UI-004/005 等仅登记协议要素未产出完整 Schema | 这些协议未达到冻结条件 | 按依赖分阶段（上游版本化 → 模块绑定 → 同步导出/绑定交互）在后续冻结批次补齐 |
@@ -84,15 +84,15 @@ Schema 与向量（`definitions/schemas/remaining/`）：
 
 ## 6. 结论
 
-**Gate R1 自评结论：`PASSED_WITH_APPROVED_LIMITATIONS`**
+**Gate R1 最终结论：`PASSED_WITH_APPROVED_LIMITATIONS`**
 
-- 依据：11 项出口条件中 10 项满足；唯一未满足项为条件 11“项目负责人批准首版冻结清单”（待批准，属外部批准动作而非材料缺失）。
-- 限制：见 §4（L1～L7），核心为待负责人批准首版冻结清单、D7 独立分支待合并、运行时真实 PG/HTTP 验证待 R2、Batch B/C 分阶段冻结。
-- **`R2: NOT_APPROVED`**；D0 不得自行进入 R2；Phase D 保持 `NOT_READY`。
+- 依据：原 10 项材料/技术出口条件满足；负责人于 2027-01-01 批准 Batch A 34 项，条件 11 满足，11/11 出口条件通过。
+- 限制：见 §4（L2～L7）。R2 仍须完成真实 PostgreSQL/HTTP 集成验证；Batch B/C 尚未冻结；Batch C 能力保持禁用。
+- **Gate R2 已获准启动，但仅限 Batch A**；R3/R4 未通过，Phase D 仍为 `NOT_READY`。
 
 ## 7. 待项目负责人决策/审核
 
-1. 审核本 R1 交付物并决定是否批准 **Batch A 34 项首版冻结清单**（`READY_FOR_FREEZE` → 冻结）。
-2. 确认 D7 独立分支 `remediation/p0-field-auth` 的修复与审查结果（business 计算开放前置）。
-3. 确认 REM-EX-004 导出 Action 语义（Batch B 冻结前）。
-4. 确认 Batch B 分阶段冻结顺序与 Batch C 后续批准计划。
+1. Batch A 已冻结：以 DECISION-001 §9 和登记册为准。
+2. R2 按 [R2-IMPLEMENTATION-PLAN.md](../r2/R2-IMPLEMENTATION-PLAN.md) 完成 Batch A 实现及真实集成验证。
+3. REM-EX-004 导出 Action 语义、Batch B 分阶段冻结顺序仍待后续专项批准。
+4. Batch C 保持 DEFERRED，不得实现。

@@ -6,21 +6,21 @@
 - 所有 Schema：JSON Schema **draft 2020-12**、唯一 `$id`（前缀 `https://schemas.lowcode-platform.local/remaining/`）、`additionalProperties: false` 封闭对象
 - 契约测试：`tests/Protocol.ContractTests/`（真实 Schema 校验，无 Mock）；命令与结果见 [R1-CONTRACT-TEST-REPORT.md](R1-CONTRACT-TEST-REPORT.md)
 - **未修改 `definitions/schemas/` 既有文件**（仅新增 `remaining/` 子目录）
-- 状态：Batch A Schema 为 `READY_FOR_FREEZE`（待负责人批准）；Batch B Schema 标注 `x-r1-status: draft` / `PROPOSED`；Batch C（REM-CF-006、REM-EX-005/006）不产出 Schema
+- 状态：Batch A 的 9 个 Schema 已随 34 项协议冻结；Batch B 的 2 个 Schema 仍标注 `x-r1-status: draft` / `PROPOSED`；Batch C（REM-CF-006、REM-EX-005/006）不产出 Schema。Batch A Schema `$id` 中原有 `1.0.0-draft` URI 保持不变以维持引用稳定；冻结状态由登记册与 DECISION-001 §9 决定。
 
 ## 0. 总览
 
 | # | Schema 文件 | 对应协议 | 批次 / 状态 | 用途 | 向量数（正/负） |
 |---|---|---|---|---|---|
-| 1 | `computed-field-definition.schema.json` | REM-CF-001（联动 REM-CF-007） | A / READY_FOR_FREEZE | 计算字段定义契约 | 8（2/6） |
-| 2 | `computation-expression-v2.schema.json` | REM-CF-002 | A / READY_FOR_FREEZE | 计算表达式 AST v2 | 8（3/5） |
-| 3 | `function-registry.schema.json` | REM-CF-003 | A / READY_FOR_FREEZE | 安全函数 Registry 元数据 | 5（1/4） |
-| 4 | `dependency-graph.schema.json` | REM-CF-004 | A / READY_FOR_FREEZE | 依赖图 / 无环 / 预算产物 | 5（1/4） |
-| 5 | `computation-protocol.schema.json` | REM-CF-005 | A / READY_FOR_FREEZE | ComputationContext / Result / Error | 7（3/4） |
-| 6 | `operation-write-extension.schema.json` | REM-OP-001 / 002 / 005（联动 004/006/007/008/009） | A / READY_FOR_FREEZE | Operation 写入扩展（可选增量） | 9（4/5） |
-| 7 | `business-module-definition.schema.json` | REM-BDM-001 / 002 / 003 | A / READY_FOR_FREEZE | 模块定义 / 版本 / 精确引用 | 7（2/5） |
-| 8 | `business-module-publication.schema.json` | REM-BDM-003 / 004 / 006 | A / READY_FOR_FREEZE | 发布 job / 状态机 / 收据 / 激活 | 6（2/4） |
-| 9 | `business-module-view-definition.schema.json` | REM-UI-001 | A / READY_FOR_FREEZE | 业务视图定义契约 | 7（2/5） |
+| 1 | `computed-field-definition.schema.json` | REM-CF-001（联动 REM-CF-007） | A / FROZEN | 计算字段定义契约 | 8（2/6） |
+| 2 | `computation-expression-v2.schema.json` | REM-CF-002 | A / FROZEN | 计算表达式 AST v2 | 8（3/5） |
+| 3 | `function-registry.schema.json` | REM-CF-003 | A / FROZEN | 安全函数 Registry 元数据 | 5（1/4） |
+| 4 | `dependency-graph.schema.json` | REM-CF-004 | A / FROZEN | 依赖图 / 无环 / 预算产物 | 5（1/4） |
+| 5 | `computation-protocol.schema.json` | REM-CF-005 | A / FROZEN | ComputationContext / Result / Error | 7（3/4） |
+| 6 | `operation-write-extension.schema.json` | REM-OP-001 / 002 / 005（联动 004/006/007/008/009） | A / FROZEN | Operation 写入扩展（可选增量） | 9（4/5） |
+| 7 | `business-module-definition.schema.json` | REM-BDM-001 / 002 / 003 | A / FROZEN | 模块定义 / 版本 / 精确引用 | 7（2/5） |
+| 8 | `business-module-publication.schema.json` | REM-BDM-003 / 004 / 006 | A / FROZEN | 发布 job / 状态机 / 收据 / 激活 | 6（2/4） |
+| 9 | `business-module-view-definition.schema.json` | REM-UI-001 | A / FROZEN | 业务视图定义契约 | 7（2/5） |
 | 10 | `export-request.schema.json` | REM-EX-002 | B / PROPOSED（draft） | 导出请求 DTO | 5（1/4） |
 | 11 | `field-permission-state.schema.json` | REM-UI-005 | B / PROPOSED（draft） | 字段权限状态映射 | 6（2/4） |
 

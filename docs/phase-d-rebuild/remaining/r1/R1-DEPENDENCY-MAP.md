@@ -2,7 +2,7 @@
 
 - 基线：`remediation/r1-protocol`（基于 `remaining-r0` @ `d9400b3`）
 - 依据：`../DECISION-001.md`（DEC-01～08）、`../integration/DEPENDENCY-MAP.md`（R0 调查）、各工作包 `DEPENDENCY-MAP.md`
-- 性质：**裁决后的目标架构依赖与协议依赖**；所有协议仍为 `READY_FOR_FREEZE`/`PROPOSED`/`DEFERRED`，**未冻结、未批准**；本文件不表示任何实现已存在
+- 性质：**裁决后的目标架构依赖与协议依赖**；协议状态为 `FROZEN`/`PROPOSED`/`DEFERRED`：Batch A 已冻结，Batch B/C 未批准；本文件不表示任何实现已存在
 - 核心规则（DECISION-001 §8）：**任何一个业务能力只能有一个权威语义实现**；其他工程只能通过正式契约调用、组合或适配，不能复制核心逻辑
 
 ## 1. 权威来源与依赖方向（裁决后）
@@ -135,24 +135,24 @@ BusinessModuleVersion.version_reference（精确版本 + artifact_hash + mapping
 
 | 接口面 | 生产方（权威） | 消费方 | 关联协议 | R1 状态 |
 |---|---|---|---|---|
-| 计算字段定义 / 依赖图 / 权限传播 | Definition（发布）+ 共享内核 + A3 | BQM、Operation、导出、UI | REM-CF-001～011 | Batch A 多数 READY_FOR_FREEZE；REM-CF-006 DEFERRED |
-| 表达式 AST v2 / 函数 Registry | `Platform.Expressions.Contracts/Engine` | Operation、Workflow/BEP、BQM、Definition、导出 | REM-CF-002/003 | READY_FOR_FREEZE |
-| `compute` 用途执行点 | A3 + BQM/Operation | 计算字段、导出 | REM-CF-008/011 | READY_FOR_FREEZE（D7 修复在独立分支前置） |
+| 计算字段定义 / 依赖图 / 权限传播 | Definition（发布）+ 共享内核 + A3 | BQM、Operation、导出、UI | REM-CF-001～011 | Batch A FROZEN；REM-CF-006 DEFERRED |
+| 表达式 AST v2 / 函数 Registry | `Platform.Expressions.Contracts/Engine` | Operation、Workflow/BEP、BQM、Definition、导出 | REM-CF-002/003 | FROZEN |
+| `compute` 用途执行点 | A3 + BQM/Operation | 计算字段、导出 | REM-CF-008/011 | FROZEN（D7 修复在独立分支前置） |
 | 子记录聚合命令 / Business Action / 关系写入 | Operation 契约 | D3、模块快照、UI 动作绑定 | REM-OP-001/002/005/006 | A 就绪；REM-OP-006 Batch B |
-| Workflow 动作 Operation 化端口 | Operation 定义 `IWorkflowActionPort`，Workflow 实现 | D3、模块快照 | REM-OP-004 | READY_FOR_FREEZE |
-| BDM 事务协作端口 | BusinessData 实现，Operation 调用 | Operation、模块发布供给 | REM-OP-003 | READY_FOR_FREEZE |
-| 模块定义/版本/精确绑定/发布状态机 | D2（BDM） | D3、管理 API、上游 | REM-BDM-001～009/014/017/018 | READY_FOR_FREEZE |
+| Workflow 动作 Operation 化端口 | Operation 定义 `IWorkflowActionPort`，Workflow 实现 | D3、模块快照 | REM-OP-004 | FROZEN |
+| BDM 事务协作端口 | BusinessData 实现，Operation 调用 | Operation、模块发布供给 | REM-OP-003 | FROZEN |
+| 模块定义/版本/精确绑定/发布状态机 | D2（BDM） | D3、管理 API、上游 | REM-BDM-001～009/014/017/018 | FROZEN |
 | 上游版本化（Query/UI/Permission） | Query / C 层 / A3 | 模块快照、导出、UI 运行时 | REM-BDM-010/011/012 | Batch B PROPOSED |
 | 导出端点/DTO/`export` 用途/限额/审计 | 导出编排 + BQM + A3 | UI 导出入口、D3 | REM-EX-001～004/007～010 | Batch B PROPOSED；REM-EX-005/006 DEFERRED |
-| View Definition → UiDefinition 适配 | D1 契约 + D5 唯一适配器 | C 层编译链、模块快照 | REM-UI-001 | READY_FOR_FREEZE |
-| 条件求值 / RenderPlan 单一路径 | C 层 | 预览/生产宿主 | REM-UI-002/003/006 | READY_FOR_FREEZE |
+| View Definition → UiDefinition 适配 | D1 契约 + D5 唯一适配器 | C 层编译链、模块快照 | REM-UI-001 | FROZEN |
+| 条件求值 / RenderPlan 单一路径 | C 层 | 预览/生产宿主 | REM-UI-002/003/006 | FROZEN |
 | 字段权限状态通道 | A3 + C 层 | D5、UI 组件 | REM-UI-005 | Batch B PROPOSED |
 | 绑定与动作运行时 | C 层 | 预览/生产宿主 | REM-UI-004 | Batch B PROPOSED |
 
 ## 9. 批次依赖 DAG
 
 ```text
-Batch A（READY_FOR_FREEZE，待负责人批准）
+Batch A（FROZEN，待负责人批准）
   REM-CF-001/002/003/004/005/007/008/009/010/011
   REM-OP-001/002/003/004/005/007/009
   REM-BDM-001..009, 014, 015, 017, 018

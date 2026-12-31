@@ -4,11 +4,11 @@
 - 基线：分支 `remediation/r1-protocol`（基于 `remediation/remaining-r0` @ `d9400b3`）
 - 范围：54 项协议变更提案统一编号、补齐接口要素；**未修改任何业务代码、既有 Schema、迁移或测试**
 - 状态定义（严格限定）：
-  - `READY_FOR_FREEZE`：Batch A，材料齐备，**待项目负责人批准后冻结**（当前未冻结、未批准）
-  - `PROPOSED`：Batch B，按依赖分阶段冻结（当前未冻结、未批准）
-  - `DEFERRED`：Batch C，保留正式提案，**暂不冻结完整协议、不得标记已实现**
-- **全册不得出现 FROZEN / APPROVED 状态；Gate R2 未获批准（`R2: NOT_APPROVED`）**
-- 统计：Batch A **34** 项（READY_FOR_FREEZE）、Batch B **17** 项（PROPOSED，含并入的 REM-BDM-013）、Batch C **3** 项（DEFERRED），合计 54 项
+  - `FROZEN`：Batch A，34 项已由项目负责人于 2027-01-01 批准冻结；以本登记册记录的协议语义和原始标识为准
+  - `PROPOSED`：Batch B，17 项仍为提案，未批准、未冻结
+  - `DEFERRED`：Batch C，3 项暂缓；不得按已冻结协议实现
+- **仅 Batch A 为 FROZEN；Batch B/C 未获批准；R2 只获准实施 Batch A**
+- 统计：Batch A **34** 项（FROZEN）、Batch B **17** 项（PROPOSED，含并入的 REM-BDM-013）、Batch C **3** 项（DEFERRED），合计 54 项
 
 ## 0. 裁决调整与编号规则
 
@@ -17,7 +17,7 @@
 四项明确调整（DECISION-001 §3）：
 
 1. `REM-CF-006`（原 PCR-CF-06，stored 重算完整协议）→ **DEFERRED**（Batch C）；仅保留模式边界/拒绝语义（由 REM-CF-007 承担），完整重算协议暂缓。
-2. `REM-CF-010`（原 PCR-CF-10，BQM 派生字段契约修正）→ 随 display 计算的 BQM 集成一起冻结（Batch A，READY_FOR_FREEZE）。
+2. `REM-CF-010`（原 PCR-CF-10，BQM 派生字段契约修正）→ 随 display 计算的 BQM 集成一起冻结（Batch A，FROZEN）。
 3. `REM-EX-005/006`（原 PCR-EX-05/06，异步任务与下载令牌协议）→ **DEFERRED**（Batch C）；先做同步 CSV。
 4. `REM-BDM-013`（原 PC-13，计算字段与模块定义关系）→ 并入 REM-003 版本依赖模型（REM-BDM-002/010/012），**不再建立独立版本轴**；不单独冻结协议。
 
@@ -26,7 +26,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 ## 1. REM-001 计算字段体系（REM-CF-001..011）
 
 #### REM-CF-001 · 计算字段定义契约（ComputedFieldDefinition）
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PCR-CF-01
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PCR-CF-01
 - 责任工程：Definition / D1 / D2 / D4 / D6｜生产方：Definition（定义校验/发布）｜消费方：BQM、Operation、REM-004 导出、REM-005 UI、共享表达式内核
 - 请求/响应：定义文档字段 `computed`（mode/result_type/expression/dependencies/expression_version/usages/enabled）；Schema `computed-field-definition.schema.json`
 - 授权：定义注册/发布需 Definition 管理授权（PlatformAdmin 或逐动作策略）；运行时按字段 usages 与 A3 裁决
@@ -37,7 +37,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `computed-field-definition#valid_display_field`、`#valid_business_field`；负向 `#reject_query_mode`、`#reject_stored_mode`、`#reject_missing_expression`、`#reject_unknown_property_default`、`#reject_expression_version_1`、`#reject_unknown_result_type`
 
 #### REM-CF-002 · 表达式 AST v2 扩展
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PCR-CF-02
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PCR-CF-02
 - 责任工程：共享表达式内核（Platform.Expressions.Contracts/Engine）、D1｜生产方：D1 契约 + 共享内核｜消费方：Definition、BQM、Operation、Workflow、BEP
 - 请求/响应：AST 节点集合（literal/field_ref/field_path_ref/aggregate_ref/input_ref/unary/binary/call/conditional）；Schema `computation-expression-v2.schema.json`
 - 授权：表达式本身不判权；字段引用由执行上下文按 A3 依赖闭包校验
@@ -48,7 +48,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `computation-expression-v2#valid_field_path_ref`、`#valid_aggregate_ref`、`#valid_conditional_and_call`；负向 `#reject_context_ref`、`#reject_unknown_node_kind`、`#reject_binary_missing_right`、`#reject_unknown_operator`、`#reject_call_empty_args`
 
 #### REM-CF-003 · 安全函数 Registry 契约
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PCR-CF-03
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PCR-CF-03
 - 责任工程：共享表达式内核、D1、BQM、Definition｜生产方：共享内核 Registry（唯一来源）｜消费方：类型检查、求值器、SQL 翻译、Schema 校验
 - 请求/响应：函数元数据（name/version/signature/return_type/deterministic/null_semantics/mode_allowlist/introduced_in/deprecated_in）；Schema `function-registry.schema.json`
 - 授权：仅白名单确定性函数；禁止任意 JS/SQL/反射/IO/网络/时钟/随机
@@ -59,7 +59,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `function-registry#valid_registry`；负向 `#reject_non_deterministic`、`#reject_missing_return_type`、`#reject_unknown_mode_in_allowlist`、`#reject_empty_functions`
 
 #### REM-CF-004 · 依赖图 / 无环 / 预算契约
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PCR-CF-04
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PCR-CF-04
 - 责任工程：Definition/D2、D1、BQM、共享内核、D6｜生产方：Definition 发布期构建｜消费方：BQM、Operation、导出、共享内核
 - 请求/响应：依赖图产物（nodes/dependencies/budget/acyclic/topological_order/engine_semantic_version）；Schema `dependency-graph.schema.json`
 - 授权：缺失/未发布依赖拒绝；不提供跨权限依赖发现
@@ -70,7 +70,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `dependency-graph#valid_dag`；负向 `#reject_cycle_artifact`、`#reject_missing_budget`、`#reject_budget_out_of_range`、`#reject_node_unsupported_mode`
 
 #### REM-CF-005 · ComputationContext / Result / Error 与稳定错误码
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PCR-CF-05
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PCR-CF-05
 - 责任工程：D1、A3、BQM、Operation、REM-004｜生产方：共享内核 + A3（上下文/结果/错误）｜消费方：BQM、Operation、导出、UI
 - 请求/响应：context/result/error 三类对象（kind 判别）；Schema `computation-protocol.schema.json`
 - 授权：context 携带 principal/department/requested_usages，由 A3 判定；错误不泄露字段值/中间结果/存在性
@@ -92,7 +92,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：负向复用 `computed-field-definition#reject_stored_mode`；重算状态机向量暂缓（不伪造）
 
 #### REM-CF-007 · 四种模式语义与首版范围
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PCR-CF-07
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PCR-CF-07
 - 责任工程：D1、Definition、BQM、Operation、D3｜生产方：D1 契约 + Definition 发布校验｜消费方：BQM、Operation、导出、UI
 - 请求/响应：模式语义表（display 纳入；business 有条件纳入且以 D7 完成为前置；query/stored 首版 Schema 拒绝）；拒绝语义见 REM-CF-001 Schema
 - 授权：模式与字段 usages/依赖权限组合校验；未支持模式不得降级为普通字段
@@ -103,7 +103,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `computed-field-definition#valid_display_field`；负向 `#reject_query_mode`、`#reject_stored_mode`、`computation-protocol#reject_context_stored_mode`
 
 #### REM-CF-008 · 权限传播规则（read ∩ compute）
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PCR-CF-08
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PCR-CF-08
 - 责任工程：A3、BQM、Operation/BEP、REM-004｜生产方：A3（依赖闭包权限决策）｜消费方：BQM、Operation、BEP、导出、UI
 - 请求/响应：依赖闭包 `read` ∩ `compute` 决策；Hidden/WriteOnly 拒绝、Masked 最严传播；聚合行域先于计算
 - 授权：A3 权威；`read` ≠ `compute`；不得以 read 代替 compute；失败 403 不回显
@@ -114,7 +114,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：负向 `computation-protocol#reject_error_with_value`（不泄露）、`#reject_unknown_error_code`；权限传播执行点向量为 R2 真实 PG 负向测试要求（见 R1-SECURITY-REVIEW）
 
 #### REM-CF-009 · 历史版本与引擎语义版本
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PCR-CF-09
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PCR-CF-09
 - 责任工程：Definition/D2、D3、D6、共享内核｜生产方：Definition 发布快照｜消费方：BQM、Operation、UI、导出
 - 请求/响应：发布快照固化表达式 AST、依赖图、expression_version、函数版本集、engine_semantic_version；旧定义不漂移
 - 授权：历史读取按当前主体当前授权；不得借历史版本绕过新策略
@@ -125,7 +125,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：负向 `computed-field-definition#reject_expression_version_1`、`dependency-graph#reject_budget_out_of_range`；引擎版本一致性为 R2 真实回归要求
 
 #### REM-CF-010 · BQM 派生字段契约修正（随 display BQM 集成冻结）
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PCR-CF-10
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PCR-CF-10
 - 责任工程：BQM、D6｜生产方：BQM 查询校验链｜消费方：查询端点、导出端点、UI
 - 请求/响应：`QUERY_DERIVED_FIELD_UNSUPPORTED` 仅用于未支持模式/未批准字段；已批准 display 字段在投影/隐式投影按权限计算或裁剪；filter/sort/group_by/aggregate 对 display 计算字段仍拒绝
 - 授权：投影按 A3 字段权限计算/裁剪；`AggregateFieldSql` 增加第二道防御
@@ -136,7 +136,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `computed-field-definition#valid_display_field`；负向 `computed-field-definition#reject_query_mode`、`#reject_stored_mode`；BQM 行为向量为 R2 要求
 
 #### REM-CF-011 · `compute` 用途执行点与 BQM/Operation 调用契约
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PCR-CF-11
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PCR-CF-11
 - 责任工程：A3、BQM、Operation、REM-004｜生产方：A3 依赖闭包决策接口（消费 `FieldUsageCompute`）｜消费方：BQM、Operation、导出
 - 请求/响应：依赖字段 `usages` 非空且缺 `compute` 时拒绝计算；不得以 `read` 代替 `compute`
 - 授权：A3 权威；多角色交集；`usages == null` 兼容按协议默认计算许可
@@ -149,7 +149,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 ## 2. REM-002 Operation 完整业务写入（REM-OP-001..009）
 
 #### REM-OP-001 · `operation_kind` 扩展
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-1
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-1
 - 责任工程：Operation、Definition、Platform.Api｜生产方：Operation 定义契约（增量）｜消费方：Operation Runtime、Definition 校验、Platform.Api
 - 请求/响应：`operation_kind` 扩展枚举：update/create/delete + child_update/child_delete/replace_child_collection/relation_link/relation_unlink/business_action/workflow_start/workflow_task_action；Schema `operation-write-extension.schema.json`
 - 授权：各 kind 逐类经 A3；父/子/关系/动作授权显式配置
@@ -160,7 +160,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `operation-write-extension#valid_legacy_update`、`#valid_child_update`、`#valid_workflow_start`；负向 `#reject_unknown_kind`、`#reject_unknown_property`
 
 #### REM-OP-002 · 聚合 / 子记录命令契约（aggregate_mutations）
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-2
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-2
 - 责任工程：Operation、A3、Definition｜生产方：Operation 契约 + Definition 校验｜消费方：Operation Runtime、A3、UI 动作绑定
 - 请求/响应：`aggregate_mutations`（relationship_id/input_field/operation/id_field/expected_version_field/parent_binding/delete_mode）；集合替换差异语义
 - 授权：父/子动作可配置（parent_authorization/child_authorization），事务内锁内复核
@@ -171,7 +171,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `operation-write-extension#valid_child_update`；负向 `#reject_child_update_missing_mutations`
 
 #### REM-OP-003 · BDM 事务协作端口契约
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-3
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-3
 - 责任工程：Operation、BusinessData｜生产方：BusinessData（`IBusinessDataWritePort`）｜消费方：Operation Runtime（经 `IBusinessDataTransactionScope`）
 - 请求/响应：引用校验/规范化/删除策略/关系写入/storage mapping 在 Operation 事务作用域内执行
 - 授权：引用/删除策略由 BDM 权威实现；跨应用/跨实体/已删引用拒绝
@@ -182,7 +182,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：Schema 不适用；R2 真实 PG 向量（V-08/V-09）见 R1-SECURITY-REVIEW 要求
 
 #### REM-OP-004 · Workflow 动作 Operation 化与异步受理契约
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-4
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-4
 - 责任工程：Operation、Workflow、A3、Definition｜生产方：Operation（`IWorkflowActionPort` 定义 + 受理）｜消费方：Workflow 适配器实现、D3、模块快照
 - 请求/响应：`workflow_start` / `workflow_task_action` + `workflow_binding`；Outbox 事件 `workflow.start.requested` / `workflow.task.action.requested`
 - 授权：目标记录/任务关联记录 PDP + 记录级授权 + 字段策略；候选角色/部门仅附加约束
@@ -193,7 +193,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `operation-write-extension#valid_workflow_start`；负向 `#reject_unknown_kind`；真实 PG 向量 V-15/V-16 为 R2 要求
 
 #### REM-OP-005 · Business Action 定义与执行契约
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-5
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-5
 - 责任工程：Operation、BEP、Definition、D1/D3｜生产方：Operation 定义契约 + Runtime｜消费方：BEP/Operation/Workflow 引擎（经端口）、UI、模块快照
 - 请求/响应：`business_action.action_binding`（bep 固定版本 / operation_sequence 固定版本步骤）
 - 授权：目标实体/记录 PDP + 记录级授权 + 字段策略；BEP read 节点经 A3
@@ -215,7 +215,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：负向 `operation-write-extension#reject_relation_link_missing_binding`；其余 R2 向量 V-17 待 Batch B 冻结
 
 #### REM-OP-007 · 幂等 / 并发 / 错误码 / 审计 / Outbox 统一
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-7
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-7
 - 责任工程：Operation、Platform.Api、Workflow、BEP｜生产方：Operation 契约常量/校验｜消费方：所有 Operation 入口、审计、Outbox 消费者
 - 请求/响应：高风险 kind 强制 `idempotency_policy.required=true`；统一错误码/审计/Outbox 事件类型；异步受理状态 `Accepted`
 - 授权：授权拒绝在幂等读取前返回；重放按当前权限重新校验
@@ -237,7 +237,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `operation-write-extension#valid_child_update`（含 capabilities）；负向 `#reject_unknown_kind`；版本协商向量待 Batch B 冻结
 
 #### REM-OP-009 · A3 授权模型扩展
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-9
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-9
 - 责任工程：A3、Operation、BEP、Workflow｜生产方：A3（关系级/父子动作/任务动作/BEP read 授权）｜消费方：Operation、BEP、Workflow、导出
 - 请求/响应：`parent_authorization` / `child_authorization` / `relationship_authorization`；BEP read 节点经 A3；任务/动作目标授权
 - 授权：A3 权威；默认动作保持旧行为（子 create、父 update），新定义必须显式声明
@@ -250,7 +250,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 ## 3. REM-003 BusinessModule 发布体系（REM-BDM-001..018）
 
 #### REM-BDM-001 · BusinessModuleDefinition / BusinessModuleVersion Schema 与持久化契约
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-01
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-01
 - 责任工程：D1/D2｜生产方：D1 契约 + D2 存储｜消费方：设计器、编译器、管理 API、D3
 - 请求/响应：模块定义/版本（application_code/module_code/module_version/status/draft_revision/version_reference/content_hash）；Schema `business-module-definition.schema.json`
 - 授权：模块管理逐动作授权（REM-BDM-015）；操作者/时间戳服务端注入
@@ -261,7 +261,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `business-module-definition#valid_draft`、`#valid_published`；负向 `#reject_missing_content_hash`、`#reject_invalid_status`
 
 #### REM-BDM-002 · 模块版本精确引用绑定模型与产物清单/聚合哈希
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-02
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-02
 - 责任工程：D1/D2 + 上游｜生产方：D2 编译器｜消费方：上游精确版本读端口、D3
 - 请求/响应：`version_reference`（target_type/target_code/target_version/target_artifact_hash/mapping_version）；artifact_hash=sha256；禁止 latest/草稿/未发布
 - 授权：引用解析拒绝未发布版本；哈希校验防替换
@@ -272,7 +272,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `business-module-definition#valid_published`；负向 `#reject_latest_reference`、`#reject_published_missing_publication`
 
 #### REM-BDM-003 · 模块发布状态机与 `publication_id` 幂等/预期修订协议
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-03
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-03
 - 责任工程：D2 + 上游发布端口｜生产方：D2 编排 + 管理 API｜消费方：上游准备端口、D3
 - 请求/响应：状态机 Draft→Validating→Compiling→Provisioning→Ready→Published；异常 ValidationFailed/CompilationFailed/ProvisioningFailed/PublicationFailed；`publication_id`、`expected_draft_revision`、`request_hash`；Schema `business-module-publication.schema.json`
 - 授权：提交/激活需模块发布权限（module:publish / module:activate）
@@ -283,7 +283,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `business-module-publication#valid_published`、`#valid_provisioning`；负向 `#reject_published_not_activated`、`#reject_invalid_state`、`#reject_failed_without_diagnostics`
 
 #### REM-BDM-004 · 持久化发布 job / 租约 / 代次 / 重试与收据查询协议
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-04
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-04
 - 责任工程：D2 + 上游｜生产方：D2 publication job/收据存储｜消费方：管理 API、Worker、上游端口
 - 请求/响应：publication job（attempt_count/max_attempts/lease_owner/lease_until/generation/diagnostics）；provisioning_receipt 唯一约束；收据查询响应
 - 授权：查询需模块发布/历史读取授权；收据终态不可改
@@ -294,7 +294,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `business-module-publication#valid_provisioning`；负向 `#reject_failed_receipt_without_error_code`、`#reject_invalid_state`
 
 #### REM-BDM-005 · 上游分阶段准备端口（不可见版本化工件 + 就绪校验）
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-05
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-05
 - 责任工程：Definition/Operation/BEP/Workflow/UI/Query/Permission/StorageMapping｜生产方：各上游 `PrepareInvisibleVersionAsync`/`GetReceiptAsync`｜消费方：D2 发布编排
 - 请求/响应：按 publicationId/内容哈希幂等准备；产物默认不可见；返回收据
 - 授权：准备阶段工件不可被运行时/普通管理读取；权限受控
@@ -305,7 +305,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：Schema 不适用；真实 PG 不可见性/幂等向量为 R2 要求
 
 #### REM-BDM-006 · 共用激活事务 / 激活指针协议
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-06
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-06
 - 责任工程：上游 + D2｜生产方：D2 激活事务 + 上游激活指针｜消费方：运行时解析器、管理 API
 - 请求/响应：输入 publication_id / expected_previous_publication_id / expected_generation；校验收据与哈希；切换激活指针；写不可变 publication_record
 - 授权：激活需高权限（module:activate）；记录操作者
@@ -316,7 +316,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `business-module-publication#valid_published`；负向 `#reject_published_not_activated`
 
 #### REM-BDM-007 · 发布期 Storage Mapping 幂等准备端口
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-07
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-07
 - 责任工程：BusinessData + D2｜生产方：`IStorageMappingProvisioner`（BusinessData）｜消费方：D2 发布编排
 - 请求/响应：`EnsureProvisionedAsync(...) → receipt(mappingVersion, mappingHash, status)`
 - 授权：记录操作者/发布标识；不绕过兼容性检查
@@ -327,7 +327,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：Schema 不适用；真实 PG 幂等/无残留向量为 R2 要求
 
 #### REM-BDM-008 · 运行时模块版本解析与精确绑定固定协议
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-08
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-08
 - 责任工程：D3 + BDM/BQM/Operation/BEP/Workflow/UI/A3｜生产方：`IBusinessModuleRuntimeResolver`（D1 契约）｜消费方：各运行时按绑定精确版本调用只读端口
 - 请求/响应：`ResolvePublishedModuleAsync(app, moduleCode, moduleVersion?)` 返回不可变快照（publication_id/artifact_hash/bindings[]）
 - 授权：仍按当前主体执行 A3/BQM 授权；模块发布不成为授权旁路
@@ -338,7 +338,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：Schema 不适用；固定版本/无回落向量为 R2 要求
 
 #### REM-BDM-009 · 历史模块版本纯读与错误语义协议
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-09
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-09
 - 责任工程：D3 + 上游｜生产方：各域历史只读端口｜消费方：管理端历史查看、审计、运行时指定版本
 - 请求/响应：只读 module.version + version_reference + compiled_artifact + publication_record；全链路 SELECT；历史版本不接受写命令
 - 授权：历史读取按当前主体授权与当前数据契约，不放宽权限
@@ -393,7 +393,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `business-module-definition#valid_published`（含 target_type 枚举）；负向 `#reject_latest_reference`
 
 #### REM-BDM-014 · 平台发布前统一校验与发布事务化
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-14
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-14
 - 责任工程：Definition/Operation/BEP/Workflow｜生产方：各域发布入口（统一校验 + 事务）｜消费方：管理 API、D2 模块发布
 - 请求/响应：同事务锁定义主行+目标版本；按预期修订校验；重跑 Schema/语义/图校验；返回幂等收据
 - 授权：发布权限校验；服务端操作者
@@ -404,7 +404,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：Schema 不适用；并发/损坏草稿发布向量为 R2 要求
 
 #### REM-BDM-015 · 模块管理逐动作授权与审计协议
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-15
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-15
 - 责任工程：A3 / Platform.Api｜生产方：A3（模块管理动作策略）｜消费方：模块管理 API、审计
 - 请求/响应：动作集合 `module:create`、`module:edit_draft`、`module:validate`、`module:publish`、`module:activate`、`module:read_draft`、`module:read_history`、`module:read_publication`
 - 授权：逐动作授权，默认拒绝；操作者/关联 ID 仅来自服务端身份
@@ -426,7 +426,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：Schema 不适用；多实例/重启一致性为 R2 要求
 
 #### REM-BDM-017 · 模块错误码 / HTTP 语义 / 发布收据响应 Schema
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-17
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-17
 - 责任工程：D1/D2/API/客户端｜生产方：D1 契约 + Platform.Api｜消费方：管理客户端、上游、D3
 - 请求/响应：错误码 `MODULE_NOT_PUBLISHED`(404)、`MODULE_VERSION_NOT_FOUND`(404)、`MODULE_VERSION_NOT_PUBLISHED`(422)、`MODULE_BINDING_UNRESOLVABLE`(422)、`MODULE_ARTIFACT_HASH_MISMATCH`(422)、`PUBLICATION_ID_CONFLICT`(409)、`ACTIVATION_CONFLICT`(409)、`MODULE_VERSION_CONFLICT`(409)；发布状态/收据响应 Schema（见 `business-module-publication.schema.json`）
 - 授权：错误不泄露未授权存在性；精确目标仅在授权响应中返回
@@ -437,7 +437,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：负向 `business-module-publication#reject_invalid_state`、`#reject_failed_without_diagnostics`；错误码 HTTP 映射为 R2 契约测试要求
 
 #### REM-BDM-018 · 新增迁移 011+（仅增量）
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PC-18
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PC-18
 - 责任工程：D2/上游/迁移运行器｜生产方：迁移脚本 011+｜消费方：各模块存储、测试数据库
 - 请求/响应：仅新增迁移（`011_business_module_definition_and_publication.sql` 及后续）；**不修改 001–010**
 - 授权：最小权限；不暴露私表
@@ -562,7 +562,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 ## 5. REM-005 UI Definition 适配与 C Runtime 集成（REM-UI-001..006）
 
 #### REM-UI-001 · BusinessModule View Definition 契约与唯一 UiDefinition 适配器
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PCR-UI-01
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PCR-UI-01
 - 责任工程：D1 + C + D5｜生产方：D1 契约（View Definition）+ D5 唯一适配器 `toUiDefinition`｜消费方：C 层编译链、D5、模块快照
 - 请求/响应：`BusinessModuleViewDefinition`（view_type/entity/fields/actions/query/form/detail/permissions/responsive）；Schema `business-module-view-definition.schema.json`；输出标准 UiDefinition 1.0.0
 - 授权：动作精确绑定 `operation_id@operation_version`；无 Operation 表单提交在适配器阶段拒绝；禁止私有 JSON 映射通道
@@ -573,7 +573,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `business-module-view-definition#valid_list_view`、`#valid_form_view`；负向 `#reject_form_missing_submit`、`#reject_missing_entity`、`#reject_action_missing_version`、`#reject_private_parameters_channel`、`#reject_invalid_view_type`
 
 #### REM-UI-002 · 节点条件求值、表达式供给与 `display_rules` 执行
-- 版本：v0.1-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PCR-UI-02
+- 版本：v0.1-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PCR-UI-02
 - 责任工程：C + D｜生产方：C 宿主条件求值器 + D 表达式注册来源｜消费方：RuntimePageHost、PreviewPanel、RenderPlanRenderer
 - 请求/响应：`visible_when`（ConditionRef 与受限 AST）、`display_rules`（condition+target+effect show/hide/enable/disable/require/readonly）；统一 conditionResolver
 - 授权：条件不得作为权限替代；权限兜底由服务端 A3/BQM
@@ -584,7 +584,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：Schema 暂不产出（复用既有 ui schema + R2 向量）；条件求值正反例为 R2 要求
 
 #### REM-UI-003 · 组件扩展与业务语义组件（统一到 RenderPlan）
-- 版本：v0.1-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PCR-UI-03
+- 版本：v0.1-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PCR-UI-03
 - 责任工程：C｜生产方：C 层 Component Registry（`data.business_list`、`form.form`、`detail.detail` 等）｜消费方：RuntimePageHost、PreviewPanel、D5、D6
 - 请求/响应：业务语义内置组件 + 受控 props_schema/capabilities/data_bindings；`RuntimePageHost` 只渲染 `RenderPlanRenderer`，下线 ListRenderer/FormRenderer/DetailView 生产分支
 - 授权：组件白名单/ABI 校验；禁止 external/network_access；数据访问仅经绑定适配器
@@ -617,7 +617,7 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 测试向量：正向 `field-permission-state#valid_masked`、`#valid_hidden`；负向 `#reject_authoritative_true`、`#reject_masked_without_strategy`、`#reject_invalid_state`、`#reject_missing_field_id`
 
 #### REM-UI-006 · 已发布 UI 工件、版本绑定与管理/运行面分离
-- 版本：v1.0-draft｜批次：A｜冻结状态：READY_FOR_FREEZE｜历史关联：PCR-UI-06
+- 版本：v1.0-draft｜批次：A｜冻结状态：FROZEN｜历史关联：PCR-UI-06
 - 责任工程：C + Definition/BDM + A3｜生产方：C 层发布工件存储 + BDM 精确绑定｜消费方：RuntimePageHost、UiDefinitionApiClient、D5
 - 请求/响应：发布快照绑定 UiDefinition 版本/哈希、Registry 版本、Operation/BQM/View Model 版本；新增已发布只读端点；validate/preview 与前端权威编译器对齐，禁止 `mock:true` 当预览
 - 授权：管理端点维持 PlatformAdminPolicy；已发布只读端点按 A3 授权，普通用户不得读草稿
@@ -635,5 +635,6 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - 安全审查：[R1-SECURITY-REVIEW.md](R1-SECURITY-REVIEW.md)
 - 契约测试报告：[R1-CONTRACT-TEST-REPORT.md](R1-CONTRACT-TEST-REPORT.md)
 - Gate R1 审核报告：[R1-GATE-REPORT.md](R1-GATE-REPORT.md)
+- R2 实施计划：[R2-IMPLEMENTATION-PLAN.md](../r2/R2-IMPLEMENTATION-PLAN.md)
 
-> 再次声明：本登记册全部条目均未冻结、未批准；Batch A 为 `READY_FOR_FREEZE` 待项目负责人批准首版冻结清单；`R2: NOT_APPROVED`。
+> 冻结声明：Batch A 34 项已于 2027-01-01 经项目负责人批准冻结；Batch B 17 项仍为 `PROPOSED`；Batch C 3 项仍为 `DEFERRED`。R2 仅可实施 Batch A，不得越界实现 B/C。原 JSON Schema `$id` URI 保持原样以维持引用稳定，其冻结状态以本登记册与 DECISION-001 §9 为准。

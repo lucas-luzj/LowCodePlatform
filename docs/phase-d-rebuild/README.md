@@ -4,7 +4,7 @@
 
 > 编号说明：本目录 ADR 使用 **`D-ADR-`** 前缀（`D-ADR-001`～`D-ADR-007`），避免与既有 `docs/adr/ADR-001`～`ADR-003` 冲突。
 > 状态说明：本目录早期两份规划稿（`docs/Phase D 详细开发任务计划.md`、`docs/LowCodePlatform Phase D 详细开发任务计划.md`）已标记 **SUPERSEDED**，不得作为实施依据。
-> 当前执行入口：请以 [Phase D/E 统一执行计划](DE-EXECUTION-PLAN.md) 为阶段顺序和单主线规则依据，以 [Phase E 产品化任务书](../phase-e/README.md) 为 E 阶段范围依据。2026-12-31 的 [DECISION-001](remaining/DECISION-001.md) 授权 Gate R1 启动，但没有批准业务实现；协议仍须经过 R1 冻结和负责人批准。
+> 当前执行入口：请以 [Phase D/E 统一执行计划](DE-EXECUTION-PLAN.md) 和 [R2 实施计划](remaining/r2/R2-IMPLEMENTATION-PLAN.md) 为阶段顺序依据，以 [Phase E 产品化任务书](../phase-e/README.md) 为 E 阶段范围依据。2027-01-01 项目负责人已批准 Batch A 34 项冻结并授权 R2 仅按 Batch A 开发；Batch B/C 尚未批准。
 
 ## 阅读顺序
 
@@ -20,6 +20,7 @@
 10. 计划模板：[agent-plans/IMPLEMENTATION-PLAN-TEMPLATE.md](agent-plans/IMPLEMENTATION-PLAN-TEMPLATE.md)
 11. [Phase D/E 统一执行计划](DE-EXECUTION-PLAN.md) — 单主线开发规则、D 阶段 Gate、E 阶段范围和跨模块接口目录
 12. [Phase E 产品化任务书](../phase-e/README.md) — 应用中心、组织权限、工作流、工作台、AI、报表、CRM 示例和运维
+13. [R2 实施计划](remaining/r2/R2-IMPLEMENTATION-PLAN.md) — Batch A 实际实现与真实 PostgreSQL/HTTP 验收
 
 ## 文档清单
 
@@ -68,6 +69,6 @@
   - `security/pr3-runtime-authorization-remediation`：有 5 个独有提交；其中 inactive principal、archived application 等修复已以等价或更完整实现进入 main，独有计划文档已归档到 `remediation/PR3-RUNTIME-AUTH-REMEDIATION-PLAN.md)。代码与文档核对后，这 4 个非 main 分支均可清理。
 - 当前 GitHub 连接不提供删除远程分支的 API 操作，因此分支删除尚未执行；不要把“可清理”误报成“已删除”。
 - Query 集成测试的旧 records HTTP 写入夹具已迁移为隔离 PostgreSQL 直接播种，生产旧写接口仍保持禁用。首次推送的 CI 因后续连续文档提交被自动取消；当前 head 的 GitHub Actions 正在重新执行，尚未取得最终全绿结果。
-- R1 登记册：54 项协议，Batch A 34 项 `READY_FOR_FREEZE`、Batch B 17 项 `PROPOSED`、Batch C 3 项 `DEFERRED`；11 个 Schema、73 条向量、14/14 契约测试。R1 审核报告 10/11 项满足，唯一待办是负责人批准 Batch A 首版冻结清单。
+- R1 登记册：54 项协议，Batch A 34 项 `FROZEN`、Batch B 17 项 `PROPOSED`、Batch C 3 项 `DEFERRED`；11 个 Schema、73 条向量、14/14 契约测试。R1 11/11 出口条件通过（PASSED_WITH_APPROVED_LIMITATIONS）。
 - DEC-07 Operation/BEP 字段 compute/read P0 修复和 D7-S1 输出投影修复已在 main；R1 安全报告已校正过时分支状态。审计 payload 原始 before/after、BEP 节点失败响应语义等残余仍需后续安全验收。
-- 当前 Phase D：Gate R0 通过；R1 材料完成但待 Batch A 批准；R2/R3 未开始；R4/Phase D 未就绪。Phase E 范围已由负责人确认，但依赖 D 的冻结契约和核心能力。
+- 当前 Phase D：Gate R0 通过；R1 通过（含批准限制）；R2 已获准启动且仅限 Batch A；R3 未开始；R4/Phase D 尚未就绪。Phase E 范围已由负责人确认，但仍依赖 D 的核心能力与完整验收。
