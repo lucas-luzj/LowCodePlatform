@@ -42,7 +42,9 @@
 
 ## 3. 验证状态
 
-**当前尚未运行并取得本分支的 GitHub Actions 结果。不得将本报告解释为测试通过。**
+**CI 第一次运行（Run #11，commit `ccb3a506`）已结束，结果为 failure；失败原因是新增 PostgreSQL 目录测试缺少 `using Npgsql;`，导致 `NpgsqlCommand` 类型无法解析。该编译问题已在后续提交 `398e0d2` 修复。**
+
+本次第一次运行中，frontend 与 e2e job 均成功；backend 在构建阶段失败，因此后端测试尚未执行。**必须对当前最新分支重新运行完整 CI，不能把第一次运行视为通过。**
 
 已确认仓库 `.github/workflows/ci.yml` 的自动触发配置仅对目标分支 `main/master` 的 push/PR 生效；当前 Draft PR #2 目标为 `fix/d6-s1-e2e-operation`，因此未自动触发 CI。
 
