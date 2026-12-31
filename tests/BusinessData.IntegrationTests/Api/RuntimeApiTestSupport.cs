@@ -98,7 +98,7 @@ public abstract class RuntimeApiTestBase : IAsyncLifetime
         // (legacy EntityAccessPolicy, which still carries record/field scopes).
         var entityPolicies = string.Join(
             Environment.NewLine,
-            entityCodes.Select(entityCode => $"""
+            entityCodes.Select(entityCode => $$"""
                 INSERT INTO auth.access_policy
                     (id, application_id, entity_code, role_code, effect, record_scope_json,
                      field_policies_json, allow_aggregate, priority, is_active)
@@ -109,7 +109,7 @@ public abstract class RuntimeApiTestBase : IAsyncLifetime
                 ON CONFLICT (application_id, entity_code, role_code) DO NOTHING;
                 """));
 
-        await _database.ExecuteSqlAsync($"""
+        await _database.ExecuteSqlAsync($$"""
             INSERT INTO auth.role (id, code, name)
             VALUES (gen_random_uuid(), 'runtime_tester', 'Runtime Integration Tester')
             ON CONFLICT (code) DO NOTHING;
