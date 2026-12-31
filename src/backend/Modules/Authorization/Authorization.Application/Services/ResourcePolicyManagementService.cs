@@ -85,6 +85,11 @@ public sealed class ResourcePolicyManagementService : IResourcePolicyManagementS
         ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
 
+        if (command.ExpectedRevision < 0)
+        {
+            throw AuthorizationException.PolicyInvalid("ExpectedRevision must be non-negative.");
+        }
+
         if (!ResourceAuthorizationRegistry.ValidatePolicyFields(
                 command.ApplicationId,
                 command.ResourceType,
@@ -144,6 +149,11 @@ public sealed class ResourcePolicyManagementService : IResourcePolicyManagementS
         if (command.ApplicationId == Guid.Empty)
         {
             throw AuthorizationException.PolicyInvalid("ApplicationId must not be empty.");
+        }
+
+        if (command.ExpectedRevision < 0)
+        {
+            throw AuthorizationException.PolicyInvalid("ExpectedRevision must be non-negative.");
         }
 
         var result = await _store.RevokePolicyAsync(command, cancellationToken).ConfigureAwait(false);
