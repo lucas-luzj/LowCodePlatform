@@ -208,6 +208,12 @@ public static class ApplicationEndpoints
         var visible = new List<RuntimeApplicationSummaryResponse>();
         foreach (var record in records)
         {
+            // Archived applications are not discoverable at runtime, even if a stale
+            // application.discover policy remains active.
+            if (!string.Equals(record.Status, "active", StringComparison.Ordinal))
+            {
+                continue;
+            }
             var decision = await authorizationService
                 .EvaluateResourceAsync(
                     new ResourceAuthorizationRequest(
