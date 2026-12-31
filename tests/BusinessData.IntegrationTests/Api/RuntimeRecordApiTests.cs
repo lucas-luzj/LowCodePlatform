@@ -186,6 +186,14 @@ public sealed class RuntimeRecordApiTests : RuntimeApiTestBase
             WHERE resource_type = 'application'
               AND resource_id = 'sales_demo'
               AND action = 'access';
+
+            -- Direct SQL fixture mutations must advance the authoritative application
+            -- policy revision, exactly as the policy-management service does.
+            UPDATE auth.resource_policy_revision
+            SET revision = revision + 1, updated_at = now()
+            WHERE application_id = (
+                SELECT id FROM definition.application WHERE application_code = 'sales_demo'
+            );
             """);
         using (var noApplicationAccess = await SendAsync(HttpMethod.Get, path))
         {
