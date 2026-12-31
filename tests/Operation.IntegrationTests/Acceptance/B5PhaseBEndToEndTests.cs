@@ -557,18 +557,21 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
 
         foreach (var roleCode in new[] { SalesRepRole, SalesManagerRole, ViewerRole })
         {
-            var policy = new EntityAccessPolicy(
-                Id: Guid.NewGuid(),
-                ApplicationId: ApplicationId,
-                EntityCode: "sales_order",
-                RoleCode: roleCode,
-                Effect: AuthorizationContractConstants.EffectPermit,
-                RecordScope: RecordScopeAst.All(),
-                FieldPolicies: new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal),
-                AllowAggregate: false,
-                Priority: 100,
-                IsActive: true);
-            await Database.Policies.SavePolicyAsync(policy);
+            foreach (var entityCode in new[] { "sales_order", "customer" })
+            {
+                var policy = new EntityAccessPolicy(
+                    Id: Guid.NewGuid(),
+                    ApplicationId: ApplicationId,
+                    EntityCode: entityCode,
+                    RoleCode: roleCode,
+                    Effect: AuthorizationContractConstants.EffectPermit,
+                    RecordScope: RecordScopeAst.All(),
+                    FieldPolicies: new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal),
+                    AllowAggregate: false,
+                    Priority: 100,
+                    IsActive: true);
+                await Database.Policies.SavePolicyAsync(policy);
+            }
 
             await Database.ExecuteSqlAsync($"""
                 INSERT INTO auth.resource_policy
