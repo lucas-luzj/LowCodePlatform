@@ -5,6 +5,8 @@ using System.Text.Json.Nodes;
 using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Authorization.Infrastructure.Security;
+using LowCodePlatform.BusinessData.Application.Abstractions;
+using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.Workflow.Application.Abstractions;
 using LowCodePlatform.Workflow.Contracts;
 using Microsoft.Extensions.DependencyInjection;
@@ -376,8 +378,38 @@ public abstract class WorkflowIntegrationTestBase : IAsyncLifetime
             """);
     }
 
-    protected Task<Guid> CreateRecordAsync(string entityCode, string dataJson) =>
-        Database.SeedBusinessRecordAsync(ApplicationId, entityCode, RuntimeWriterId, dataJson);
+    protected async Task<Guid> CreateRecordAsync(string entityCode, string dataJson)
+    {
+        var factory = Factory;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var identityResolver = services.GetRequiredService<IRecordIdentityResolver>();
+        var mappingResolver = services.GetRequiredService<IStorageMappingResolver>();
+
+        var entity = await identityResolver.ResolvePublishedEntityAsync(
+            SalesDemoApplication,
+            entityCode,
+            cancellationToken: CancellationToken.None);
+        var context = new BusinessExecutionContext
+        {
+            ExecutionId = Guid.NewGuid(),
+            PrincipalId = RuntimeWriterId,
+            InitiatorId = RuntimeWriterId,
+            CurrentDepartmentId = DepartmentId,
+            Source = "workflow-integration-fixture",
+            CorrelationId = Guid.NewGuid().ToString("N"),
+            ApplicationReleaseId = string.Empty
+        };
+        var mapping = await mappingResolver.ResolveOrCompileAsync(entity, context, CancellationToken.None);
+
+        return await Database.SeedBusinessRecordAsync(
+            entity.ApplicationDbId,
+            entity.EntityCode,
+            RuntimeWriterId,
+            entity.DefinitionVersion,
+            mapping.MappingVersion,
+            dataJson);
+    }
 
     protected async Task RegisterAndPublishOperationAsync(string operationId, JsonObject definition)
     {
