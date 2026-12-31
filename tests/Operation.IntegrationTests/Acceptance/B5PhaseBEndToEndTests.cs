@@ -592,7 +592,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
 
         // The outsider may enter the application but must not inherit entity permissions;
         // this keeps the workflow-task and operation denial tests independent.
-        await Database.ExecuteSqlAsync($"""
+        await Database.ExecuteSqlAsync($$"""
             INSERT INTO auth.resource_policy
                 (id, application_id, resource_type, resource_id, action, effect,
                  subject_type, subject_id, department_scope, department_id, status)
