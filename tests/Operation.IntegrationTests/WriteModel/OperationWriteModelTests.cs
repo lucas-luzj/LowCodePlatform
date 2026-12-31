@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Operation.IntegrationTests.Support;
 using Xunit;
@@ -253,6 +254,18 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         await SeedWriteApplicationAsync();
         await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.All());
         await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.All());
+
+        var principal = await GetService<IPrincipalDirectory>().FindByApiKeyHashAsync(
+            ApiKeyHasher.ComputeSha256Hex(OperatorApiKey));
+        Assert.NotNull(principal);
+        var writeApplicationId = await Database.GetApplicationDbIdAsync(WriteApplication)
+            ?? throw new InvalidOperationException("write_app application was not seeded.");
+        var appDecision = await GetService<IApplicationAccessEvaluator>().EvaluateAsync(
+            principal,
+            writeApplicationId,
+            WriteApplication);
+        Assert.True(appDecision.Allowed, $"write_app application access decision: {appDecision.ReasonCode}");
+
         await RegisterAndPublishForAppAsync(
             WriteApplication,
             "create_w_parent",
