@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Workflow.Application.Abstractions;
@@ -19,6 +20,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
     private const int MaxStepIterations = 1000;
 
     private readonly IWorkflowDefinitionRepository _definitions;
+    private readonly IApplicationRepository _applications;
     private readonly IWorkflowStore _store;
     private readonly IOperationRuntime _operations;
     private readonly IOperationDefinitionRepository _operationDefinitions;
@@ -29,6 +31,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
 
     public WorkflowRuntime(
         IWorkflowDefinitionRepository definitions,
+        IApplicationRepository applications,
         IWorkflowStore store,
         IOperationRuntime operations,
         IOperationDefinitionRepository operationDefinitions,
@@ -38,6 +41,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         IWorkflowEventFaultInjector eventFaultInjector)
     {
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
+        _applications = applications ?? throw new ArgumentNullException(nameof(applications));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _operationDefinitions = operationDefinitions ?? throw new ArgumentNullException(nameof(operationDefinitions));
@@ -65,6 +69,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
 
         var applicationCode = command.ApplicationCode.Trim();
         var workflowId = command.WorkflowId.Trim();
+        await EnsureApplicationActiveByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
         var record = await _definitions
             .GetPublishedAsync(applicationCode, workflowId, command.Version, cancellationToken)
             .ConfigureAwait(false);
@@ -166,6 +171,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
             ?? throw InstanceNotFound(instanceId);
         EnsureInstanceAccess(principal, instance);
+        await EnsureApplicationActiveByIdAsync(instance.ApplicationDbId, cancellationToken).ConfigureAwait(false);
         return await _store.ExecuteWithInstanceLockAsync(
                 instanceId,
                 token => ResumeCoreAsync(instanceId, principal, token),
@@ -280,6 +286,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
             ?? throw InstanceNotFound(instanceId);
         EnsureInstanceAccess(principal, instance);
+        await EnsureApplicationActiveByIdAsync(instance.ApplicationDbId, cancellationToken).ConfigureAwait(false);
         return await _store.ExecuteWithInstanceLockAsync(
                 instanceId,
                 token => CancelCoreAsync(instanceId, principal, token),
@@ -342,6 +349,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         EnsureBusinessPrincipal(principal);
         var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
             ?? throw InstanceNotFound(instanceId);
+        await EnsureApplicationActiveByIdAsync(instance.ApplicationDbId, cancellationToken).ConfigureAwait(false);
         await EnsureInstanceReadAccessAsync(principal, instance, cancellationToken).ConfigureAwait(false);
         return await BuildDetailAsync(instance, cancellationToken).ConfigureAwait(false);
     }
@@ -2368,6 +2376,28 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         }
 
         WorkflowStateMachine.EnsureInstanceTransition(from, to);
+    }
+
+    private async Task EnsureApplicationActiveByCodeAsync(
+        string applicationCode,
+        CancellationToken cancellationToken)
+    {
+        var application = await _applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        if (application is null || !string.Equals(application.Status, "active", StringComparison.Ordinal))
+        {
+            throw new WorkflowException(WorkflowErrorCodes.DefinitionNotFound, "The application is unavailable.", 404);
+        }
+    }
+
+    private async Task EnsureApplicationActiveByIdAsync(
+        Guid applicationId,
+        CancellationToken cancellationToken)
+    {
+        var application = await _applications.GetByIdAsync(applicationId, cancellationToken).ConfigureAwait(false);
+        if (application is null || !string.Equals(application.Status, "active", StringComparison.Ordinal))
+        {
+            throw new WorkflowException(WorkflowErrorCodes.DefinitionNotFound, "The application is unavailable.", 404);
+        }
     }
 
     private static void EnsureBusinessPrincipal(PrincipalContext? principal)
