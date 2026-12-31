@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
@@ -19,6 +20,7 @@ namespace LowCodePlatform.Operation.Application.Bep;
 public sealed class BepRuntime : IBepRuntime
 {
     private const string MetaKey = "_bep";
+    private const string ReadAction = "read";
     private const int DefaultMaxDurationSeconds = 300;
     private const int DefaultMaxNodes = 1000;
 
@@ -28,6 +30,9 @@ public sealed class BepRuntime : IBepRuntime
     private readonly IBepExecutionStore _store;
     private readonly IOperationRuntime _operationRuntime;
     private readonly IBusinessDataRuntime _businessDataRuntime;
+    private readonly IAuthorizationPdp _pdp;
+    private readonly IRecordAuthorizationEvaluator _recordAuthorizationEvaluator;
+    private readonly IFieldAccessEvaluator _fieldAccessEvaluator;
     private readonly TimeProvider _timeProvider;
 
     public BepRuntime(
@@ -35,12 +40,20 @@ public sealed class BepRuntime : IBepRuntime
         IBepExecutionStore store,
         IOperationRuntime operationRuntime,
         IBusinessDataRuntime businessDataRuntime,
+        IAuthorizationPdp pdp,
+        IRecordAuthorizationEvaluator recordAuthorizationEvaluator,
+        IFieldAccessEvaluator fieldAccessEvaluator,
         TimeProvider timeProvider)
     {
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _operationRuntime = operationRuntime ?? throw new ArgumentNullException(nameof(operationRuntime));
         _businessDataRuntime = businessDataRuntime ?? throw new ArgumentNullException(nameof(businessDataRuntime));
+        _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
+        _recordAuthorizationEvaluator = recordAuthorizationEvaluator
+            ?? throw new ArgumentNullException(nameof(recordAuthorizationEvaluator));
+        _fieldAccessEvaluator = fieldAccessEvaluator
+            ?? throw new ArgumentNullException(nameof(fieldAccessEvaluator));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
     }
 
@@ -244,7 +257,12 @@ public sealed class BepRuntime : IBepRuntime
         var edges = document.Edges ?? [];
         var incoming = BuildIncomingEdges(order, edges);
         var outgoing = BuildOutgoingEdges(order, edges);
-        var scope = new ExecutionScope(principal.PrincipalId, principal.ActiveDepartmentId, instance.CorrelationId, order);
+        var scope = new ExecutionScope(
+            principal.PrincipalId,
+            principal.ActiveDepartmentId,
+            instance.CorrelationId,
+            order,
+            new FieldAuthorizationScope(_fieldAccessEvaluator));
 
         var executedNodeCount = states.Values.Count(static state => state.Attempt > 0);
         var instanceStatus = OperationContractConstants.BepStatusRunning;
@@ -277,6 +295,28 @@ public sealed class BepRuntime : IBepRuntime
                 if (string.Equals(node.Type, OperationContractConstants.BepNodeTypeEnd, StringComparison.Ordinal))
                 {
                     instanceOutput = state.Output;
+                }
+                else if (string.Equals(node.Type, OperationContractConstants.BepNodeTypeRead, StringComparison.Ordinal)
+                    && !string.IsNullOrWhiteSpace(node.Config?.EntityId)
+                    && scope.FieldAccess.GetReadPolicies(nodeId) is null)
+                {
+                    // Resume path: re-establish the read node's A3 field policies so downstream
+                    // expressions remain restricted to compute-permitted fields.
+                    var resumedDecision = await EvaluateReadDecisionAsync(
+                        instance,
+                        node.Config.EntityId,
+                        principal,
+                        cancellationToken).ConfigureAwait(false);
+                    if (resumedDecision is null)
+                    {
+                        instanceStatus = OperationContractConstants.BepStatusFailed;
+                        errorCode = BepRuntimeErrorCodes.Forbidden;
+                        errorMessage = $"The principal is not authorized to read entity '{node.Config.EntityId}'.";
+                        stopped = true;
+                        continue;
+                    }
+
+                    scope.FieldAccess.RegisterReadNode(nodeId, resumedDecision.FieldPolicies);
                 }
 
                 continue;
@@ -668,6 +708,7 @@ public sealed class BepRuntime : IBepRuntime
             try
             {
                 var exitExpression = RuleExpressionParser.Parse(loop.ExitCondition!.Value);
+                scope.FieldAccess.EnsureComputeAllowed(exitExpression);
                 shouldExit = RuleEvaluator.EvaluateCondition(exitExpression, exitContext);
             }
             catch (OperationException exception)
@@ -675,7 +716,9 @@ public sealed class BepRuntime : IBepRuntime
                 return new NodeOutcome(
                     NodeOutcomeKind.Failed,
                     null,
-                    BepRuntimeErrorCodes.ComputeFailed,
+                    string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
+                        ? OperationErrorCodes.FieldForbidden
+                        : BepRuntimeErrorCodes.ComputeFailed,
                     exception.Message,
                     Retryable: false);
             }
@@ -766,7 +809,9 @@ public sealed class BepRuntime : IBepRuntime
             return new NodeOutcome(
                 NodeOutcomeKind.Failed,
                 null,
-                BepRuntimeErrorCodes.NodeConfigInvalid,
+                string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
+                    ? OperationErrorCodes.FieldForbidden
+                    : BepRuntimeErrorCodes.NodeConfigInvalid,
                 exception.Message,
                 Retryable: false);
         }
@@ -776,6 +821,24 @@ public sealed class BepRuntime : IBepRuntime
             ["entity_id"] = config.EntityId,
             ["record_id"] = recordId.ToString("D")
         });
+
+        // Every BEP read is authorized by A3 before any record is returned to the graph.
+        var readDecision = await EvaluateReadDecisionAsync(
+            instance,
+            config.EntityId,
+            principal,
+            cancellationToken).ConfigureAwait(false);
+        if (readDecision is null)
+        {
+            return new NodeOutcome(
+                NodeOutcomeKind.Failed,
+                null,
+                BepRuntimeErrorCodes.Forbidden,
+                $"The principal is not authorized to read entity '{config.EntityId}'.",
+                Retryable: false);
+        }
+
+        var fieldPolicies = readDecision.FieldPolicies;
 
         var executionContext = new BusinessExecutionContext
         {
@@ -793,7 +856,31 @@ public sealed class BepRuntime : IBepRuntime
             var record = await _businessDataRuntime.GetAsync(
                 new GetRecordQuery(instance.ApplicationCode, config.EntityId, recordId, executionContext),
                 cancellationToken).ConfigureAwait(false);
-            var outputNode = JsonSerializer.SerializeToNode(record, JsonOptions);
+
+            var recordAuthorization = _recordAuthorizationEvaluator.Evaluate(new RecordAuthorizationContext(
+                principal,
+                readDecision,
+                new RecordAuthorizationResource(
+                    record.Id,
+                    record.System.OwnerDepartmentId,
+                    record.System.OwnerUserId,
+                    record.System.CreatedBy),
+                FieldsToWrite: null));
+            if (!recordAuthorization.Allowed)
+            {
+                return new NodeOutcome(
+                    NodeOutcomeKind.Failed,
+                    null,
+                    BepRuntimeErrorCodes.Forbidden,
+                    $"The principal is not authorized to read this '{config.EntityId}' record.",
+                    Retryable: false);
+            }
+
+            scope.FieldAccess.RegisterReadNode(node.NodeId, fieldPolicies);
+            var outputNode = JsonSerializer.SerializeToNode(record, JsonOptions) as JsonObject
+                ?? new JsonObject();
+            var projectedData = _fieldAccessEvaluator.ProjectReadableData(fieldPolicies, record.Data);
+            outputNode["data"] = JsonNode.Parse(projectedData.GetRawText());
             return new NodeOutcome(NodeOutcomeKind.Succeeded, outputNode, null, null, Retryable: false);
         }
         catch (OperationCanceledException)
@@ -862,6 +949,7 @@ public sealed class BepRuntime : IBepRuntime
                 }
 
                 var expression = RuleExpressionParser.Parse(expressionElement);
+                scope.FieldAccess.EnsureComputeAllowed(expression);
                 var value = RuleEvaluator.Evaluate(expression, evaluation);
                 output[assignment.Name] = RuleValueToNode(value);
             }
@@ -873,7 +961,9 @@ public sealed class BepRuntime : IBepRuntime
             return new NodeOutcome(
                 NodeOutcomeKind.Failed,
                 null,
-                BepRuntimeErrorCodes.ComputeFailed,
+                string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
+                    ? OperationErrorCodes.FieldForbidden
+                    : BepRuntimeErrorCodes.ComputeFailed,
                 $"Compute node '{node.NodeId}' failed: {exception.Message}",
                 Retryable: false);
         }
@@ -901,6 +991,7 @@ public sealed class BepRuntime : IBepRuntime
         {
             var evaluation = BuildEvaluationContext(runtimeContext, scope);
             var expression = RuleExpressionParser.Parse(conditionElement);
+            scope.FieldAccess.EnsureComputeAllowed(expression);
             conditionResult = RuleEvaluator.EvaluateCondition(expression, evaluation);
         }
         catch (OperationException exception)
@@ -908,7 +999,9 @@ public sealed class BepRuntime : IBepRuntime
             return new NodeOutcome(
                 NodeOutcomeKind.Failed,
                 null,
-                BepRuntimeErrorCodes.DecisionFailed,
+                string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
+                    ? OperationErrorCodes.FieldForbidden
+                    : BepRuntimeErrorCodes.DecisionFailed,
                 $"Decision node '{node.NodeId}' failed: {exception.Message}",
                 Retryable: false);
         }
@@ -976,6 +1069,7 @@ public sealed class BepRuntime : IBepRuntime
                 foreach (var (key, expressionElement) in inputMapping.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
                 {
                     var expression = RuleExpressionParser.Parse(expressionElement);
+                    scope.FieldAccess.EnsureComputeAllowed(expression);
                     var value = RuleEvaluator.Evaluate(expression, evaluation);
                     mappedInput[key] = RuleValueToNode(value);
                 }
@@ -986,7 +1080,9 @@ public sealed class BepRuntime : IBepRuntime
             return new NodeOutcome(
                 NodeOutcomeKind.Failed,
                 null,
-                BepRuntimeErrorCodes.NodeConfigInvalid,
+                string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
+                    ? OperationErrorCodes.FieldForbidden
+                    : BepRuntimeErrorCodes.NodeConfigInvalid,
                 $"Operation node '{node.NodeId}' input_mapping failed: {exception.Message}",
                 Retryable: false);
         }
@@ -1235,6 +1331,7 @@ public sealed class BepRuntime : IBepRuntime
                 foreach (var (key, expressionElement) in mapping.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
                 {
                     var expression = RuleExpressionParser.Parse(expressionElement);
+                    scope.FieldAccess.EnsureComputeAllowed(expression);
                     var value = RuleEvaluator.Evaluate(expression, evaluation);
                     output[key] = RuleValueToNode(value);
                 }
@@ -1257,7 +1354,9 @@ public sealed class BepRuntime : IBepRuntime
             return new NodeOutcome(
                 NodeOutcomeKind.Failed,
                 null,
-                BepErrorCodes.OutputMappingInvalid,
+                string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
+                    ? OperationErrorCodes.FieldForbidden
+                    : BepErrorCodes.OutputMappingInvalid,
                 $"End node '{node.NodeId}' output_mapping failed: {exception.Message}",
                 Retryable: false);
         }
@@ -1305,6 +1404,7 @@ public sealed class BepRuntime : IBepRuntime
         try
         {
             var expression = RuleExpressionParser.Parse(when);
+            scope.FieldAccess.EnsureComputeAllowed(expression);
             return RuleEvaluator.EvaluateCondition(expression, BuildEvaluationContext(runtimeContext, scope));
         }
         catch (OperationException)
@@ -1358,21 +1458,59 @@ public sealed class BepRuntime : IBepRuntime
         return false;
     }
 
+    private async Task<AuthorizationDecision?> EvaluateReadDecisionAsync(
+        BepInstanceRecord instance,
+        string entityCode,
+        PrincipalContext principal,
+        CancellationToken cancellationToken)
+    {
+        AuthorizationDecision decision;
+        try
+        {
+            decision = await _pdp.EvaluateAsync(
+                new AuthorizationRequest(
+                    principal,
+                    instance.ApplicationId,
+                    instance.ApplicationCode,
+                    entityCode,
+                    ReadAction),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+
+        return decision.Decision == AuthorizationDecisionType.Permit ? decision : null;
+    }
+
     private static RuleEvaluationContext BuildEvaluationContext(JsonObject runtimeContext, ExecutionScope scope)
     {
+        // Read node outputs are projected again for expression evaluation so only fields
+        // permitted for computation are visible (Masked and usage-restricted fields are hidden).
+        var sanitizedContext = new JsonObject();
+        foreach (var (key, value) in runtimeContext)
+        {
+            sanitizedContext[key] = scope.FieldAccess.ComputeViewOfNodeOutput(key, value) ?? value?.DeepClone();
+        }
+
         var fields = new JsonObject();
-        foreach (var key in runtimeContext.Select(static pair => pair.Key).OrderBy(key => key, StringComparer.Ordinal))
+        foreach (var key in sanitizedContext.Select(static pair => pair.Key).OrderBy(key => key, StringComparer.Ordinal))
         {
             if (string.Equals(key, MetaKey, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            fields[key] = runtimeContext[key]?.DeepClone();
+            fields[key] = sanitizedContext[key]?.DeepClone();
         }
 
         var orderedKeys = scope.NodeOrder
-            .Concat(runtimeContext.Select(static pair => pair.Key)
+            .Concat(sanitizedContext.Select(static pair => pair.Key)
                 .Where(key => !scope.NodeOrder.Contains(key, StringComparer.Ordinal))
                 .OrderBy(key => key, StringComparer.Ordinal));
         foreach (var key in orderedKeys)
@@ -1382,7 +1520,7 @@ public sealed class BepRuntime : IBepRuntime
                 continue;
             }
 
-            if (runtimeContext[key] is not JsonObject obj)
+            if (sanitizedContext[key] is not JsonObject obj)
             {
                 continue;
             }
@@ -1429,7 +1567,7 @@ public sealed class BepRuntime : IBepRuntime
 
         return new RuleEvaluationContext(
             NodeToElement(fields),
-            NodeToElement(runtimeContext),
+            NodeToElement(sanitizedContext),
             contextValues);
     }
 
@@ -1438,6 +1576,7 @@ public sealed class BepRuntime : IBepRuntime
         if (configuredRecordId is { } recordIdElement)
         {
             var expression = RuleExpressionParser.Parse(recordIdElement);
+            scope.FieldAccess.EnsureComputeAllowed(expression);
             var value = RuleEvaluator.Evaluate(expression, BuildEvaluationContext(runtimeContext, scope));
             if (value.Kind == RuleValueKind.String && Guid.TryParse(value.StringValue, out var parsed))
             {
@@ -1910,11 +2049,102 @@ public sealed class BepRuntime : IBepRuntime
 
     private sealed record BepExecutionBudget(int MaxDurationSeconds, int MaxNodes);
 
+    /// <summary>
+    /// Per-execution A3 field authorization scope. Delegates every field decision to the single
+    /// <see cref="IFieldAccessEvaluator"/> implementation; never inspects raw values.
+    /// </summary>
+    private sealed class FieldAuthorizationScope
+    {
+        private readonly IFieldAccessEvaluator _evaluator;
+        private readonly Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>> _readPolicies =
+            new(StringComparer.Ordinal);
+
+        public FieldAuthorizationScope(IFieldAccessEvaluator evaluator)
+        {
+            _evaluator = evaluator;
+        }
+
+        public void RegisterReadNode(string nodeId, IReadOnlyDictionary<string, FieldPolicyRule> policies) =>
+            _readPolicies[nodeId] = policies;
+
+        public IReadOnlyDictionary<string, FieldPolicyRule>? GetReadPolicies(string nodeId) =>
+            _readPolicies.TryGetValue(nodeId, out var policies) ? policies : null;
+
+        public void EnsureComputeAllowed(RuleExpression expression)
+        {
+            var denied = new SortedSet<string>(StringComparer.Ordinal);
+
+            var fieldReferences = RuleExpressionFields.CollectFieldReferences(expression);
+            if (fieldReferences.Count > 0)
+            {
+                foreach (var policies in _readPolicies.Values)
+                {
+                    var decision = _evaluator.Evaluate(policies, fieldReferences, FieldAccessPurpose.Compute);
+                    foreach (var field in decision.DeniedFields)
+                    {
+                        denied.Add(field);
+                    }
+                }
+            }
+
+            foreach (var path in RuleExpressionFields.CollectInputPaths(expression))
+            {
+                var segments = path.Split('.');
+                if (segments.Length < 2 || !_readPolicies.TryGetValue(segments[0], out var policies))
+                {
+                    continue;
+                }
+
+                var field = segments.Length >= 3 && string.Equals(segments[1], "data", StringComparison.Ordinal)
+                    ? segments[2]
+                    : segments[1];
+                if (!_evaluator.IsFieldAllowed(policies, field, FieldAccessPurpose.Compute))
+                {
+                    denied.Add(field);
+                }
+            }
+
+            if (denied.Count > 0)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.FieldForbidden,
+                    $"One or more referenced fields are not permitted for computation: {string.Join(", ", denied)}.",
+                    403);
+            }
+        }
+
+        public JsonObject? ComputeViewOfNodeOutput(string nodeId, JsonNode? node)
+        {
+            if (!_readPolicies.TryGetValue(nodeId, out var policies) || node is not JsonObject output)
+            {
+                return null;
+            }
+
+            var clone = output.DeepClone().AsObject();
+            if (clone["data"] is JsonObject data)
+            {
+                var filtered = new JsonObject();
+                foreach (var (fieldName, fieldValue) in data)
+                {
+                    if (_evaluator.IsFieldAllowed(policies, fieldName, FieldAccessPurpose.Compute))
+                    {
+                        filtered[fieldName] = fieldValue?.DeepClone();
+                    }
+                }
+
+                clone["data"] = filtered;
+            }
+
+            return clone;
+        }
+    }
+
     private sealed record ExecutionScope(
         Guid PrincipalId,
         Guid? ActiveDepartmentId,
         string CorrelationId,
-        IReadOnlyList<string> NodeOrder);
+        IReadOnlyList<string> NodeOrder,
+        FieldAuthorizationScope FieldAccess);
 
     private enum NodeOutcomeKind
     {

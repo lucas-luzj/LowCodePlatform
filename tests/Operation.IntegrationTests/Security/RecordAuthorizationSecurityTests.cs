@@ -170,21 +170,23 @@ public sealed class RecordAuthorizationSecurityTests : OperationApiTestBase
         Assert.Equal(0, await Database.CountOutboxAsync());
     }
 
-    [PostgresTheory]
-    [InlineData(FieldPermissionLevel.Edit)]
-    [InlineData(FieldPermissionLevel.WriteOnly)]
-    public async Task I05_FieldPolicyEditOrWriteOnly_ModifyingField_Succeeds(FieldPermissionLevel level)
+    [PostgresFact]
+    public async Task I05_FieldPolicyEdit_ModifyingField_Succeeds()
     {
+        // WriteOnly is intentionally no longer part of this success theory: an operation rule and
+        // invariant reference business_status, and WriteOnly fields are never available as compute
+        // inputs (P0 field authorization fix). WriteOnly denial is covered by
+        // OperationFieldComputeAuthorizationTests.
         await SaveOperatorPolicyAsync(
             RecordScopeAst.All(),
             new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
             {
-                ["business_status"] = new FieldPolicyRule(level)
+                ["business_status"] = new FieldPolicyRule(FieldPermissionLevel.Edit)
             });
 
         using (var response = await ExecuteOperationAsync(
                    SubmitOperationId,
-                   BuildExecuteBody(OrderId, $"rec-scope-i05-{level}", expectedVersion: 1)))
+                   BuildExecuteBody(OrderId, "rec-scope-i05-edit", expectedVersion: 1)))
         {
             Assert.Equal(200, (int)response.StatusCode);
             var json = await ReadJsonAsync(response);
@@ -356,7 +358,7 @@ public sealed class RecordAuthorizationSecurityTests : OperationApiTestBase
                 ["business_status"] = new(
                     FieldPermissionLevel.Edit,
                     null,
-                    [AuthorizationContractConstants.FieldUsageRead])
+                    [AuthorizationContractConstants.FieldUsageRead, AuthorizationContractConstants.FieldUsageCompute])
             });
 
         using (var response = await ExecuteOperationAsync(
@@ -383,10 +385,13 @@ public sealed class RecordAuthorizationSecurityTests : OperationApiTestBase
             RecordScopeAst.All(),
             new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
             {
+                // The submit operation's rule and invariant reference business_status, so compute
+                // usage is also required after the P0 field authorization fix; this case still
+                // proves the write usage whitelist allows the field write.
                 ["business_status"] = new(
                     FieldPermissionLevel.Edit,
                     null,
-                    [AuthorizationContractConstants.FieldUsageWrite])
+                    [AuthorizationContractConstants.FieldUsageWrite, AuthorizationContractConstants.FieldUsageCompute])
             });
 
         using (var response = await ExecuteOperationAsync(
