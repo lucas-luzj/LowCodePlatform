@@ -108,7 +108,7 @@ public sealed record CreateResourcePolicyCommand(
     string SubjectId,
     string DepartmentScope,
     Guid? DepartmentId,
-    long? ExpectedRevision,
+    long ExpectedRevision,
     Guid? ActorId,
     string CorrelationId);
 
