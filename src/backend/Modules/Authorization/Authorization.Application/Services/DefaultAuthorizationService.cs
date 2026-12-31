@@ -72,7 +72,14 @@ public sealed class DefaultAuthorizationService : IAuthorizationService
 
         if (_cache.TryGet(cacheKey, out var cached) && cached is not null)
         {
-            return cached;
+            // The membership validity window may have elapsed while the revision lookup ran.
+            // Re-check immediately before returning a cached authorization decision.
+            if (ResourceAuthorizationRegistry.ValidateDepartmentContext(principal, DateTimeOffset.UtcNow, out _))
+            {
+                return cached;
+            }
+
+            return await _pdp.EvaluateAsync(request, cancellationToken).ConfigureAwait(false);
         }
 
         var decision = await _pdp.EvaluateAsync(request, cancellationToken).ConfigureAwait(false);
