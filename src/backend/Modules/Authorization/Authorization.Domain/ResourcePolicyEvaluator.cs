@@ -30,13 +30,6 @@ public static class ResourcePolicyEvaluator
                 policyRevision);
         }
 
-        if (!ResourceAuthorizationRegistry.ValidateDepartmentContext(principal, DateTimeOffset.UtcNow, out _))
-        {
-            return ResourceAuthorizationDecision.Indeterminate(
-                AuthorizationContractConstants.ReasonInvalidDepartmentContext,
-                policyRevision);
-        }
-
         var effectiveRoles = new HashSet<string>(StringComparer.Ordinal);
         foreach (var role in principal.GetEffectiveRoleCodes())
         {
