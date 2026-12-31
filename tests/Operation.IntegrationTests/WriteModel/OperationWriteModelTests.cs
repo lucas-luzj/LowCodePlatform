@@ -875,7 +875,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     {
         var applicationId = await Database.GetApplicationDbIdAsync(applicationCode)
             ?? throw new InvalidOperationException($"Application '{applicationCode}' was not seeded.");
-        await Database.ExecuteSqlAsync($"""
+        await Database.ExecuteSqlAsync($$"""
             INSERT INTO auth.resource_policy
                 (id, application_id, resource_type, resource_id, action, effect,
                  subject_type, subject_id, department_scope, department_id, status)
