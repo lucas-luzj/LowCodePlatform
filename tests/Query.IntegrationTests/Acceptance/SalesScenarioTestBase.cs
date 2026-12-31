@@ -186,17 +186,8 @@ public abstract class SalesScenarioTestBase : QueryApiTestBase
             allowAggregate: true);
     }
 
-    protected async Task<Guid> CreateRecordAsAsync(string apiKey, string entityCode, string dataJson)
-    {
-        using var response = await SendAsync(
-            HttpMethod.Post,
-            $"/api/v1/runtime/applications/{SalesDemoApplication}/entities/{entityCode}/records",
-            $$"""{ "data": {{dataJson}} }""",
-            apiKey);
-        Assert.Equal(201, (int)response.StatusCode);
-        var body = await ReadJsonAsync(response);
-        return body.GetProperty("id").GetGuid();
-    }
+    protected Task<Guid> CreateRecordAsAsync(string apiKey, string entityCode, string dataJson) =>
+        SeedBusinessRecordAsync(entityCode, dataJson, apiKey);
 
     protected Task<Guid> CreateOrderAsAsync(
         string apiKey,
