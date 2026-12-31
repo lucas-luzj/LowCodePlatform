@@ -31,6 +31,7 @@ public sealed class BepRuntime : IBepRuntime
     private readonly IOperationRuntime _operationRuntime;
     private readonly IBusinessDataRuntime _businessDataRuntime;
     private readonly IAuthorizationPdp _pdp;
+    private readonly IApplicationAccessEvaluator _applicationAccessEvaluator;
     private readonly IRecordAuthorizationEvaluator _recordAuthorizationEvaluator;
     private readonly IFieldAccessEvaluator _fieldAccessEvaluator;
     private readonly TimeProvider _timeProvider;
@@ -41,6 +42,7 @@ public sealed class BepRuntime : IBepRuntime
         IOperationRuntime operationRuntime,
         IBusinessDataRuntime businessDataRuntime,
         IAuthorizationPdp pdp,
+        IApplicationAccessEvaluator applicationAccessEvaluator,
         IRecordAuthorizationEvaluator recordAuthorizationEvaluator,
         IFieldAccessEvaluator fieldAccessEvaluator,
         TimeProvider timeProvider)
@@ -50,6 +52,8 @@ public sealed class BepRuntime : IBepRuntime
         _operationRuntime = operationRuntime ?? throw new ArgumentNullException(nameof(operationRuntime));
         _businessDataRuntime = businessDataRuntime ?? throw new ArgumentNullException(nameof(businessDataRuntime));
         _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
+        _applicationAccessEvaluator = applicationAccessEvaluator
+            ?? throw new ArgumentNullException(nameof(applicationAccessEvaluator));
         _recordAuthorizationEvaluator = recordAuthorizationEvaluator
             ?? throw new ArgumentNullException(nameof(recordAuthorizationEvaluator));
         _fieldAccessEvaluator = fieldAccessEvaluator
@@ -105,6 +109,12 @@ public sealed class BepRuntime : IBepRuntime
                 "Published BEP definition content is missing.",
                 422);
 
+        await EnsureApplicationAccessAsync(
+            command.Principal,
+            definitionRecord.ApplicationDbId,
+            applicationCode,
+            cancellationToken).ConfigureAwait(false);
+
         var now = _timeProvider.GetUtcNow();
         var runtimeContext = MergeInitialContext(command.Context, command.Input);
         runtimeContext[MetaKey] = BuildMeta(
@@ -151,6 +161,11 @@ public sealed class BepRuntime : IBepRuntime
                 $"BEP instance '{instanceId:D}' was not found.",
                 404);
         EnsureInstanceAccess(principal, instance);
+        await EnsureApplicationAccessAsync(
+            principal,
+            instance.ApplicationId,
+            instance.ApplicationCode,
+            cancellationToken).ConfigureAwait(false);
 
         var nodeRecords = await _store.ListNodeExecutionsAsync(instanceId, cancellationToken).ConfigureAwait(false);
         var states = new Dictionary<string, NodeExecutionState>(StringComparer.Ordinal);
@@ -1863,6 +1878,34 @@ public sealed class BepRuntime : IBepRuntime
                 ["is_bootstrap"] = principal.IsBootstrapCredential
             }
         };
+    }
+
+    private async Task EnsureApplicationAccessAsync(
+        PrincipalContext principal,
+        Guid applicationId,
+        string applicationCode,
+        CancellationToken cancellationToken)
+    {
+        var decision = await _applicationAccessEvaluator.EvaluateAsync(
+            principal,
+            applicationId,
+            applicationCode,
+            cancellationToken).ConfigureAwait(false);
+        if (decision.Allowed)
+        {
+            return;
+        }
+
+        var unavailable = string.Equals(
+            decision.ReasonCode,
+            AuthorizationErrorCodes.ServiceUnavailable,
+            StringComparison.Ordinal);
+        throw new OperationException(
+            unavailable ? AuthorizationErrorCodes.ServiceUnavailable : AuthorizationErrorCodes.ApplicationAccessDenied,
+            unavailable
+                ? "Authorization service is temporarily unavailable."
+                : "The principal is not authorized to access this application.",
+            unavailable ? 503 : 403);
     }
 
     private static void EnsureBusinessPrincipal(PrincipalContext? principal)
