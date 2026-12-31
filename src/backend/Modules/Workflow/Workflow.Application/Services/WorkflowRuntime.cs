@@ -2438,28 +2438,6 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
             unavailable ? 503 : 403);
     }
 
-    private async Task EnsureApplicationActiveByCodeAsync(
-        string applicationCode,
-        CancellationToken cancellationToken)
-    {
-        var application = await _applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
-        if (application is null || !string.Equals(application.Status, "active", StringComparison.Ordinal))
-        {
-            throw new WorkflowException(WorkflowErrorCodes.DefinitionNotFound, "The application is unavailable.", 404);
-        }
-    }
-
-    private async Task EnsureApplicationActiveByIdAsync(
-        Guid applicationId,
-        CancellationToken cancellationToken)
-    {
-        var application = await _applications.GetByIdAsync(applicationId, cancellationToken).ConfigureAwait(false);
-        if (application is null || !string.Equals(application.Status, "active", StringComparison.Ordinal))
-        {
-            throw new WorkflowException(WorkflowErrorCodes.DefinitionNotFound, "The application is unavailable.", 404);
-        }
-    }
-
     private static void EnsureBusinessPrincipal(PrincipalContext? principal)
     {
         if (principal is null)
