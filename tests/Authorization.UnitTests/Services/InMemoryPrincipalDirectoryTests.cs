@@ -196,6 +196,33 @@ public sealed class InMemoryPrincipalDirectoryTests
     }
 
     [Fact]
+    public async Task GetByIdAsync_EmptyMembershipsCannotUseLegacyActiveDepartmentFallback()
+    {
+        var directory = new InMemoryPrincipalDirectory();
+        directory.Register(CreatePrincipal() with { DepartmentMemberships = [] });
+
+        var exception = await Assert.ThrowsAsync<AuthorizationException>(
+            () => directory.GetByIdAsync(PrincipalId, DepartmentId));
+
+        Assert.Equal(AuthorizationErrorCodes.DepartmentForbidden, exception.Code);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_ExpiredMembershipCannotBeSelected()
+    {
+        var directory = new InMemoryPrincipalDirectory();
+        directory.Register(CreatePrincipal() with
+        {
+            DepartmentMemberships = [new DepartmentMembership(DepartmentId, IsPrimary: true, ValidTo: DateTimeOffset.UtcNow.AddMinutes(-1))]
+        });
+
+        var exception = await Assert.ThrowsAsync<AuthorizationException>(
+            () => directory.GetByIdAsync(PrincipalId, DepartmentId));
+
+        Assert.Equal(AuthorizationErrorCodes.DepartmentForbidden, exception.Code);
+    }
+
+    [Fact]
     public async Task FindByApiKeyHashAsync_RequestedDepartmentNotMember_ThrowsDepartmentForbidden()
     {
         var directory = new InMemoryPrincipalDirectory();
