@@ -84,6 +84,12 @@ public static class RuntimeRelationEndpoints
                 "source_record_id and target_record_id are required UUID values.");
         }
 
+        await RuntimeApiSupport.AuthorizeApplicationAccessAsync(
+            applicationCode,
+            context,
+            applications,
+            applicationAccess,
+            cancellationToken).ConfigureAwait(false);
         var relationship = await identityResolver.ResolvePublishedRelationshipAsync(
             applicationCode,
             relationshipCode,
@@ -310,6 +316,12 @@ public static class RuntimeRelationEndpoints
 
         var sourceRecordId = RequireGuidQuery(context.Request, "source_record_id");
         var targetRecordId = RequireGuidQuery(context.Request, "target_record_id");
+        await RuntimeApiSupport.AuthorizeApplicationAccessAsync(
+            applicationCode,
+            context,
+            applications,
+            applicationAccess,
+            cancellationToken).ConfigureAwait(false);
         var relationship = await identityResolver.ResolvePublishedRelationshipAsync(
             applicationCode,
             relationshipCode,
