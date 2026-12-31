@@ -145,6 +145,31 @@ public sealed class RuntimeRecordApiTests : RuntimeApiTestBase
     }
 
     [PostgresFact]
+    public async Task GetRecord_AppliesRecordFieldPoliciesBeforeReturningData()
+    {
+        var created = await CreateCustomerAsync("AUTH-002", "字段权限客户");
+        var recordId = created.GetProperty("id").GetGuid();
+
+        await ExecuteSqlAsync(
+            """
+            UPDATE auth.access_policy
+            SET field_policies_json =
+                '{"name":{"level":"Hidden"},"contact_phone":{"level":"Masked","mask_strategy":"phone"}}'::jsonb
+            WHERE entity_code = 'customer'
+              AND role_code = 'runtime_tester';
+            """);
+
+        using var response = await SendAsync(
+            HttpMethod.Get,
+            $"{RecordPath("sales_demo", "customer")}/{recordId:D}");
+        Assert.Equal(200, (int)response.StatusCode);
+        var body = await ReadJsonAsync(response);
+        var data = body.GetProperty("data");
+        Assert.False(data.TryGetProperty("name", out _));
+        Assert.Equal("138****8000", data.GetProperty("contact_phone").GetString());
+    }
+
+    [PostgresFact]
     public async Task GetRecord_WhenMissing_Returns404WithEmptyDiagnosticsArray()
     {
         var response = await SendAsync(
