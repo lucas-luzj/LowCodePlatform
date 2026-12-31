@@ -147,7 +147,12 @@ public sealed class RuntimeRecordApiTests : RuntimeApiTestBase
     [PostgresFact]
     public async Task GetRecord_AppliesRecordFieldPoliciesBeforeReturningData()
     {
-        var created = await CreateCustomerAsync("AUTH-002", "字段权限客户");
+        using var createResponse = await SendAsync(
+            HttpMethod.Post,
+            RecordPath("sales_demo", "customer"),
+            """{ "data": { "customer_code": "AUTH-002", "name": "字段权限客户", "contact_phone": "13800138000" } }""");
+        Assert.Equal(201, (int)createResponse.StatusCode);
+        var created = await ReadJsonAsync(createResponse);
         var recordId = created.GetProperty("id").GetGuid();
 
         await ExecuteSqlAsync(
