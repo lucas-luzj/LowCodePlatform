@@ -579,17 +579,34 @@ public sealed class QueryApiTests : QueryApiTestBase
             await AssertErrorAsync(forbiddenResponse, 403, "AUTH_DEPARTMENT_FORBIDDEN");
         }
 
-        // A record created while acting in department B is owned by department B.
-        using (var createResponse = await SendAsync(
-                   HttpMethod.Post,
-                   $"/api/v1/runtime/applications/{SalesDemoApplication}/entities/customer/records",
-                   """{ "data": { "customer_code": "MB2", "name": "部门B新客户" } }""",
+        // The legacy direct-write endpoint is intentionally disabled. Seed a second
+        // principal-owned row directly in this isolated PostgreSQL test database, then bind
+        // its department owner. The supported write path is covered by Operation integration
+        // tests; this Query test remains focused on active-department scope and audit context.
+        var recordCreatedForDepartmentB = await SeedBusinessRecordAsync(
+            "customer",
+            """{ "customer_code": "MB2", "name": "部门B新客户" }""",
+            apiKey);
+        await SetOwnerDepartmentAsync(recordCreatedForDepartmentB, departmentB);
+
+        using (var departmentAAfterSeed = await QueryAsync(
+                   """{ "source": { "entity_id": "customer" } }""",
+                   apiKey,
+                   request => request.Headers.Add("X-Active-Department-Id", departmentA.ToString("D"))))
+        {
+            Assert.Equal(HttpStatusCode.OK, departmentAAfterSeed.StatusCode);
+            var body = await ReadJsonAsync(departmentAAfterSeed);
+            Assert.Equal(new[] { recordA }, GetItemIds(body));
+        }
+
+        using (var departmentBAfterSeed = await QueryAsync(
+                   """{ "source": { "entity_id": "customer" } }""",
                    apiKey,
                    request => request.Headers.Add("X-Active-Department-Id", departmentB.ToString("D"))))
         {
-            Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
-            var created = await ReadJsonAsync(createResponse);
-            Assert.Equal(departmentB, created.GetProperty("system").GetProperty("owner_department_id").GetGuid());
+            Assert.Equal(HttpStatusCode.OK, departmentBAfterSeed.StatusCode);
+            var body = await ReadJsonAsync(departmentBAfterSeed);
+            Assert.Equal(new[] { recordB, recordCreatedForDepartmentB }, GetItemIds(body));
         }
 
         // Audit trail stores the principal and the active department used for each request.
