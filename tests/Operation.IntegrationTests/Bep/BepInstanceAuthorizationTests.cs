@@ -2,6 +2,7 @@ using System.Text.Json;
 using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessData.Application.Abstractions;
+using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.Application.Services;
 using LowCodePlatform.Operation.Application.Validation;
