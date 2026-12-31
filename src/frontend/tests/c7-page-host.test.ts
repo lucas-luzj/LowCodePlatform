@@ -121,7 +121,14 @@ function buildOrderPage(pageId = 'sales_order_entry'): UiDefinition {
   return doc;
 }
 
-function makeHostSetup(definition: UiDefinition | null, options: { revision?: number; operationResponder?: (body: Record<string, unknown>, operationId: string) => Response } = {}) {
+function makeHostSetup(
+  definition: UiDefinition | null,
+  options: {
+    revision?: number;
+    missingCode?: string;
+    operationResponder?: (body: Record<string, unknown>, operationId: string) => Response;
+  } = {},
+) {
   const calls: Array<{ url: string; method: string; headers: Record<string, string>; body: unknown }> = [];
   const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -135,7 +142,11 @@ function makeHostSetup(definition: UiDefinition | null, options: { revision?: nu
       if (!definition) {
         return mockResponse({
           status: 404,
-          body: { code: 'UI_DEFINITION_NOT_FOUND', message: 'not found', correlation_id: 'corr-404' },
+          body: {
+            code: options.missingCode ?? 'UI_DEFINITION_NOT_FOUND',
+            message: 'not found',
+            correlation_id: 'corr-404',
+          },
         });
       }
       return mockResponse({ body: uiRecord('sales_order_entry', definition, options.revision ?? 1) });
@@ -254,6 +265,21 @@ describe('C7 RuntimePageHost 加载、状态与渲染', () => {
     expect(missingWrapper.attributes('data-state')).toBe('unsaved');
     expect(missingWrapper.find('[data-state-panel="unsaved"]').text()).toContain('页面尚未保存');
     missingWrapper.unmount();
+
+    const unpublished = makeHostSetup(null, { missingCode: 'UI_DEFINITION_NOT_PUBLISHED' });
+    const unpublishedWrapper = mount(RuntimePageHost, {
+      props: {
+        appCode: 'sales_demo',
+        pageId: 'draft_page',
+        apiClient: unpublished.apiClient,
+        uiDefinitionApiClient: unpublished.uiClient,
+      },
+    });
+    await flushPromises();
+    expect(unpublishedWrapper.attributes('data-state')).toBe('unsaved');
+    expect(unpublishedWrapper.find('[data-state-panel="unsaved"]').text()).toContain('页面尚未发布');
+    expect(unpublishedWrapper.find('[data-state-panel="unsaved"]').text()).not.toContain('页面尚未保存');
+    unpublishedWrapper.unmount();
 
     const emptyDoc = createBlankDocument({ page_id: 'empty_page', title: '空页面' });
     const empty = makeHostSetup(emptyDoc);

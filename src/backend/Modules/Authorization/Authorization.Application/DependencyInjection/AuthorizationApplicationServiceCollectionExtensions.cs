@@ -19,6 +19,9 @@ public static class AuthorizationApplicationServiceCollectionExtensions
         services.TryAddSingleton<IFieldMasker, DefaultFieldMasker>();
         services.TryAddSingleton<IRecordAuthorizationEvaluator, DefaultRecordAuthorizationEvaluator>();
         services.TryAddSingleton<IFieldAccessEvaluator, DefaultFieldAccessEvaluator>();
+        // Application-level resource authorization is fail-closed until the policy model is
+        // approved (DEC-D6-02 / D6-S1B-2); see FailClosedApplicationAccessEvaluator.
+        services.TryAddSingleton<IApplicationAccessEvaluator, FailClosedApplicationAccessEvaluator>();
         // The PDP reads policies/principals through scoped stores (e.g. PostgresAuthorizationPolicyStore),
         // so it must share the request scope instead of being a singleton captive dependency.
         services.TryAddScoped<IAuthorizationPdp, DefaultAuthorizationPdp>();

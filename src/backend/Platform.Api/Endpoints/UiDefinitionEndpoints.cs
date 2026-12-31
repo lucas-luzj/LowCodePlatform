@@ -3,6 +3,9 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using LowCodePlatform.Api.Auth;
 using LowCodePlatform.Api.Middleware;
+using LowCodePlatform.Authorization.Application.Abstractions;
+using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Infrastructure.Ui;
 
 namespace LowCodePlatform.Api.Endpoints;
@@ -17,6 +20,9 @@ public sealed record ValidateUiDefinitionRequest(
 public sealed record PreviewUiDefinitionRequest(
     [property: JsonPropertyName("definition")] JsonElement? Definition,
     [property: JsonPropertyName("revision")] long? Revision);
+
+public sealed record PublishUiDefinitionRequest(
+    [property: JsonPropertyName("expected_revision")] long? ExpectedRevision);
 
 public sealed record UiErrorResponse(
     [property: JsonPropertyName("code")] string Code,
@@ -83,9 +89,21 @@ public static class UiDefinitionEndpoints
             .Produces<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)
             .RequireAuthorization();
 
-        // Runtime surface: business principals need the saved page definition to render a
-        // runtime page. Management routes above stay platform-admin only; this read route is
-        // authenticated business-principal only (the shared bootstrap Admin key is rejected).
+        group.MapPost("/{pageId}/publish", PublishUiDefinitionAsync)
+            .WithName("PublishUiDefinition")
+            .Produces<UiDefinitionRecord>(StatusCodes.Status200OK)
+            .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
+            .Produces<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)
+            .RequireAuthorization();
+
+        // Runtime surface: authenticated business principals read only explicitly published
+        // definitions. Management routes above stay platform-admin only. Authorization is
+        // delegated to A3 (IApplicationAccessEvaluator), which is fail-closed until the
+        // application-level resource policy model is approved (DEC-D6-02 / D6-S1B-2).
         var runtime = endpoints.MapGroup(RuntimeBasePath).WithTags("Runtime - UI Definitions");
 
         runtime.MapGet("/{pageId}", GetRuntimeUiDefinitionAsync)
@@ -100,28 +118,105 @@ public static class UiDefinitionEndpoints
         return endpoints;
     }
 
+    private static async Task<IResult> PublishUiDefinitionAsync(
+        string applicationCode,
+        string pageId,
+        PublishUiDefinitionRequest? request,
+        HttpContext context,
+        UiDefinitionStore store,
+        CancellationToken cancellationToken)
+    {
+        if (!IsValidIdentifier(applicationCode) || !IsValidIdentifier(pageId))
+        {
+            return Error(context, 400, "INVALID_REQUEST", "applicationCode or pageId is invalid.");
+        }
+
+        if (request?.ExpectedRevision is not { } expectedRevision || expectedRevision < 1)
+        {
+            return Error(context, 400, "INVALID_REQUEST", "expected_revision (positive integer) is required.");
+        }
+
+        try
+        {
+            var operatorId = AdminIdentity.RequireOperatorId(context);
+            var record = await store
+                .PublishAsync(applicationCode, pageId, expectedRevision, operatorId, cancellationToken)
+                .ConfigureAwait(false);
+            return Results.Ok(record);
+        }
+        catch (UiDefinitionValidationException exception)
+        {
+            return Error(
+                context,
+                422,
+                UiErrorCodes.DefinitionInvalid,
+                "UI definition is invalid and cannot be published.",
+                diagnostics: exception.Diagnostics);
+        }
+        catch (UiRevisionConflictException exception)
+        {
+            return Error(
+                context,
+                409,
+                UiErrorCodes.RevisionConflict,
+                exception.Message,
+                currentRevision: exception.CurrentRevision);
+        }
+        catch (UiDefinitionException exception)
+        {
+            return Error(context, exception.HttpStatusCode, exception.Code, exception.Message);
+        }
+    }
+
     private static async Task<IResult> GetRuntimeUiDefinitionAsync(
         string applicationCode,
         string pageId,
         HttpContext context,
         UiDefinitionStore store,
+        IApplicationRepository applications,
+        IApplicationAccessEvaluator applicationAccess,
         CancellationToken cancellationToken)
     {
-        AdminIdentity.RequireBusinessPrincipalContext(context);
+        // Order (DEC-D6-03): identity -> reject bootstrap -> resolve application -> application
+        // authorization -> read definition -> published gate. Unauthorized callers must never be
+        // able to probe page existence.
+        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
 
         if (!IsValidIdentifier(applicationCode) || !IsValidIdentifier(pageId))
         {
             return Error(context, 400, "INVALID_REQUEST", "applicationCode or pageId is invalid.");
         }
 
-        var record = await store.GetAsync(applicationCode, pageId, cancellationToken).ConfigureAwait(false);
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        if (application is null)
+        {
+            return Error(
+                context,
+                404,
+                UiErrorCodes.ApplicationNotFound,
+                $"Application '{applicationCode}' was not found.");
+        }
+
+        var decision = await applicationAccess
+            .EvaluateAsync(principal, application.Id, applicationCode, cancellationToken)
+            .ConfigureAwait(false);
+        if (!decision.Allowed)
+        {
+            throw AuthorizationException.Forbidden(
+                string.IsNullOrWhiteSpace(decision.ReasonCode)
+                    ? AuthorizationErrorCodes.Forbidden
+                    : decision.ReasonCode,
+                "The principal is not authorized to access this application.");
+        }
+
+        var record = await store.GetPublishedAsync(applicationCode, pageId, cancellationToken).ConfigureAwait(false);
         if (record is null)
         {
             return Error(
                 context,
                 404,
-                UiErrorCodes.DefinitionNotFound,
-                $"UI definition '{pageId}' was not found in application '{applicationCode}'.");
+                UiErrorCodes.DefinitionNotPublished,
+                $"UI definition '{pageId}' is not published in application '{applicationCode}'.");
         }
 
         return Results.Ok(record);

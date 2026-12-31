@@ -102,3 +102,15 @@
 ## 7. 负责人裁决与编号迁移（2026-12-31）
 
 负责人裁决 `DOC-D-REMAINING-DECISION-001` 后：本日志 54 项仍全部为 `PROPOSED`；统一编号映射与 Batch A/B/C 划分见 `PROTOCOL-REGISTER.md` §7 与 `../DECISION-001.md`。R1 阶段将按新编号（`REM-CF/OP/BDM/EX/UI-xxx`）重新登记并冻结 Batch A 首版协议；R2 未获批准。
+
+---
+
+## 8. D6-S1B 协议变更提案（DEC-D6-04，2026-12-31）
+
+> 依据负责人裁决 `DEC-D6-01～04`：以下三项登记为 **PROPOSED**；不修改 R1 已冻结的 Batch A 34 项（`../r1/R1-PROTOCOL-REGISTER.md` 保持原状）。D6-S1B-1 已实现其中发布门禁的过渡切片，但协议状态仍为 PROPOSED，**不宣称 REM-UI-006 完成**；D6-S1B-2（应用级授权）暂缓，等待单独设计与裁决。
+
+| 编号（提案） | 关联 | 变更点 | 当前状态 | 说明 |
+|---|---|---|---|---|
+| D6-CR-01 | REM-UI-006（部分） | 运行时 UI 定义读取接口 `GET /api/v1/runtime/applications/{applicationCode}/ui-definitions/{pageId}`：仅已认证业务主体（拒绝 bootstrap Admin key）+ A3 应用级授权 + 仅返回 `status='published'` 的定义；未授权 403 `AUTH_FORBIDDEN`；不存在/草稿/未发布统一 404 `UI_DEFINITION_NOT_PUBLISHED`；检查顺序为 认证 → 拒绝 bootstrap → 解析应用 → 应用级授权 → 读取定义 → published 门禁 | **PROPOSED** | 端点与 404 语义已在 D6-S1B-1 实现；**应用级授权默认 fail-closed，未定稿前运行时 UI 不可生产使用**（DEC-D6-02） |
+| D6-CR-02 | REM-UI-006 / REM-BDM-011（部分） | UI 定义发布/读取状态语义：新建恒 `draft`；`PUT` 保存更新原子置 `draft`（编辑已发布定义即失效，无历史版本回退）；管理端 `POST .../ui-definitions/{pageId}/publish`（仅 PlatformAdmin，body `{ expected_revision }`，发布前重新执行完整定义验证，失败 422 `UI_DEFINITION_INVALID`，修订不匹配 409 `UI_REVISION_CONFLICT`，缺失 404 `UI_DEFINITION_NOT_FOUND`，同修订重复发布幂等）；新错误码 `UI_DEFINITION_NOT_PUBLISHED`；**过渡门禁，不是不可变发布工件**（无版本历史/精确版本绑定/防漂移） | **PROPOSED** | D6-S1B-1 已按此实现；完整不可变发布工件与版本绑定仍属 REM-UI-006/REM-BDM-011 后续工作 |
+| D6-CR-03 | REM-BDM-012 / REM-UI-006（A3） | 应用级资源授权模型：主体、资源标识（application）、操作类型、默认拒绝、跨应用边界、策略存储结构与 A3 PDP 接口；不得由实体策略（任意 permit）隐式推导应用级权限 | **PROPOSED（等待单独裁决）** | D6-S1B-2 暂缓；当前仅提供 A3 侧 `IApplicationAccessEvaluator` 接口与 fail-closed 实现 `FailClosedApplicationAccessEvaluator`，不代表授权模型已定稿 |

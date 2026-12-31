@@ -1,5 +1,9 @@
+using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using LowCodePlatform.Authorization.Application.Abstractions;
+using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Infrastructure.Ui;
 using LowCodePlatform.Ui.IntegrationTests.Support;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,7 +33,7 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     }
 
     [Fact]
-    public async Task RuntimeGet_BusinessPrincipal_ReturnsSavedDefinition_ManagementStaysAdminOnly()
+    public async Task Publish_PublishedDefinition_RuntimeServesOnlyPublished_AndEditRevertsToDraft()
     {
         const string businessKey = "ui-business-principal-key-001";
         await Database.CreateBusinessPrincipalAsync("ui.business", businessKey);
@@ -41,9 +45,44 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
                    SaveBody(0, definition.ToJsonString())))
         {
             Assert.Equal(201, (int)createResponse.StatusCode);
+            var created = await ReadJsonAsync(createResponse);
+            Assert.Equal("draft", created.GetProperty("status").GetString());
         }
 
-        using (var runtimeResponse = await SendAsync(
+        using var permitFactory = new UiApiFactory(
+            Database.ConnectionString,
+            DefaultApiKey,
+            DefaultOperatorId,
+            services => services.AddSingleton<IApplicationAccessEvaluator>(
+                new TestApplicationAccessEvaluator(allowedApplicationId: null)));
+        using var runtimeClient = permitFactory.CreateClient();
+
+        // Draft is not readable on the runtime surface.
+        using (var draftResponse = await SendWithAsync(
+                   runtimeClient,
+                   HttpMethod.Get,
+                   RuntimePagePath("sales_order_list"),
+                   apiKey: businessKey))
+        {
+            await AssertErrorAsync(draftResponse, 404, "UI_DEFINITION_NOT_PUBLISHED");
+        }
+
+        // Explicit publish makes the exact revision readable.
+        string publishedHash;
+        using (var publishResponse = await SendAsync(
+                   HttpMethod.Post,
+                   PublishPath("sales_order_list"),
+                   """{ "expected_revision": 1 }"""))
+        {
+            Assert.Equal(200, (int)publishResponse.StatusCode);
+            var published = await ReadJsonAsync(publishResponse);
+            Assert.Equal("published", published.GetProperty("status").GetString());
+            Assert.Equal(1, published.GetProperty("revision").GetInt64());
+            publishedHash = published.GetProperty("content_hash").GetString()!;
+        }
+
+        using (var runtimeResponse = await SendWithAsync(
+                   runtimeClient,
                    HttpMethod.Get,
                    RuntimePagePath("sales_order_list"),
                    apiKey: businessKey))
@@ -51,18 +90,278 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
             Assert.Equal(200, (int)runtimeResponse.StatusCode);
             var fetched = await ReadJsonAsync(runtimeResponse);
             Assert.Equal("sales_order_list", fetched.GetProperty("page_id").GetString());
+            Assert.Equal("published", fetched.GetProperty("status").GetString());
             Assert.Equal(1, fetched.GetProperty("revision").GetInt64());
+            Assert.Equal(publishedHash, fetched.GetProperty("content_hash").GetString());
             Assert.True(JsonNode.DeepEquals(
                 JsonNode.Parse(fetched.GetProperty("content").GetRawText()),
                 definition));
         }
 
-        using (var managementResponse = await SendAsync(
-                   HttpMethod.Get,
+        // Editing a published definition immediately invalidates the runtime definition: the
+        // transitional gate has no previous-version fallback.
+        var updatedDefinition = ParseValidDefinition();
+        updatedDefinition["title"] = "销售订单（修订）";
+        updatedDefinition["version"] = 2;
+        using (var updateResponse = await SendAsync(
+                   HttpMethod.Put,
                    PagePath("sales_order_list"),
+                   SaveBody(1, updatedDefinition.ToJsonString())))
+        {
+            Assert.Equal(200, (int)updateResponse.StatusCode);
+            var updated = await ReadJsonAsync(updateResponse);
+            Assert.Equal(2, updated.GetProperty("revision").GetInt64());
+            Assert.Equal("draft", updated.GetProperty("status").GetString());
+        }
+
+        using (var invalidatedResponse = await SendWithAsync(
+                   runtimeClient,
+                   HttpMethod.Get,
+                   RuntimePagePath("sales_order_list"),
                    apiKey: businessKey))
         {
-            await AssertErrorAsync(managementResponse, 403, "AUTH_ADMIN_PERMISSION_REQUIRED");
+            await AssertErrorAsync(invalidatedResponse, 404, "UI_DEFINITION_NOT_PUBLISHED");
+        }
+
+        using (var republishResponse = await SendAsync(
+                   HttpMethod.Post,
+                   PublishPath("sales_order_list"),
+                   """{ "expected_revision": 2 }"""))
+        {
+            Assert.Equal(200, (int)republishResponse.StatusCode);
+            Assert.Equal("published", (await ReadJsonAsync(republishResponse)).GetProperty("status").GetString());
+        }
+
+        using (var runtimeAgain = await SendWithAsync(
+                   runtimeClient,
+                   HttpMethod.Get,
+                   RuntimePagePath("sales_order_list"),
+                   apiKey: businessKey))
+        {
+            Assert.Equal(200, (int)runtimeAgain.StatusCode);
+            var fetched = await ReadJsonAsync(runtimeAgain);
+            Assert.Equal(2, fetched.GetProperty("revision").GetInt64());
+            Assert.Equal("销售订单（修订）", fetched.GetProperty("content").GetProperty("title").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task Publish_RevisionMismatch_Returns409_WithCurrentRevision_AndStaysDraft()
+    {
+        using (var createResponse = await SendAsync(
+                   HttpMethod.Put,
+                   PagePath("sales_order_list"),
+                   SaveBody(0, ParseValidDefinition().ToJsonString())))
+        {
+            Assert.Equal(201, (int)createResponse.StatusCode);
+        }
+
+        using var publishResponse = await SendAsync(
+            HttpMethod.Post,
+            PublishPath("sales_order_list"),
+            """{ "expected_revision": 5 }""");
+
+        var body = await AssertErrorAsync(publishResponse, 409, "UI_REVISION_CONFLICT");
+        Assert.Equal(1, body.GetProperty("current_revision").GetInt64());
+
+        using var getResponse = await SendAsync(HttpMethod.Get, PagePath("sales_order_list"));
+        Assert.Equal(200, (int)getResponse.StatusCode);
+        Assert.Equal("draft", (await ReadJsonAsync(getResponse)).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Publish_MissingPage_Returns404()
+    {
+        using var response = await SendAsync(
+            HttpMethod.Post,
+            PublishPath("sales_order_list"),
+            """{ "expected_revision": 1 }""");
+
+        await AssertErrorAsync(response, 404, "UI_DEFINITION_NOT_FOUND");
+    }
+
+    [Fact]
+    public async Task Publish_InvalidStoredDefinition_Returns422_AndStaysDraft()
+    {
+        using (var createResponse = await SendAsync(
+                   HttpMethod.Put,
+                   PagePath("sales_order_list"),
+                   SaveBody(0, ParseValidDefinition().ToJsonString())))
+        {
+            Assert.Equal(201, (int)createResponse.StatusCode);
+        }
+
+        // Simulate a stored revision that no longer passes validation (e.g. validator change).
+        await Database.ExecuteSqlAsync(
+            "UPDATE ui.ui_definition SET content = '{\"schema_version\":\"1.0.0\"}'::jsonb WHERE page_id = 'sales_order_list'");
+
+        using var publishResponse = await SendAsync(
+            HttpMethod.Post,
+            PublishPath("sales_order_list"),
+            """{ "expected_revision": 1 }""");
+
+        var body = await AssertErrorAsync(publishResponse, 422, "UI_DEFINITION_INVALID");
+        Assert.True(body.GetProperty("diagnostics").GetArrayLength() > 0);
+
+        using var getResponse = await SendAsync(HttpMethod.Get, PagePath("sales_order_list"));
+        Assert.Equal("draft", (await ReadJsonAsync(getResponse)).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Publish_ByBusinessPrincipal_Returns403AdminRequired_AndAnonymous401()
+    {
+        const string businessKey = "ui-business-principal-key-publish";
+        await Database.CreateBusinessPrincipalAsync("ui.business.publish", businessKey);
+        using (var createResponse = await SendAsync(
+                   HttpMethod.Put,
+                   PagePath("sales_order_list"),
+                   SaveBody(0, ParseValidDefinition().ToJsonString())))
+        {
+            Assert.Equal(201, (int)createResponse.StatusCode);
+        }
+
+        using (var businessResponse = await SendAsync(
+                   HttpMethod.Post,
+                   PublishPath("sales_order_list"),
+                   """{ "expected_revision": 1 }""",
+                   apiKey: businessKey))
+        {
+            await AssertErrorAsync(businessResponse, 403, "AUTH_ADMIN_PERMISSION_REQUIRED");
+        }
+
+        using (var anonymousResponse = await SendAsync(
+                   HttpMethod.Post,
+                   PublishPath("sales_order_list"),
+                   """{ "expected_revision": 1 }""",
+                   apiKey: null))
+        {
+            Assert.Equal(401, (int)anonymousResponse.StatusCode);
+        }
+
+        using (var invalidBody = await SendAsync(
+                   HttpMethod.Post,
+                   PublishPath("sales_order_list"),
+                   """{ }"""))
+        {
+            await AssertErrorAsync(invalidBody, 400, "INVALID_REQUEST");
+        }
+    }
+
+    [Fact]
+    public async Task RuntimeGet_FailClosedApplicationAuthorization_Returns403WithoutContent()
+    {
+        const string businessKey = "ui-business-principal-key-002";
+        await Database.CreateBusinessPrincipalAsync("ui.business2", businessKey);
+        var definition = ParseValidDefinition();
+        using (var createResponse = await SendAsync(
+                   HttpMethod.Put,
+                   PagePath("sales_order_list"),
+                   SaveBody(0, definition.ToJsonString())))
+        {
+            Assert.Equal(201, (int)createResponse.StatusCode);
+        }
+
+        using (var publishResponse = await SendAsync(
+                   HttpMethod.Post,
+                   PublishPath("sales_order_list"),
+                   """{ "expected_revision": 1 }"""))
+        {
+            Assert.Equal(200, (int)publishResponse.StatusCode);
+        }
+
+        // Production DI uses the fail-closed evaluator until DEC-D6-02 / D6-S1B-2 defines the
+        // application-level resource policy model: authorized-looking callers still get 403 and
+        // no definition content, for existing, draft and missing pages alike.
+        foreach (var pageId in new[] { "sales_order_list", "missing_page" })
+        {
+            using var response = await SendAsync(
+                HttpMethod.Get,
+                RuntimePagePath(pageId),
+                apiKey: businessKey);
+            await AssertErrorAsync(response, 403, "AUTH_FORBIDDEN");
+            var raw = await response.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("content_hash", raw, StringComparison.Ordinal);
+            Assert.DoesNotContain("schema_version", raw, StringComparison.Ordinal);
+            Assert.DoesNotContain("销售订单", raw, StringComparison.Ordinal);
+        }
+
+        // Management read stays platform-admin only.
+        using var managementResponse = await SendAsync(
+            HttpMethod.Get,
+            PagePath("sales_order_list"),
+            apiKey: businessKey);
+        await AssertErrorAsync(managementResponse, 403, "AUTH_ADMIN_PERMISSION_REQUIRED");
+    }
+
+    [Fact]
+    public async Task RuntimeGet_ApplicationScopedDecision_CrossApplicationDeniedWithoutContent()
+    {
+        const string businessKey = "ui-business-principal-key-cross";
+        await Database.CreateBusinessPrincipalAsync("ui.business.cross", businessKey);
+        await Database.SeedApplicationAsync("other_app", "其他应用");
+        var definition = ParseValidDefinition();
+
+        using (var createOwn = await SendAsync(
+                   HttpMethod.Put,
+                   PagePath("sales_order_list"),
+                   SaveBody(0, definition.ToJsonString())))
+        {
+            Assert.Equal(201, (int)createOwn.StatusCode);
+        }
+
+        using (var publishOwn = await SendAsync(
+                   HttpMethod.Post,
+                   PublishPath("sales_order_list"),
+                   """{ "expected_revision": 1 }"""))
+        {
+            Assert.Equal(200, (int)publishOwn.StatusCode);
+        }
+
+        using (var createOther = await SendAsync(
+                   HttpMethod.Put,
+                   $"/api/v1/management/applications/other_app/ui-definitions/other_page",
+                   SaveBody(0, definition.ToJsonString())))
+        {
+            Assert.Equal(201, (int)createOther.StatusCode);
+        }
+
+        using (var publishOther = await SendAsync(
+                   HttpMethod.Post,
+                   $"/api/v1/management/applications/other_app/ui-definitions/other_page/publish",
+                   """{ "expected_revision": 1 }"""))
+        {
+            Assert.Equal(200, (int)publishOther.StatusCode);
+        }
+
+        // Test seam permits only the seeded sales_demo application id; cross-application read is
+        // denied by the endpoint using the A3 decision for the resolved application.
+        using var scopedFactory = new UiApiFactory(
+            Database.ConnectionString,
+            DefaultApiKey,
+            DefaultOperatorId,
+            services => services.AddSingleton<IApplicationAccessEvaluator>(
+                new TestApplicationAccessEvaluator(allowedApplicationId: ApplicationId)));
+        using var scopedClient = scopedFactory.CreateClient();
+
+        using (var allowed = await SendWithAsync(
+                   scopedClient,
+                   HttpMethod.Get,
+                   RuntimePagePath("sales_order_list"),
+                   apiKey: businessKey))
+        {
+            Assert.Equal(200, (int)allowed.StatusCode);
+        }
+
+        using (var denied = await SendWithAsync(
+                   scopedClient,
+                   HttpMethod.Get,
+                   $"/api/v1/runtime/applications/other_app/ui-definitions/other_page",
+                   apiKey: businessKey))
+        {
+            await AssertErrorAsync(denied, 403, "AUTH_FORBIDDEN");
+            var raw = await denied.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("content_hash", raw, StringComparison.Ordinal);
+            Assert.DoesNotContain("销售订单", raw, StringComparison.Ordinal);
         }
     }
 
@@ -86,17 +385,67 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     }
 
     [Fact]
-    public async Task RuntimeGet_MissingDefinition_Returns404()
+    public async Task RuntimeGet_UnknownApplication_Returns404ApplicationNotFound()
     {
-        const string businessKey = "ui-business-principal-key-002";
-        await Database.CreateBusinessPrincipalAsync("ui.business2", businessKey);
+        const string businessKey = "ui-business-principal-key-unknown-app";
+        await Database.CreateBusinessPrincipalAsync("ui.business.unknown", businessKey);
 
         using var response = await SendAsync(
             HttpMethod.Get,
-            RuntimePagePath("sales_order_list"),
+            "/api/v1/runtime/applications/no_such_app/ui-definitions/sales_order_list",
             apiKey: businessKey);
 
-        await AssertErrorAsync(response, 404, "UI_DEFINITION_NOT_FOUND");
+        await AssertErrorAsync(response, 404, "APPLICATION_NOT_FOUND");
+    }
+
+    private string PublishPath(string pageId) =>
+        $"/api/v1/management/applications/{ApplicationCode}/ui-definitions/{pageId}/publish";
+
+    private static async Task<HttpResponseMessage> SendWithAsync(
+        HttpClient client,
+        HttpMethod method,
+        string path,
+        string? json = null,
+        string? apiKey = DefaultApiKey)
+    {
+        var request = new HttpRequestMessage(method, path);
+        if (apiKey is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        }
+
+        if (json is not null)
+        {
+            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+        }
+
+        return await client.SendAsync(request);
+    }
+
+    /// <summary>
+    /// Test seam for the deferred application-level resource authorization (DEC-D6-02 /
+    /// D6-S1B-2). It only stands in for the not-yet-approved A3 policy model so the publish
+    /// gating and endpoint ordering can be verified end-to-end; production DI uses
+    /// <see cref="LowCodePlatform.Authorization.Application.Services.FailClosedApplicationAccessEvaluator"/>.
+    /// </summary>
+    private sealed class TestApplicationAccessEvaluator : IApplicationAccessEvaluator
+    {
+        private readonly Guid? _allowedApplicationId;
+
+        public TestApplicationAccessEvaluator(Guid? allowedApplicationId)
+        {
+            _allowedApplicationId = allowedApplicationId;
+        }
+
+        public Task<ApplicationAccessDecision> EvaluateAsync(
+            PrincipalContext principal,
+            Guid applicationId,
+            string applicationCode,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(
+                _allowedApplicationId is null || _allowedApplicationId == applicationId
+                    ? ApplicationAccessDecision.Permit("TEST_SEAM_PERMIT")
+                    : ApplicationAccessDecision.Deny(AuthorizationErrorCodes.Forbidden));
     }
 
     [Fact]

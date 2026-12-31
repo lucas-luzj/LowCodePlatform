@@ -498,6 +498,17 @@ export async function seedE2e({ root, apiBaseUrl, connection }) {
       body: { base_revision: 0, definition: uiDefinition },
     },
   );
+  // Runtime UI reads only explicitly published definitions (D6-S1B-1 transitional publish
+  // gate); editing a published page reverts it to draft.
+  await request(
+    apiBaseUrl,
+    '/api/v1/management/applications/sales_demo/ui-definitions/e2e_orders/publish',
+    credentials.admin,
+    {
+      method: 'POST',
+      body: { expected_revision: 1 },
+    },
+  );
 
   const workflow = workflowDefinition(ids.departmentId);
   await request(apiBaseUrl, '/api/v1/management/workflows', credentials.admin, {

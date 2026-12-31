@@ -7,6 +7,7 @@ public static class UiErrorCodes
 {
     public const string DefinitionInvalid = "UI_DEFINITION_INVALID";
     public const string DefinitionNotFound = "UI_DEFINITION_NOT_FOUND";
+    public const string DefinitionNotPublished = "UI_DEFINITION_NOT_PUBLISHED";
     public const string RevisionConflict = "UI_REVISION_CONFLICT";
     public const string ApplicationNotFound = "APPLICATION_NOT_FOUND";
 }
