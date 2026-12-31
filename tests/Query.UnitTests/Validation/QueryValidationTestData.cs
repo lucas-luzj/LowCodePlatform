@@ -309,6 +309,18 @@ internal sealed class FakeAuthorizationPdp : IAuthorizationPdp
             [QueryValidationTestData.MatchedPolicyId]);
 }
 
+internal sealed class FakeApplicationAccessEvaluator : IApplicationAccessEvaluator
+{
+    public ApplicationAccessDecision Decision { get; set; } = ApplicationAccessDecision.Permit();
+
+    public Task<ApplicationAccessDecision> EvaluateAsync(
+        PrincipalContext principal,
+        Guid applicationId,
+        string applicationCode,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Decision);
+}
+
 internal sealed class QueryValidationFixture
 {
     public QueryValidationFixture()
@@ -337,12 +349,14 @@ internal sealed class QueryValidationFixture
         Resolver.AddRelationship(QueryValidationTestData.Relationship("b_c", "one_to_one", "node_b", "node_c"));
         Resolver.AddRelationship(QueryValidationTestData.Relationship("c_d", "one_to_one", "node_c", "node_d"));
 
-        Validator = new QueryValidator(Resolver, Pdp);
+        Validator = new QueryValidator(Resolver, Pdp, ApplicationAccess);
     }
 
     public FakeRecordIdentityResolver Resolver { get; } = new();
 
     public FakeAuthorizationPdp Pdp { get; } = new();
+
+    public FakeApplicationAccessEvaluator ApplicationAccess { get; } = new();
 
     public QueryValidator Validator { get; }
 }
