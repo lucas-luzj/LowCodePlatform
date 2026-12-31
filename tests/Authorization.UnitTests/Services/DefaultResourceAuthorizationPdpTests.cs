@@ -553,6 +553,9 @@ public sealed class DefaultResourceAuthorizationPdpTests
         string departmentScope = AuthorizationContractConstants.DepartmentScopeGlobal,
         Guid? departmentId = null)
     {
+        // Each seed mutation must use the store's current revision because ExpectedRevision
+        // is now mandatory and every successful mutation advances the revision.
+        var expectedRevision = await store.GetPolicyRevisionAsync(AppId);
         var result = await store.CreatePolicyAsync(new CreateResourcePolicyCommand(
             ApplicationId: AppId,
             ResourceType: resourceType,
@@ -563,7 +566,7 @@ public sealed class DefaultResourceAuthorizationPdpTests
             SubjectId: roleCode,
             DepartmentScope: departmentScope,
             DepartmentId: departmentId,
-            ExpectedRevision: 0L,
+            ExpectedRevision: expectedRevision,
             ActorId: PrincipalId,
             CorrelationId: "seed"));
         return result.Policy;
