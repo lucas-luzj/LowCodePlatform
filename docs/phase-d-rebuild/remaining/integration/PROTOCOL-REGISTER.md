@@ -95,3 +95,44 @@
 | 整改任务书 PCR-001～004（已实施提交 db74484/96da79f/7bc1d4c/23aeaef） | 已实施，视为当前基线 | 被 PCR-CF-08/09/11、PCR-EX-03、PC-9、PCR-UI-05 等修改，**须经批准后方可变更** |
 
 > 编号冲突提示：D0 的 `PCR-002`（定义发布）与整改任务书的 `PCR-002`（Operation 写入）编号互换；REM-003 建议自身提案记为 `PCR-005` / `REM-003-PROTOCOL`，最终编号由 D1 在 R1 统一。
+
+---
+
+## 7. 负责人裁决后的编号迁移与批次（DECISION-001）
+
+> 以下为本登记册（R0 原编号）到 R1 统一编号的映射；R1 权威协议登记见 `../r1/R1-PROTOCOL-REGISTER.md`。**所有项状态仍为 `PROPOSED`（未批准、未冻结）**；Batch C 保留提案、暂不冻结完整实现协议。
+
+| R0 原编号 | R1 统一编号 | 批次 | 裁决备注 |
+|---|---|---|---|
+| PCR-CF-01～05 | REM-CF-001～005 | A | 计算字段定义契约/AST/函数 Registry/依赖图/Computation 协议 |
+| PCR-CF-06 | REM-CF-006 | C | stored 重算完整协议暂缓（仅冻结模式边界与拒绝语义） |
+| PCR-CF-07 | REM-CF-007 | A | 四种模式语义与首版范围（display 批准、business 有条件、query/stored 拒绝） |
+| PCR-CF-08 | REM-CF-008 | A | 权限传播规则（read 与 compute 区分） |
+| PCR-CF-09 | REM-CF-009 | A | 历史版本与引擎语义版本 |
+| PCR-CF-10 | REM-CF-010 | A | 随 display 计算的 BQM 集成一起冻结 |
+| PCR-CF-11 | REM-CF-011 | A | compute 用途执行点 |
+| PC-1～5 | REM-OP-001～005 | A | operation_kind 扩展/聚合子记录命令/BDM 事务协作端口/Workflow 动作 Operation 化/Business Action |
+| PC-6 | REM-OP-006 | B | 关系写入 Operation 契约（many-to-many link/unlink） |
+| PC-7 | REM-OP-007 | A | 幂等/并发/错误码/审计/Outbox 统一 |
+| PC-8 | REM-OP-008 | B | 定义版本与能力协商 |
+| PC-9 | REM-OP-009 | A | A3 授权模型扩展（关系级/父子动作/BEP read 授权） |
+| PC-01～09 | REM-BDM-001～009 | A | 模块定义/精确绑定/发布状态机/job 收据/上游准备/激活/供给/运行时解析/历史纯读 |
+| PC-10 | REM-BDM-010 | B | Query Definition 版本化（第一批上游版本化） |
+| PC-11 | REM-BDM-011 | B | UiDefinition 版本化/发布工件（第一批上游版本化，与 BDM-010 并行） |
+| PC-12 | REM-BDM-012 | B | Permission Definition 版本化（第二批；区分定义版本与运行时授权状态） |
+| PC-13 | REM-BDM-013 | B（并入） | 纳入 REM-003 版本依赖模型，不再建立重复独立版本轴 |
+| PC-14 | REM-BDM-014 | A | 发布前统一校验与事务化 |
+| PC-15 | REM-BDM-015 | A | 模块管理逐动作授权与审计 |
+| PC-16 | REM-BDM-016 | B | 缓存失效与事实来源协议 |
+| PC-17 | REM-BDM-017 | A | 模块错误码/HTTP 语义/发布收据 Schema |
+| PC-18 | REM-BDM-018 | A | 新增迁移 011+（仅增量） |
+| PCR-EX-01～04 | REM-EX-001～004 | B | 同步 CSV 导出端点/DTO/export 用途执行点/Action 语义 |
+| PCR-EX-05 | REM-EX-005 | C | 异步导出任务协议暂缓（先同步 CSV） |
+| PCR-EX-06 | REM-EX-006 | C | 下载令牌协议暂缓 |
+| PCR-EX-07～10 | REM-EX-007～010 | B | 导出审计/限额/to-many 方案 A/计算字段依赖传播接口 |
+| PCR-UI-01～03 | REM-UI-001～003 | A | View Definition 契约与适配器/条件求值/统一 RenderPlan 路径 |
+| PCR-UI-04 | REM-UI-004 | B | 数据绑定与 Operation Action 运行时补齐 |
+| PCR-UI-05 | REM-UI-005 | B | 字段权限状态标准映射 |
+| PCR-UI-06 | REM-UI-006 | A | 已发布 UI 工件/版本绑定/管理运行面分离 |
+
+批次统计：Batch A 31 项、Batch B 15 项、Batch C 3 项（REM-CF-006、REM-EX-005、REM-EX-006），REM-BDM-013 并入版本依赖模型（计入 Batch B 关联项）。

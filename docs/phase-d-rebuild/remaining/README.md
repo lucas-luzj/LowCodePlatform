@@ -1,9 +1,9 @@
 # Phase D 重建剩余能力缺口与前置条件处理（DOC-D-REMAINING-001）· Gate R0 调查归档
 
-- 基线：分支 `remediation/remaining-r0`，HEAD `20270ec`（`main@5c98772` + PCR-001～004 + D0 文档整改）
-- 阶段：**Gate R0 调查完成**；Gate R1（协议冻结）、R2（实现）、R3（独立 QA）、R4（Phase D 启动批准）**均未通过**
-- 结论：**NOT_READY**（详见 [integration/FINAL-READINESS-REPORT.md](integration/FINAL-READINESS-REPORT.md)）
-- 范围：本目录全部为只读调查产出，**未修改任何业务代码、Schema、迁移、测试或冻结协议**
+- 基线：分支 `remediation/remaining-r0`，HEAD `e32671c`（R0 调查提交；其后为日志提交 `749349f`）
+- 阶段：**Gate R0 PASSED**；负责人裁决 **APPROVED_WITH_CONDITIONS**（见 [DECISION-001.md](DECISION-001.md)）；**Gate R1 AUTHORIZED_TO_START**（协议冻结未完成）；Gate R2 / R3 `NOT_STARTED`；Gate R4 `NOT_READY`
+- 结论：Phase D **`NOT_READY`**（详见 [integration/FINAL-READINESS-REPORT.md](integration/FINAL-READINESS-REPORT.md)）；54 项协议变更全部 `PROPOSED`，不得视为已批准
+- 范围：本目录全部为只读调查产出与裁决记录，**未修改任何业务代码、Schema、迁移、测试或冻结协议**；D7 P0 安全修复与 D8 基线清理在各自独立分支进行
 
 ## 工作包与状态
 
@@ -21,6 +21,7 @@
 
 | 文件 | 内容 |
 |---|---|
+| [DECISION-001.md](DECISION-001.md) | **负责人裁决权威记录**：八项架构裁决（DEC-01～08）、Batch A/B/C、统一编号、R1 授权与出口条件 |
 | [integration/DEPENDENCY-MAP.md](integration/DEPENDENCY-MAP.md) | 跨工作包依赖、权威定义源表、冲突 A–E 审查结论 |
 | [integration/PROTOCOL-REGISTER.md](integration/PROTOCOL-REGISTER.md) | 全部 54 个协议变更点登记（状态均为 PROPOSED / 未批准） |
 | [integration/PROTOCOL-CHANGE-LOG.md](integration/PROTOCOL-CHANGE-LOG.md) | 协议变更日志（按任务书第 5 节字段要求） |

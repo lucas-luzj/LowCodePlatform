@@ -113,3 +113,26 @@
 - 协议变更日志：[PROTOCOL-CHANGE-LOG.md](PROTOCOL-CHANGE-LOG.md)
 - 依赖与冲突：[DEPENDENCY-MAP.md](DEPENDENCY-MAP.md)
 - 就绪结论：[FINAL-READINESS-REPORT.md](FINAL-READINESS-REPORT.md)
+
+---
+
+## 11. 项目负责人裁决（2026-12-31，DOC-D-REMAINING-DECISION-001）
+
+权威记录见 [../DECISION-001.md](../DECISION-001.md)。裁决后状态：
+
+| 项 | 状态 |
+|---|---|
+| Gate R0 | **PASSED**（维持通过；本报告 §1～§10 为 D0 审核记录，保持原样） |
+| 架构裁决 | **APPROVED_WITH_CONDITIONS**（DEC-01～08 全部批准架构方向，范围受限制） |
+| Gate R1 | **AUTHORIZED_TO_START**（允许统一编号/协议草案/Schema/契约/错误码/测试向量/契约测试；禁止实现业务功能） |
+| Gate R2 / R3 | `NOT_STARTED` |
+| Gate R4 / Phase D | `NOT_READY`（Phase D 继续保持 NOT_READY） |
+| 54 项协议 | 全部保持 `PROPOSED`，不得视为已批准 |
+
+八项裁决要点（DEC-01～08）：共享表达式内核独立化（`Platform.Expressions.Contracts/Engine`，display 批准、business 有条件、query/stored 首版拒绝）；Operation 定义 `IWorkflowActionPort`、Workflow 实现，持久受理/异步消费/幂等恢复、不宣称跨 Runtime 原子事务；UI 统一 RenderPlan 单一路径、预览与生产同编译链不同数据提供者、生产读已发布 UI 工件；导出方案 A（BQM 编排）、同步 CSV 先行且先解决 1000 行静默截断与受控分页；Query/UiDefinition/Permission 版本化（Permission 区分定义版本与运行时授权状态），BusinessModule 聚合版本、上游未就绪不得 Published；迁移旧写入口调用者并**删除** `Runtime:LegacyRecordWrites:Enabled`；D7 Operation/BEP 字段授权旁路作为 **P0 优先修复**（允许独立分支/PR 在 R1 前实施，范围严格限制）；D8 清理陈旧 BusinessModule DLL 并加入基线检查。
+
+协议批次调整：Batch A（P0 安全、统一写入、基础计算、模块发布、UI 统一）本轮优先冻结；Batch B（同步导出、Query/UI/Permission 版本绑定、完整绑定与交互能力）按依赖分阶段冻结；Batch C（stored 重算、query 计算、异步导出、大规模文件下载、未批准复杂关系聚合）保留提案、暂不冻结完整协议。四项调整：REM-CF-006 暂缓；REM-CF-010 随 display BQM 集成冻结；REM-EX-005/006 暂缓；REM-BDM-013 并入版本依赖模型。统一编号：`REM-CF-001..011`、`REM-OP-001..009`、`REM-BDM-001..018`、`REM-EX-001..010`、`REM-UI-001..006`（旧 PCR 编号仅作历史关联）。
+
+R1 授权与出口条件：见 DECISION-001 §4/§5（11 项出口条件；R1 通过后方可 R2，D0 不得自行宣布 R2 批准）。
+
+D7 / D8 独立分支：`remediation/p0-field-auth`（独立 worktree，P0 字段授权旁路修复）、`remediation/d8-baseline-cleanup`（陈旧 BusinessModule 产物清理 + 基线检查脚本）。

@@ -96,3 +96,9 @@
 | REM-004 导出 | 10 | 全部 | 全部 PROPOSED |
 | REM-005 UI 适配 | 6 | 全部 | 全部 PROPOSED |
 | **合计** | **54** | — | **0 已批准 / 54 未批准** |
+
+---
+
+## 7. 负责人裁决与编号迁移（2026-12-31）
+
+负责人裁决 `DOC-D-REMAINING-DECISION-001` 后：本日志 54 项仍全部为 `PROPOSED`；统一编号映射与 Batch A/B/C 划分见 `PROTOCOL-REGISTER.md` §7 与 `../DECISION-001.md`。R1 阶段将按新编号（`REM-CF/OP/BDM/EX/UI-xxx`）重新登记并冻结 Batch A 首版协议；R2 未获批准。
