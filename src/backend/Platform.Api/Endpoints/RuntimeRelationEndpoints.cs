@@ -61,6 +61,11 @@ public static class RuntimeRelationEndpoints
         HttpContext context,
         IConfiguration configuration,
         IBusinessDataRuntime runtime,
+        IApplicationRepository applications,
+        IRecordIdentityResolver identityResolver,
+        IApplicationAccessEvaluator applicationAccess,
+        IAuthorizationPdp entityPdp,
+        IRecordAuthorizationEvaluator recordAuthorization,
         CancellationToken cancellationToken)
     {
         if (!LegacyWritePolicy.IsEnabled(configuration))
@@ -79,7 +84,58 @@ public static class RuntimeRelationEndpoints
                 "source_record_id and target_record_id are required UUID values.");
         }
 
+        var relationship = await identityResolver.ResolvePublishedRelationshipAsync(
+            applicationCode,
+            relationshipCode,
+            cancellationToken).ConfigureAwait(false);
+        var sourceAuth = await RuntimeApiSupport.AuthorizeEntityWriteAsync(
+            applicationCode,
+            relationship.SourceEntityCode,
+            "update",
+            context,
+            applications,
+            identityResolver,
+            applicationAccess,
+            entityPdp,
+            cancellationToken).ConfigureAwait(false);
+        var targetAuth = await RuntimeApiSupport.AuthorizeEntityWriteAsync(
+            applicationCode,
+            relationship.TargetEntityCode,
+            "update",
+            context,
+            applications,
+            identityResolver,
+            applicationAccess,
+            entityPdp,
+            cancellationToken).ConfigureAwait(false);
         var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
+        var sourceRecord = await runtime.GetAsync(
+            new GetRecordQuery(applicationCode, relationship.SourceEntityCode, request.SourceRecordId, executionContext),
+            cancellationToken).ConfigureAwait(false);
+        var targetRecord = await runtime.GetAsync(
+            new GetRecordQuery(applicationCode, relationship.TargetEntityCode, request.TargetRecordId, executionContext),
+            cancellationToken).ConfigureAwait(false);
+        RuntimeApiSupport.EnsureRecordWriteAccess(
+            recordAuthorization,
+            sourceAuth.Principal,
+            sourceAuth.Decision,
+            new RecordAuthorizationResource(
+                sourceRecord.Id,
+                sourceRecord.System.OwnerDepartmentId,
+                sourceRecord.System.OwnerUserId,
+                sourceRecord.System.CreatedBy),
+            fieldsToWrite: null);
+        RuntimeApiSupport.EnsureRecordWriteAccess(
+            recordAuthorization,
+            targetAuth.Principal,
+            targetAuth.Decision,
+            new RecordAuthorizationResource(
+                targetRecord.Id,
+                targetRecord.System.OwnerDepartmentId,
+                targetRecord.System.OwnerUserId,
+                targetRecord.System.CreatedBy),
+            fieldsToWrite: null);
+
         var result = await runtime.CreateRelationAsync(
             new CreateRelationCommand(
                 applicationCode,
@@ -240,6 +296,11 @@ public static class RuntimeRelationEndpoints
         HttpContext context,
         IConfiguration configuration,
         IBusinessDataRuntime runtime,
+        IApplicationRepository applications,
+        IRecordIdentityResolver identityResolver,
+        IApplicationAccessEvaluator applicationAccess,
+        IAuthorizationPdp entityPdp,
+        IRecordAuthorizationEvaluator recordAuthorization,
         CancellationToken cancellationToken)
     {
         if (!LegacyWritePolicy.IsEnabled(configuration))
@@ -249,7 +310,57 @@ public static class RuntimeRelationEndpoints
 
         var sourceRecordId = RequireGuidQuery(context.Request, "source_record_id");
         var targetRecordId = RequireGuidQuery(context.Request, "target_record_id");
+        var relationship = await identityResolver.ResolvePublishedRelationshipAsync(
+            applicationCode,
+            relationshipCode,
+            cancellationToken).ConfigureAwait(false);
+        var sourceAuth = await RuntimeApiSupport.AuthorizeEntityWriteAsync(
+            applicationCode,
+            relationship.SourceEntityCode,
+            "update",
+            context,
+            applications,
+            identityResolver,
+            applicationAccess,
+            entityPdp,
+            cancellationToken).ConfigureAwait(false);
+        var targetAuth = await RuntimeApiSupport.AuthorizeEntityWriteAsync(
+            applicationCode,
+            relationship.TargetEntityCode,
+            "update",
+            context,
+            applications,
+            identityResolver,
+            applicationAccess,
+            entityPdp,
+            cancellationToken).ConfigureAwait(false);
         var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
+        var sourceRecord = await runtime.GetAsync(
+            new GetRecordQuery(applicationCode, relationship.SourceEntityCode, sourceRecordId, executionContext),
+            cancellationToken).ConfigureAwait(false);
+        var targetRecord = await runtime.GetAsync(
+            new GetRecordQuery(applicationCode, relationship.TargetEntityCode, targetRecordId, executionContext),
+            cancellationToken).ConfigureAwait(false);
+        RuntimeApiSupport.EnsureRecordWriteAccess(
+            recordAuthorization,
+            sourceAuth.Principal,
+            sourceAuth.Decision,
+            new RecordAuthorizationResource(
+                sourceRecord.Id,
+                sourceRecord.System.OwnerDepartmentId,
+                sourceRecord.System.OwnerUserId,
+                sourceRecord.System.CreatedBy),
+            fieldsToWrite: null);
+        RuntimeApiSupport.EnsureRecordWriteAccess(
+            recordAuthorization,
+            targetAuth.Principal,
+            targetAuth.Decision,
+            new RecordAuthorizationResource(
+                targetRecord.Id,
+                targetRecord.System.OwnerDepartmentId,
+                targetRecord.System.OwnerUserId,
+                targetRecord.System.CreatedBy),
+            fieldsToWrite: null);
         await runtime.DeleteRelationAsync(
             new DeleteRelationCommand(
                 applicationCode,
