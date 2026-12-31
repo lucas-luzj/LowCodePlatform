@@ -124,6 +124,11 @@ public sealed class RuntimeRecordApiTests : RuntimeApiTestBase
         await SeedRuntimeReadAuthorizationAsync("sales_demo", ["customer"]);
         await ExecuteSqlAsync(
             """
+            UPDATE auth.resource_policy_revision
+            SET revision = revision + 1, updated_at = now()
+            WHERE application_id = (
+                SELECT id FROM definition.application WHERE application_code = 'sales_demo'
+            );
             UPDATE auth.access_policy
             SET field_policies_json = '{"name":{"level":"Read"}}'::jsonb
             WHERE entity_code = 'customer'
