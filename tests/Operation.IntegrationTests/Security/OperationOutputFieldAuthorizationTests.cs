@@ -149,7 +149,11 @@ public sealed class OperationOutputFieldAuthorizationTests : OperationApiTestBas
     [PostgresFact]
     public async Task Update_MaskedField_RequiresReadUsageForMaskedOutput()
     {
+        // Create both fixture records before applying the field policy under test: the
+        // direct runtime write path now correctly enforces field write permissions as well.
         var deniedOrderId = await CreateOrderAsync(MaskedOrderNo, "draft");
+        var allowedOrderId = await CreateOrderAsync(ReadableOrderNo, "draft");
+
         await SaveSalesOrderPolicyAsync(new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
         {
             ["order_no"] = new(FieldPermissionLevel.Masked, "full", ["compute"])
@@ -167,7 +171,6 @@ public sealed class OperationOutputFieldAuthorizationTests : OperationApiTestBas
             Assert.DoesNotContain(MaskedOrderNo, raw, StringComparison.Ordinal);
         }
 
-        var allowedOrderId = await CreateOrderAsync(ReadableOrderNo, "draft");
         await SaveSalesOrderPolicyAsync(new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
         {
             ["order_no"] = new(FieldPermissionLevel.Masked, "full", ["read"])
