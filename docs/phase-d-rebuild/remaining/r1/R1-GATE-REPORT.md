@@ -67,7 +67,7 @@ Schema 与向量（`definitions/schemas/remaining/`）：
 | 编号 | 限制 | 影响 | 后续条件 |
 |---|---|---|---|
 | L1 | **条件 11 未满足**：首版冻结清单待项目负责人批准；Batch A 34 项为 `READY_FOR_FREEZE`，Batch B 17 项为 `PROPOSED`，Batch C 3 项为 `DEFERRED` | R1 不能宣布通过，R2 不得启动 | 项目负责人审核本报告并批准首版冻结清单 |
-| L2 | **D7 P0 字段授权旁路修复**在独立分支 `remediation/p0-field-auth`（独立 PR/审查）实施中，不在本分支；R1 仅定义共享授权上下文与 NEG-AUTH-01～12 负向测试要求 | 运行时旁路仍存在直至 D7 合并；business 计算模式不得在 D7 验收前启用 | D7 独立 PR 合并并通过真实 PG 负向测试；R2 门禁校验 |
+| L2 | **已核实过时**：`remediation/p0-field-auth` 不在当前远程分支列表；其 DEC-07 P0 修复代码已存在于当前 main，且报告记录真实 PostgreSQL 测试（Operation 10、BEP 8）；D7-S1 的输出投影与状态迁移错误消息修复也在 main | 原“P0 实施中”阻塞已解除；不得据此将 Phase D/R2 视为通过。审计 payload 原始 `before/after`、BEP 节点失败 HTTP 语义等范围外残余仍须独立评估 | 保留 P0 修复报告与 D7-S1 安全审查作为证据；残余风险纳入后续安全整改与 R2 测试 |
 | L3 | R1 未执行真实 PostgreSQL/HTTP 集成测试（本轮范围与要求为纯 Schema/向量校验；R1 禁止实现业务功能） | 权限传播/聚合/导出/模块发布/UI 一致性的运行时验证尚未发生 | 对应协议冻结后由 R2 按各工作包测试要求执行，不得用 Mock 替代 |
 | L4 | Batch B 的 `export-request`、`field-permission-state` 仅为 draft Schema；REM-BDM-010/011/012、REM-EX-001～004/007～010、REM-UI-004/005 等仅登记协议要素未产出完整 Schema | 这些协议未达到冻结条件 | 按依赖分阶段（上游版本化 → 模块绑定 → 同步导出/绑定交互）在后续冻结批次补齐 |
 | L5 | Batch C（REM-CF-006、REM-EX-005/006）仅保留拒绝语义/提案，未冻结完整协议、未产出 Schema/向量 | 不得标记已实现；stored 重算/异步导出/下载令牌不可用 | 后续阶段单独批准 |
