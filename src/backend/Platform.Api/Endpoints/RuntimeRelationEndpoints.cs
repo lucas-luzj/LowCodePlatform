@@ -94,6 +94,15 @@ public static class RuntimeRelationEndpoints
             applicationCode,
             relationshipCode,
             cancellationToken).ConfigureAwait(false);
+        if (!string.Equals(relationship.RelationshipType, "many_to_many", StringComparison.Ordinal))
+        {
+            // Match BusinessDataRuntime's relationship-kind contract before probing either
+            // endpoint record. Unsupported cardinality is a definition error, not a record lookup.
+            throw BusinessDataException.Unprocessable(
+                BusinessDataErrorCodes.RelationshipCardinalityViolation,
+                $"Relationship '{relationshipCode}' does not support direct link mutations.");
+        }
+
         var sourceAuth = await RuntimeApiSupport.AuthorizeEntityWriteAsync(
             applicationCode,
             relationship.SourceEntityCode,
@@ -326,6 +335,15 @@ public static class RuntimeRelationEndpoints
             applicationCode,
             relationshipCode,
             cancellationToken).ConfigureAwait(false);
+        if (!string.Equals(relationship.RelationshipType, "many_to_many", StringComparison.Ordinal))
+        {
+            // Match BusinessDataRuntime's relationship-kind contract before probing either
+            // endpoint record. Unsupported cardinality is a definition error, not a record lookup.
+            throw BusinessDataException.Unprocessable(
+                BusinessDataErrorCodes.RelationshipCardinalityViolation,
+                $"Relationship '{relationshipCode}' does not support direct link mutations.");
+        }
+
         var sourceAuth = await RuntimeApiSupport.AuthorizeEntityWriteAsync(
             applicationCode,
             relationship.SourceEntityCode,
