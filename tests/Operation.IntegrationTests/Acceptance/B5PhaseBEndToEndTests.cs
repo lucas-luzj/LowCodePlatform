@@ -555,7 +555,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         await Database.AssignRoleAsync(OutsiderId, ViewerRole);
         await Database.UpsertMembershipAsync(OutsiderId, DepartmentId, isPrimary: true, isManager: false);
 
-        foreach (var roleCode in new[] { SalesRepRole, SalesManagerRole })
+        foreach (var roleCode in new[] { SalesRepRole, SalesManagerRole, ViewerRole })
         {
             var policy = new EntityAccessPolicy(
                 Id: Guid.NewGuid(),
