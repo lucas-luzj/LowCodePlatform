@@ -123,11 +123,6 @@ public static class RuntimeRecordEndpoints
             throw AuthorizationException.Unauthorized("The business principal is inactive.");
         }
 
-        var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
-        var result = await runtime.GetAsync(
-            new GetRecordQuery(applicationCode, entityCode, recordId, executionContext),
-            cancellationToken).ConfigureAwait(false);
-
         var entity = await identityResolver.ResolvePublishedEntityAsync(
             applicationCode,
             entityCode,
@@ -167,6 +162,13 @@ public static class RuntimeRecordEndpoints
                 AuthorizationErrorCodes.Forbidden,
                 "The principal is not authorized to read this entity.");
         }
+
+        // Resolve application and entity authorization before loading the record so
+        // callers without either permission cannot probe record existence.
+        var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
+        var result = await runtime.GetAsync(
+            new GetRecordQuery(applicationCode, entityCode, recordId, executionContext),
+            cancellationToken).ConfigureAwait(false);
 
         var recordDecision = recordAuthorization.Evaluate(
             new RecordAuthorizationContext(
