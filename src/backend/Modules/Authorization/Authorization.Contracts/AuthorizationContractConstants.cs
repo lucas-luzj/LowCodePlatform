@@ -57,4 +57,64 @@ public static class AuthorizationContractConstants
     /// Platform administrator role allowed to access management endpoints.
     /// </summary>
     public const string PlatformAdminRole = "platform_admin";
+
+    public const string ResourceTypeApplication = "application";
+    public const string ResourceTypePage = "page";
+
+    public const string ActionDiscover = "discover";
+    public const string ActionAccess = "access";
+    public const string ActionAdmin = "admin";
+    public const string ActionRead = "read";
+    public const string ActionInteract = "interact";
+    public const string ActionDesign = "design";
+    public const string ActionPublish = "publish";
+
+    public const string SubjectTypeRole = "role";
+
+    public const string DepartmentScopeGlobal = "global";
+    public const string DepartmentScopeExactDepartment = "exact_department";
+
+    public const string PolicyStatusActive = "active";
+    public const string PolicyStatusRevoked = "revoked";
+
+    public const string ReasonPermit = "PERMIT";
+    public const string ReasonExplicitDeny = "EXPLICIT_DENY";
+    public const string ReasonNoMatchingPolicy = "NO_MATCHING_POLICY";
+    public const string ReasonUnauthenticated = "UNAUTHENTICATED";
+    public const string ReasonBootstrapAdminForbidden = "BOOTSTRAP_ADMIN_FORBIDDEN";
+    public const string ReasonPrincipalInactive = "PRINCIPAL_INACTIVE";
+    public const string ReasonInvalidResource = "INVALID_RESOURCE";
+    public const string ReasonUnknownAction = "UNKNOWN_ACTION";
+    public const string ReasonInvalidDepartmentContext = "INVALID_DEPARTMENT_CONTEXT";
+    public const string ReasonPolicyEvaluationError = "POLICY_EVALUATION_ERROR";
+    public const string ReasonServiceUnavailable = "SERVICE_UNAVAILABLE";
+
+    /// <summary>
+    /// Complete set of resource types supported by Phase 1 unified resource authorization.
+    /// </summary>
+    public static readonly IReadOnlySet<string> AllResourceTypes =
+        new HashSet<string>(StringComparer.Ordinal)
+        {
+            ResourceTypeApplication,
+            ResourceTypePage
+        };
+
+    /// <summary>
+    /// Registered safe reason codes emitted by unified resource authorization decisions.
+    /// </summary>
+    public static readonly IReadOnlySet<string> AllReasonCodes =
+        new HashSet<string>(StringComparer.Ordinal)
+        {
+            ReasonPermit,
+            ReasonExplicitDeny,
+            ReasonNoMatchingPolicy,
+            ReasonUnauthenticated,
+            ReasonBootstrapAdminForbidden,
+            ReasonPrincipalInactive,
+            ReasonInvalidResource,
+            ReasonUnknownAction,
+            ReasonInvalidDepartmentContext,
+            ReasonPolicyEvaluationError,
+            ReasonServiceUnavailable
+        };
 }

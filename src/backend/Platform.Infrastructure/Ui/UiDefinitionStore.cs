@@ -87,6 +87,37 @@ public sealed class UiDefinitionStore
     }
 
     /// <summary>
+    /// Runtime read strictly scoped by resolved <paramref name="applicationId"/>: returns only an
+    /// explicitly published definition and cannot return a row from another application.
+    /// </summary>
+    public async Task<UiDefinitionRecord?> GetPublishedByApplicationIdAsync(
+        Guid applicationId,
+        string pageId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _connections.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            $"""
+            SELECT {QualifiedRecordColumns}
+            FROM ui.ui_definition d
+            WHERE d.application_id = @application_id
+              AND d.page_id = @page_id
+              AND d.status = 'published'
+            """,
+            connection);
+        command.Parameters.AddWithValue("application_id", applicationId);
+        command.Parameters.AddWithValue("page_id", pageId);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        return ReadRecord(reader);
+    }
+
+    /// <summary>
     /// Explicitly publishes the current revision of a saved definition. This is a transitional
     /// publish gate (not an immutable published artifact): the stored revision is re-validated,
     /// <c>expected_revision</c> is checked under a row lock, and any later save resets the row

@@ -7,12 +7,17 @@ using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Infrastructure.Ui;
 using LowCodePlatform.Ui.IntegrationTests.Support;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
 
 namespace LowCodePlatform.Ui.IntegrationTests;
 
 public sealed class UiDefinitionApiTests : UiApiTestBase
 {
+    private const string DesignerApiKey = "ui-designer-platform-admin-key";
+    private const string DesignerRole = "platform_admin";
+    private const string BusinessRole = "sales_user";
+
     [Fact]
     public async Task Get_WithoutAuthentication_Returns401()
     {
@@ -36,30 +41,25 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     public async Task Publish_PublishedDefinition_RuntimeServesOnlyPublished_AndEditRevertsToDraft()
     {
         const string businessKey = "ui-business-principal-key-001";
-        await Database.CreateBusinessPrincipalAsync("ui.business", businessKey);
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list");
+        await Database.CreateBusinessPrincipalWithRoleAsync("ui.business", businessKey, BusinessRole);
+        await GrantApplicationAccessAsync(ApplicationId, ApplicationCode, BusinessRole);
+        await GrantPageActionAsync(ApplicationId, "sales_order_list", AuthorizationContractConstants.ActionRead, BusinessRole);
         var definition = ParseValidDefinition();
 
         using (var createResponse = await SendAsync(
                    HttpMethod.Put,
                    PagePath("sales_order_list"),
-                   SaveBody(0, definition.ToJsonString())))
+                   SaveBody(0, definition.ToJsonString()),
+                   apiKey: designerKey))
         {
             Assert.Equal(201, (int)createResponse.StatusCode);
             var created = await ReadJsonAsync(createResponse);
             Assert.Equal("draft", created.GetProperty("status").GetString());
         }
 
-        using var permitFactory = new UiApiFactory(
-            Database.ConnectionString,
-            DefaultApiKey,
-            DefaultOperatorId,
-            services => services.AddSingleton<IApplicationAccessEvaluator>(
-                new TestApplicationAccessEvaluator(allowedApplicationId: null)));
-        using var runtimeClient = permitFactory.CreateClient();
-
         // Draft is not readable on the runtime surface.
-        using (var draftResponse = await SendWithAsync(
-                   runtimeClient,
+        using (var draftResponse = await SendAsync(
                    HttpMethod.Get,
                    RuntimePagePath("sales_order_list"),
                    apiKey: businessKey))
@@ -72,7 +72,8 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using (var publishResponse = await SendAsync(
                    HttpMethod.Post,
                    PublishPath("sales_order_list"),
-                   """{ "expected_revision": 1 }"""))
+                   """{ "expected_revision": 1 }""",
+                   apiKey: designerKey))
         {
             Assert.Equal(200, (int)publishResponse.StatusCode);
             var published = await ReadJsonAsync(publishResponse);
@@ -81,8 +82,7 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
             publishedHash = published.GetProperty("content_hash").GetString()!;
         }
 
-        using (var runtimeResponse = await SendWithAsync(
-                   runtimeClient,
+        using (var runtimeResponse = await SendAsync(
                    HttpMethod.Get,
                    RuntimePagePath("sales_order_list"),
                    apiKey: businessKey))
@@ -106,7 +106,8 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using (var updateResponse = await SendAsync(
                    HttpMethod.Put,
                    PagePath("sales_order_list"),
-                   SaveBody(1, updatedDefinition.ToJsonString())))
+                   SaveBody(1, updatedDefinition.ToJsonString()),
+                   apiKey: designerKey))
         {
             Assert.Equal(200, (int)updateResponse.StatusCode);
             var updated = await ReadJsonAsync(updateResponse);
@@ -114,8 +115,7 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
             Assert.Equal("draft", updated.GetProperty("status").GetString());
         }
 
-        using (var invalidatedResponse = await SendWithAsync(
-                   runtimeClient,
+        using (var invalidatedResponse = await SendAsync(
                    HttpMethod.Get,
                    RuntimePagePath("sales_order_list"),
                    apiKey: businessKey))
@@ -126,14 +126,14 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using (var republishResponse = await SendAsync(
                    HttpMethod.Post,
                    PublishPath("sales_order_list"),
-                   """{ "expected_revision": 2 }"""))
+                   """{ "expected_revision": 2 }""",
+                   apiKey: designerKey))
         {
             Assert.Equal(200, (int)republishResponse.StatusCode);
             Assert.Equal("published", (await ReadJsonAsync(republishResponse)).GetProperty("status").GetString());
         }
 
-        using (var runtimeAgain = await SendWithAsync(
-                   runtimeClient,
+        using (var runtimeAgain = await SendAsync(
                    HttpMethod.Get,
                    RuntimePagePath("sales_order_list"),
                    apiKey: businessKey))
@@ -148,10 +148,12 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     [Fact]
     public async Task Publish_RevisionMismatch_Returns409_WithCurrentRevision_AndStaysDraft()
     {
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list");
         using (var createResponse = await SendAsync(
                    HttpMethod.Put,
                    PagePath("sales_order_list"),
-                   SaveBody(0, ParseValidDefinition().ToJsonString())))
+                   SaveBody(0, ParseValidDefinition().ToJsonString()),
+                   apiKey: designerKey))
         {
             Assert.Equal(201, (int)createResponse.StatusCode);
         }
@@ -159,12 +161,13 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using var publishResponse = await SendAsync(
             HttpMethod.Post,
             PublishPath("sales_order_list"),
-            """{ "expected_revision": 5 }""");
+            """{ "expected_revision": 5 }""",
+            apiKey: designerKey);
 
         var body = await AssertErrorAsync(publishResponse, 409, "UI_REVISION_CONFLICT");
         Assert.Equal(1, body.GetProperty("current_revision").GetInt64());
 
-        using var getResponse = await SendAsync(HttpMethod.Get, PagePath("sales_order_list"));
+        using var getResponse = await SendAsync(HttpMethod.Get, PagePath("sales_order_list"), apiKey: designerKey);
         Assert.Equal(200, (int)getResponse.StatusCode);
         Assert.Equal("draft", (await ReadJsonAsync(getResponse)).GetProperty("status").GetString());
     }
@@ -172,10 +175,12 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     [Fact]
     public async Task Publish_MissingPage_Returns404()
     {
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list");
         using var response = await SendAsync(
             HttpMethod.Post,
             PublishPath("sales_order_list"),
-            """{ "expected_revision": 1 }""");
+            """{ "expected_revision": 1 }""",
+            apiKey: designerKey);
 
         await AssertErrorAsync(response, 404, "UI_DEFINITION_NOT_FOUND");
     }
@@ -183,10 +188,12 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     [Fact]
     public async Task Publish_InvalidStoredDefinition_Returns422_AndStaysDraft()
     {
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list");
         using (var createResponse = await SendAsync(
                    HttpMethod.Put,
                    PagePath("sales_order_list"),
-                   SaveBody(0, ParseValidDefinition().ToJsonString())))
+                   SaveBody(0, ParseValidDefinition().ToJsonString()),
+                   apiKey: designerKey))
         {
             Assert.Equal(201, (int)createResponse.StatusCode);
         }
@@ -198,12 +205,13 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using var publishResponse = await SendAsync(
             HttpMethod.Post,
             PublishPath("sales_order_list"),
-            """{ "expected_revision": 1 }""");
+            """{ "expected_revision": 1 }""",
+            apiKey: designerKey);
 
         var body = await AssertErrorAsync(publishResponse, 422, "UI_DEFINITION_INVALID");
         Assert.True(body.GetProperty("diagnostics").GetArrayLength() > 0);
 
-        using var getResponse = await SendAsync(HttpMethod.Get, PagePath("sales_order_list"));
+        using var getResponse = await SendAsync(HttpMethod.Get, PagePath("sales_order_list"), apiKey: designerKey);
         Assert.Equal("draft", (await ReadJsonAsync(getResponse)).GetProperty("status").GetString());
     }
 
@@ -211,11 +219,13 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     public async Task Publish_ByBusinessPrincipal_Returns403AdminRequired_AndAnonymous401()
     {
         const string businessKey = "ui-business-principal-key-publish";
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list");
         await Database.CreateBusinessPrincipalAsync("ui.business.publish", businessKey);
         using (var createResponse = await SendAsync(
                    HttpMethod.Put,
                    PagePath("sales_order_list"),
-                   SaveBody(0, ParseValidDefinition().ToJsonString())))
+                   SaveBody(0, ParseValidDefinition().ToJsonString()),
+                   apiKey: designerKey))
         {
             Assert.Equal(201, (int)createResponse.StatusCode);
         }
@@ -241,22 +251,28 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using (var invalidBody = await SendAsync(
                    HttpMethod.Post,
                    PublishPath("sales_order_list"),
-                   """{ }"""))
+                   """{ }""",
+                   apiKey: designerKey))
         {
             await AssertErrorAsync(invalidBody, 400, "INVALID_REQUEST");
         }
     }
 
     [Fact]
-    public async Task RuntimeGet_FailClosedApplicationAuthorization_Returns403WithoutContent()
+    public async Task RuntimeGet_WithoutApplicationAccess_Returns403ApplicationAccessDenied_EvenWithPageRead()
     {
-        const string businessKey = "ui-business-principal-key-002";
-        await Database.CreateBusinessPrincipalAsync("ui.business2", businessKey);
+        const string businessKey = "ui-business-principal-key-no-app";
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list");
+        await Database.CreateBusinessPrincipalWithRoleAsync("ui.business.noapp", businessKey, BusinessRole);
+        // Deliberately grant page.read WITHOUT application.access.
+        await GrantPageActionAsync(ApplicationId, "sales_order_list", AuthorizationContractConstants.ActionRead, BusinessRole);
+
         var definition = ParseValidDefinition();
         using (var createResponse = await SendAsync(
                    HttpMethod.Put,
                    PagePath("sales_order_list"),
-                   SaveBody(0, definition.ToJsonString())))
+                   SaveBody(0, definition.ToJsonString()),
+                   apiKey: designerKey))
         {
             Assert.Equal(201, (int)createResponse.StatusCode);
         }
@@ -264,21 +280,19 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using (var publishResponse = await SendAsync(
                    HttpMethod.Post,
                    PublishPath("sales_order_list"),
-                   """{ "expected_revision": 1 }"""))
+                   """{ "expected_revision": 1 }""",
+                   apiKey: designerKey))
         {
             Assert.Equal(200, (int)publishResponse.StatusCode);
         }
 
-        // Production DI uses the fail-closed evaluator until DEC-D6-02 / D6-S1B-2 defines the
-        // application-level resource policy model: authorized-looking callers still get 403 and
-        // no definition content, for existing, draft and missing pages alike.
         foreach (var pageId in new[] { "sales_order_list", "missing_page" })
         {
             using var response = await SendAsync(
                 HttpMethod.Get,
                 RuntimePagePath(pageId),
                 apiKey: businessKey);
-            await AssertErrorAsync(response, 403, "AUTH_FORBIDDEN");
+            await AssertErrorAsync(response, 403, AuthorizationErrorCodes.ApplicationAccessDenied);
             var raw = await response.Content.ReadAsStringAsync();
             Assert.DoesNotContain("content_hash", raw, StringComparison.Ordinal);
             Assert.DoesNotContain("schema_version", raw, StringComparison.Ordinal);
@@ -290,21 +304,81 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
             HttpMethod.Get,
             PagePath("sales_order_list"),
             apiKey: businessKey);
-        await AssertErrorAsync(managementResponse, 403, "AUTH_ADMIN_PERMISSION_REQUIRED");
+        await AssertErrorAsync(managementResponse, 403, AuthorizationErrorCodes.AdminPermissionRequired);
     }
 
     [Fact]
-    public async Task RuntimeGet_ApplicationScopedDecision_CrossApplicationDeniedWithoutContent()
+    public async Task RuntimeGet_WithAppAccessButNoPageRead_Returns403PageAccessDenied_WithoutExistenceLeak()
+    {
+        const string businessKey = "ui-business-principal-key-no-page-read";
+        var designerKey = await SeedDesignerPrincipalAsync("published_page", "draft_page");
+        await Database.CreateBusinessPrincipalWithRoleAsync("ui.business.nopage", businessKey, BusinessRole);
+        await GrantApplicationAccessAsync(ApplicationId, ApplicationCode, BusinessRole);
+
+        var publishedDefinition = ParseValidDefinition();
+        publishedDefinition["page_id"] = "published_page";
+        using (var createPublished = await SendAsync(
+                   HttpMethod.Put,
+                   PagePath("published_page"),
+                   SaveBody(0, publishedDefinition.ToJsonString()),
+                   apiKey: designerKey))
+        {
+            Assert.Equal(201, (int)createPublished.StatusCode);
+        }
+
+        using (var publishPublished = await SendAsync(
+                   HttpMethod.Post,
+                   PublishPath("published_page"),
+                   """{ "expected_revision": 1 }""",
+                   apiKey: designerKey))
+        {
+            Assert.Equal(200, (int)publishPublished.StatusCode);
+        }
+
+        using (var createDraft = await SendAsync(
+                   HttpMethod.Put,
+                   PagePath("draft_page"),
+                   SaveBody(0, BuildMinimalDefinition("draft_page", "core.text")),
+                   apiKey: designerKey))
+        {
+            Assert.Equal(201, (int)createDraft.StatusCode);
+        }
+
+        foreach (var pageId in new[] { "published_page", "draft_page", "missing_page" })
+        {
+            using var response = await SendAsync(
+                HttpMethod.Get,
+                RuntimePagePath(pageId),
+                apiKey: businessKey);
+            await AssertErrorAsync(response, 403, AuthorizationErrorCodes.PageAccessDenied);
+            var raw = await response.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("content_hash", raw, StringComparison.Ordinal);
+            Assert.DoesNotContain("schema_version", raw, StringComparison.Ordinal);
+            Assert.DoesNotContain("销售订单", raw, StringComparison.Ordinal);
+            Assert.DoesNotContain("详情页", raw, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task RuntimeGet_CrossApplicationDeniedWithoutContent()
     {
         const string businessKey = "ui-business-principal-key-cross";
-        await Database.CreateBusinessPrincipalAsync("ui.business.cross", businessKey);
-        await Database.SeedApplicationAsync("other_app", "其他应用");
-        var definition = ParseValidDefinition();
+        var otherAppId = await Database.SeedApplicationAsync("other_app", "其他应用");
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list");
+        await GrantDesignerAccessAsync(otherAppId, "other_app", DesignerRole, "other_page");
 
+        await Database.CreateBusinessPrincipalWithRoleAsync("ui.business.cross", businessKey, BusinessRole);
+        await GrantApplicationAccessAsync(ApplicationId, ApplicationCode, BusinessRole);
+        await GrantPageActionAsync(ApplicationId, "sales_order_list", AuthorizationContractConstants.ActionRead, BusinessRole);
+        // Deliberately grant page.read on other_app/other_page WITHOUT application.access on other_app.
+        await GrantPageActionAsync(otherAppId, "other_page", AuthorizationContractConstants.ActionRead, BusinessRole);
+
+        var definition = ParseValidDefinition();
         using (var createOwn = await SendAsync(
                    HttpMethod.Put,
                    PagePath("sales_order_list"),
-                   SaveBody(0, definition.ToJsonString())))
+                   SaveBody(0, definition.ToJsonString()),
+                   apiKey: designerKey))
         {
             Assert.Equal(201, (int)createOwn.StatusCode);
         }
@@ -312,39 +386,31 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using (var publishOwn = await SendAsync(
                    HttpMethod.Post,
                    PublishPath("sales_order_list"),
-                   """{ "expected_revision": 1 }"""))
+                   """{ "expected_revision": 1 }""",
+                   apiKey: designerKey))
         {
             Assert.Equal(200, (int)publishOwn.StatusCode);
         }
 
         using (var createOther = await SendAsync(
                    HttpMethod.Put,
-                   $"/api/v1/management/applications/other_app/ui-definitions/other_page",
-                   SaveBody(0, definition.ToJsonString())))
+                   "/api/v1/management/applications/other_app/ui-definitions/other_page",
+                   SaveBody(0, definition.ToJsonString()),
+                   apiKey: designerKey))
         {
             Assert.Equal(201, (int)createOther.StatusCode);
         }
 
         using (var publishOther = await SendAsync(
                    HttpMethod.Post,
-                   $"/api/v1/management/applications/other_app/ui-definitions/other_page/publish",
-                   """{ "expected_revision": 1 }"""))
+                   "/api/v1/management/applications/other_app/ui-definitions/other_page/publish",
+                   """{ "expected_revision": 1 }""",
+                   apiKey: designerKey))
         {
             Assert.Equal(200, (int)publishOther.StatusCode);
         }
 
-        // Test seam permits only the seeded sales_demo application id; cross-application read is
-        // denied by the endpoint using the A3 decision for the resolved application.
-        using var scopedFactory = new UiApiFactory(
-            Database.ConnectionString,
-            DefaultApiKey,
-            DefaultOperatorId,
-            services => services.AddSingleton<IApplicationAccessEvaluator>(
-                new TestApplicationAccessEvaluator(allowedApplicationId: ApplicationId)));
-        using var scopedClient = scopedFactory.CreateClient();
-
-        using (var allowed = await SendWithAsync(
-                   scopedClient,
+        using (var allowed = await SendAsync(
                    HttpMethod.Get,
                    RuntimePagePath("sales_order_list"),
                    apiKey: businessKey))
@@ -352,17 +418,276 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
             Assert.Equal(200, (int)allowed.StatusCode);
         }
 
-        using (var denied = await SendWithAsync(
-                   scopedClient,
+        using (var denied = await SendAsync(
                    HttpMethod.Get,
-                   $"/api/v1/runtime/applications/other_app/ui-definitions/other_page",
+                   "/api/v1/runtime/applications/other_app/ui-definitions/other_page",
                    apiKey: businessKey))
         {
-            await AssertErrorAsync(denied, 403, "AUTH_FORBIDDEN");
+            await AssertErrorAsync(denied, 403, AuthorizationErrorCodes.ApplicationAccessDenied);
+            var raw = await denied.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("content_hash", raw, StringComparison.Ordinal);
+            Assert.DoesNotContain("schema_version", raw, StringComparison.Ordinal);
+            Assert.DoesNotContain("销售订单", raw, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task RuntimeGet_MultiRoleDenyOverridesPermit()
+    {
+        const string businessKey = "ui-business-principal-key-multirole";
+        const string permitRole = "role_permit";
+        const string denyRole = "role_deny";
+
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list");
+        var principalId = await Database.CreateBusinessPrincipalAsync("ui.business.multirole", businessKey);
+        await Database.CreateRoleAsync(permitRole);
+        await Database.CreateRoleAsync(denyRole);
+        await Database.AssignRoleAsync(principalId, permitRole);
+        await Database.AssignRoleAsync(principalId, denyRole);
+
+        var appPermitId = await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            AuthorizationContractConstants.ResourceTypeApplication,
+            ApplicationCode,
+            AuthorizationContractConstants.ActionAccess,
+            AuthorizationContractConstants.EffectPermit,
+            permitRole);
+        var pagePermitId = await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            AuthorizationContractConstants.ResourceTypePage,
+            "sales_order_list",
+            AuthorizationContractConstants.ActionRead,
+            AuthorizationContractConstants.EffectPermit,
+            permitRole);
+        var pageDenyId = await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            AuthorizationContractConstants.ResourceTypePage,
+            "sales_order_list",
+            AuthorizationContractConstants.ActionRead,
+            AuthorizationContractConstants.EffectDeny,
+            denyRole);
+
+        using (var createResponse = await SendAsync(
+                   HttpMethod.Put,
+                   PagePath("sales_order_list"),
+                   SaveBody(0, ParseValidDefinition().ToJsonString()),
+                   apiKey: designerKey))
+        {
+            Assert.Equal(201, (int)createResponse.StatusCode);
+        }
+
+        using (var publishResponse = await SendAsync(
+                   HttpMethod.Post,
+                   PublishPath("sales_order_list"),
+                   """{ "expected_revision": 1 }""",
+                   apiKey: designerKey))
+        {
+            Assert.Equal(200, (int)publishResponse.StatusCode);
+        }
+
+        using (var pageDenied = await SendAsync(
+                   HttpMethod.Get,
+                   RuntimePagePath("sales_order_list"),
+                   apiKey: businessKey))
+        {
+            await AssertErrorAsync(pageDenied, 403, AuthorizationErrorCodes.PageAccessDenied);
+            var raw = await pageDenied.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(appPermitId.ToString("D"), raw, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(pagePermitId.ToString("D"), raw, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(pageDenyId.ToString("D"), raw, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("销售订单", raw, StringComparison.Ordinal);
+        }
+
+        // Application-level deny also overrides permit.
+        var appDenyId = await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            AuthorizationContractConstants.ResourceTypeApplication,
+            ApplicationCode,
+            AuthorizationContractConstants.ActionAccess,
+            AuthorizationContractConstants.EffectDeny,
+            denyRole);
+
+        using (var appDenied = await SendAsync(
+                   HttpMethod.Get,
+                   RuntimePagePath("sales_order_list"),
+                   apiKey: businessKey))
+        {
+            await AssertErrorAsync(appDenied, 403, AuthorizationErrorCodes.ApplicationAccessDenied);
+            var raw = await appDenied.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(appDenyId.ToString("D"), raw, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(appPermitId.ToString("D"), raw, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("销售订单", raw, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task RuntimeGet_ExactDepartmentScope_AllowsMatchingAndDeniesOther()
+    {
+        const string businessKey = "ui-business-principal-key-dept";
+        var deptA = await Database.CreateDepartmentAsync("dept_a", "部门A");
+        var deptB = await Database.CreateDepartmentAsync("dept_b", "部门B");
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list");
+
+        var principalId = await Database.CreateBusinessPrincipalAsync("ui.business.dept", businessKey);
+        await Database.CreateRoleAsync(BusinessRole);
+        await Database.AssignRoleAsync(principalId, BusinessRole, scopeDepartmentId: null);
+        await Database.AddDepartmentMembershipAsync(principalId, deptA, isPrimary: true);
+        await Database.AddDepartmentMembershipAsync(principalId, deptB, isPrimary: false);
+
+        await GrantApplicationAccessAsync(ApplicationId, ApplicationCode, BusinessRole);
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            AuthorizationContractConstants.ResourceTypePage,
+            "sales_order_list",
+            AuthorizationContractConstants.ActionRead,
+            AuthorizationContractConstants.EffectPermit,
+            BusinessRole,
+            departmentScope: AuthorizationContractConstants.DepartmentScopeExactDepartment,
+            departmentId: deptA);
+
+        using (var createResponse = await SendAsync(
+                   HttpMethod.Put,
+                   PagePath("sales_order_list"),
+                   SaveBody(0, ParseValidDefinition().ToJsonString()),
+                   apiKey: designerKey))
+        {
+            Assert.Equal(201, (int)createResponse.StatusCode);
+        }
+
+        using (var publishResponse = await SendAsync(
+                   HttpMethod.Post,
+                   PublishPath("sales_order_list"),
+                   """{ "expected_revision": 1 }""",
+                   apiKey: designerKey))
+        {
+            Assert.Equal(200, (int)publishResponse.StatusCode);
+        }
+
+        using (var allowed = await SendWithDepartmentAsync(
+                   HttpMethod.Get,
+                   RuntimePagePath("sales_order_list"),
+                   businessKey,
+                   deptA))
+        {
+            Assert.Equal(200, (int)allowed.StatusCode);
+        }
+
+        using (var denied = await SendWithDepartmentAsync(
+                   HttpMethod.Get,
+                   RuntimePagePath("sales_order_list"),
+                   businessKey,
+                   deptB))
+        {
+            await AssertErrorAsync(denied, 403, AuthorizationErrorCodes.PageAccessDenied);
             var raw = await denied.Content.ReadAsStringAsync();
             Assert.DoesNotContain("content_hash", raw, StringComparison.Ordinal);
             Assert.DoesNotContain("销售订单", raw, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public async Task RuntimeGet_PolicyRevocation_InvalidatesCacheImmediately()
+    {
+        const string businessKey = "ui-business-principal-key-revoke";
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list");
+        await Database.CreateBusinessPrincipalWithRoleAsync("ui.business.revoke", businessKey, BusinessRole);
+        await GrantApplicationAccessAsync(ApplicationId, ApplicationCode, BusinessRole);
+
+        // Create the page.read policy via the management HTTP API so we capture its policy_id.
+        Guid pageReadPolicyId;
+        using (var createPolicy = await SendAsync(
+                   HttpMethod.Post,
+                   $"/api/v1/management/applications/{ApplicationCode}/resource-policies",
+                   $$"""
+                   {
+                     "resource_type": "page",
+                     "resource_id": "sales_order_list",
+                     "action": "read",
+                     "effect": "permit",
+                     "subject_type": "role",
+                     "subject_id": "{{BusinessRole}}",
+                     "department_scope": "global",
+                     "department_id": null
+                   }
+                   """))
+        {
+            Assert.Equal(201, (int)createPolicy.StatusCode);
+            var created = await ReadJsonAsync(createPolicy);
+            pageReadPolicyId = created.GetProperty("policy").GetProperty("policy_id").GetGuid();
+        }
+
+        using (var createPage = await SendAsync(
+                   HttpMethod.Put,
+                   PagePath("sales_order_list"),
+                   SaveBody(0, ParseValidDefinition().ToJsonString()),
+                   apiKey: designerKey))
+        {
+            Assert.Equal(201, (int)createPage.StatusCode);
+        }
+
+        using (var publishPage = await SendAsync(
+                   HttpMethod.Post,
+                   PublishPath("sales_order_list"),
+                   """{ "expected_revision": 1 }""",
+                   apiKey: designerKey))
+        {
+            Assert.Equal(200, (int)publishPage.StatusCode);
+        }
+
+        // Warm the authorization cache with a permitted read.
+        using (var allowed = await SendAsync(
+                   HttpMethod.Get,
+                   RuntimePagePath("sales_order_list"),
+                   apiKey: businessKey))
+        {
+            Assert.Equal(200, (int)allowed.StatusCode);
+        }
+
+        // Revoke page.read via management HTTP API.
+        using (var revokeResponse = await SendAsync(
+                   HttpMethod.Post,
+                   $"/api/v1/management/applications/{ApplicationCode}/resource-policies/{pageReadPolicyId:D}/revoke",
+                   "{}"))
+        {
+            Assert.Equal(200, (int)revokeResponse.StatusCode);
+            var revoked = await ReadJsonAsync(revokeResponse);
+            Assert.Equal("revoked", revoked.GetProperty("policy").GetProperty("status").GetString());
+        }
+
+        // Next runtime read must immediately reflect the revocation.
+        using (var denied = await SendAsync(
+                   HttpMethod.Get,
+                   RuntimePagePath("sales_order_list"),
+                   apiKey: businessKey))
+        {
+            await AssertErrorAsync(denied, 403, AuthorizationErrorCodes.PageAccessDenied);
+        }
+    }
+
+    [Fact]
+    public async Task RuntimeGet_StoreUnavailable_Returns503ServiceUnavailable()
+    {
+        const string businessKey = "ui-business-principal-key-outage";
+        await Database.CreateBusinessPrincipalWithRoleAsync("ui.business.outage", businessKey, BusinessRole);
+
+        using var outageFactory = new UiApiFactory(
+            Database.ConnectionString,
+            DefaultApiKey,
+            DefaultOperatorId,
+            services =>
+            {
+                services.RemoveAll<IResourcePolicyStore>();
+                services.AddScoped<IResourcePolicyStore>(_ => new ThrowingResourcePolicyStore());
+            });
+        using var outageClient = outageFactory.CreateClient();
+
+        using var response = await SendWithAsync(
+            outageClient,
+            HttpMethod.Get,
+            RuntimePagePath("sales_order_list"),
+            apiKey: businessKey);
+
+        await AssertErrorAsync(response, 503, AuthorizationErrorCodes.ServiceUnavailable);
     }
 
     [Fact]
@@ -398,8 +723,110 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         await AssertErrorAsync(response, 404, "APPLICATION_NOT_FOUND");
     }
 
+    [Fact]
+    public async Task ManagementPutAndPublish_BootstrapAdmin_DeniedApplicationAccessDenied()
+    {
+        using (var putResponse = await SendAsync(
+                   HttpMethod.Put,
+                   PagePath("sales_order_list"),
+                   SaveBody(0, ParseValidDefinition().ToJsonString()),
+                   apiKey: DefaultApiKey))
+        {
+            await AssertErrorAsync(putResponse, 403, AuthorizationErrorCodes.ApplicationAccessDenied);
+        }
+
+        using (var publishResponse = await SendAsync(
+                   HttpMethod.Post,
+                   PublishPath("sales_order_list"),
+                   """{ "expected_revision": 1 }""",
+                   apiKey: DefaultApiKey))
+        {
+            await AssertErrorAsync(publishResponse, 403, AuthorizationErrorCodes.ApplicationAccessDenied);
+        }
+
+        Assert.Equal(0, await Database.CountUiDefinitionsAsync());
+    }
+
+    [Fact]
+    public async Task ManagementPutAndPublish_PlatformAdminMissingPagePolicy_DeniedPageAccessDenied()
+    {
+        await Database.CreateBusinessPrincipalWithRoleAsync("ui.designer.nopage", DesignerApiKey, DesignerRole);
+        await GrantApplicationAccessAsync(ApplicationId, ApplicationCode, DesignerRole);
+
+        using (var putResponse = await SendAsync(
+                   HttpMethod.Put,
+                   PagePath("sales_order_list"),
+                   SaveBody(0, ParseValidDefinition().ToJsonString()),
+                   apiKey: DesignerApiKey))
+        {
+            await AssertErrorAsync(putResponse, 403, AuthorizationErrorCodes.PageAccessDenied);
+        }
+
+        using (var publishResponse = await SendAsync(
+                   HttpMethod.Post,
+                   PublishPath("sales_order_list"),
+                   """{ "expected_revision": 1 }""",
+                   apiKey: DesignerApiKey))
+        {
+            await AssertErrorAsync(publishResponse, 403, AuthorizationErrorCodes.PageAccessDenied);
+        }
+
+        Assert.Equal(0, await Database.CountUiDefinitionsAsync());
+    }
+
     private string PublishPath(string pageId) =>
         $"/api/v1/management/applications/{ApplicationCode}/ui-definitions/{pageId}/publish";
+
+    private async Task<string> SeedDesignerPrincipalAsync(params string[] pageIds)
+    {
+        await Database.CreateBusinessPrincipalWithRoleAsync("ui.designer", DesignerApiKey, DesignerRole);
+        await GrantDesignerAccessAsync(ApplicationId, ApplicationCode, DesignerRole, pageIds);
+        return DesignerApiKey;
+    }
+
+    private async Task GrantDesignerAccessAsync(
+        Guid applicationId,
+        string applicationCode,
+        string roleCode,
+        params string[] pageIds)
+    {
+        await GrantApplicationAccessAsync(applicationId, applicationCode, roleCode);
+        foreach (var pageId in pageIds)
+        {
+            await GrantPageActionAsync(applicationId, pageId, AuthorizationContractConstants.ActionDesign, roleCode);
+            await GrantPageActionAsync(applicationId, pageId, AuthorizationContractConstants.ActionPublish, roleCode);
+        }
+    }
+
+    private Task<Guid> GrantApplicationAccessAsync(Guid applicationId, string applicationCode, string roleCode) =>
+        Database.CreateResourcePolicyAsync(
+            applicationId,
+            AuthorizationContractConstants.ResourceTypeApplication,
+            applicationCode,
+            AuthorizationContractConstants.ActionAccess,
+            AuthorizationContractConstants.EffectPermit,
+            roleCode);
+
+    private Task<Guid> GrantPageActionAsync(Guid applicationId, string pageId, string action, string roleCode) =>
+        Database.CreateResourcePolicyAsync(
+            applicationId,
+            AuthorizationContractConstants.ResourceTypePage,
+            pageId,
+            action,
+            AuthorizationContractConstants.EffectPermit,
+            roleCode);
+
+    private Task<HttpResponseMessage> SendWithDepartmentAsync(
+        HttpMethod method,
+        string path,
+        string apiKey,
+        Guid departmentId)
+    {
+        var request = new HttpRequestMessage(method, path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        request.Headers.Add("X-Active-Department-Id", departmentId.ToString("D"));
+        return Client.SendAsync(request);
+    }
 
     private static async Task<HttpResponseMessage> SendWithAsync(
         HttpClient client,
@@ -422,42 +849,55 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         return await client.SendAsync(request);
     }
 
-    /// <summary>
-    /// Test seam for the deferred application-level resource authorization (DEC-D6-02 /
-    /// D6-S1B-2). It only stands in for the not-yet-approved A3 policy model so the publish
-    /// gating and endpoint ordering can be verified end-to-end; production DI uses
-    /// <see cref="LowCodePlatform.Authorization.Application.Services.FailClosedApplicationAccessEvaluator"/>.
-    /// </summary>
-    private sealed class TestApplicationAccessEvaluator : IApplicationAccessEvaluator
+    private sealed class ThrowingResourcePolicyStore : IResourcePolicyStore
     {
-        private readonly Guid? _allowedApplicationId;
+        private static InvalidOperationException Outage() => new("Simulated resource policy store outage.");
 
-        public TestApplicationAccessEvaluator(Guid? allowedApplicationId)
-        {
-            _allowedApplicationId = allowedApplicationId;
-        }
+        public Task<long> GetPolicyRevisionAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
+            throw Outage();
 
-        public Task<ApplicationAccessDecision> EvaluateAsync(
-            PrincipalContext principal,
+        public Task<(long Revision, IReadOnlyList<ResourcePolicy> Policies)> ListActivePoliciesAsync(
             Guid applicationId,
-            string applicationCode,
+            string resourceType,
+            string resourceId,
+            string action,
+            IReadOnlyCollection<string> roleCodes,
             CancellationToken cancellationToken = default) =>
-            Task.FromResult(
-                _allowedApplicationId is null || _allowedApplicationId == applicationId
-                    ? ApplicationAccessDecision.Permit("TEST_SEAM_PERMIT")
-                    : ApplicationAccessDecision.Deny(AuthorizationErrorCodes.Forbidden));
+            throw Outage();
+
+        public Task<ResourcePolicyListResult> ListPoliciesByApplicationAsync(
+            Guid applicationId,
+            string? resourceType = null,
+            string? resourceId = null,
+            string? status = null,
+            CancellationToken cancellationToken = default) =>
+            throw Outage();
+
+        public Task<ResourcePolicy?> GetByIdAsync(Guid applicationId, Guid policyId, CancellationToken cancellationToken = default) =>
+            throw Outage();
+
+        public Task<ResourcePolicyMutationResult> CreatePolicyAsync(CreateResourcePolicyCommand command, CancellationToken cancellationToken = default) =>
+            throw Outage();
+
+        public Task<ResourcePolicyMutationResult> UpdatePolicyAsync(UpdateResourcePolicyCommand command, CancellationToken cancellationToken = default) =>
+            throw Outage();
+
+        public Task<ResourcePolicyMutationResult> RevokePolicyAsync(RevokeResourcePolicyCommand command, CancellationToken cancellationToken = default) =>
+            throw Outage();
     }
 
     [Fact]
     public async Task Put_Create_WithBaseRevisionZero_ReturnsRevision1_AndGetReturnsSameContent()
     {
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list");
         var definition = ParseValidDefinition();
         var definitionJson = definition.ToJsonString();
 
         using var createResponse = await SendAsync(
             HttpMethod.Put,
             PagePath("sales_order_list"),
-            SaveBody(0, definitionJson));
+            SaveBody(0, definitionJson),
+            apiKey: designerKey);
 
         Assert.Equal(201, (int)createResponse.StatusCode);
         var created = await ReadJsonAsync(createResponse);
@@ -470,7 +910,7 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         Assert.StartsWith("sha256:", hash, StringComparison.Ordinal);
         Assert.Equal(71, hash!.Length);
 
-        using var getResponse = await SendAsync(HttpMethod.Get, PagePath("sales_order_list"));
+        using var getResponse = await SendAsync(HttpMethod.Get, PagePath("sales_order_list"), apiKey: designerKey);
         Assert.Equal(200, (int)getResponse.StatusCode);
         var fetched = await ReadJsonAsync(getResponse);
         Assert.Equal(1, fetched.GetProperty("revision").GetInt64());
@@ -485,10 +925,12 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     [Fact]
     public async Task Put_Update_WithMatchingBaseRevision_ReturnsRevision2()
     {
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list");
         using (var createResponse = await SendAsync(
                    HttpMethod.Put,
                    PagePath("sales_order_list"),
-                   SaveBody(0, ParseValidDefinition().ToJsonString())))
+                   SaveBody(0, ParseValidDefinition().ToJsonString()),
+                   apiKey: designerKey))
         {
             Assert.Equal(201, (int)createResponse.StatusCode);
         }
@@ -500,14 +942,15 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using var updateResponse = await SendAsync(
             HttpMethod.Put,
             PagePath("sales_order_list"),
-            SaveBody(1, updatedDefinition.ToJsonString()));
+            SaveBody(1, updatedDefinition.ToJsonString()),
+            apiKey: designerKey);
 
         Assert.Equal(200, (int)updateResponse.StatusCode);
         var updated = await ReadJsonAsync(updateResponse);
         Assert.Equal(2, updated.GetProperty("revision").GetInt64());
         Assert.Equal("销售订单（修订）", updated.GetProperty("content").GetProperty("title").GetString());
 
-        using var getResponse = await SendAsync(HttpMethod.Get, PagePath("sales_order_list"));
+        using var getResponse = await SendAsync(HttpMethod.Get, PagePath("sales_order_list"), apiKey: designerKey);
         var fetched = await ReadJsonAsync(getResponse);
         Assert.Equal(2, fetched.GetProperty("revision").GetInt64());
         Assert.Equal("销售订单（修订）", fetched.GetProperty("content").GetProperty("title").GetString());
@@ -516,10 +959,12 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     [Fact]
     public async Task Put_StaleBaseRevision_Returns409_AndDoesNotOverwrite()
     {
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list");
         using (var createResponse = await SendAsync(
                    HttpMethod.Put,
                    PagePath("sales_order_list"),
-                   SaveBody(0, ParseValidDefinition().ToJsonString())))
+                   SaveBody(0, ParseValidDefinition().ToJsonString()),
+                   apiKey: designerKey))
         {
             Assert.Equal(201, (int)createResponse.StatusCode);
         }
@@ -529,7 +974,8 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using (var secondResponse = await SendAsync(
                    HttpMethod.Put,
                    PagePath("sales_order_list"),
-                   SaveBody(1, secondVersion.ToJsonString())))
+                   SaveBody(1, secondVersion.ToJsonString()),
+                   apiKey: designerKey))
         {
             Assert.Equal(200, (int)secondResponse.StatusCode);
         }
@@ -539,12 +985,13 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using var conflictResponse = await SendAsync(
             HttpMethod.Put,
             PagePath("sales_order_list"),
-            SaveBody(1, staleDefinition.ToJsonString()));
+            SaveBody(1, staleDefinition.ToJsonString()),
+            apiKey: designerKey);
 
         var conflict = await AssertErrorAsync(conflictResponse, 409, "UI_REVISION_CONFLICT");
         Assert.Equal(2, conflict.GetProperty("current_revision").GetInt64());
 
-        using var getResponse = await SendAsync(HttpMethod.Get, PagePath("sales_order_list"));
+        using var getResponse = await SendAsync(HttpMethod.Get, PagePath("sales_order_list"), apiKey: designerKey);
         var fetched = await ReadJsonAsync(getResponse);
         Assert.Equal(2, fetched.GetProperty("revision").GetInt64());
         Assert.Equal("第二版标题", fetched.GetProperty("content").GetProperty("title").GetString());
@@ -553,7 +1000,8 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using var createAgainResponse = await SendAsync(
             HttpMethod.Put,
             PagePath("sales_order_list"),
-            SaveBody(0, ParseValidDefinition().ToJsonString()));
+            SaveBody(0, ParseValidDefinition().ToJsonString()),
+            apiKey: designerKey);
         var createAgain = await AssertErrorAsync(createAgainResponse, 409, "UI_REVISION_CONFLICT");
         Assert.Equal(2, createAgain.GetProperty("current_revision").GetInt64());
     }
@@ -561,6 +1009,7 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     [Fact]
     public async Task InvalidDefinitions_Return422WithErrorDiagnostics_AndAreNotPersisted()
     {
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list");
         var cases = new List<(string Name, string DefinitionJson)>
         {
             ("missing-required", BuildMissingRequired()),
@@ -579,7 +1028,8 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
             using var response = await SendAsync(
                 HttpMethod.Put,
                 PagePath("sales_order_list"),
-                SaveBody(0, definitionJson));
+                SaveBody(0, definitionJson),
+                apiKey: designerKey);
 
             var statusCode = (int)response.StatusCode;
             var rawBody = await response.Content.ReadAsStringAsync();
@@ -604,7 +1054,7 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         }
 
         Assert.Equal(0, await Database.CountUiDefinitionsAsync());
-        using var getResponse = await SendAsync(HttpMethod.Get, PagePath("sales_order_list"));
+        using var getResponse = await SendAsync(HttpMethod.Get, PagePath("sales_order_list"), apiKey: designerKey);
         await AssertErrorAsync(getResponse, 404, "UI_DEFINITION_NOT_FOUND");
     }
 
@@ -708,10 +1158,12 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     [Fact]
     public async Task List_ReturnsStoredPages()
     {
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list", "sales_order_detail");
         using (var pageOne = await SendAsync(
                    HttpMethod.Put,
                    PagePath("sales_order_list"),
-                   SaveBody(0, ParseValidDefinition().ToJsonString())))
+                   SaveBody(0, ParseValidDefinition().ToJsonString()),
+                   apiKey: designerKey))
         {
             Assert.Equal(201, (int)pageOne.StatusCode);
         }
@@ -719,12 +1171,13 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using (var pageTwo = await SendAsync(
                    HttpMethod.Put,
                    PagePath("sales_order_detail"),
-                   SaveBody(0, BuildMinimalDefinition("sales_order_detail", "core.text"))))
+                   SaveBody(0, BuildMinimalDefinition("sales_order_detail", "core.text")),
+                   apiKey: designerKey))
         {
             Assert.Equal(201, (int)pageTwo.StatusCode);
         }
 
-        using var listResponse = await SendAsync(HttpMethod.Get, ListPath);
+        using var listResponse = await SendAsync(HttpMethod.Get, ListPath, apiKey: designerKey);
         Assert.Equal(200, (int)listResponse.StatusCode);
         var items = (await ReadJsonAsync(listResponse)).EnumerateArray().ToList();
         Assert.Equal(2, items.Count);
@@ -741,11 +1194,13 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     [Fact]
     public async Task ContentHash_IsStable_ForSameContentRegardlessOfFormatting()
     {
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list");
         var compact = ParseValidDefinition().ToJsonString();
         using var firstResponse = await SendAsync(
             HttpMethod.Put,
             PagePath("sales_order_list"),
-            SaveBody(0, compact));
+            SaveBody(0, compact),
+            apiKey: designerKey);
         Assert.Equal(201, (int)firstResponse.StatusCode);
         var first = await ReadJsonAsync(firstResponse);
         var firstHash = first.GetProperty("content_hash").GetString();
@@ -754,7 +1209,8 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using var secondResponse = await SendAsync(
             HttpMethod.Put,
             PagePath("sales_order_list"),
-            SaveBody(1, pretty));
+            SaveBody(1, pretty),
+            apiKey: designerKey);
         Assert.Equal(200, (int)secondResponse.StatusCode);
         var second = await ReadJsonAsync(secondResponse);
         var secondHash = second.GetProperty("content_hash").GetString();
@@ -766,10 +1222,12 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     [Fact]
     public async Task FindComponentReferences_ReportsAffectedPages()
     {
+        var designerKey = await SeedDesignerPrincipalAsync("sales_order_list", "sales_order_detail");
         using (var pageOne = await SendAsync(
                    HttpMethod.Put,
                    PagePath("sales_order_list"),
-                   SaveBody(0, ParseValidDefinition().ToJsonString())))
+                   SaveBody(0, ParseValidDefinition().ToJsonString()),
+                   apiKey: designerKey))
         {
             Assert.Equal(201, (int)pageOne.StatusCode);
         }
@@ -777,7 +1235,8 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using (var pageTwo = await SendAsync(
                    HttpMethod.Put,
                    PagePath("sales_order_detail"),
-                   SaveBody(0, BuildMinimalDefinition("sales_order_detail", "core.text"))))
+                   SaveBody(0, BuildMinimalDefinition("sales_order_detail", "core.text")),
+                   apiKey: designerKey))
         {
             Assert.Equal(201, (int)pageTwo.StatusCode);
         }
@@ -803,10 +1262,12 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     [Fact]
     public async Task Put_MissingApplication_Returns404()
     {
+        var designerKey = await SeedDesignerPrincipalAsync();
         using var response = await SendAsync(
             HttpMethod.Put,
             "/api/v1/management/applications/missing_app/ui-definitions/sales_order_list",
-            SaveBody(0, ParseValidDefinition().ToJsonString()));
+            SaveBody(0, ParseValidDefinition().ToJsonString()),
+            apiKey: designerKey);
 
         await AssertErrorAsync(response, 404, "APPLICATION_NOT_FOUND");
     }

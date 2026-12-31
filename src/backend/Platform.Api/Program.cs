@@ -113,6 +113,7 @@ app.MapBepEndpoints();
 app.MapWorkflowEndpoints();
 app.MapIntegrationWorkflowEndpoints();
 app.MapUiDefinitionEndpoints();
+app.MapResourcePolicyEndpoints();
 
 app.Run();
 

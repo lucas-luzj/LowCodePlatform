@@ -69,9 +69,11 @@ public static class UiDefinitionEndpoints
             .Produces<UiDefinitionRecord>(StatusCodes.Status201Created)
             .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
             .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
             .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
             .Produces<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)
+            .Produces<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)
             .RequireAuthorization();
 
         group.MapPost("/{pageId}/validate", ValidateUiDefinitionAsync)
@@ -98,12 +100,12 @@ public static class UiDefinitionEndpoints
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
             .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
             .Produces<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)
+            .Produces<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)
             .RequireAuthorization();
 
         // Runtime surface: authenticated business principals read only explicitly published
-        // definitions. Management routes above stay platform-admin only. Authorization is
-        // delegated to A3 (IApplicationAccessEvaluator), which is fail-closed until the
-        // application-level resource policy model is approved (DEC-D6-02 / D6-S1B-2).
+        // definitions. Management routes above stay platform-admin only. Resource authorization
+        // is enforced by A3 unified resource authorization (A3-RESOURCE-AUTH-SPEC-001).
         var runtime = endpoints.MapGroup(RuntimeBasePath).WithTags("Runtime - UI Definitions");
 
         runtime.MapGet("/{pageId}", GetRuntimeUiDefinitionAsync)
@@ -113,6 +115,7 @@ public static class UiDefinitionEndpoints
             .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)
             .RequireAuthorization();
 
         return endpoints;
@@ -124,8 +127,12 @@ public static class UiDefinitionEndpoints
         PublishUiDefinitionRequest? request,
         HttpContext context,
         UiDefinitionStore store,
+        IApplicationRepository applications,
+        IAuthorizationService authorizationService,
         CancellationToken cancellationToken)
     {
+        var operatorId = AdminIdentity.RequireOperatorId(context);
+
         if (!IsValidIdentifier(applicationCode) || !IsValidIdentifier(pageId))
         {
             return Error(context, 400, "INVALID_REQUEST", "applicationCode or pageId is invalid.");
@@ -136,9 +143,45 @@ public static class UiDefinitionEndpoints
             return Error(context, 400, "INVALID_REQUEST", "expected_revision (positive integer) is required.");
         }
 
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        if (application is null)
+        {
+            return Error(
+                context,
+                404,
+                UiErrorCodes.ApplicationNotFound,
+                $"Application '{applicationCode}' was not found.");
+        }
+
+        // A3-RESOURCE-AUTH-SPEC-001 §11.1 & §12.4: enforce Application.access then Page.publish
+        // with no bootstrap Admin bypass.
+        var principal = AdminIdentity.RequirePrincipalContext(context);
+        var correlationId = CorrelationId.GetOrCreate(context);
+        await AuthorizeResourceOrThrowAsync(
+                authorizationService,
+                principal,
+                new AuthorizationResource(
+                    application.Id,
+                    AuthorizationContractConstants.ResourceTypeApplication,
+                    application.ApplicationCode),
+                AuthorizationContractConstants.ActionAccess,
+                correlationId,
+                cancellationToken)
+            .ConfigureAwait(false);
+        await AuthorizeResourceOrThrowAsync(
+                authorizationService,
+                principal,
+                new AuthorizationResource(
+                    application.Id,
+                    AuthorizationContractConstants.ResourceTypePage,
+                    pageId),
+                AuthorizationContractConstants.ActionPublish,
+                correlationId,
+                cancellationToken)
+            .ConfigureAwait(false);
+
         try
         {
-            var operatorId = AdminIdentity.RequireOperatorId(context);
             var record = await store
                 .PublishAsync(applicationCode, pageId, expectedRevision, operatorId, cancellationToken)
                 .ConfigureAwait(false);
@@ -174,12 +217,12 @@ public static class UiDefinitionEndpoints
         HttpContext context,
         UiDefinitionStore store,
         IApplicationRepository applications,
-        IApplicationAccessEvaluator applicationAccess,
+        IAuthorizationService authorizationService,
         CancellationToken cancellationToken)
     {
-        // Order (DEC-D6-03): identity -> reject bootstrap -> resolve application -> application
-        // authorization -> read definition -> published gate. Unauthorized callers must never be
-        // able to probe page existence.
+        // Order (A3-RESOURCE-AUTH-SPEC-001 §13.1): identity -> reject bootstrap -> validate
+        // identifiers -> resolve application -> Application.access -> Page.read -> read published
+        // definition scoped by application_id. Unauthorized callers must never probe page existence.
         var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
 
         if (!IsValidIdentifier(applicationCode) || !IsValidIdentifier(pageId))
@@ -197,19 +240,33 @@ public static class UiDefinitionEndpoints
                 $"Application '{applicationCode}' was not found.");
         }
 
-        var decision = await applicationAccess
-            .EvaluateAsync(principal, application.Id, applicationCode, cancellationToken)
+        var correlationId = CorrelationId.GetOrCreate(context);
+        await AuthorizeResourceOrThrowAsync(
+                authorizationService,
+                principal,
+                new AuthorizationResource(
+                    application.Id,
+                    AuthorizationContractConstants.ResourceTypeApplication,
+                    application.ApplicationCode),
+                AuthorizationContractConstants.ActionAccess,
+                correlationId,
+                cancellationToken)
             .ConfigureAwait(false);
-        if (!decision.Allowed)
-        {
-            throw AuthorizationException.Forbidden(
-                string.IsNullOrWhiteSpace(decision.ReasonCode)
-                    ? AuthorizationErrorCodes.Forbidden
-                    : decision.ReasonCode,
-                "The principal is not authorized to access this application.");
-        }
+        await AuthorizeResourceOrThrowAsync(
+                authorizationService,
+                principal,
+                new AuthorizationResource(
+                    application.Id,
+                    AuthorizationContractConstants.ResourceTypePage,
+                    pageId),
+                AuthorizationContractConstants.ActionRead,
+                correlationId,
+                cancellationToken)
+            .ConfigureAwait(false);
 
-        var record = await store.GetPublishedAsync(applicationCode, pageId, cancellationToken).ConfigureAwait(false);
+        var record = await store
+            .GetPublishedByApplicationIdAsync(application.Id, pageId, cancellationToken)
+            .ConfigureAwait(false);
         if (record is null)
         {
             return Error(
@@ -275,8 +332,12 @@ public static class UiDefinitionEndpoints
         SaveUiDefinitionRequest? request,
         HttpContext context,
         UiDefinitionStore store,
+        IApplicationRepository applications,
+        IAuthorizationService authorizationService,
         CancellationToken cancellationToken)
     {
+        var operatorId = AdminIdentity.RequireOperatorId(context);
+
         if (!IsValidIdentifier(applicationCode) || !IsValidIdentifier(pageId))
         {
             return Error(context, 400, "INVALID_REQUEST", "applicationCode or pageId is invalid.");
@@ -295,9 +356,45 @@ public static class UiDefinitionEndpoints
                 "base_revision (non-negative integer) and definition (JSON object) are required.");
         }
 
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        if (application is null)
+        {
+            return Error(
+                context,
+                404,
+                UiErrorCodes.ApplicationNotFound,
+                $"Application '{applicationCode}' was not found.");
+        }
+
+        // A3-RESOURCE-AUTH-SPEC-001 §11.1 & §12.3: enforce Application.access then Page.design
+        // with no bootstrap Admin bypass.
+        var principal = AdminIdentity.RequirePrincipalContext(context);
+        var correlationId = CorrelationId.GetOrCreate(context);
+        await AuthorizeResourceOrThrowAsync(
+                authorizationService,
+                principal,
+                new AuthorizationResource(
+                    application.Id,
+                    AuthorizationContractConstants.ResourceTypeApplication,
+                    application.ApplicationCode),
+                AuthorizationContractConstants.ActionAccess,
+                correlationId,
+                cancellationToken)
+            .ConfigureAwait(false);
+        await AuthorizeResourceOrThrowAsync(
+                authorizationService,
+                principal,
+                new AuthorizationResource(
+                    application.Id,
+                    AuthorizationContractConstants.ResourceTypePage,
+                    pageId),
+                AuthorizationContractConstants.ActionDesign,
+                correlationId,
+                cancellationToken)
+            .ConfigureAwait(false);
+
         try
         {
-            var operatorId = AdminIdentity.RequireOperatorId(context);
             var record = await store
                 .SaveAsync(applicationCode, pageId, request.BaseRevision.Value, definition, operatorId, cancellationToken)
                 .ConfigureAwait(false);
@@ -331,6 +428,41 @@ public static class UiDefinitionEndpoints
         catch (UiDefinitionException exception)
         {
             return Error(context, exception.HttpStatusCode, exception.Code, exception.Message);
+        }
+    }
+
+    private static async Task AuthorizeResourceOrThrowAsync(
+        IAuthorizationService authorizationService,
+        PrincipalContext principal,
+        AuthorizationResource resource,
+        string action,
+        string correlationId,
+        CancellationToken cancellationToken)
+    {
+        var decision = await authorizationService
+            .EvaluateResourceAsync(
+                new ResourceAuthorizationRequest(principal, resource, action, correlationId),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (decision.Decision == AuthorizationDecisionType.Indeterminate)
+        {
+            if (decision.ReasonCodes.Contains(AuthorizationContractConstants.ReasonServiceUnavailable, StringComparer.Ordinal))
+            {
+                throw AuthorizationException.ServiceUnavailable("Authorization service is temporarily unavailable.");
+            }
+
+            throw AuthorizationException.ResourceIndeterminate("Authorization decision could not be determined.");
+        }
+
+        if (!decision.IsPermitted)
+        {
+            if (string.Equals(resource.ResourceType, AuthorizationContractConstants.ResourceTypeApplication, StringComparison.Ordinal))
+            {
+                throw AuthorizationException.ApplicationAccessDenied("The principal is not authorized to access this application.");
+            }
+
+            throw AuthorizationException.PageAccessDenied("The principal is not authorized to perform this action on the page.");
         }
     }
 

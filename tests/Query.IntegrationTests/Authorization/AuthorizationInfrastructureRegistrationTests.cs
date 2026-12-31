@@ -23,6 +23,9 @@ public sealed class AuthorizationInfrastructureRegistrationTests
             descriptor.ServiceType == typeof(IAuthorizationPolicyStore)
             && descriptor.Lifetime == ServiceLifetime.Scoped);
         Assert.Contains(services, descriptor =>
+            descriptor.ServiceType == typeof(IResourcePolicyStore)
+            && descriptor.Lifetime == ServiceLifetime.Scoped);
+        Assert.Contains(services, descriptor =>
             descriptor.ServiceType == typeof(PostgresConnectionFactory)
             && descriptor.Lifetime == ServiceLifetime.Singleton);
         Assert.Contains(services, descriptor =>

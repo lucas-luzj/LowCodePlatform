@@ -9,14 +9,16 @@ namespace LowCodePlatform.Authorization.UnitTests.DependencyInjection;
 public sealed class AuthorizationApplicationServiceCollectionExtensionsTests
 {
     [Fact]
-    public void AddAuthorizationApplication_RegistersMaskerAsSingletonAndPdpAsScoped()
+    public void AddAuthorizationApplication_RegistersExpectedServicesAndLifetimes()
     {
         var services = new FakeServiceCollection();
 
         var returned = services.AddAuthorizationApplication();
 
         Assert.Same(services, returned);
-        Assert.Equal(5, services.Count);
+        // Includes the 4 approved A3-RESOURCE-AUTH-SPEC-001 resource authorization services
+        // (cache, PDP, authorization service, and policy management service).
+        Assert.Equal(9, services.Count);
 
         var masker = Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IFieldMasker));
         Assert.Equal(ServiceLifetime.Singleton, masker.Lifetime);
@@ -37,8 +39,26 @@ public sealed class AuthorizationApplicationServiceCollectionExtensionsTests
         var applicationAccess = Assert.Single(
             services,
             descriptor => descriptor.ServiceType == typeof(IApplicationAccessEvaluator));
-        Assert.Equal(ServiceLifetime.Singleton, applicationAccess.Lifetime);
-        Assert.Equal(typeof(FailClosedApplicationAccessEvaluator), applicationAccess.ImplementationType);
+        Assert.Equal(ServiceLifetime.Scoped, applicationAccess.Lifetime);
+        Assert.Equal(typeof(ResourceApplicationAccessEvaluator), applicationAccess.ImplementationType);
+
+        var cache = Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IResourceAuthorizationCache));
+        Assert.Equal(ServiceLifetime.Singleton, cache.Lifetime);
+        Assert.Equal(typeof(ResourceAuthorizationCache), cache.ImplementationType);
+
+        var resourcePdp = Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IResourceAuthorizationPdp));
+        Assert.Equal(ServiceLifetime.Scoped, resourcePdp.Lifetime);
+        Assert.NotNull(resourcePdp.ImplementationFactory);
+
+        var authService = Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IAuthorizationService));
+        Assert.Equal(ServiceLifetime.Scoped, authService.Lifetime);
+        Assert.Equal(typeof(DefaultAuthorizationService), authService.ImplementationType);
+
+        var policyManagement = Assert.Single(
+            services,
+            descriptor => descriptor.ServiceType == typeof(IResourcePolicyManagementService));
+        Assert.Equal(ServiceLifetime.Scoped, policyManagement.Lifetime);
+        Assert.Equal(typeof(ResourcePolicyManagementService), policyManagement.ImplementationType);
     }
 
     [Fact]
@@ -49,7 +69,7 @@ public sealed class AuthorizationApplicationServiceCollectionExtensionsTests
         services.AddAuthorizationApplication();
         services.AddAuthorizationApplication();
 
-        Assert.Equal(5, services.Count);
+        Assert.Equal(9, services.Count);
     }
 
     [Fact]

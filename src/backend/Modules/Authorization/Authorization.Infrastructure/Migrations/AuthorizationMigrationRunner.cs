@@ -4,7 +4,7 @@ using Npgsql;
 namespace LowCodePlatform.Authorization.Infrastructure.Migrations;
 
 /// <summary>
-/// Executes the idempotent A-3 authorization schema migration (004) in order.
+/// Executes the idempotent A-3 authorization schema migrations (004, 005, 011) in order.
 /// Used by integration tests and application startup initialization. It never references
 /// the Definition or BusinessData infrastructure modules.
 /// </summary>
@@ -13,7 +13,8 @@ public sealed class AuthorizationMigrationRunner
     public static readonly IReadOnlyList<string> MigrationFileNames =
     [
         "004_authorization_schema.sql",
-        "005_principal_department.sql"
+        "005_principal_department.sql",
+        "011_a3_resource_authorization.sql"
     ];
 
     private const string ProbeFile = "004_authorization_schema.sql";

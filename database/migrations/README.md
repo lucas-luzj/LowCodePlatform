@@ -17,6 +17,7 @@
 - `008_bc_fix_operation_idempotency.sql`：BC-FIX-001 Operation 幂等作用域（principal）与请求指纹：为 `operation.idempotency_record` 增加作用域/指纹列并从 `operation.execution` 回填历史行，替换全局唯一约束为按 principal 作用域唯一索引。
 - `009_bep_workflow_definition_immutability.sql`：BC-FIX-005 `operation.bep_definition` 与 `workflow.definition` 已发布/废弃版本数据库级不可变保护（`trg_bep_definition_immutable`、`trg_workflow_definition_immutable`：published 仅允许转为 deprecated 且业务字段不变，deprecated 拒绝任何更新，published/deprecated 拒绝删除，draft 行允许编辑与删除）。
 - `010_bc_fix_workflow_event_inbox.sql`：BC-FIX-010 持久化 Workflow 外部事件收件箱；保存来源、事件 ID、payload、租约、重试状态与完成时间，回填旧 `processed_event` 后由 `event_inbox` 统一承担去重与恢复。
+- `011_a3_resource_authorization.sql`：A3-RESOURCE-AUTH-SPEC-001 统一资源授权模型（`auth.resource_policy` 支持 application/page 显式 permit/deny 策略、角色主体、全局/精确部门作用域、`NULLS NOT DISTINCT` 唯一索引与查询索引，以及 `auth.resource_policy_revision` 应用级策略版本号表）；不修改既有 `auth.access_policy` 等表。
 
 ## 本地开发库初始化
 - 一键建库并按序执行 `001` → `002` → `003` → `004` → `005`（可选种子基础授权数据）：

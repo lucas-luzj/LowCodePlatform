@@ -43,6 +43,10 @@ public sealed class ManagementApiAuthorizationTests : ManagementApiTestBase
         new("POST", "/api/v1/management/applications/sales_demo/ui-definitions/page_x/validate", "{}"),
         new("POST", "/api/v1/management/applications/sales_demo/ui-definitions/page_x/preview", "{}"),
         new("POST", "/api/v1/management/applications/sales_demo/ui-definitions/page_x/publish", "{\"expected_revision\":1}"),
+        new("GET", "/api/v1/management/applications/sales_demo/resource-policies"),
+        new("POST", "/api/v1/management/applications/sales_demo/resource-policies", "{}"),
+        new("PUT", "/api/v1/management/applications/sales_demo/resource-policies/00000000-0000-0000-0000-000000000001", "{}"),
+        new("POST", "/api/v1/management/applications/sales_demo/resource-policies/00000000-0000-0000-0000-000000000001/revoke", "{}"),
         new("POST", "/api/v1/management/operations", "{}"),
         new("POST", "/api/v1/management/operations/sales_demo/op_x/publish"),
         new("GET", "/api/v1/management/operations/sales_demo/op_x"),
@@ -60,7 +64,7 @@ public sealed class ManagementApiAuthorizationTests : ManagementApiTestBase
     [PostgresFact]
     public async Task AllManagementRoutes_Anonymous_Return401Unauthorized()
     {
-        Assert.Equal(30, ManagementRoutes.Count);
+        Assert.Equal(34, ManagementRoutes.Count);
 
         foreach (var route in ManagementRoutes)
         {

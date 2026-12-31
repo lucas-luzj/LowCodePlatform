@@ -6,6 +6,8 @@ import { openClient } from './postgres.mjs';
 const ADMIN_KEY = 'e2e-admin-key-7d8f2aa1-4e77-45a9-9c2c-3f6a8b4d91e0';
 export const credentials = {
   admin: ADMIN_KEY,
+  platformAdmin:
+    process.env.E2E_PLATFORM_ADMIN_KEY || `e2e-platform-admin-key-${randomUUID()}`,
   operator: 'e2e-operator-key-2e7c8f91',
   manager: 'e2e-manager-key-4a18cd62',
   outsider: 'e2e-outsider-key-9b31ed47',
@@ -305,6 +307,7 @@ async function seedAuthorization(connection) {
   const client = await openClient(connection);
   const ids = {
     departmentId: randomUUID(),
+    platformAdminId: randomUUID(),
     operatorId: randomUUID(),
     managerId: randomUUID(),
     outsiderId: randomUUID(),
@@ -316,6 +319,7 @@ async function seedAuthorization(connection) {
       [ids.departmentId],
     );
     const roles = [
+      [randomUUID(), 'platform_admin'],
       [randomUUID(), 'sales_operator'],
       [randomUUID(), 'sales_manager'],
       [randomUUID(), 'viewer'],
@@ -327,11 +331,12 @@ async function seedAuthorization(connection) {
       );
     }
     const principals = [
-      [ids.operatorId, 'e2e.operator', credentials.operator, 'sales_operator'],
-      [ids.managerId, 'e2e.manager', credentials.manager, 'sales_manager'],
-      [ids.outsiderId, 'e2e.outsider', credentials.outsider, 'viewer'],
+      [ids.platformAdminId, 'e2e.platform_admin', credentials.platformAdmin, 'platform_admin', null],
+      [ids.operatorId, 'e2e.operator', credentials.operator, 'sales_operator', ids.departmentId],
+      [ids.managerId, 'e2e.manager', credentials.manager, 'sales_manager', ids.departmentId],
+      [ids.outsiderId, 'e2e.outsider', credentials.outsider, 'viewer', ids.departmentId],
     ];
-    for (const [id, username, key, role] of principals) {
+    for (const [id, username, key, role, scopeDepartmentId] of principals) {
       await client.query(
         `INSERT INTO auth.principal
           (id, username, display_name, department_id, api_key_hash, is_active)
@@ -341,7 +346,7 @@ async function seedAuthorization(connection) {
       await client.query(
         `INSERT INTO auth.principal_role (principal_id, role_id, scope_department_id)
          SELECT $1, id, $3 FROM auth.role WHERE code = $2`,
-        [id, role, ids.departmentId],
+        [id, role, scopeDepartmentId],
       );
       await client.query(
         `INSERT INTO auth.principal_department
@@ -372,6 +377,35 @@ async function seedAuthorization(connection) {
         );
       }
     }
+    // A3 explicit resource authorization policies for sales_demo (viewer intentionally has none).
+    const resourcePolicies = [
+      ['application', 'sales_demo', 'access', 'platform_admin'],
+      ['page', 'e2e_orders', 'design', 'platform_admin'],
+      ['page', 'e2e_orders', 'publish', 'platform_admin'],
+      ['application', 'sales_demo', 'access', 'sales_operator'],
+      ['page', 'e2e_orders', 'read', 'sales_operator'],
+      ['page', 'e2e_orders', 'interact', 'sales_operator'],
+      ['application', 'sales_demo', 'access', 'sales_manager'],
+      ['page', 'e2e_orders', 'read', 'sales_manager'],
+      ['page', 'e2e_orders', 'interact', 'sales_manager'],
+    ];
+    for (const [resourceType, resourceId, action, subjectId] of resourcePolicies) {
+      await client.query(
+        `INSERT INTO auth.resource_policy
+          (id, application_id, resource_type, resource_id, action, effect,
+           subject_type, subject_id, department_scope, department_id, status)
+         VALUES ($1, $2, $3, $4, $5, 'permit', 'role', $6, 'global', NULL, 'active')`,
+        [randomUUID(), applicationId, resourceType, resourceId, action, subjectId],
+      );
+    }
+    await client.query(
+      `INSERT INTO auth.resource_policy_revision (application_id, revision, updated_at)
+       VALUES ($1, 1, now())
+       ON CONFLICT (application_id) DO UPDATE
+       SET revision = GREATEST(auth.resource_policy_revision.revision, 1),
+           updated_at = now()`,
+      [applicationId],
+    );
     await client.query('COMMIT');
     return { ...ids, applicationId };
   } catch (error) {
@@ -492,7 +526,7 @@ export async function seedE2e({ root, apiBaseUrl, connection }) {
   await request(
     apiBaseUrl,
     '/api/v1/management/applications/sales_demo/ui-definitions/e2e_orders',
-    credentials.admin,
+    credentials.platformAdmin,
     {
       method: 'PUT',
       body: { base_revision: 0, definition: uiDefinition },
@@ -503,7 +537,7 @@ export async function seedE2e({ root, apiBaseUrl, connection }) {
   await request(
     apiBaseUrl,
     '/api/v1/management/applications/sales_demo/ui-definitions/e2e_orders/publish',
-    credentials.admin,
+    credentials.platformAdmin,
     {
       method: 'POST',
       body: { expected_revision: 1 },
