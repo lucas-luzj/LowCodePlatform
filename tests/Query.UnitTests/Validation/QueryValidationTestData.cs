@@ -347,7 +347,7 @@ internal sealed class FakeApplicationRepository : IApplicationRepository
     public Task<ApplicationRecord> CreateAsync(string applicationCode, string displayName, string? description, Guid? createdBy, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
-    public Task<ApplicationRecord?> UpdateAsync(string applicationCode, string displayName, string? description, string status, Guid? modifiedBy, CancellationToken cancellationToken = default) =>
+    public Task<ApplicationRecord?> UpdateAsync(string applicationCode, string displayName, string? description, string? status, Guid? modifiedBy, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 }
 
