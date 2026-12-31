@@ -133,6 +133,17 @@ function createFakeBackend(options: FakeBackendOptions = {}) {
       }
     }
 
+    if (/\/api\/v1\/runtime\/applications\/[^/]+\/ui-definitions\/[^/]+\/interact\/authorize$/.test(path) && method === 'POST') {
+      return mockResponse({
+        body: {
+          permitted: true,
+          application_code: 'sales_demo',
+          page_id: 'sales_order_entry',
+          action: 'interact',
+        },
+      });
+    }
+
     const opMatch = /^\/api\/v1\/runtime\/applications\/([^/]+)\/operations\/([^/]+)\/execute$/.exec(path);
     if (opMatch && method === 'POST') {
       const operationId = decodeURIComponent(opMatch[2] ?? '');
