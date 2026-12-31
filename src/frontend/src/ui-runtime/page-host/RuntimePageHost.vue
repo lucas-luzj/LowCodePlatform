@@ -603,6 +603,14 @@ async function invokeInteraction(
     },
   };
   try {
+    // Page.read does not grant page.interact. Re-check the dedicated page action for every
+    // click, row action and submit before contacting the Operation runtime.
+    const uiClient = resolveUiClient();
+    if (!uiClient) {
+      throw new Error('未配置 UI Definition API 客户端，无法验证页面交互权限');
+    }
+    await uiClient.authorizeInteract(props.appCode, props.pageId);
+
     const result = await instance.invoke(interaction, contextOverride ?? currentContext(), {
       trigger_type: triggerType,
     });
@@ -617,7 +625,7 @@ async function invokeInteraction(
     const result: InteractionExecutionResult = {
       interaction_id: id,
       status: 'failed',
-      error_code: 'INTERACTION_EXCEPTION',
+      error_code: error instanceof ApiError ? error.code : 'INTERACTION_EXCEPTION',
       message,
     };
     feedbackMap.value = { ...feedbackMap.value, [id]: result };
