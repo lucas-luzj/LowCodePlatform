@@ -206,7 +206,7 @@ public static class ResourcePolicyEndpoints
                     request.SubjectId,
                     request.DepartmentScope,
                     request.DepartmentId,
-                    request.ExpectedRevision,
+                    request.ExpectedRevision!.Value,
                     operatorId,
                     correlationId),
                 cancellationToken)
@@ -258,7 +258,7 @@ public static class ResourcePolicyEndpoints
                     request.DepartmentScope,
                     request.DepartmentId,
                     request.Status,
-                    request.ExpectedRevision,
+                    request.ExpectedRevision!.Value,
                     operatorId,
                     correlationId),
                 cancellationToken)
@@ -296,7 +296,7 @@ public static class ResourcePolicyEndpoints
                 new RevokeResourcePolicyCommand(
                     application.Id,
                     policyId,
-                    request?.ExpectedRevision,
+                    request.ExpectedRevision!.Value,
                     operatorId,
                     correlationId),
                 cancellationToken)
