@@ -152,7 +152,7 @@ function makeHostSetup(
       }
       return mockResponse({ body: uiRecord('sales_order_entry', definition, options.revision ?? 1) });
     }
-    if (/\\/ui-definitions\\/[^/]+\\/interact\\/authorize$/.test(path) && method === 'POST') {
+    if (/\/ui-definitions\/[^/]+\/interact\/authorize$/.test(path) && method === 'POST') {
       const status = options.pageInteractStatus ?? 200;
       return status === 200
         ? mockResponse({
