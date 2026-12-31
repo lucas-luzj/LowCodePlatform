@@ -99,7 +99,7 @@ public sealed class RuntimeRelationApiTests : RuntimeApiTestBase
         using (var create = await SendAsync(
                    HttpMethod.Post,
                    linksPath,
-                   $"""{ "source_record_id": "{{articleId:D}}", "target_record_id": "{{tagId:D}}" }"""))
+                   $$"""{ "source_record_id": "{{articleId:D}}", "target_record_id": "{{tagId:D}}" }"""))
         {
             Assert.Equal(201, (int)create.StatusCode);
         }
