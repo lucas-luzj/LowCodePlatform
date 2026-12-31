@@ -116,6 +116,7 @@ public sealed class BepAcceptanceTests : OperationApiTestBase
         services.AddScoped<IOperationRuntime>(sp => new DelayingOperationRuntime(
             new OperationRuntime(
                 sp.GetRequiredService<IOperationDefinitionRepository>(),
+                sp.GetRequiredService<IApplicationRepository>(),
                 sp.GetRequiredService<IOperationTransactionRunner>(),
                 sp.GetRequiredService<IAuthorizationPdp>(),
                 sp.GetRequiredService<IApplicationAccessEvaluator>(),
