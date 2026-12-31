@@ -16,6 +16,7 @@ public static class AuthorizationApplicationServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
+        services.TryAddSingleton<TimeProvider>(_ => TimeProvider.System);
         services.TryAddSingleton<IFieldMasker, DefaultFieldMasker>();
         services.TryAddSingleton<IRecordAuthorizationEvaluator, DefaultRecordAuthorizationEvaluator>();
         services.TryAddSingleton<IFieldAccessEvaluator, DefaultFieldAccessEvaluator>();
