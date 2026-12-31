@@ -123,7 +123,7 @@ public sealed class RuntimeApiOpenApiAndAuthTests
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         var body = await ReadJsonAsync(response);
-        Assert.Equal("AUTH_BOOTSTRAP_CREDENTIAL_FORBIDDEN", body.GetProperty("code").GetString());
+        Assert.Equal(AuthorizationErrorCodes.BootstrapCredentialForbidden, body.GetProperty("code").GetString());
         Assert.False(body.TryGetProperty("stackTrace", out _));
     }
 
