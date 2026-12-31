@@ -283,7 +283,7 @@ public abstract class WorkflowIntegrationTestBase : IAsyncLifetime
         await Database.AssignRoleAsync(OutsiderId, ViewerRole);
         await Database.UpsertMembershipAsync(OutsiderId, DepartmentId, isPrimary: true);
 
-        foreach (var roleCode in new[] { SalesOperatorRole, SalesManagerRole })
+        foreach (var roleCode in new[] { SalesOperatorRole, SalesManagerRole, ViewerRole })
         {
             var policy = new EntityAccessPolicy(
                 Id: Guid.NewGuid(),
