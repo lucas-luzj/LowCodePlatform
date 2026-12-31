@@ -93,6 +93,82 @@ public sealed class RuntimeRecordApiTests : RuntimeApiTestBase
     }
 
     [PostgresFact]
+    public async Task LegacyCreateRecord_RequiresApplicationAccessAndFieldWritePermission()
+    {
+        await ExecuteSqlAsync(
+            """
+            DELETE FROM auth.resource_policy
+            WHERE resource_type = 'application'
+              AND resource_id = 'sales_demo'
+              AND action = 'access';
+            UPDATE auth.resource_policy_revision
+            SET revision = revision + 1, updated_at = now()
+            WHERE application_id = (
+                SELECT id FROM definition.application WHERE application_code = 'sales_demo'
+            );
+            """);
+
+        var beforeDeniedAppWrite = await CountRowsAsync("business_record");
+        using (var noApplicationAccess = await SendAsync(
+                   HttpMethod.Post,
+                   RecordPath("sales_demo", "customer"),
+                   """{ "data": { "customer_code": "LEGACY-AUTH-APP", "name": "不允许创建" } }"""))
+        {
+            await AssertErrorAsync(
+                noApplicationAccess,
+                403,
+                LowCodePlatform.Authorization.Contracts.AuthorizationErrorCodes.ApplicationAccessDenied);
+        }
+        Assert.Equal(beforeDeniedAppWrite, await CountRowsAsync("business_record"));
+
+        await SeedRuntimeReadAuthorizationAsync("sales_demo", ["customer"]);
+        await ExecuteSqlAsync(
+            """
+            UPDATE auth.access_policy
+            SET field_policies_json = '{"name":{"level":"Read"}}'::jsonb
+            WHERE entity_code = 'customer'
+              AND role_code = 'runtime_tester';
+            """);
+
+        var beforeDeniedFieldWrite = await CountRowsAsync("business_record");
+        using var deniedFieldWrite = await SendAsync(
+            HttpMethod.Post,
+            RecordPath("sales_demo", "customer"),
+            """{ "data": { "customer_code": "LEGACY-AUTH-FIELD", "name": "字段不可写" } }""");
+        await AssertErrorAsync(
+            deniedFieldWrite,
+            403,
+            "OPERATION_FIELD_FORBIDDEN");
+        Assert.Equal(beforeDeniedFieldWrite, await CountRowsAsync("business_record"));
+    }
+
+    [PostgresFact]
+    public async Task LegacyUpdateRecord_EnforcesRecordScopeBeforeMutation()
+    {
+        var created = await CreateCustomerAsync("LEGACY-SCOPE-001", "范围写入测试");
+        var recordId = created.GetProperty("id").GetGuid();
+
+        await ExecuteSqlAsync(
+            $"""
+            UPDATE auth.access_policy
+            SET record_scope_json = '{"kind":"created_by_self"}'::jsonb
+            WHERE entity_code = 'customer'
+              AND role_code = 'runtime_tester';
+
+            UPDATE business.business_record
+            SET created_by = '99999999-9999-4999-8999-999999999999'
+            WHERE id = '{{recordId:D}}';
+            """);
+
+        using var response = await SendAsync(
+            HttpMethod.Patch,
+            $"{RecordPath("sales_demo", "customer")}/{recordId:D}",
+            """{ "data": { "name": "越权修改" } }""",
+            configure: request => request.Headers.TryAddWithoutValidation("If-Match", "\"1\""));
+        await AssertErrorAsync(response, 403, "OPERATION_FORBIDDEN");
+    }
+
+    [PostgresFact]
     public async Task GetRecord_RequiresApplicationAndEntityAuthorizationBeforeReturningData()
     {
         var created = await CreateCustomerAsync("AUTH-001", "受保护客户");
