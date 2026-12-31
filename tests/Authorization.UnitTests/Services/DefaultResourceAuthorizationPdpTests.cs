@@ -1,6 +1,7 @@
 using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Application.Services;
 using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Authorization.Domain;
 using Xunit;
 
 namespace LowCodePlatform.Authorization.UnitTests.Services;
@@ -273,15 +274,46 @@ public sealed class DefaultResourceAuthorizationPdpTests
             CreatePrincipal(activeDepartmentId: DeptA, memberships: [new DepartmentMembership(DeptA, ValidFrom: now.AddSeconds(1))])
         };
 
+        var policy = await SeedPolicyAsync(store, resourceId: "global_page");
         foreach (var principal in invalidPrincipals)
         {
+            var directDecision = ResourcePolicyEvaluator.Evaluate(
+                principal,
+                new AuthorizationResource(AppId, AuthorizationContractConstants.ResourceTypePage, "global_page"),
+                AuthorizationContractConstants.ActionRead,
+                [policy],
+                1L);
             var decision = await pdp.EvaluateAsync(CreateRequest(
                 principal: principal,
                 resource: new AuthorizationResource(AppId, AuthorizationContractConstants.ResourceTypePage, "global_page")));
 
+            Assert.Equal(AuthorizationDecisionType.Indeterminate, directDecision.Decision);
+            Assert.Equal(AuthorizationContractConstants.ReasonInvalidDepartmentContext, Assert.Single(directDecision.ReasonCodes));
             Assert.Equal(AuthorizationDecisionType.Indeterminate, decision.Decision);
             Assert.Equal(AuthorizationContractConstants.ReasonInvalidDepartmentContext, Assert.Single(decision.ReasonCodes));
         }
+    }
+
+    [Fact]
+    public async Task DefaultAuthorizationService_InvalidMembershipCannotReusePreviouslyCachedPermit()
+    {
+        var store = new InMemoryResourcePolicyStore();
+        await SeedPolicyAsync(store, roleCode: "sales_employee");
+        var cache = new ResourceAuthorizationCache();
+        var service = new DefaultAuthorizationService(new DefaultResourceAuthorizationPdp(store), store, cache);
+        var validPrincipal = CreatePrincipal(
+            activeDepartmentId: DeptA,
+            memberships: [new DepartmentMembership(DeptA)]);
+        var resource = new AuthorizationResource(AppId, AuthorizationContractConstants.ResourceTypePage, "order_list");
+
+        var firstDecision = await service.EvaluateResourceAsync(CreateRequest(principal: validPrincipal, resource: resource));
+        var invalidDecision = await service.EvaluateResourceAsync(CreateRequest(
+            principal: validPrincipal with { DepartmentMemberships = [] },
+            resource: resource));
+
+        Assert.Equal(AuthorizationDecisionType.Permit, firstDecision.Decision);
+        Assert.Equal(AuthorizationDecisionType.Indeterminate, invalidDecision.Decision);
+        Assert.Equal(AuthorizationContractConstants.ReasonInvalidDepartmentContext, Assert.Single(invalidDecision.ReasonCodes));
     }
 
     [Fact]
