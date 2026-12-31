@@ -1,4 +1,4 @@
-# ADR-003：计算字段统一模型
+# D-ADR-003：计算字段统一模型
 
 **已采纳（随 D0 于 2026-12-29 批准）；依赖的上游能力在对应 PCR 交付前不得实现或启用。** 负责人：D1–D4、A3/BQM、Operation；[PCR-001](../protocol-changes/PCR-001-authorization-and-query.md) 和 [PCR-003](../protocol-changes/PCR-003-operation-aggregate-write.md)。
 

@@ -1,4 +1,4 @@
-# ADR-002：发布一致性与恢复
+# D-ADR-002：发布一致性与恢复
 
 **已采纳（随 D0 于 2026-12-29 批准）；依赖的上游能力在对应 PCR 交付前不得实现或启用。** 负责人：D0、D2、Definition/BDM 与相关上游；依赖 [PCR-002](../protocol-changes/PCR-002-definition-publication.md)。
 

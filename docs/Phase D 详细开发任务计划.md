@@ -1,6 +1,8 @@
+> **状态：SUPERSEDED（已作废，仅作历史存档）。** 本文件是第一轮 Phase D 开发（M1–M3，已回滚）之前的规划稿，**不得作为实施依据**。现行权威文档：[docs/phase-d-rebuild/README.md](phase-d-rebuild/README.md)（D0 重建文档，D-ADR-001～007）与 [docs/chatgpt-audit-phase-d/README.md](chatgpt-audit-phase-d/README.md)（审核与整改记录，PCR-001～004 已实施）。
+
 # 《LowCodePlatform Phase D 详细开发任务计划》
 
-> **文档状态：规划稿（未实施，不进入当前范围）。**
+> **原状态说明（保留）：** 规划稿（未实施，不进入当前范围）。
 > 本文仅作为 Phase D 启动前的设计与任务拆分输入；实施必须等待 B/C 阶段审查整改（Wave 1–4）终审通过后，再从 D0 协议冻结开始。
 
 **阶段名称：Business Module Studio（企业业务模块建模与设计器）**

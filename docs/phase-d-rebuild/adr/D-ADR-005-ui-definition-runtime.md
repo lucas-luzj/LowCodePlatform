@@ -1,4 +1,4 @@
-# ADR-005：统一 UI Definition 与 C Runtime
+# D-ADR-005：统一 UI Definition 与 C Runtime
 
 **已采纳（随 D0 于 2026-12-29 批准）；依赖的上游能力在对应 PCR 交付前不得实现或启用。** 负责人：C、D1–D3、D5；依赖 [PCR-004](../protocol-changes/PCR-004-c-ui-and-field-registry.md)。
 

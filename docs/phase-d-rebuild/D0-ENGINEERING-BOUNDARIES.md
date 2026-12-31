@@ -1,6 +1,6 @@
 # D0：D1–D6 工程与阶段分工
 
-以下目录、构建入口均为**提案**，本阶段不创建工程骨架或接口。由技术负责人确认 [ADR](adr/ADR-001-module-definition-platform-definition.md)、[PCR](risks/D0-OPEN-ISSUES.md) 和未决问题后，再逐 Gate 冻结和实施；不沿用历史 M1/M2/M3 的阶段编号。
+以下目录、构建入口均为**提案**，本阶段不创建工程骨架或接口。由技术负责人确认 [ADR](adr/D-ADR-001-module-definition-platform-definition.md)、[PCR](risks/D0-OPEN-ISSUES.md) 和未决问题后，再逐 Gate 冻结和实施；不沿用历史 M1/M2/M3 的阶段编号。
 
 | Gate / 所有者 | 拟建工程或目录 / 独立构建 | 公开交付与范围 | 启动前置 / 独立验收 |
 |---|---|---|---|

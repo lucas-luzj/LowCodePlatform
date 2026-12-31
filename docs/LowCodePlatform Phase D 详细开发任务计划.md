@@ -1,3 +1,5 @@
+> **状态：SUPERSEDED（已作废，仅作历史存档）。** 本文件是第一轮 Phase D 开发（M1–M3，已回滚）之前的规划稿，**不得作为实施依据**。现行权威文档：[docs/phase-d-rebuild/README.md](phase-d-rebuild/README.md)（D0 重建文档，D-ADR-001～007）与 [docs/chatgpt-audit-phase-d/README.md](chatgpt-audit-phase-d/README.md)（审核与整改记录，PCR-001～004 已实施）。
+
 下面将 Phase D 从总体开发计划进一步落实为可分配给不同 AI Agent 的工程任务书。
 
 > **文档状态：规划稿（未实施，不进入当前范围）。** 本文是上文计划的配套多 Agent 任务书，待 B/C 阶段审查整改终审通过后随 D0 一并评审启用。

@@ -1,4 +1,4 @@
-# ADR-007：关系类型与发布范围
+# D-ADR-007：关系类型与发布范围
 
 **已采纳（随 D0 于 2026-12-29 批准）；依赖的上游能力在对应 PCR 交付前不得实现或启用。** 负责人：Definition、A2/A3、BQM、Operation、D1/D4/D5；依赖 [PCR-002](../protocol-changes/PCR-002-definition-publication.md) 和 [PCR-003](../protocol-changes/PCR-003-operation-aggregate-write.md)。
 

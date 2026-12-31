@@ -1,4 +1,4 @@
-# ADR-001：模块定义与平台定义的关系
+# D-ADR-001：模块定义与平台定义的关系
 
 **已采纳（随 D0 于 2026-12-29 批准）；依赖的上游能力在对应 PCR 交付前不得实现或启用。** 负责人：D0、Definition/BDM、D1–D3。依赖 [PCR-002](../protocol-changes/PCR-002-definition-publication.md)。
 
@@ -6,7 +6,7 @@
 
 每次成功发布建立不可变快照：模块与租户/应用标识、模块修订与版本、编译器/Schema/Registry 版本、内容指纹、来源、精确 BDM 定义/映射版本、BQM/Operation/流程版本和 C 工件引用。编译产物确定；相互独立的上游版本号不能用同一个整数推断。数据库约束拒绝发布产物更新/删除，撤销和激活通过独立状态或指针记录。
 
-历史 **定义** 按版本只读加载；历史 **业务查询** 若获准，使用绑定的定义和映射、当前主体授权和当前符合契约的数据，而不是宣称历史行快照。没有精确版本读契约或存在不兼容数据时显式拒绝，绝不回落到 `latest` 或补供给；历史版本不接受写命令。发布失败、重试、并发交给 [ADR-002](ADR-002-publication-consistency.md)。
+历史 **定义** 按版本只读加载；历史 **业务查询** 若获准，使用绑定的定义和映射、当前主体授权和当前符合契约的数据，而不是宣称历史行快照。没有精确版本读契约或存在不兼容数据时显式拒绝，绝不回落到 `latest` 或补供给；历史版本不接受写命令。发布失败、重试、并发交给 [D-ADR-002](D-ADR-002-publication-consistency.md)。
 
 **证据与兼容性。** `PostgresDefinitionRepository.ImportPackageAtomicAsync` 只能导入 v1 草稿；`RecordIdentityResolver` 默认解析当前记录，`StorageMappingResolver.ResolveOrCompileAsync` 可能写入。继续支持原单体调用语义，新增明确版本的正式只读能力。导入旧 Phase D 定义只能作为草稿，经升级与重新校验；不得把旧 JSON 当作有效发布快照。
 

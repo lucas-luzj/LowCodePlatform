@@ -3,12 +3,12 @@
 - 批准人：项目负责人 @lucas-luzj
 - 批准日期：2026-12-29
 - 批准方式：会话内书面批准（原话：“我批准了”）
-- 批准对象：Phase D 重建基线 `bdcb2d081fd7a7322de9b167cca120c7fd5858db`，以及 `docs/phase-d-rebuild/` 下的全部 D0 交付物（基线报告、架构核查、依赖矩阵、工程边界、ADR-001～007、测试与 CI 计划、ImplementationPlan 模板、PCR-001～004、风险清单）
+- 批准对象：Phase D 重建基线 `bdcb2d081fd7a7322de9b167cca120c7fd5858db`，以及 `docs/phase-d-rebuild/` 下的全部 D0 交付物（基线报告、架构核查、依赖矩阵、工程边界、D-ADR-001～007、测试与 CI 计划、ImplementationPlan 模板、PCR-001～004、风险清单）
 
 ## 批准的含义
 
 1. Gate D0 通过：重建基线确定为 `bdcb2d0`；`phase-d-rebuild` 分支从该提交开始。
-2. ADR-001～007 的结论作为 Phase D 的设计方向被采纳。
+2. D-ADR-001～007 的结论作为 Phase D 的设计方向被采纳。
 3. 首个可发布范围采用风险清单中的建议：单表 + 一级父子（`one_to_many` 及其反向导航）；只支持 `display` 计算字段；`query` / `stored` 计算、`one_to_one`、`many_to_many` 不进入首个可发布范围。
 4. 工程边界、依赖方向和测试门禁作为后续各阶段的审核依据。
 

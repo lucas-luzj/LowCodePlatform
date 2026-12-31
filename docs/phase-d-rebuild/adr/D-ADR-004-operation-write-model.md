@@ -1,4 +1,4 @@
-# ADR-004：统一业务写入
+# D-ADR-004：统一业务写入
 
 **已采纳（随 D0 于 2026-12-29 批准）；依赖的上游能力在对应 PCR 交付前不得实现或启用。** 负责人：Operation、BusinessData、A3、Workflow、D1/D3；依赖 [PCR-003](../protocol-changes/PCR-003-operation-aggregate-write.md)。
 

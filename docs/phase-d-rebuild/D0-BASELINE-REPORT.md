@@ -22,7 +22,9 @@
 
 候选含 `LowCodePlatform.sln`、六个后台业务模块、C 前端/设计器及独立 `e2e` 包。协议含 Definition/BusinessData/Authorization/BQM/Operation/BEP/Workflow/UI 1.0.0（Operation 幂等增补见 [`operation-contract-idempotency-amendment.md`](../contracts/operation-contract-idempotency-amendment.md)）；Schema/接口/现有测试定位见[架构核查](D0-ARCHITECTURE-ASSESSMENT.md)。Git 树上迁移 `001`–`010` 连续，不含历史 D 的 `011_business_module.sql`。当前上游验证并不表示 D 的权限、发布快照或聚合写契约已具备。
 
-本地为 Windows、.NET SDK 11.0.101（目标 `net10.0`）、Node 26.15.0/npm 12.2.3、实际 PostgreSQL 服务 18.7 与已安装 Chromium。以下以本会话 `files/` 下日志为本地证据；远程 [Run 52536625809](https://github.com/lucas-luzj/LowCodePlatform/actions/runs/52536625809) 的 `headSha` 精确匹配候选，2026-12-29 14:01:55–14:06:32 UTC，Ubuntu runner、Node 22、PostgreSQL 18 service；四个 job（`backend`、`frontend`、`e2e`、`merge-gate`）均成功。
+本地为 Windows、.NET SDK 11.0.101（目标 `net10.0`）、Node 26.15.0/npm 12.2.3、实际 PostgreSQL 服务 18.7 与已安装 Chromium。本地验证的可复核证据以远程 [Run 52536625809](https://github.com/lucas-luzj/LowCodePlatform/actions/runs/52536625809) 的 job 日志与 `backend-test-results` TRX 工件为准；远程 [Run 52536625809](https://github.com/lucas-luzj/LowCodePlatform/actions/runs/52536625809) 的 `headSha` 精确匹配候选，2026-12-29 14:01:55–14:06:32 UTC，Ubuntu runner、Node 22、PostgreSQL 18 service；四个 job（`backend`、`frontend`、`e2e`、`merge-gate`）均成功。
+
+> **证据归档说明（2026-12-31 审核整改）**：下表提到的 `files/` 下 `d0-*.log` 为会话临时日志，**未随仓库提交、其他 Agent 无法直接复核**；保留文件名仅作当时记录。可复核证据以 CI Run 的 job 日志、`backend-test-results` TRX 工件及本报告链接为准；如需本地复现，按各测试工程命令在真实 PostgreSQL 18 上重跑。
 
 | 验证项 | 命令、环境与执行时间（UTC+08:00） | 结果与证据 |
 |---|---|---|

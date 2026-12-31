@@ -1,4 +1,4 @@
-# ADR-006：统一 Field Type Registry
+# D-ADR-006：统一 Field Type Registry
 
 **已采纳（随 D0 于 2026-12-29 批准）；依赖的上游能力在对应 PCR 交付前不得实现或启用。** 负责人：Definition、BDM、BQM、C、D1/D4；依赖 [PCR-004](../protocol-changes/PCR-004-c-ui-and-field-registry.md)。
 
