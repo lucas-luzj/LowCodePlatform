@@ -13,7 +13,7 @@ namespace LowCodePlatform.Operation.IntegrationTests.Acceptance;
 /// <summary>
 /// B5-01 Phase B end-to-end acceptance over a real PostgreSQL 18 database (migrations 001 -> 006):
 /// admin imports/publishes sales-demo definitions, seeds auth departments/roles/principals/policies,
-/// business principal creates customer and draft sales orders through runtime records API, admin
+/// test fixtures seed customer and draft sales orders directly in the isolated PostgreSQL database, admin
 /// registers and publishes Operation / BEP / Workflow definitions over HTTP, and the full chain
 /// create -> submit (BEP) -> approval workflow (HumanTask + approve Operation) is exercised with
 /// idempotency, concurrency, authorization, admin-key bootstrap rejection and database consistency
@@ -79,7 +79,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         // (b) Seed auth.* department, roles, business principals, memberships and access policies.
         await SeedAuthorizationAsync();
 
-        // (c) Business principal creates customer and draft sales orders via runtime records API.
+        // (c) Seed customer and draft sales-order fixtures in the isolated PostgreSQL database.
         var customerId = await CreateRecordAsync(
             "customer",
             """
@@ -90,10 +90,10 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
               "address": "上海市浦东新区验收路 1 号"
             }
             """,
-            RepApiKey);
-        var order1Id = await CreateOrderAsync("SO-B5-001", customerId, RepApiKey);
-        var order2Id = await CreateOrderAsync("SO-B5-002", customerId, RepApiKey);
-        var order3Id = await CreateOrderAsync("SO-B5-003", customerId, RepApiKey);
+            RepId);
+        var order1Id = await CreateOrderAsync("SO-B5-001", customerId, RepId);
+        var order2Id = await CreateOrderAsync("SO-B5-002", customerId, RepId);
+        var order3Id = await CreateOrderAsync("SO-B5-003", customerId, RepId);
 
         // (d) Admin registers and publishes the submit and approve operations over HTTP.
         await RegisterAndPublishOperationAsync(SubmitOperationId, BuildSubmitSalesOrderDefinition());
@@ -609,19 +609,10 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             """);
     }
 
-    private async Task<Guid> CreateRecordAsync(string entityCode, string dataJson, string apiKey)
-    {
-        using var response = await SendAsync(
-            HttpMethod.Post,
-            $"/api/v1/runtime/applications/{SalesDemoApplication}/entities/{entityCode}/records",
-            $$"""{ "data": {{dataJson}} }""",
-            apiKey);
-        Assert.Equal(201, (int)response.StatusCode);
-        var body = await ReadJsonAsync(response);
-        return body.GetProperty("id").GetGuid();
-    }
+    private Task<Guid> CreateRecordAsync(string entityCode, string dataJson, Guid ownerPrincipalId) =>
+        Database.SeedBusinessRecordAsync(ApplicationId, entityCode, ownerPrincipalId, dataJson);
 
-    private Task<Guid> CreateOrderAsync(string orderNo, Guid customerId, string apiKey) =>
+    private Task<Guid> CreateOrderAsync(string orderNo, Guid customerId, Guid ownerPrincipalId) =>
         CreateRecordAsync(
             "sales_order",
             $$"""
@@ -633,7 +624,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
               "total_amount": { "amount": "100.00", "currency": "CNY" }
             }
             """,
-            apiKey);
+            ownerPrincipalId);
 
     private async Task RegisterAndPublishOperationAsync(string operationId, JsonObject definition)
     {

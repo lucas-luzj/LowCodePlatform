@@ -508,8 +508,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         await using var strictFactory = new OperationApiFactory(
             Database.ConnectionString,
             DefaultApiKey,
-            DefaultOperatorId,
-            legacyRecordWritesEnabled: null);
+            DefaultOperatorId);
         using var strictClient = strictFactory.CreateClient();
 
         async Task<HttpResponseMessage> SendStrictAsync(

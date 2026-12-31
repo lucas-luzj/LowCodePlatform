@@ -21,20 +21,17 @@ public sealed class OperationApiFactory : WebApplicationFactory<Program>
     private readonly string _apiKey;
     private readonly Guid _operatorId;
     private readonly Action<IServiceCollection>? _configureServices;
-    private readonly bool? _legacyRecordWritesEnabled;
 
     public OperationApiFactory(
         string connectionString,
         string apiKey,
         Guid operatorId,
-        Action<IServiceCollection>? configureServices = null,
-        bool? legacyRecordWritesEnabled = true)
+        Action<IServiceCollection>? configureServices = null)
     {
         _connectionString = connectionString;
         _apiKey = apiKey;
         _operatorId = operatorId;
         _configureServices = configureServices;
-        _legacyRecordWritesEnabled = legacyRecordWritesEnabled;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -50,13 +47,6 @@ public sealed class OperationApiFactory : WebApplicationFactory<Program>
                 ["Admin:OperatorId"] = _operatorId.ToString("D"),
                 ["Query:CursorSigningKey"] = "operation-api-test-cursor-signing-key-0123456789"
             };
-            if (_legacyRecordWritesEnabled is { } legacyEnabled)
-            {
-                // Migration window regression: legacy seeding helpers in this fixture still use
-                // the old runtime CRUD endpoints. New default-deny tests pass null/false.
-                settings["Runtime:LegacyRecordWrites:Enabled"] = legacyEnabled ? "true" : "false";
-            }
-
             configuration.AddInMemoryCollection(settings);
         });
 
@@ -317,17 +307,8 @@ public abstract class OperationApiTestBase : IAsyncLifetime
         OrderId = await CreateOrderAsync("SO-001", "draft");
     }
 
-    protected async Task<Guid> CreateRecordAsync(string entityCode, string dataJson)
-    {
-        using var response = await SendAsync(
-            HttpMethod.Post,
-            $"/api/v1/runtime/applications/{SalesDemoApplication}/entities/{entityCode}/records",
-            $$"""{ "data": {{dataJson}} }""",
-            RuntimeWriterApiKey);
-        Assert.Equal(201, (int)response.StatusCode);
-        var body = await ReadJsonAsync(response);
-        return body.GetProperty("id").GetGuid();
-    }
+    protected Task<Guid> CreateRecordAsync(string entityCode, string dataJson) =>
+        Database.SeedBusinessRecordAsync(ApplicationId, entityCode, RuntimeWriterId, dataJson);
 
     protected Task<Guid> CreateOrderAsync(string orderNo, string businessStatus) =>
         CreateRecordAsync(
