@@ -259,6 +259,45 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     }
 
     [Fact]
+    public async Task RuntimeGet_ArchivedApplication_IsUnavailableEvenWithValidPolicies()
+    {
+        const string businessKey = "ui-business-principal-key-archived";
+        var designerKey = await SeedDesignerPrincipalAsync("archived_page");
+        await Database.CreateBusinessPrincipalWithRoleAsync("ui.business.archived", businessKey, BusinessRole);
+        await GrantApplicationAccessAsync(ApplicationId, ApplicationCode, BusinessRole);
+        await GrantPageActionAsync(ApplicationId, "archived_page", AuthorizationContractConstants.ActionRead, BusinessRole);
+
+        var definition = ParseValidDefinition();
+        definition["page_id"] = "archived_page";
+        using (var createResponse = await SendAsync(
+                   HttpMethod.Put,
+                   PagePath("archived_page"),
+                   SaveBody(0, definition.ToJsonString()),
+                   apiKey: designerKey))
+        {
+            Assert.Equal(201, (int)createResponse.StatusCode);
+        }
+
+        using (var publishResponse = await SendAsync(
+                   HttpMethod.Post,
+                   PublishPath("archived_page"),
+                   """{ "expected_revision": 1 }""",
+                   apiKey: designerKey))
+        {
+            Assert.Equal(200, (int)publishResponse.StatusCode);
+        }
+
+        await Database.ExecuteSqlAsync(
+            "UPDATE definition.application SET status = 'archived' WHERE application_code = 'sales_demo'");
+
+        using var response = await SendAsync(
+            HttpMethod.Get,
+            RuntimePagePath("archived_page"),
+            apiKey: businessKey);
+        await AssertErrorAsync(response, 404, "UI_APPLICATION_NOT_FOUND");
+    }
+
+    [Fact]
     public async Task RuntimeGet_WithoutApplicationAccess_Returns403ApplicationAccessDenied_EvenWithPageRead()
     {
         const string businessKey = "ui-business-principal-key-no-app";
