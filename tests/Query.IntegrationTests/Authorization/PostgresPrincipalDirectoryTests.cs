@@ -1,3 +1,4 @@
+using Npgsql;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Authorization.Infrastructure.Security;
 using LowCodePlatform.Query.IntegrationTests.Support;
