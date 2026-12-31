@@ -44,7 +44,7 @@
 
 **CI 第一次运行（Run #11，commit `ccb3a506`）已结束，结果为 failure；失败原因是新增 PostgreSQL 目录测试缺少 `using Npgsql;`，导致 `NpgsqlCommand` 类型无法解析。该编译问题已在后续提交 `398e0d2` 修复。**
 
-本次第一次运行中，frontend 与 e2e job 均成功；backend 在构建阶段失败，因此后端测试尚未执行。**必须对当前最新分支重新运行完整 CI，不能把第一次运行视为通过。**
+本次第一次运行中，frontend 与 e2e job 均成功；backend 在构建阶段失败，因此后端测试尚未执行。随后第二次运行（Run #12，commit `0abf3b0`）已通过构建（0 warning / 0 error）、前端全部检查及真实 API + Playwright E2E；但 Authorization.UnitTests 报告 8 failed / 291 passed。8 项失败均由测试辅助方法 `SeedPolicyAsync` 在每次创建策略时仍固定传入 `ExpectedRevision=0` 引起：第二次及后续 mutation 的当前 revision 已递增，因而正确触发 PolicyConflict。该测试辅助方法已在后续提交 `8b169ef` 修正为先读取当前 revision 再创建策略。**仍必须对最新分支重新运行完整 CI；Run #12 不能视为通过。**
 
 已确认仓库 `.github/workflows/ci.yml` 的自动触发配置仅对目标分支 `main/master` 的 push/PR 生效；当前 Draft PR #2 目标为 `fix/d6-s1-e2e-operation`，因此未自动触发 CI。
 
