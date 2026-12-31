@@ -4,8 +4,11 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Authorization.Infrastructure.Security;
+using LowCodePlatform.BusinessData.Application.Abstractions;
+using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.Operation.IntegrationTests.Support;
 using Npgsql;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace LowCodePlatform.Operation.IntegrationTests.Acceptance;
@@ -609,8 +612,38 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             """);
     }
 
-    private Task<Guid> CreateRecordAsync(string entityCode, string dataJson, Guid ownerPrincipalId) =>
-        Database.SeedBusinessRecordAsync(ApplicationId, entityCode, ownerPrincipalId, dataJson);
+    private async Task<Guid> CreateRecordAsync(string entityCode, string dataJson, Guid ownerPrincipalId)
+    {
+        var factory = _factory ?? throw new InvalidOperationException("The B5 API factory is not initialized.");
+        using var scope = factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var identityResolver = services.GetRequiredService<IRecordIdentityResolver>();
+        var mappingResolver = services.GetRequiredService<IStorageMappingResolver>();
+
+        var entity = await identityResolver.ResolvePublishedEntityAsync(
+            SalesDemoApplication,
+            entityCode,
+            cancellationToken: CancellationToken.None);
+        var context = new BusinessExecutionContext
+        {
+            ExecutionId = Guid.NewGuid(),
+            PrincipalId = ownerPrincipalId,
+            InitiatorId = ownerPrincipalId,
+            CurrentDepartmentId = DepartmentId,
+            Source = "b5-integration-fixture",
+            CorrelationId = Guid.NewGuid().ToString("N"),
+            ApplicationReleaseId = string.Empty
+        };
+        var mapping = await mappingResolver.ResolveOrCompileAsync(entity, context, CancellationToken.None);
+
+        return await Database.SeedBusinessRecordAsync(
+            entity.ApplicationDbId,
+            entity.EntityCode,
+            ownerPrincipalId,
+            entity.DefinitionVersion,
+            mapping.MappingVersion,
+            dataJson);
+    }
 
     private Task<Guid> CreateOrderAsync(string orderNo, Guid customerId, Guid ownerPrincipalId) =>
         CreateRecordAsync(

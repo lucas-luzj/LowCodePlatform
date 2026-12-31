@@ -4,6 +4,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Authorization.Infrastructure.Security;
+using LowCodePlatform.BusinessData.Application.Abstractions;
+using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.Operation.IntegrationTests.Support;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -308,7 +310,48 @@ public abstract class OperationApiTestBase : IAsyncLifetime
     }
 
     protected Task<Guid> CreateRecordAsync(string entityCode, string dataJson) =>
-        Database.SeedBusinessRecordAsync(ApplicationId, entityCode, RuntimeWriterId, dataJson);
+        SeedBusinessRecordAsync(SalesDemoApplication, entityCode, RuntimeWriterId, dataJson);
+
+    /// <summary>
+    /// Provisions the production storage mapping, then seeds data into the isolated PostgreSQL
+    /// database without using disabled legacy runtime CRUD endpoints.
+    /// </summary>
+    protected async Task<Guid> SeedBusinessRecordAsync(
+        string applicationCode,
+        string entityCode,
+        Guid ownerPrincipalId,
+        string dataJson)
+    {
+        var factory = _factory ?? throw new InvalidOperationException("The Operation test API factory is not initialized.");
+        using var scope = factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var identityResolver = services.GetRequiredService<IRecordIdentityResolver>();
+        var mappingResolver = services.GetRequiredService<IStorageMappingResolver>();
+
+        var entity = await identityResolver.ResolvePublishedEntityAsync(
+            applicationCode,
+            entityCode,
+            cancellationToken: CancellationToken.None);
+        var context = new BusinessExecutionContext
+        {
+            ExecutionId = Guid.NewGuid(),
+            PrincipalId = ownerPrincipalId,
+            InitiatorId = ownerPrincipalId,
+            CurrentDepartmentId = DepartmentId,
+            Source = "integration-test-fixture",
+            CorrelationId = Guid.NewGuid().ToString("N"),
+            ApplicationReleaseId = string.Empty
+        };
+        var mapping = await mappingResolver.ResolveOrCompileAsync(entity, context, CancellationToken.None);
+
+        return await Database.SeedBusinessRecordAsync(
+            entity.ApplicationDbId,
+            entity.EntityCode,
+            ownerPrincipalId,
+            entity.DefinitionVersion,
+            mapping.MappingVersion,
+            dataJson);
+    }
 
     protected Task<Guid> CreateOrderAsync(string orderNo, string businessStatus) =>
         CreateRecordAsync(

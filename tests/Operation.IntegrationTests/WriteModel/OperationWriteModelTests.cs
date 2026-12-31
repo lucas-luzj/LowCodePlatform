@@ -858,17 +858,12 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         }
     }
 
-    private async Task<Guid> CreateWriteAppParentAsync(string title)
-    {
-        using var response = await SendAsync(
-            HttpMethod.Post,
-            $"/api/v1/runtime/applications/{WriteApplication}/entities/w_parent/records",
-            $$"""{ "data": { "title": "{{title}}" } }""",
-            RuntimeWriterApiKey);
-        Assert.Equal(201, (int)response.StatusCode);
-        var body = await ReadJsonAsync(response);
-        return body.GetProperty("id").GetGuid();
-    }
+    private Task<Guid> CreateWriteAppParentAsync(string title) =>
+        SeedBusinessRecordAsync(
+            WriteApplication,
+            "w_parent",
+            RuntimeWriterId,
+            $$""" { "title": "{{title}}" } """);
 
     private async Task GrantApplicationAccessAsync(string applicationCode, string roleCode)
     {
