@@ -86,6 +86,18 @@ public sealed class DefaultAuthorizationService : IAuthorizationService
         if (decision.Decision != AuthorizationDecisionType.Indeterminate
             && decision.PolicyRevision == policyRevision)
         {
+            // Membership validity can expire while the PDP is evaluating policies.
+            // Never persist a decision unless the department context is still valid
+            // at the cache-write boundary. Re-enter the PDP so an invalid context
+            // follows its normal fail-closed audit path.
+            if (!ResourceAuthorizationRegistry.ValidateDepartmentContext(
+                    principal,
+                    DateTimeOffset.UtcNow,
+                    out _))
+            {
+                return await _pdp.EvaluateAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+
             _cache.Set(cacheKey, decision);
         }
 
