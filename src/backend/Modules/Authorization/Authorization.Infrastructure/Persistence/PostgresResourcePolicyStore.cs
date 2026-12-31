@@ -18,9 +18,9 @@ namespace LowCodePlatform.Authorization.Infrastructure.Persistence;
 /// </summary>
 public sealed class PostgresResourcePolicyStore : IResourcePolicyStore
 {
-    private const string AuditActionCreate = "resource_policy.create";
-    private const string AuditActionUpdate = "resource_policy.update";
-    private const string AuditActionRevoke = "resource_policy.revoke";
+    private const string AuditActionCreate = AuthorizationContractConstants.AuditEventResourcePolicyCreated;
+    private const string AuditActionUpdate = AuthorizationContractConstants.AuditEventResourcePolicyUpdated;
+    private const string AuditActionRevoke = AuthorizationContractConstants.AuditEventResourcePolicyRevoked;
 
     private const string SetTransactionReadOnlySql = "SET TRANSACTION READ ONLY";
 

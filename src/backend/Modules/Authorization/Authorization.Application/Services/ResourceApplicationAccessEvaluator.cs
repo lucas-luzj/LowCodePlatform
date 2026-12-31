@@ -39,10 +39,12 @@ public sealed class ResourceApplicationAccessEvaluator : IApplicationAccessEvalu
         return decision.Decision switch
         {
             AuthorizationDecisionType.Permit =>
-                ApplicationAccessDecision.Permit(AuthorizationContractConstants.ReasonPermit),
+                ApplicationAccessDecision.Permit(AuthorizationContractConstants.ReasonPermitPolicyMatched),
             AuthorizationDecisionType.Indeterminate =>
                 ApplicationAccessDecision.Deny(
-                    decision.ReasonCodes.Contains(AuthorizationContractConstants.ReasonServiceUnavailable, StringComparer.Ordinal)
+                    decision.ReasonCodes.Any(code =>
+                        string.Equals(code, AuthorizationContractConstants.ReasonPolicyStoreUnavailable, StringComparison.Ordinal)
+                        || string.Equals(code, AuthorizationContractConstants.ReasonPolicyRevisionUnavailable, StringComparison.Ordinal))
                         ? AuthorizationErrorCodes.ServiceUnavailable
                         : AuthorizationErrorCodes.Indeterminate),
             _ =>

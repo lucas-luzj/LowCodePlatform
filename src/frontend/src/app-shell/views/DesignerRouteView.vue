@@ -170,8 +170,15 @@ function onConflict(payload: { message: string; serverRevision?: number }): void
 }
 
 function onWorkbenchError(payload: { code: string; message: string }): void {
-  if (payload.code === 'UI_FORBIDDEN' || payload.code === 'UI_UNAUTHORIZED') {
-    saveAuthError.value = { status: payload.code === 'UI_FORBIDDEN' ? 403 : 401, code: payload.code, message: payload.message };
+  if (payload.code === 'AUTH_UNAUTHORIZED') {
+    saveAuthError.value = { status: 401, code: payload.code, message: payload.message };
+  } else if (
+    payload.code === 'AUTH_FORBIDDEN' ||
+    payload.code === 'AUTH_ADMIN_PERMISSION_REQUIRED' ||
+    payload.code === 'APPLICATION_ACCESS_DENIED' ||
+    payload.code === 'PAGE_ACCESS_DENIED'
+  ) {
+    saveAuthError.value = { status: 403, code: payload.code, message: payload.message };
   }
 }
 
@@ -225,7 +232,7 @@ defineExpose({ load });
       class="f9-route__state f9-route__state--error"
       data-state-panel="unauthorized"
       role="alert"
-      :data-error-code="errorCode || 'UNAUTHORIZED'"
+      :data-error-code="errorCode || 'AUTH_UNAUTHORIZED'"
     >
       <h2>未认证或登录已失效（401）</h2>
       <p>{{ errorMessage || '请重新登录后再访问设计器。' }}</p>

@@ -118,4 +118,6 @@
 3. **完整 REM-UI-006 / REM-BDM-011**：不可变发布工件、版本历史/精确版本绑定/防漂移、模块发布绑定——D6-S1B-1 明确不宣称完成。
 4. **AUD-D6-003（P2）**：E2E 订单 fixture helper 统一（seed 与 spec 共用）、`definition_version`/`mapping_version` 从库内实际解析而非写死；未在 B-1 处理（E2E 当前被授权阻断），随 B-2/D6-S1C 一并处理。
 5. **AUD-D6-004**：DEC-06 其余清理项（前端 `RecordApiAdapter` 写路径、测试夹具旧写开关、删除 `Runtime:LegacyRecordWrites:Enabled` 与旧端点、CI 旧写扫描）仍未做。
+
+> **后续状态更新（2026-12-31）：** 本报告第 1 条“D6-S1B-2（暂缓）”已由 `A3-RESOURCE-AUTH-SPEC-001` 第一阶段完成落地并替代 DI 中的 `FailClosedApplicationAccessEvaluator`（提交 `dc1f7fd`）；真实浏览器 E2E 已恢复全绿。完整验收与已知差异见 `A3-PHASE1-ACCEPTANCE-REPORT.md`。
 6. **AUD-D6-005**：远程 CI 验证待 D6-S1C。

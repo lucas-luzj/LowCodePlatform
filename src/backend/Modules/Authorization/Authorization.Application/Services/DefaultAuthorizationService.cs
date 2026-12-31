@@ -56,7 +56,7 @@ public sealed class DefaultAuthorizationService : IAuthorizationService
         }
         catch (Exception)
         {
-            return ResourceAuthorizationDecision.Indeterminate(AuthorizationContractConstants.ReasonServiceUnavailable);
+            return ResourceAuthorizationDecision.Indeterminate(AuthorizationContractConstants.ReasonPolicyRevisionUnavailable);
         }
 
         var effectiveRoleRevision = ComputeEffectiveRoleRevision(principal.GetEffectiveRoleCodes());

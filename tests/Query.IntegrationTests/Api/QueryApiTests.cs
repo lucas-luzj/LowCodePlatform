@@ -482,7 +482,7 @@ public sealed class QueryApiTests : QueryApiTestBase
 
         using (var wrongKeyResponse = await QueryAsync("""{ "source": { "entity_id": "customer" } }""", "sk-wrong-key"))
         {
-            await AssertErrorAsync(wrongKeyResponse, 401, "UNAUTHORIZED");
+            await AssertErrorAsync(wrongKeyResponse, 401, "AUTH_UNAUTHORIZED");
         }
 
         const string role = "no_policy_role";

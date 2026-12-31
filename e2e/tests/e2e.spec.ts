@@ -258,6 +258,21 @@ test('forbidden identity cannot read, modify, execute Operation, or advance work
       },
     },
   );
+  const uiPublished = await authFetch(
+    page,
+    '/api/v1/runtime/applications/sales_demo/ui-definitions/e2e_orders',
+    outsiderKey,
+  );
+  const uiMissing = await authFetch(
+    page,
+    '/api/v1/runtime/applications/sales_demo/ui-definitions/nonexistent_page',
+    outsiderKey,
+  );
+  const operatorMissingPage = await authFetch(
+    page,
+    '/api/v1/runtime/applications/sales_demo/ui-definitions/nonexistent_page',
+    operatorKey,
+  );
   const write = await authFetch(
     page,
     '/api/v1/runtime/applications/sales_demo/operations/submit_sales_order/execute',
@@ -278,7 +293,28 @@ test('forbidden identity cannot read, modify, execute Operation, or advance work
     outsiderKey,
     { method: 'POST' },
   );
-  expect([read.status, write.status, task.status]).toEqual([403, 403, 403]);
+  expect([read.status, uiPublished.status, uiMissing.status, operatorMissingPage.status, write.status, task.status]).toEqual([
+    403, 403, 403, 403, 403, 403,
+  ]);
+  for (const denied of [uiPublished, uiMissing]) {
+    const body = denied.body as Record<string, unknown>;
+    expect(body.code).toBe('APPLICATION_ACCESS_DENIED');
+    expect(body).not.toHaveProperty('content');
+    expect(body).not.toHaveProperty('content_hash');
+    expect(body).not.toHaveProperty('schema_version');
+  }
+  const missingPageBody = operatorMissingPage.body as Record<string, unknown>;
+  expect(missingPageBody.code).toBe('PAGE_ACCESS_DENIED');
+  expect(missingPageBody).not.toHaveProperty('content');
+  expect(missingPageBody).not.toHaveProperty('content_hash');
+  expect(missingPageBody).not.toHaveProperty('schema_version');
+
+  await page.getByTestId('e2e-open-module').click();
+  await expect(page.locator('[data-testid="runtime-page-host"]')).toHaveAttribute(
+    'data-state',
+    'forbidden',
+  );
+  await expect(page.locator('body')).not.toContainText('E2E-SO-001');
   expect(await forbiddenState()).toEqual(before);
 });
 

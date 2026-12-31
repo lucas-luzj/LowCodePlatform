@@ -34,7 +34,7 @@ public sealed record ResourceAuthorizationDecision(
         string? reasonCode = null) =>
         new(
             AuthorizationDecisionType.Permit,
-            [reasonCode ?? AuthorizationContractConstants.ReasonPermit],
+            [reasonCode ?? AuthorizationContractConstants.ReasonPermitPolicyMatched],
             matchedPolicyIds ?? [],
             policyRevision);
 

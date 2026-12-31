@@ -48,7 +48,7 @@ public sealed class PostgresResourcePolicyStoreTests : IAsyncLifetime
         Assert.Equal(AuthorizationContractConstants.PolicyStatusActive, created.Policy.Status);
 
         var createAudit = Assert.Single(await ListAuditEventsForPolicyAsync(created.Policy.Id));
-        Assert.Equal("resource_policy.create", createAudit.Action);
+        Assert.Equal(AuthorizationContractConstants.AuditEventResourcePolicyCreated, createAudit.Action);
         Assert.Equal(actorId, createAudit.PrincipalId);
         Assert.Equal("corr-create", createAudit.CorrelationId);
         Assert.Equal("ok", createAudit.Result);
@@ -96,7 +96,11 @@ public sealed class PostgresResourcePolicyStoreTests : IAsyncLifetime
 
         var allEvents = await ListAuditEventsForPolicyAsync(created.Policy.Id);
         Assert.Equal(
-            ["resource_policy.create", "resource_policy.update", "resource_policy.revoke"],
+            [
+                AuthorizationContractConstants.AuditEventResourcePolicyCreated,
+                AuthorizationContractConstants.AuditEventResourcePolicyUpdated,
+                AuthorizationContractConstants.AuditEventResourcePolicyRevoked
+            ],
             allEvents.Select(static e => e.Action));
     }
 
@@ -444,7 +448,7 @@ public sealed class PostgresResourcePolicyStoreTests : IAsyncLifetime
         var d3 = await pdp.EvaluateAsync(new ResourceAuthorizationRequest(contextDeptA, deptADeniedResource, AuthorizationContractConstants.ActionRead, "c3"));
         var d4 = await pdp.EvaluateAsync(new ResourceAuthorizationRequest(contextDeptB, deptADeniedResource, AuthorizationContractConstants.ActionRead, "c4"));
         Assert.Equal(AuthorizationDecisionType.Deny, d3.Decision);
-        Assert.Contains(AuthorizationContractConstants.ReasonExplicitDeny, d3.ReasonCodes);
+        Assert.Contains(AuthorizationContractConstants.ReasonDenyPolicyMatched, d3.ReasonCodes);
         Assert.Equal(AuthorizationDecisionType.Permit, d4.Decision);
 
         // Switching active dept to unowned Dept C -> AuthorizationException (AUTH_DEPARTMENT_FORBIDDEN).

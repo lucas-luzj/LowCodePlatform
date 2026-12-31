@@ -14,13 +14,11 @@ public sealed record ApplicationAccessDecision(bool Allowed, string ReasonCode)
 }
 
 /// <summary>
-/// Single authoritative A3 entry point for application-level resource authorization.
-/// <para>
-/// The concrete application-resource policy model (subject, resource identifier, action,
-/// default-deny and cross-application boundaries) is still being defined
-/// (DEC-D6-02 / D6-S1B-2). Callers must consume this evaluator instead of implementing their
-/// own role or policy checks; the registered default is fail-closed.
-/// </para>
+/// Single authoritative A3 entry point for application-level resource authorization
+/// (<c>A3-RESOURCE-AUTH-SPEC-001</c>). Production DI registers
+/// <c>ResourceApplicationAccessEvaluator</c>, which evaluates <c>application.access</c> through
+/// <see cref="IAuthorizationService"/>. Callers must consume A3 abstractions instead of
+/// implementing their own role or policy checks.
 /// </summary>
 public interface IApplicationAccessEvaluator
 {

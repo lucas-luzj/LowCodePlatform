@@ -7,11 +7,11 @@ namespace LowCodePlatform.Authorization.Application.Services;
 
 /// <summary>
 /// Default fail-closed Policy Decision Point for unified resource authorization (A3).
+/// Aligns reason codes with §16.1, audit event names with §15.1, and enforces fail-closed
+/// audit reliability for high-risk actions per §15.3.
 /// </summary>
 public sealed class DefaultResourceAuthorizationPdp : IResourceAuthorizationPdp
 {
-    private const string AuditActionEvaluate = "resource_auth.evaluate";
-
     private readonly IResourcePolicyStore _policyStore;
     private readonly IAuditTrail? _auditTrail;
 
@@ -36,7 +36,7 @@ public sealed class DefaultResourceAuthorizationPdp : IResourceAuthorizationPdp
         {
             return await FinalizeWithAuditAsync(
                 request,
-                ResourceAuthorizationDecision.Deny(AuthorizationContractConstants.ReasonUnauthenticated),
+                ResourceAuthorizationDecision.Deny(AuthorizationContractConstants.ReasonInvalidPrincipalContext),
                 cancellationToken).ConfigureAwait(false);
         }
 
@@ -44,7 +44,7 @@ public sealed class DefaultResourceAuthorizationPdp : IResourceAuthorizationPdp
         {
             return await FinalizeWithAuditAsync(
                 request,
-                ResourceAuthorizationDecision.Deny(AuthorizationContractConstants.ReasonPrincipalInactive),
+                ResourceAuthorizationDecision.Deny(AuthorizationContractConstants.ReasonInvalidPrincipalContext),
                 cancellationToken).ConfigureAwait(false);
         }
 
@@ -52,7 +52,7 @@ public sealed class DefaultResourceAuthorizationPdp : IResourceAuthorizationPdp
         {
             return await FinalizeWithAuditAsync(
                 request,
-                ResourceAuthorizationDecision.Deny(AuthorizationContractConstants.ReasonBootstrapAdminForbidden),
+                ResourceAuthorizationDecision.Deny(AuthorizationContractConstants.ReasonInvalidPrincipalContext),
                 cancellationToken).ConfigureAwait(false);
         }
 
@@ -105,12 +105,12 @@ public sealed class DefaultResourceAuthorizationPdp : IResourceAuthorizationPdp
             catch (AuthorizationException)
             {
                 decision = ResourceAuthorizationDecision.Indeterminate(
-                    AuthorizationContractConstants.ReasonPolicyEvaluationError);
+                    AuthorizationContractConstants.ReasonPolicyEvaluationFailed);
             }
             catch (Exception)
             {
                 decision = ResourceAuthorizationDecision.Indeterminate(
-                    AuthorizationContractConstants.ReasonServiceUnavailable);
+                    AuthorizationContractConstants.ReasonPolicyRevisionUnavailable);
             }
 
             return await FinalizeWithAuditAsync(request, decision, cancellationToken).ConfigureAwait(false);
@@ -136,14 +136,14 @@ public sealed class DefaultResourceAuthorizationPdp : IResourceAuthorizationPdp
         {
             return await FinalizeWithAuditAsync(
                 request,
-                ResourceAuthorizationDecision.Indeterminate(AuthorizationContractConstants.ReasonPolicyEvaluationError),
+                ResourceAuthorizationDecision.Indeterminate(AuthorizationContractConstants.ReasonPolicyEvaluationFailed),
                 cancellationToken).ConfigureAwait(false);
         }
         catch (Exception)
         {
             return await FinalizeWithAuditAsync(
                 request,
-                ResourceAuthorizationDecision.Indeterminate(AuthorizationContractConstants.ReasonServiceUnavailable),
+                ResourceAuthorizationDecision.Indeterminate(AuthorizationContractConstants.ReasonPolicyStoreUnavailable),
                 cancellationToken).ConfigureAwait(false);
         }
 
@@ -169,11 +169,14 @@ public sealed class DefaultResourceAuthorizationPdp : IResourceAuthorizationPdp
 
         var principal = request.Principal;
         var resource = request.Resource;
+        var isHighRisk = ResourceAuthorizationRegistry.IsHighRiskAction(resource?.ResourceType, request.Action);
+        var auditEvent = ResolveAuditEventName(resource?.ResourceType, request.Action, decision.Decision, isHighRisk);
+
         var details = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["action"] = request.Action ?? string.Empty,
             ["application_id"] = resource is not null ? resource.ApplicationId.ToString("D") : string.Empty,
-            ["decision"] = decision.Decision.ToString(),
+            ["decision"] = ToWireDecision(decision.Decision),
             ["reason_codes"] = string.Join(",", decision.ReasonCodes),
             ["policy_revision"] = decision.PolicyRevision.ToString(CultureInfo.InvariantCulture)
         };
@@ -181,10 +184,10 @@ public sealed class DefaultResourceAuthorizationPdp : IResourceAuthorizationPdp
         var entry = new AuditEventRecord(
             PrincipalId: principal is not null && principal.PrincipalId != Guid.Empty ? principal.PrincipalId : null,
             ActiveDepartmentId: principal?.ActiveDepartmentId,
-            Action: AuditActionEvaluate,
+            Action: auditEvent,
             ResourceType: resource?.ResourceType,
             ResourceId: resource?.ResourceId,
-            Result: decision.Decision.ToString(),
+            Result: ToWireDecision(decision.Decision),
             CorrelationId: request.CorrelationId,
             Details: details);
 
@@ -198,9 +201,63 @@ public sealed class DefaultResourceAuthorizationPdp : IResourceAuthorizationPdp
         }
         catch (Exception)
         {
-            // Best-effort audit recording for read evaluation must never alter or override the decision.
+            // §15.3: High-risk operations require reliable audit recording; fail closed instead of
+            // silently allowing execution when audit persistence fails.
+            if (isHighRisk)
+            {
+                return ResourceAuthorizationDecision.Indeterminate(
+                    AuthorizationContractConstants.ReasonPolicyEvaluationFailed,
+                    decision.PolicyRevision);
+            }
         }
 
         return decision;
     }
+
+    private static string ResolveAuditEventName(
+        string? resourceType,
+        string? action,
+        AuthorizationDecisionType decision,
+        bool isHighRisk)
+    {
+        if (decision == AuthorizationDecisionType.Indeterminate)
+        {
+            return isHighRisk
+                ? AuthorizationContractConstants.AuditEventSensitiveAuthorizationFailure
+                : AuthorizationContractConstants.AuditEventResourceAuthorizationIndeterminate;
+        }
+
+        if (isHighRisk && decision != AuthorizationDecisionType.Permit)
+        {
+            return AuthorizationContractConstants.AuditEventSensitiveAuthorizationFailure;
+        }
+
+        if (string.Equals(resourceType, AuthorizationContractConstants.ResourceTypeApplication, StringComparison.Ordinal)
+            && string.Equals(action, AuthorizationContractConstants.ActionAccess, StringComparison.Ordinal))
+        {
+            return decision == AuthorizationDecisionType.Permit
+                ? AuthorizationContractConstants.AuditEventApplicationAccessGranted
+                : AuthorizationContractConstants.AuditEventApplicationAccessDenied;
+        }
+
+        if (string.Equals(resourceType, AuthorizationContractConstants.ResourceTypePage, StringComparison.Ordinal))
+        {
+            return decision == AuthorizationDecisionType.Permit
+                ? AuthorizationContractConstants.AuditEventPageAccessGranted
+                : AuthorizationContractConstants.AuditEventPageAccessDenied;
+        }
+
+        return decision == AuthorizationDecisionType.Permit
+            ? AuthorizationContractConstants.AuditEventApplicationAccessGranted
+            : AuthorizationContractConstants.AuditEventResourceAuthorizationDenied;
+    }
+
+    private static string ToWireDecision(AuthorizationDecisionType decision) =>
+        decision switch
+        {
+            AuthorizationDecisionType.Permit => "permit",
+            AuthorizationDecisionType.Deny => "deny",
+            AuthorizationDecisionType.NotApplicable => "not_applicable",
+            _ => "indeterminate"
+        };
 }

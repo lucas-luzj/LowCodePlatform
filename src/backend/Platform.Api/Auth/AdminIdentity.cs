@@ -45,10 +45,7 @@ public static class AdminIdentity
             return parsed;
         }
 
-        throw new DefinitionDomainException(
-            DiagnosticCode.Unauthorized,
-            "The authenticated operator identity is missing.",
-            StatusCodes.Status401Unauthorized);
+        throw AuthorizationException.Unauthorized("The authenticated operator identity is missing.");
     }
 
     /// <summary>

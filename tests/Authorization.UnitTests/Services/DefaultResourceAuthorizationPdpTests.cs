@@ -56,7 +56,7 @@ public sealed class DefaultResourceAuthorizationPdpTests
 
         Assert.Equal(AuthorizationDecisionType.Permit, decision.Decision);
         Assert.True(decision.IsPermitted);
-        Assert.Equal(AuthorizationContractConstants.ReasonPermit, Assert.Single(decision.ReasonCodes));
+        Assert.Equal(AuthorizationContractConstants.ReasonPermitPolicyMatched, Assert.Single(decision.ReasonCodes));
         Assert.Equal(expectedIds, decision.MatchedPolicyIds);
         Assert.Equal(2L, decision.PolicyRevision);
     }
@@ -74,7 +74,7 @@ public sealed class DefaultResourceAuthorizationPdpTests
 
         Assert.Equal(AuthorizationDecisionType.Deny, decision.Decision);
         Assert.False(decision.IsPermitted);
-        Assert.Equal(AuthorizationContractConstants.ReasonExplicitDeny, Assert.Single(decision.ReasonCodes));
+        Assert.Equal(AuthorizationContractConstants.ReasonDenyPolicyMatched, Assert.Single(decision.ReasonCodes));
         Assert.Equal([denyPolicy.Id], decision.MatchedPolicyIds);
         Assert.DoesNotContain(permitPolicy.Id, decision.MatchedPolicyIds);
         Assert.Equal(2L, decision.PolicyRevision);
@@ -96,9 +96,9 @@ public sealed class DefaultResourceAuthorizationPdpTests
                 "corr-null"));
 
         Assert.Equal(AuthorizationDecisionType.Deny, emptyDecision.Decision);
-        Assert.Equal(AuthorizationContractConstants.ReasonUnauthenticated, Assert.Single(emptyDecision.ReasonCodes));
+        Assert.Equal(AuthorizationContractConstants.ReasonInvalidPrincipalContext, Assert.Single(emptyDecision.ReasonCodes));
         Assert.Equal(AuthorizationDecisionType.Deny, nullDecision.Decision);
-        Assert.Equal(AuthorizationContractConstants.ReasonUnauthenticated, Assert.Single(nullDecision.ReasonCodes));
+        Assert.Equal(AuthorizationContractConstants.ReasonInvalidPrincipalContext, Assert.Single(nullDecision.ReasonCodes));
         Assert.Equal(0, store.ListActiveCallCount);
     }
 
@@ -112,7 +112,7 @@ public sealed class DefaultResourceAuthorizationPdpTests
         var decision = await pdp.EvaluateAsync(CreateRequest(principal: CreatePrincipal(isActive: false)));
 
         Assert.Equal(AuthorizationDecisionType.Deny, decision.Decision);
-        Assert.Equal(AuthorizationContractConstants.ReasonPrincipalInactive, Assert.Single(decision.ReasonCodes));
+        Assert.Equal(AuthorizationContractConstants.ReasonInvalidPrincipalContext, Assert.Single(decision.ReasonCodes));
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class DefaultResourceAuthorizationPdpTests
             CreateRequest(principal: CreatePrincipal(isBootstrapCredential: true)));
 
         Assert.Equal(AuthorizationDecisionType.Deny, decision.Decision);
-        Assert.Equal(AuthorizationContractConstants.ReasonBootstrapAdminForbidden, Assert.Single(decision.ReasonCodes));
+        Assert.Equal(AuthorizationContractConstants.ReasonInvalidPrincipalContext, Assert.Single(decision.ReasonCodes));
         Assert.False(decision.IsPermitted);
     }
 
@@ -145,7 +145,7 @@ public sealed class DefaultResourceAuthorizationPdpTests
 
         Assert.Equal(AuthorizationDecisionType.Indeterminate, decision.Decision);
         Assert.NotEqual(AuthorizationDecisionType.NotApplicable, decision.Decision);
-        Assert.Equal(AuthorizationContractConstants.ReasonUnknownAction, Assert.Single(decision.ReasonCodes));
+        Assert.Equal(AuthorizationContractConstants.ReasonInvalidAction, Assert.Single(decision.ReasonCodes));
     }
 
     [Fact]
@@ -283,7 +283,7 @@ public sealed class DefaultResourceAuthorizationPdpTests
         var decision = await pdp.EvaluateAsync(CreateRequest());
 
         Assert.Equal(AuthorizationDecisionType.Indeterminate, decision.Decision);
-        Assert.Equal(AuthorizationContractConstants.ReasonPolicyEvaluationError, Assert.Single(decision.ReasonCodes));
+        Assert.Equal(AuthorizationContractConstants.ReasonPolicyEvaluationFailed, Assert.Single(decision.ReasonCodes));
     }
 
     [Fact]
@@ -296,7 +296,7 @@ public sealed class DefaultResourceAuthorizationPdpTests
         var decision = await pdp.EvaluateAsync(CreateRequest());
 
         Assert.Equal(AuthorizationDecisionType.Indeterminate, decision.Decision);
-        Assert.Equal(AuthorizationContractConstants.ReasonServiceUnavailable, Assert.Single(decision.ReasonCodes));
+        Assert.Equal(AuthorizationContractConstants.ReasonPolicyStoreUnavailable, Assert.Single(decision.ReasonCodes));
     }
 
     [Fact]
@@ -317,13 +317,13 @@ public sealed class DefaultResourceAuthorizationPdpTests
 
         Assert.Equal(AuthorizationDecisionType.Permit, decision.Decision);
         var entry = Assert.Single(audit.Entries);
-        Assert.Equal("resource_auth.evaluate", entry.Action);
+        Assert.Equal(AuthorizationContractConstants.AuditEventPageAccessGranted, entry.Action);
         Assert.Equal(PrincipalId, entry.PrincipalId);
         Assert.Equal(DeptA, entry.ActiveDepartmentId);
         Assert.Equal(AuthorizationContractConstants.ResourceTypePage, entry.ResourceType);
         Assert.Equal("order_list", entry.ResourceId);
         Assert.Equal("corr-audit-1", entry.CorrelationId);
-        Assert.Equal("Permit", entry.Result);
+        Assert.Equal("permit", entry.Result);
 
         Assert.NotNull(entry.Details);
         var serializedDetails = string.Join(" ", entry.Details!.Select(kv => $"{kv.Key}={kv.Value}"));
@@ -426,13 +426,13 @@ public sealed class DefaultResourceAuthorizationPdpTests
         var permitEval = new ResourceApplicationAccessEvaluator(
             new StubAuthorizationService(ResourceAuthorizationDecision.Permit(1)));
         var denyEval = new ResourceApplicationAccessEvaluator(
-            new StubAuthorizationService(ResourceAuthorizationDecision.Deny(AuthorizationContractConstants.ReasonExplicitDeny, 1)));
+            new StubAuthorizationService(ResourceAuthorizationDecision.Deny(AuthorizationContractConstants.ReasonDenyPolicyMatched, 1)));
         var notApplicableEval = new ResourceApplicationAccessEvaluator(
             new StubAuthorizationService(ResourceAuthorizationDecision.NotApplicable(1)));
         var unavailableEval = new ResourceApplicationAccessEvaluator(
-            new StubAuthorizationService(ResourceAuthorizationDecision.Indeterminate(AuthorizationContractConstants.ReasonServiceUnavailable)));
+            new StubAuthorizationService(ResourceAuthorizationDecision.Indeterminate(AuthorizationContractConstants.ReasonPolicyStoreUnavailable)));
         var unknownActionEval = new ResourceApplicationAccessEvaluator(
-            new StubAuthorizationService(ResourceAuthorizationDecision.Indeterminate(AuthorizationContractConstants.ReasonUnknownAction)));
+            new StubAuthorizationService(ResourceAuthorizationDecision.Indeterminate(AuthorizationContractConstants.ReasonInvalidAction)));
 
         var permitResult = await permitEval.EvaluateAsync(principal, AppId, "sales");
         var denyResult = await denyEval.EvaluateAsync(principal, AppId, "sales");
@@ -441,7 +441,7 @@ public sealed class DefaultResourceAuthorizationPdpTests
         var unknownActionResult = await unknownActionEval.EvaluateAsync(principal, AppId, "sales");
 
         Assert.True(permitResult.Allowed);
-        Assert.Equal(AuthorizationContractConstants.ReasonPermit, permitResult.ReasonCode);
+        Assert.Equal(AuthorizationContractConstants.ReasonPermitPolicyMatched, permitResult.ReasonCode);
 
         Assert.False(denyResult.Allowed);
         Assert.Equal(AuthorizationErrorCodes.ApplicationAccessDenied, denyResult.ReasonCode);
@@ -551,12 +551,69 @@ public sealed class DefaultResourceAuthorizationPdpTests
             inner.RevokePolicyAsync(command, cancellationToken);
     }
 
+    [Fact]
+    public async Task EvaluateAsync_HighRiskAction_WhenAuditFails_FailsClosedWithIndeterminate()
+    {
+        var store = new InMemoryResourcePolicyStore();
+        await SeedPolicyAsync(
+            store,
+            resourceType: AuthorizationContractConstants.ResourceTypePage,
+            resourceId: "order_list",
+            action: AuthorizationContractConstants.ActionPublish,
+            roleCode: "platform_admin",
+            effect: AuthorizationContractConstants.EffectPermit);
+
+        var pdp = new DefaultResourceAuthorizationPdp(store, new ThrowingAuditTrail());
+        var decision = await pdp.EvaluateAsync(
+            CreateRequest(
+                principal: CreatePrincipal(
+                    activeDepartmentId: DeptA,
+                    roleCodes: ["platform_admin"],
+                    memberships: [new DepartmentMembership(DeptA)]),
+                resource: new AuthorizationResource(AppId, AuthorizationContractConstants.ResourceTypePage, "order_list"),
+                action: AuthorizationContractConstants.ActionPublish));
+
+        Assert.Equal(AuthorizationDecisionType.Indeterminate, decision.Decision);
+        Assert.False(decision.IsPermitted);
+        Assert.Equal(AuthorizationContractConstants.ReasonPolicyEvaluationFailed, Assert.Single(decision.ReasonCodes));
+    }
+
+    [Fact]
+    public async Task DefaultAuthorizationService_WhenRevisionLookupFails_ReturnsPolicyRevisionUnavailable()
+    {
+        var failingRevisionStore = new StubResourcePolicyStore(
+            (_, _, _, _, _) => Task.FromResult<(long, IReadOnlyList<ResourcePolicy>)>((1L, [])),
+            _ => throw new InvalidOperationException("revision store down"));
+        var pdp = new DefaultResourceAuthorizationPdp(failingRevisionStore);
+        var service = new DefaultAuthorizationService(pdp, failingRevisionStore, new ResourceAuthorizationCache());
+
+        var decision = await service.EvaluateResourceAsync(
+            CreateRequest(
+                principal: CreatePrincipal(
+                    activeDepartmentId: DeptA,
+                    roleCodes: ["sales_employee"],
+                    memberships: [new DepartmentMembership(DeptA)]),
+                resource: new AuthorizationResource(AppId, AuthorizationContractConstants.ResourceTypeApplication, "sales_demo"),
+                action: AuthorizationContractConstants.ActionAccess));
+
+        Assert.Equal(AuthorizationDecisionType.Indeterminate, decision.Decision);
+        Assert.False(decision.IsPermitted);
+        Assert.Equal(AuthorizationContractConstants.ReasonPolicyRevisionUnavailable, Assert.Single(decision.ReasonCodes));
+    }
+
+    private sealed class ThrowingAuditTrail : IAuditTrail
+    {
+        public Task RecordAsync(AuditEventRecord entry, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("audit sink unavailable");
+    }
+
     private sealed class StubResourcePolicyStore(
-        Func<Guid, string, string, string, IReadOnlyCollection<string>, Task<(long, IReadOnlyList<ResourcePolicy>)>> listActiveHandler)
+        Func<Guid, string, string, string, IReadOnlyCollection<string>, Task<(long, IReadOnlyList<ResourcePolicy>)>> listActiveHandler,
+        Func<Guid, Task<long>>? revisionHandler = null)
         : IResourcePolicyStore
     {
         public Task<long> GetPolicyRevisionAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(1L);
+            revisionHandler is not null ? revisionHandler(applicationId) : Task.FromResult(1L);
 
         public Task<(long Revision, IReadOnlyList<ResourcePolicy> Policies)> ListActivePoliciesAsync(
             Guid applicationId,

@@ -77,17 +77,31 @@ public static class AuthorizationContractConstants
     public const string PolicyStatusActive = "active";
     public const string PolicyStatusRevoked = "revoked";
 
-    public const string ReasonPermit = "PERMIT";
-    public const string ReasonExplicitDeny = "EXPLICIT_DENY";
+    public const string ReasonPermitPolicyMatched = "PERMIT_POLICY_MATCHED";
+    public const string ReasonDenyPolicyMatched = "DENY_POLICY_MATCHED";
     public const string ReasonNoMatchingPolicy = "NO_MATCHING_POLICY";
-    public const string ReasonUnauthenticated = "UNAUTHENTICATED";
-    public const string ReasonBootstrapAdminForbidden = "BOOTSTRAP_ADMIN_FORBIDDEN";
-    public const string ReasonPrincipalInactive = "PRINCIPAL_INACTIVE";
     public const string ReasonInvalidResource = "INVALID_RESOURCE";
-    public const string ReasonUnknownAction = "UNKNOWN_ACTION";
+    public const string ReasonInvalidAction = "INVALID_ACTION";
+    public const string ReasonResourceMismatch = "RESOURCE_MISMATCH";
+    public const string ReasonInvalidPrincipalContext = "INVALID_PRINCIPAL_CONTEXT";
     public const string ReasonInvalidDepartmentContext = "INVALID_DEPARTMENT_CONTEXT";
-    public const string ReasonPolicyEvaluationError = "POLICY_EVALUATION_ERROR";
-    public const string ReasonServiceUnavailable = "SERVICE_UNAVAILABLE";
+    public const string ReasonPolicyStoreUnavailable = "POLICY_STORE_UNAVAILABLE";
+    public const string ReasonPolicyEvaluationFailed = "POLICY_EVALUATION_FAILED";
+    public const string ReasonPolicyRevisionUnavailable = "POLICY_REVISION_UNAVAILABLE";
+
+    /// <summary>
+    /// Standard audit event names defined by A3-RESOURCE-AUTH-SPEC-001 §15.1.
+    /// </summary>
+    public const string AuditEventResourcePolicyCreated = "ResourcePolicyCreated";
+    public const string AuditEventResourcePolicyUpdated = "ResourcePolicyUpdated";
+    public const string AuditEventResourcePolicyRevoked = "ResourcePolicyRevoked";
+    public const string AuditEventResourceAuthorizationDenied = "ResourceAuthorizationDenied";
+    public const string AuditEventResourceAuthorizationIndeterminate = "ResourceAuthorizationIndeterminate";
+    public const string AuditEventApplicationAccessGranted = "ApplicationAccessGranted";
+    public const string AuditEventApplicationAccessDenied = "ApplicationAccessDenied";
+    public const string AuditEventPageAccessGranted = "PageAccessGranted";
+    public const string AuditEventPageAccessDenied = "PageAccessDenied";
+    public const string AuditEventSensitiveAuthorizationFailure = "SensitiveAuthorizationFailure";
 
     /// <summary>
     /// Complete set of resource types supported by Phase 1 unified resource authorization.
@@ -100,21 +114,21 @@ public static class AuthorizationContractConstants
         };
 
     /// <summary>
-    /// Registered safe reason codes emitted by unified resource authorization decisions.
+    /// Registered safe reason codes emitted by unified resource authorization decisions (§16.1).
     /// </summary>
     public static readonly IReadOnlySet<string> AllReasonCodes =
         new HashSet<string>(StringComparer.Ordinal)
         {
-            ReasonPermit,
-            ReasonExplicitDeny,
+            ReasonPermitPolicyMatched,
+            ReasonDenyPolicyMatched,
             ReasonNoMatchingPolicy,
-            ReasonUnauthenticated,
-            ReasonBootstrapAdminForbidden,
-            ReasonPrincipalInactive,
             ReasonInvalidResource,
-            ReasonUnknownAction,
+            ReasonInvalidAction,
+            ReasonResourceMismatch,
+            ReasonInvalidPrincipalContext,
             ReasonInvalidDepartmentContext,
-            ReasonPolicyEvaluationError,
-            ReasonServiceUnavailable
+            ReasonPolicyStoreUnavailable,
+            ReasonPolicyEvaluationFailed,
+            ReasonPolicyRevisionUnavailable
         };
 }

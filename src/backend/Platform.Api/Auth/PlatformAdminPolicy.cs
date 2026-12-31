@@ -90,7 +90,7 @@ public static class PlatformAdminPolicy
 
 /// <summary>
 /// Writes the unified error envelope for authorization failures. Unauthenticated requests still
-/// go through the default challenge (401 <c>UNAUTHORIZED</c>); authenticated principals that do
+/// go through the default challenge (401 <c>AUTH_UNAUTHORIZED</c>); authenticated principals that do
 /// not satisfy the required policy receive 403 <c>AUTH_ADMIN_PERMISSION_REQUIRED</c>.
 /// </summary>
 public sealed class PlatformAdminAuthorizationResultHandler : IAuthorizationMiddlewareResultHandler

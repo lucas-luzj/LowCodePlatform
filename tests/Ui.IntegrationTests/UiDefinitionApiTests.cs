@@ -594,7 +594,17 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         await GrantApplicationAccessAsync(ApplicationId, ApplicationCode, BusinessRole);
 
         // Create the page.read policy via the management HTTP API so we capture its policy_id.
+        long currentRevision;
+        using (var listBefore = await SendAsync(
+                   HttpMethod.Get,
+                   $"/api/v1/management/applications/{ApplicationCode}/resource-policies"))
+        {
+            Assert.Equal(200, (int)listBefore.StatusCode);
+            currentRevision = (await ReadJsonAsync(listBefore)).GetProperty("revision").GetInt64();
+        }
+
         Guid pageReadPolicyId;
+        long afterCreateRevision;
         using (var createPolicy = await SendAsync(
                    HttpMethod.Post,
                    $"/api/v1/management/applications/{ApplicationCode}/resource-policies",
@@ -607,13 +617,15 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
                      "subject_type": "role",
                      "subject_id": "{{BusinessRole}}",
                      "department_scope": "global",
-                     "department_id": null
+                     "department_id": null,
+                     "expected_revision": {{currentRevision}}
                    }
                    """))
         {
             Assert.Equal(201, (int)createPolicy.StatusCode);
             var created = await ReadJsonAsync(createPolicy);
             pageReadPolicyId = created.GetProperty("policy").GetProperty("policy_id").GetGuid();
+            afterCreateRevision = created.GetProperty("revision").GetInt64();
         }
 
         using (var createPage = await SendAsync(
@@ -647,7 +659,7 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         using (var revokeResponse = await SendAsync(
                    HttpMethod.Post,
                    $"/api/v1/management/applications/{ApplicationCode}/resource-policies/{pageReadPolicyId:D}/revoke",
-                   "{}"))
+                   $$"""{ "expected_revision": {{afterCreateRevision}} }"""))
         {
             Assert.Equal(200, (int)revokeResponse.StatusCode);
             var revoked = await ReadJsonAsync(revokeResponse);

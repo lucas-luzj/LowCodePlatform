@@ -179,13 +179,15 @@ public static class ResourcePolicyEndpoints
             || request.Effect is null
             || request.SubjectType is null
             || request.SubjectId is null
-            || request.DepartmentScope is null)
+            || request.DepartmentScope is null
+            || request.ExpectedRevision is null
+            || request.ExpectedRevision < 0)
         {
             return Error(
                 context,
                 StatusCodes.Status400BadRequest,
                 "INVALID_REQUEST",
-                "resource_type, resource_id, action, effect, subject_type, subject_id, and department_scope are required.");
+                "resource_type, resource_id, action, effect, subject_type, subject_id, department_scope, and non-negative expected_revision are required.");
         }
 
         var application = await ResolveApplicationAsync(applicationCode, applications, cancellationToken)
@@ -232,13 +234,15 @@ public static class ResourcePolicyEndpoints
         if (request is null
             || request.Effect is null
             || request.DepartmentScope is null
-            || request.Status is null)
+            || request.Status is null
+            || request.ExpectedRevision is null
+            || request.ExpectedRevision < 0)
         {
             return Error(
                 context,
                 StatusCodes.Status400BadRequest,
                 "INVALID_REQUEST",
-                "effect, department_scope, and status are required.");
+                "effect, department_scope, status, and non-negative expected_revision are required.");
         }
 
         var application = await ResolveApplicationAsync(applicationCode, applications, cancellationToken)
@@ -273,6 +277,15 @@ public static class ResourcePolicyEndpoints
         CancellationToken cancellationToken)
     {
         var operatorId = AdminIdentity.RequireAdminOperatorId(context);
+
+        if (request is null || request.ExpectedRevision is null || request.ExpectedRevision < 0)
+        {
+            return Error(
+                context,
+                StatusCodes.Status400BadRequest,
+                "INVALID_REQUEST",
+                "non-negative expected_revision is required.");
+        }
 
         var application = await ResolveApplicationAsync(applicationCode, applications, cancellationToken)
             .ConfigureAwait(false);

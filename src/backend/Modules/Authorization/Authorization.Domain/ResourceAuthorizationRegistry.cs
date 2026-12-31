@@ -129,7 +129,7 @@ public static class ResourceAuthorizationRegistry
 
         if (!IsValidAction(resource!.ResourceType, action))
         {
-            reasonCode = AuthorizationContractConstants.ReasonUnknownAction;
+            reasonCode = AuthorizationContractConstants.ReasonInvalidAction;
             errorMessage = $"Unknown action '{action}' for resource type '{resource.ResourceType}'.";
             return false;
         }

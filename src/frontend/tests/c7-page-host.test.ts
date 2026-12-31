@@ -367,7 +367,7 @@ describe('C7 RuntimePageHost 加载、状态与渲染', () => {
     const unauthorizedFetch = vi.fn<typeof fetch>().mockResolvedValue(
       mockResponse({
         status: 401,
-        body: { code: 'UNAUTHORIZED', message: '认证已失效', correlation_id: 'corr-401' },
+        body: { code: 'AUTH_UNAUTHORIZED', message: '认证已失效', correlation_id: 'corr-401' },
       }),
     );
     const unauthorizedClient = createApiClient({ baseUrl: 'https://api.form9.local', fetchImpl: unauthorizedFetch });

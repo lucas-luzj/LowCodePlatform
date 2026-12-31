@@ -36,6 +36,7 @@ public sealed class ManagementApiAuthorizationTests : ManagementApiTestBase
         new("POST", "/api/v1/management/applications", "{}"),
         new("GET", "/api/v1/management/applications"),
         new("GET", "/api/v1/management/applications/sales_demo"),
+        new("PUT", "/api/v1/management/applications/sales_demo", "{}"),
         new("POST", "/api/v1/management/packages/import", "[]"),
         new("GET", "/api/v1/management/applications/sales_demo/ui-definitions"),
         new("GET", "/api/v1/management/applications/sales_demo/ui-definitions/page_x"),
@@ -64,7 +65,7 @@ public sealed class ManagementApiAuthorizationTests : ManagementApiTestBase
     [PostgresFact]
     public async Task AllManagementRoutes_Anonymous_Return401Unauthorized()
     {
-        Assert.Equal(34, ManagementRoutes.Count);
+        Assert.Equal(35, ManagementRoutes.Count);
 
         foreach (var route in ManagementRoutes)
         {
@@ -73,7 +74,7 @@ public sealed class ManagementApiAuthorizationTests : ManagementApiTestBase
                 route.Path,
                 route.Json,
                 authenticated: false);
-            await AssertErrorAsync(response, 401, "UNAUTHORIZED");
+            await AssertErrorAsync(response, 401, "AUTH_UNAUTHORIZED");
         }
     }
 
@@ -162,7 +163,7 @@ public sealed class ManagementApiAuthorizationTests : ManagementApiTestBase
         using var runtimeResponse = await client.PostAsync(
             "/api/v1/runtime/applications/sales_demo/query",
             new StringContent("{}", Encoding.UTF8, "application/json"));
-        await AssertErrorAsync(runtimeResponse, 401, "UNAUTHORIZED");
+        await AssertErrorAsync(runtimeResponse, 401, "AUTH_UNAUTHORIZED");
 
         using var health = await client.GetAsync("/health");
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);

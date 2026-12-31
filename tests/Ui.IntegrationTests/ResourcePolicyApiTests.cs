@@ -140,9 +140,9 @@ public sealed class ResourcePolicyApiTests : UiApiTestBase
         }
 
         Assert.Equal(3L, await Database.GetResourcePolicyRevisionAsync(ApplicationId));
-        Assert.Equal(1L, await Database.CountAuditEventsAsync("resource_policy.create"));
-        Assert.Equal(1L, await Database.CountAuditEventsAsync("resource_policy.update"));
-        Assert.Equal(1L, await Database.CountAuditEventsAsync("resource_policy.revoke"));
+        Assert.Equal(1L, await Database.CountAuditEventsAsync(AuthorizationContractConstants.AuditEventResourcePolicyCreated));
+        Assert.Equal(1L, await Database.CountAuditEventsAsync(AuthorizationContractConstants.AuditEventResourcePolicyUpdated));
+        Assert.Equal(1L, await Database.CountAuditEventsAsync(AuthorizationContractConstants.AuditEventResourcePolicyRevoked));
     }
 
     [Fact]
@@ -157,7 +157,8 @@ public sealed class ResourcePolicyApiTests : UiApiTestBase
               "subject_type": "role",
               "subject_id": "sales_user",
               "department_scope": "global",
-              "department_id": null
+              "department_id": null,
+              "expected_revision": 0
             }
             """;
 
@@ -166,8 +167,21 @@ public sealed class ResourcePolicyApiTests : UiApiTestBase
             Assert.Equal(201, (int)first.StatusCode);
         }
 
-        // Global scope uses NULL department_id; NULLS NOT DISTINCT must reject the duplicate.
-        using (var duplicate = await SendAsync(HttpMethod.Post, PoliciesPath(), payload))
+        // Global scope uses NULL department_id; NULLS NOT DISTINCT must reject the duplicate when revision matches.
+        const string duplicatePayload = """
+            {
+              "resource_type": "application",
+              "resource_id": "sales_demo",
+              "action": "access",
+              "effect": "permit",
+              "subject_type": "role",
+              "subject_id": "sales_user",
+              "department_scope": "global",
+              "department_id": null,
+              "expected_revision": 1
+            }
+            """;
+        using (var duplicate = await SendAsync(HttpMethod.Post, PoliciesPath(), duplicatePayload))
         {
             await AssertErrorAsync(duplicate, 409, AuthorizationErrorCodes.PolicyConflict);
         }
@@ -298,7 +312,8 @@ public sealed class ResourcePolicyApiTests : UiApiTestBase
                      "effect": "permit",
                      "subject_type": "role",
                      "subject_id": "sales_user",
-                     "department_scope": "global"
+                     "department_scope": "global",
+                     "expected_revision": 0
                    }
                    """))
         {
@@ -341,8 +356,51 @@ public sealed class ResourcePolicyApiTests : UiApiTestBase
             Assert.Equal("active", policy.GetProperty("status").GetString());
         }
 
-        Assert.Equal(0L, await Database.CountAuditEventsAsync("resource_policy.update"));
-        Assert.Equal(0L, await Database.CountAuditEventsAsync("resource_policy.revoke"));
+        Assert.Equal(0L, await Database.CountAuditEventsAsync(AuthorizationContractConstants.AuditEventResourcePolicyUpdated));
+        Assert.Equal(0L, await Database.CountAuditEventsAsync(AuthorizationContractConstants.AuditEventResourcePolicyRevoked));
+    }
+
+    [Fact]
+    public async Task Mutations_MissingExpectedRevision_Return400InvalidRequest()
+    {
+        var policyId = Guid.NewGuid();
+        using (var create = await SendAsync(
+                   HttpMethod.Post,
+                   PoliciesPath(),
+                   """
+                   {
+                     "resource_type": "application",
+                     "resource_id": "sales_demo",
+                     "action": "access",
+                     "effect": "permit",
+                     "subject_type": "role",
+                     "subject_id": "sales_user",
+                     "department_scope": "global"
+                   }
+                   """))
+        {
+            await AssertErrorAsync(create, 400, "INVALID_REQUEST");
+        }
+
+        using (var update = await SendAsync(
+                   HttpMethod.Put,
+                   PolicyPath(policyId),
+                   """
+                   {
+                     "effect": "deny",
+                     "department_scope": "global",
+                     "department_id": null,
+                     "status": "active"
+                   }
+                   """))
+        {
+            await AssertErrorAsync(update, 400, "INVALID_REQUEST");
+        }
+
+        using (var revoke = await SendAsync(HttpMethod.Post, RevokePath(policyId), "{}"))
+        {
+            await AssertErrorAsync(revoke, 400, "INVALID_REQUEST");
+        }
     }
 
     [Fact]
@@ -368,7 +426,8 @@ public sealed class ResourcePolicyApiTests : UiApiTestBase
                   "effect": "deny",
                   "department_scope": "global",
                   "department_id": null,
-                  "status": "active"
+                  "status": "active",
+                  "expected_revision": 0
                 }
                 """);
             await AssertErrorAsync(updateResponse, 404, AuthorizationErrorCodes.PolicyNotFound);
@@ -376,7 +435,7 @@ public sealed class ResourcePolicyApiTests : UiApiTestBase
             using var revokeResponse = await SendAsync(
                 HttpMethod.Post,
                 RevokePath(policyId),
-                "{}");
+                """{ "expected_revision": 0 }""");
             await AssertErrorAsync(revokeResponse, 404, AuthorizationErrorCodes.PolicyNotFound);
         }
     }
@@ -402,7 +461,8 @@ public sealed class ResourcePolicyApiTests : UiApiTestBase
                      "effect": "permit",
                      "subject_type": "role",
                      "subject_id": "sales_user",
-                     "department_scope": "global"
+                     "department_scope": "global",
+                     "expected_revision": 0
                    }
                    """))
         {
@@ -417,14 +477,18 @@ public sealed class ResourcePolicyApiTests : UiApiTestBase
                      "effect": "deny",
                      "department_scope": "global",
                      "department_id": null,
-                     "status": "active"
+                     "status": "active",
+                     "expected_revision": 0
                    }
                    """))
         {
             await AssertErrorAsync(update, 404, "APPLICATION_NOT_FOUND");
         }
 
-        using (var revoke = await SendAsync(HttpMethod.Post, RevokePath(policyId, "missing_app"), "{}"))
+        using (var revoke = await SendAsync(
+                   HttpMethod.Post,
+                   RevokePath(policyId, "missing_app"),
+                   """{ "expected_revision": 0 }"""))
         {
             await AssertErrorAsync(revoke, 404, "APPLICATION_NOT_FOUND");
         }
@@ -448,10 +512,178 @@ public sealed class ResourcePolicyApiTests : UiApiTestBase
         foreach (var (method, path, json) in routes)
         {
             using var anon = await SendAsync(method, path, json, apiKey: null);
-            await AssertErrorAsync(anon, 401, "UNAUTHORIZED");
+            await AssertErrorAsync(anon, 401, "AUTH_UNAUTHORIZED");
 
             using var business = await SendAsync(method, path, json, apiKey: businessKey);
             await AssertErrorAsync(business, 403, AuthorizationErrorCodes.AdminPermissionRequired);
+        }
+    }
+
+    [Fact]
+    public async Task RuntimeDiscoverApplications_RequiresDiscoverActionIndependentlyFromAccess()
+    {
+        const string accessOnlyKey = "discover-access-only-key";
+        const string discoverKey = "discover-allowed-key";
+        var hiddenAppId = await Database.SeedApplicationAsync("hidden_app", "隐藏应用");
+        await Database.CreateBusinessPrincipalWithRoleAsync("user.access_only", accessOnlyKey, "access_only_role");
+        await Database.CreateBusinessPrincipalWithRoleAsync("user.discover", discoverKey, "discover_role");
+
+        // access_only_role has application.access on sales_demo, NOT discover.
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            AuthorizationContractConstants.ResourceTypeApplication,
+            ApplicationCode,
+            AuthorizationContractConstants.ActionAccess,
+            AuthorizationContractConstants.EffectPermit,
+            "access_only_role");
+
+        // discover_role has application.discover on sales_demo only (not hidden_app).
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            AuthorizationContractConstants.ResourceTypeApplication,
+            ApplicationCode,
+            AuthorizationContractConstants.ActionDiscover,
+            AuthorizationContractConstants.EffectPermit,
+            "discover_role");
+
+        // Bootstrap admin key is rejected on runtime discovery endpoint.
+        using (var bootstrap = await SendAsync(HttpMethod.Get, "/api/v1/runtime/applications"))
+        {
+            await AssertErrorAsync(bootstrap, 403, AuthorizationErrorCodes.BootstrapCredentialForbidden);
+        }
+
+        // Anonymous is rejected with 401 AUTH_UNAUTHORIZED.
+        using (var anon = await SendAsync(HttpMethod.Get, "/api/v1/runtime/applications", apiKey: null))
+        {
+            await AssertErrorAsync(anon, 401, AuthorizationErrorCodes.Unauthorized);
+        }
+
+        // application.access does NOT grant application.discover.
+        using (var accessOnly = await SendAsync(HttpMethod.Get, "/api/v1/runtime/applications", apiKey: accessOnlyKey))
+        {
+            Assert.Equal(200, (int)accessOnly.StatusCode);
+            var body = await ReadJsonAsync(accessOnly);
+            Assert.Equal(0, body.GetArrayLength());
+        }
+
+        // discover_role sees only sales_demo, never hidden_app, and payload omits internal id.
+        using (var discovered = await SendAsync(HttpMethod.Get, "/api/v1/runtime/applications", apiKey: discoverKey))
+        {
+            Assert.Equal(200, (int)discovered.StatusCode);
+            var body = await ReadJsonAsync(discovered);
+            Assert.Equal(1, body.GetArrayLength());
+            Assert.Equal(ApplicationCode, body[0].GetProperty("application_code").GetString());
+            Assert.False(body[0].TryGetProperty("id", out _));
+            Assert.NotEqual(hiddenAppId, ApplicationId);
+        }
+    }
+
+    [Fact]
+    public async Task ManagementUpdateApplication_RequiresApplicationAdminWithoutBootstrapBypass()
+    {
+        const string adminKey = "app-admin-principal-key";
+        await Database.CreateBusinessPrincipalWithRoleAsync("admin.app", adminKey, AuthorizationContractConstants.PlatformAdminRole);
+        var path = $"/api/v1/management/applications/{ApplicationCode}";
+        const string body = """{ "display_name": "新名称", "description": "已更新", "status": "archived" }""";
+
+        // Bootstrap admin cannot bypass application.admin.
+        using (var bootstrap = await SendAsync(HttpMethod.Put, path, body))
+        {
+            await AssertErrorAsync(bootstrap, 403, AuthorizationErrorCodes.ApplicationAccessDenied);
+        }
+
+        // Platform admin without application.admin policy is denied.
+        using (var denied = await SendAsync(HttpMethod.Put, path, body, apiKey: adminKey))
+        {
+            await AssertErrorAsync(denied, 403, AuthorizationErrorCodes.ApplicationAccessDenied);
+        }
+
+        // Grant application.admin explicitly; update succeeds.
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            AuthorizationContractConstants.ResourceTypeApplication,
+            ApplicationCode,
+            AuthorizationContractConstants.ActionAdmin,
+            AuthorizationContractConstants.EffectPermit,
+            AuthorizationContractConstants.PlatformAdminRole);
+
+        using (var permitted = await SendAsync(HttpMethod.Put, path, body, apiKey: adminKey))
+        {
+            Assert.Equal(200, (int)permitted.StatusCode);
+            var json = await ReadJsonAsync(permitted);
+            Assert.Equal("新名称", json.GetProperty("display_name").GetString());
+            Assert.Equal("archived", json.GetProperty("status").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task RuntimePageInteractAuthorize_RequiresAccessAndInteractIndependentlyFromRead()
+    {
+        const string adminKey = "interact-admin-key";
+        const string readerKey = "interact-reader-key";
+        const string interactorKey = "interact-allowed-key";
+        await Database.CreateBusinessPrincipalWithRoleAsync("interact.admin", adminKey, AuthorizationContractConstants.PlatformAdminRole);
+        await Database.CreateBusinessPrincipalWithRoleAsync("interact.reader", readerKey, "reader_only");
+        await Database.CreateBusinessPrincipalWithRoleAsync("interact.user", interactorKey, "interactor_role");
+
+        // Admin policies to create and publish the page.
+        foreach (var (type, id, action) in new[]
+                 {
+                     (AuthorizationContractConstants.ResourceTypeApplication, ApplicationCode, AuthorizationContractConstants.ActionAccess),
+                     (AuthorizationContractConstants.ResourceTypePage, "interact_page", AuthorizationContractConstants.ActionDesign),
+                     (AuthorizationContractConstants.ResourceTypePage, "interact_page", AuthorizationContractConstants.ActionPublish),
+                     (AuthorizationContractConstants.ResourceTypeApplication, ApplicationCode, AuthorizationContractConstants.ActionAccess),
+                 }.Distinct())
+        {
+            await Database.CreateResourcePolicyAsync(ApplicationId, type, id, action, AuthorizationContractConstants.EffectPermit, AuthorizationContractConstants.PlatformAdminRole);
+        }
+
+        // reader_only has access + read, NOT interact.
+        await Database.CreateResourcePolicyAsync(ApplicationId, AuthorizationContractConstants.ResourceTypeApplication, ApplicationCode, AuthorizationContractConstants.ActionAccess, AuthorizationContractConstants.EffectPermit, "reader_only");
+        await Database.CreateResourcePolicyAsync(ApplicationId, AuthorizationContractConstants.ResourceTypePage, "interact_page", AuthorizationContractConstants.ActionRead, AuthorizationContractConstants.EffectPermit, "reader_only");
+
+        // interactor_role has access + interact.
+        await Database.CreateResourcePolicyAsync(ApplicationId, AuthorizationContractConstants.ResourceTypeApplication, ApplicationCode, AuthorizationContractConstants.ActionAccess, AuthorizationContractConstants.EffectPermit, "interactor_role");
+        await Database.CreateResourcePolicyAsync(ApplicationId, AuthorizationContractConstants.ResourceTypePage, "interact_page", AuthorizationContractConstants.ActionInteract, AuthorizationContractConstants.EffectPermit, "interactor_role");
+
+        var authorizePath = $"/api/v1/runtime/applications/{ApplicationCode}/ui-definitions/interact_page/interact/authorize";
+
+        // Unpublished page: reader_only is denied with 403 PAGE_ACCESS_DENIED (no existence leak); interactor gets 404 UI_DEFINITION_NOT_PUBLISHED.
+        using (var readDenied = await SendAsync(HttpMethod.Post, authorizePath, apiKey: readerKey))
+        {
+            await AssertErrorAsync(readDenied, 403, AuthorizationErrorCodes.PageAccessDenied);
+        }
+
+        using (var unpublished = await SendAsync(HttpMethod.Post, authorizePath, apiKey: interactorKey))
+        {
+            await AssertErrorAsync(unpublished, 404, "UI_DEFINITION_NOT_PUBLISHED");
+        }
+
+        // Save and publish page using the canonical valid UI definition sample.
+        var validDefinition = ParseValidDefinition();
+        validDefinition["page_id"] = "interact_page";
+        using (var save = await SendAsync(HttpMethod.Put, PagePath("interact_page"), SaveBody(0, validDefinition.ToJsonString()), apiKey: adminKey))
+        {
+            Assert.Equal(201, (int)save.StatusCode);
+        }
+
+        using (var publish = await SendAsync(HttpMethod.Post, $"{PagePath("interact_page")}/publish", """{ "expected_revision": 1 }""", apiKey: adminKey))
+        {
+            Assert.Equal(200, (int)publish.StatusCode);
+        }
+
+        // Published page: interactor succeeds; reader_only is still denied 403 PAGE_ACCESS_DENIED.
+        using (var allowed = await SendAsync(HttpMethod.Post, authorizePath, apiKey: interactorKey))
+        {
+            Assert.Equal(200, (int)allowed.StatusCode);
+            var json = await ReadJsonAsync(allowed);
+            Assert.True(json.GetProperty("permitted").GetBoolean());
+            Assert.Equal("interact", json.GetProperty("action").GetString());
+        }
+
+        using (var stillDenied = await SendAsync(HttpMethod.Post, authorizePath, apiKey: readerKey))
+        {
+            await AssertErrorAsync(stillDenied, 403, AuthorizationErrorCodes.PageAccessDenied);
         }
     }
 

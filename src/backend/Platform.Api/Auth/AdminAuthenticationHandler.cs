@@ -128,7 +128,7 @@ public sealed class AdminAuthenticationHandler : AuthenticationHandler<AdminAuth
 
         var correlationId = CorrelationId.GetOrCreate(Context);
         await Response.WriteAsJsonAsync(new ApiErrorResponse(
-            DiagnosticCode.Unauthorized,
+            AuthorizationErrorCodes.Unauthorized,
             "Authentication is required. Provide a valid API key via 'Authorization: Bearer <key>' or the 'X-Admin-Api-Key' header.",
             correlationId));
     }

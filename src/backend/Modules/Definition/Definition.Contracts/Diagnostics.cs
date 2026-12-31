@@ -79,5 +79,5 @@ public static class DiagnosticCode
     public const string DefinitionVersionImmutable = "DEFINITION_VERSION_IMMUTABLE";
     public const string ApplicationNotFound = "APPLICATION_NOT_FOUND";
     public const string PreconditionRequired = "PRECONDITION_REQUIRED";
-    public const string Unauthorized = "UNAUTHORIZED";
+    public const string Unauthorized = "AUTH_UNAUTHORIZED";
 }

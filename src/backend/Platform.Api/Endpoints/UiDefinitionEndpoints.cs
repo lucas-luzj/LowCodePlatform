@@ -24,6 +24,12 @@ public sealed record PreviewUiDefinitionRequest(
 public sealed record PublishUiDefinitionRequest(
     [property: JsonPropertyName("expected_revision")] long? ExpectedRevision);
 
+public sealed record PageInteractAuthorizationResponse(
+    [property: JsonPropertyName("permitted")] bool Permitted,
+    [property: JsonPropertyName("application_code")] string ApplicationCode,
+    [property: JsonPropertyName("page_id")] string PageId,
+    [property: JsonPropertyName("action")] string Action);
+
 public sealed record UiErrorResponse(
     [property: JsonPropertyName("code")] string Code,
     [property: JsonPropertyName("message")] string Message,
@@ -111,6 +117,16 @@ public static class UiDefinitionEndpoints
         runtime.MapGet("/{pageId}", GetRuntimeUiDefinitionAsync)
             .WithName("GetRuntimeUiDefinition")
             .Produces<UiDefinitionRecord>(StatusCodes.Status200OK)
+            .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)
+            .RequireAuthorization();
+
+        runtime.MapPost("/{pageId}/interact/authorize", AuthorizePageInteractAsync)
+            .WithName("AuthorizePageInteract")
+            .Produces<PageInteractAuthorizationResponse>(StatusCodes.Status200OK)
             .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
             .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
@@ -277,6 +293,77 @@ public static class UiDefinitionEndpoints
         }
 
         return Results.Ok(record);
+    }
+
+    private static async Task<IResult> AuthorizePageInteractAsync(
+        string applicationCode,
+        string pageId,
+        HttpContext context,
+        UiDefinitionStore store,
+        IApplicationRepository applications,
+        IAuthorizationService authorizationService,
+        CancellationToken cancellationToken)
+    {
+        // A3-RESOURCE-AUTH-SPEC-001 §12.2: require Application.access AND Page.interact independently;
+        // Page.read never substitutes for Page.interact, and unauthorized callers cannot probe existence.
+        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
+
+        if (!IsValidIdentifier(applicationCode) || !IsValidIdentifier(pageId))
+        {
+            return Error(context, 400, "INVALID_REQUEST", "applicationCode or pageId is invalid.");
+        }
+
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        if (application is null)
+        {
+            return Error(
+                context,
+                404,
+                UiErrorCodes.ApplicationNotFound,
+                $"Application '{applicationCode}' was not found.");
+        }
+
+        var correlationId = CorrelationId.GetOrCreate(context);
+        await AuthorizeResourceOrThrowAsync(
+                authorizationService,
+                principal,
+                new AuthorizationResource(
+                    application.Id,
+                    AuthorizationContractConstants.ResourceTypeApplication,
+                    application.ApplicationCode),
+                AuthorizationContractConstants.ActionAccess,
+                correlationId,
+                cancellationToken)
+            .ConfigureAwait(false);
+        await AuthorizeResourceOrThrowAsync(
+                authorizationService,
+                principal,
+                new AuthorizationResource(
+                    application.Id,
+                    AuthorizationContractConstants.ResourceTypePage,
+                    pageId),
+                AuthorizationContractConstants.ActionInteract,
+                correlationId,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        var record = await store
+            .GetPublishedByApplicationIdAsync(application.Id, pageId, cancellationToken)
+            .ConfigureAwait(false);
+        if (record is null)
+        {
+            return Error(
+                context,
+                404,
+                UiErrorCodes.DefinitionNotPublished,
+                $"UI definition '{pageId}' is not published in application '{applicationCode}'.");
+        }
+
+        return Results.Ok(new PageInteractAuthorizationResponse(
+            Permitted: true,
+            ApplicationCode: application.ApplicationCode,
+            PageId: pageId,
+            Action: AuthorizationContractConstants.ActionInteract));
     }
 
     private static async Task<IResult> ListUiDefinitionsAsync(
@@ -447,7 +534,9 @@ public static class UiDefinitionEndpoints
 
         if (decision.Decision == AuthorizationDecisionType.Indeterminate)
         {
-            if (decision.ReasonCodes.Contains(AuthorizationContractConstants.ReasonServiceUnavailable, StringComparer.Ordinal))
+            if (decision.ReasonCodes.Any(code =>
+                    string.Equals(code, AuthorizationContractConstants.ReasonPolicyStoreUnavailable, StringComparison.Ordinal)
+                    || string.Equals(code, AuthorizationContractConstants.ReasonPolicyRevisionUnavailable, StringComparison.Ordinal)))
             {
                 throw AuthorizationException.ServiceUnavailable("Authorization service is temporarily unavailable.");
             }

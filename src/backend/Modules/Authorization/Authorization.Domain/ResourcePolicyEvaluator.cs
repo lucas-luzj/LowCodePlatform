@@ -19,7 +19,7 @@ public static class ResourcePolicyEvaluator
         if (principal is null || resource is null || policies is null)
         {
             return ResourceAuthorizationDecision.Indeterminate(
-                AuthorizationContractConstants.ReasonPolicyEvaluationError,
+                AuthorizationContractConstants.ReasonPolicyEvaluationFailed,
                 policyRevision);
         }
 
@@ -40,7 +40,7 @@ public static class ResourcePolicyEvaluator
             if (policy is null || !ResourceAuthorizationRegistry.ValidatePolicy(policy, out _))
             {
                 return ResourceAuthorizationDecision.Indeterminate(
-                    AuthorizationContractConstants.ReasonPolicyEvaluationError,
+                    AuthorizationContractConstants.ReasonPolicyEvaluationFailed,
                     policyRevision);
             }
 
@@ -74,7 +74,7 @@ public static class ResourcePolicyEvaluator
         {
             denyPolicyIds.Sort();
             return ResourceAuthorizationDecision.Deny(
-                AuthorizationContractConstants.ReasonExplicitDeny,
+                AuthorizationContractConstants.ReasonDenyPolicyMatched,
                 policyRevision,
                 denyPolicyIds);
         }
@@ -85,7 +85,7 @@ public static class ResourcePolicyEvaluator
             return ResourceAuthorizationDecision.Permit(
                 policyRevision,
                 permitPolicyIds,
-                AuthorizationContractConstants.ReasonPermit);
+                AuthorizationContractConstants.ReasonPermitPolicyMatched);
         }
 
         return ResourceAuthorizationDecision.NotApplicable(

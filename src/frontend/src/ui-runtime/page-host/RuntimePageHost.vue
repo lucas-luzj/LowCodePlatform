@@ -930,7 +930,7 @@ defineExpose({
       class="f9-page-host__state f9-page-host__state--error"
       data-state-panel="unauthorized"
       role="alert"
-      :data-error-code="loadError?.code ?? 'UNAUTHORIZED'"
+      :data-error-code="loadError?.code ?? 'AUTH_UNAUTHORIZED'"
     >
       <h2>未认证或登录已失效（401）</h2>
       <p>{{ loadError?.message ?? '请重新登录后再访问该页面。' }}</p>

@@ -26,7 +26,7 @@ public sealed class ManagementApiAuthConfigurationTests : ManagementApiTestBase
             "/api/v1/management/applications",
             """{ "application_code": "rejected_app", "display_name": "被拒绝应用" }""",
             apiKeyOverride: DefaultApiKey);
-        await AssertErrorAsync(rejected, 401, "UNAUTHORIZED");
+        await AssertErrorAsync(rejected, 401, "AUTH_UNAUTHORIZED");
 
         var bearerResponse = await SendAsync(
             HttpMethod.Post,
