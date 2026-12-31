@@ -255,18 +255,25 @@ public abstract class OperationApiTestBase : IAsyncLifetime
         await Database.AssignRoleAsync(DeniedPrincipalId, ViewerRole);
         await Database.UpsertMembershipAsync(DeniedPrincipalId, DepartmentId, isPrimary: true);
 
-        var policy = new EntityAccessPolicy(
-            Id: Guid.NewGuid(),
-            ApplicationId: ApplicationId,
-            EntityCode: "sales_order",
-            RoleCode: SalesOperatorRole,
-            Effect: AuthorizationContractConstants.EffectPermit,
-            RecordScope: RecordScopeAst.All(),
-            FieldPolicies: new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal),
-            AllowAggregate: false,
-            Priority: 100,
-            IsActive: true);
-        await Database.Policies.SavePolicyAsync(policy);
+        // The shared legacy-record fixture creates customer and sales_order before each
+        // test; other Operation/BEP scenarios also seed product and sales_order_item. Every
+        // fixture entity therefore needs its own explicit entity PDP policy. Application access
+        // remains an independent A3 resource policy below and is never inferred from these rows.
+        foreach (var entityCode in new[] { "customer", "product", "sales_order", "sales_order_item" })
+        {
+            var policy = new EntityAccessPolicy(
+                Id: Guid.NewGuid(),
+                ApplicationId: ApplicationId,
+                EntityCode: entityCode,
+                RoleCode: SalesOperatorRole,
+                Effect: AuthorizationContractConstants.EffectPermit,
+                RecordScope: RecordScopeAst.All(),
+                FieldPolicies: new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal),
+                AllowAggregate: false,
+                Priority: 100,
+                IsActive: true);
+            await Database.Policies.SavePolicyAsync(policy);
+        }
 
         await using var connection = await Database.OpenConnectionAsync();
         foreach (var roleCode in new[] { SalesOperatorRole, ViewerRole })
