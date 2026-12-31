@@ -69,17 +69,12 @@ public sealed class DefaultResourceAuthorizationPdp : IResourceAuthorizationPdp
                 cancellationToken).ConfigureAwait(false);
         }
 
-        if (principal.ActiveDepartmentId is { } activeDept)
+        if (!ResourceAuthorizationRegistry.ValidateDepartmentContext(principal, DateTimeOffset.UtcNow, out _))
         {
-            if (activeDept == Guid.Empty
-                || (principal.DepartmentMemberships.Count > 0
-                    && !principal.DepartmentMemberships.Any(m => m.DepartmentId == activeDept)))
-            {
-                return await FinalizeWithAuditAsync(
-                    request,
-                    ResourceAuthorizationDecision.Indeterminate(AuthorizationContractConstants.ReasonInvalidDepartmentContext),
-                    cancellationToken).ConfigureAwait(false);
-            }
+            return await FinalizeWithAuditAsync(
+                request,
+                ResourceAuthorizationDecision.Indeterminate(AuthorizationContractConstants.ReasonInvalidDepartmentContext),
+                cancellationToken).ConfigureAwait(false);
         }
 
         var effectiveRoles = principal.GetEffectiveRoleCodes()
