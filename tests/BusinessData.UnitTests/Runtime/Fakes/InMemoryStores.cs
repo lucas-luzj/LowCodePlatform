@@ -33,7 +33,7 @@ internal sealed class InMemoryApplicationRepository : IApplicationRepository
         string applicationCode,
         string displayName,
         string? description,
-        string status,
+        string? status,
         Guid? modifiedBy,
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("In-memory application repository does not support UpdateAsync.");
