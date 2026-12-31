@@ -152,6 +152,34 @@ public sealed class ResourcePolicyManagementServiceTests
     }
 
     [Fact]
+    public async Task Mutations_WithNegativeExpectedRevision_ThrowPolicyInvalid422WithoutMutatingStore()
+    {
+        var store = new InMemoryResourcePolicyStore();
+        var service = new ResourcePolicyManagementService(store, new ResourceAuthorizationCache());
+        var created = await service.CreatePolicyAsync(CreateCommand(AppA));
+
+        var createException = await Assert.ThrowsAsync<AuthorizationException>(() =>
+            service.CreatePolicyAsync(CreateCommand(AppB, expectedRevision: -1L)));
+        var updateException = await Assert.ThrowsAsync<AuthorizationException>(() =>
+            service.UpdatePolicyAsync(new UpdateResourcePolicyCommand(
+                AppA, created.Policy.Id, AuthorizationContractConstants.EffectDeny,
+                AuthorizationContractConstants.DepartmentScopeGlobal, null,
+                AuthorizationContractConstants.PolicyStatusActive, -1L, ActorId, "negative-update")));
+        var revokeException = await Assert.ThrowsAsync<AuthorizationException>(() =>
+            service.RevokePolicyAsync(new RevokeResourcePolicyCommand(AppA, created.Policy.Id, -1L, ActorId, "negative-revoke")));
+
+        foreach (var exception in new[] { createException, updateException, revokeException })
+        {
+            Assert.Equal(AuthorizationErrorCodes.PolicyInvalid, exception.Code);
+            Assert.Equal(422, exception.HttpStatusCode);
+        }
+
+        var current = await service.ListPoliciesAsync(AppA);
+        Assert.Equal(1L, current.Revision);
+        Assert.Equal(AuthorizationContractConstants.EffectPermit, Assert.Single(current.Policies).Effect);
+    }
+
+    [Fact]
     public async Task CreatePolicyAsync_InvalidFields_ThrowsPolicyInvalid422()
     {
         var store = new InMemoryResourcePolicyStore();
