@@ -83,7 +83,7 @@ public static class RuntimeRecordEndpoints
         IFieldAccessEvaluator fieldAccess,
         CancellationToken cancellationToken)
     {
-        if (!LegacyWritePolicy.IsEnabled(configuration))
+        if (!LegacyWritePolicy.IsEnabled())
         {
             return LegacyWritePolicy.Disabled(context);
         }
@@ -269,7 +269,7 @@ public static class RuntimeRecordEndpoints
         IFieldAccessEvaluator fieldAccess,
         CancellationToken cancellationToken)
     {
-        if (!LegacyWritePolicy.IsEnabled(configuration))
+        if (!LegacyWritePolicy.IsEnabled())
         {
             return LegacyWritePolicy.Disabled(context);
         }
@@ -342,7 +342,7 @@ public static class RuntimeRecordEndpoints
         IRecordAuthorizationEvaluator recordAuthorization,
         CancellationToken cancellationToken)
     {
-        if (!LegacyWritePolicy.IsEnabled(configuration))
+        if (!LegacyWritePolicy.IsEnabled())
         {
             return LegacyWritePolicy.Disabled(context);
         }

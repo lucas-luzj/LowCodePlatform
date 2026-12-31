@@ -3,10 +3,13 @@ using System.Text;
 using System.Text.Json;
 using LowCodePlatform.Api.Auth;
 using LowCodePlatform.Authorization.Infrastructure.Security;
+using LowCodePlatform.BusinessData.Application.Abstractions;
+using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.BusinessData.IntegrationTests.Support;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace LowCodePlatform.BusinessData.IntegrationTests.Api;
@@ -36,10 +39,7 @@ internal sealed class RuntimeApiFactory : WebApplicationFactory<Program>
                 // test databases are always selected through the in-memory configuration.
                 ["Database:ConnectionStringEnvVar"] = "LOWCODE_RUNTIME_API_TEST_UNUSED_ENV_VAR",
                 ["Admin:ApiKey"] = _apiKey,
-                ["Admin:OperatorId"] = _operatorId.ToString("D"),
-                // Migration window regression: these API tests intentionally exercise the legacy
-                // runtime CRUD endpoints with the explicit migration switch enabled.
-                ["Runtime:LegacyRecordWrites:Enabled"] = "true"
+                ["Admin:OperatorId"] = _operatorId.ToString("D")
             });
         });
     }
@@ -267,12 +267,36 @@ public abstract class RuntimeApiTestBase : IAsyncLifetime
 
     protected async Task<JsonElement> CreateCustomerAsync(string customerCode, string name)
     {
-        var response = await SendAsync(
-            HttpMethod.Post,
-            RecordPath("sales_demo", "customer"),
-            $$"""{ "data": { "customer_code": "{{customerCode}}", "name": "{{name}}" } }""");
-        Assert.Equal(201, (int)response.StatusCode);
-        return await ReadJsonAsync(response);
+        var id = await SeedBusinessRecordAsync(
+            "sales_demo", "customer",
+            $$""" { "customer_code": "{{customerCode}}", "name": "{{name}}" } """);
+        using var document = JsonDocument.Parse($$""" { "id": "{{id:D}}" } """);
+        return document.RootElement.Clone();
+    }
+
+    protected async Task<Guid> SeedBusinessRecordAsync(string applicationCode, string entityCode, string dataJson)
+    {
+        var factory = _factory ?? throw new InvalidOperationException("Runtime API factory is not initialized.");
+        await using var scope = factory.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var identityResolver = services.GetRequiredService<IRecordIdentityResolver>();
+        var mappingResolver = services.GetRequiredService<IStorageMappingResolver>();
+        var entity = await identityResolver.ResolvePublishedEntityAsync(
+            applicationCode, entityCode, cancellationToken: CancellationToken.None);
+        var executionContext = new BusinessExecutionContext
+        {
+            ExecutionId = Guid.NewGuid(),
+            PrincipalId = DefaultOperatorId,
+            InitiatorId = DefaultOperatorId,
+            CurrentDepartmentId = null,
+            Source = "business-data-integration-fixture",
+            CorrelationId = Guid.NewGuid().ToString("N"),
+            ApplicationReleaseId = string.Empty
+        };
+        var mapping = await mappingResolver.ResolveOrCompileAsync(entity, executionContext, CancellationToken.None);
+        return await _database.SeedBusinessRecordAsync(
+            entity.ApplicationDbId, entity.EntityCode, DefaultOperatorId,
+            entity.DefinitionVersion, mapping.MappingVersion, dataJson);
     }
 
     private static string FindRepositoryRoot()

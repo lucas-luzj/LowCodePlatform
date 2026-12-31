@@ -68,7 +68,7 @@ public static class RuntimeRelationEndpoints
         IRecordAuthorizationEvaluator recordAuthorization,
         CancellationToken cancellationToken)
     {
-        if (!LegacyWritePolicy.IsEnabled(configuration))
+        if (!LegacyWritePolicy.IsEnabled())
         {
             return LegacyWritePolicy.Disabled(context);
         }
@@ -318,7 +318,7 @@ public static class RuntimeRelationEndpoints
         IRecordAuthorizationEvaluator recordAuthorization,
         CancellationToken cancellationToken)
     {
-        if (!LegacyWritePolicy.IsEnabled(configuration))
+        if (!LegacyWritePolicy.IsEnabled())
         {
             return LegacyWritePolicy.Disabled(context);
         }

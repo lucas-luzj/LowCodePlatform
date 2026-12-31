@@ -2,23 +2,14 @@ using LowCodePlatform.Api.Middleware;
 
 namespace LowCodePlatform.Api.Endpoints;
 
-/// <summary>
-/// Controls the legacy direct runtime CRUD write endpoints. By default all direct business
-/// writes are disabled (403 <see cref="DisabledErrorCode"/>) so every business write must go
-/// through the unified Operation Runtime; the switch exists only as an explicit migration window.
-/// </summary>
+/// <summary>Permanent default-deny policy for legacy direct runtime CRUD endpoints.</summary>
 public static class LegacyWritePolicy
 {
-    public const string ConfigurationKey = "Runtime:LegacyRecordWrites:Enabled";
     public const string DisabledErrorCode = "LEGACY_WRITE_DISABLED";
     public const string DisabledMessage =
         "Direct runtime record writes are disabled; use POST /api/v1/runtime/operations/{operationId}/execute.";
 
-    public static bool IsEnabled(IConfiguration configuration)
-    {
-        ArgumentNullException.ThrowIfNull(configuration);
-        return string.Equals(configuration[ConfigurationKey], "true", StringComparison.OrdinalIgnoreCase);
-    }
+    public static bool IsEnabled() => false;
 
     public static IResult Disabled(HttpContext context)
     {
