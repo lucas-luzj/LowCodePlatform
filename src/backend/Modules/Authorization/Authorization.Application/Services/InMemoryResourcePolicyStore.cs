@@ -115,6 +115,11 @@ public sealed class InMemoryResourcePolicyStore : IResourcePolicyStore
         ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
 
+        if (command.ExpectedRevision < 0)
+        {
+            throw AuthorizationException.PolicyInvalid("ExpectedRevision must be non-negative.");
+        }
+
         if (!ResourceAuthorizationRegistry.ValidatePolicyFields(
                 command.ApplicationId,
                 command.ResourceType,
@@ -184,6 +189,11 @@ public sealed class InMemoryResourcePolicyStore : IResourcePolicyStore
         ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
 
+        if (command.ExpectedRevision < 0)
+        {
+            throw AuthorizationException.PolicyInvalid("ExpectedRevision must be non-negative.");
+        }
+
         lock (_gate)
         {
             if (!_policies.TryGetValue(command.PolicyId, out var existing)
@@ -251,6 +261,11 @@ public sealed class InMemoryResourcePolicyStore : IResourcePolicyStore
     {
         ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
+
+        if (command.ExpectedRevision < 0)
+        {
+            throw AuthorizationException.PolicyInvalid("ExpectedRevision must be non-negative.");
+        }
 
         lock (_gate)
         {
