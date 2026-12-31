@@ -154,7 +154,7 @@ public sealed class RuntimeRecordApiTests : RuntimeApiTestBase
         var recordId = created.GetProperty("id").GetGuid();
 
         await ExecuteSqlAsync(
-            $"""
+            $$"""
             UPDATE auth.access_policy
             SET record_scope_json = '{"kind":"created_by_self"}'::jsonb
             WHERE entity_code = 'customer'
