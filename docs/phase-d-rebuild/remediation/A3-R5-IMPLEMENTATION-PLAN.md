@@ -182,3 +182,43 @@
 
 - **阶段 A（当前）：** 已完成只读调查，本计划与 `A3-R5-APP-DISCOVER-OPTIMIZATION-PLAN.md` 待负责人审阅批准。
 - **阶段 B–D：** 未启动。收到负责人明确批准后再进入编码实施。
+
+---
+
+## 7. 负责人补充裁决与实施基线更新（2026-12-31）
+
+本节为后续批准的补充裁决，**优先于 §1、§2、§5 中与本节冲突的早期调查建议**。不得继续按早期“待确认”文字实施。
+
+### 7.1 部门上下文统一校验
+
+- 唯一规则入口：`ResourceAuthorizationRegistry.ValidateDepartmentContext(PrincipalContext? principal, DateTimeOffset nowUtc, out string? errorMessage)`。
+- `ActiveDepartmentId == null`：上下文合法；该主体不能匹配 `exact_department` 策略。
+- `ActiveDepartmentId == Guid.Empty`：无效。
+- 非空活动部门必须在 `DepartmentMemberships` 中存在匹配成员，且 `ValidFrom == null || ValidFrom <= nowUtc`、`ValidTo == null || ValidTo > nowUtc`。
+- PDP、`ResourcePolicyEvaluator`、`DefaultAuthorizationService` 缓存入口复用该规则；任何无效上下文均返回 `Indeterminate(INVALID_DEPARTMENT_CONTEXT)`。
+- 缓存入口必须在 revision 查询、缓存读取和缓存写入前验证。无效请求委托 PDP 走审计路径；不得读取或写入缓存，不得以 `InvalidatePrincipal` 代替安全校验。
+
+### 7.2 部门目录权威来源
+
+- PostgreSQL 目录不再从 `auth.principal.department_id` 合成成员关系；只信任经过 `is_active` 与有效期过滤的 `auth.principal_department` 记录。
+- InMemory 目录删除空成员列表时按旧 `ActiveDepartmentId` 放行的回退，并按同一有效期规则过滤成员。
+- Migration 005 的历史数据回填和同步触发器保留；本次只移除运行时 fallback，不删除迁移历史。
+
+### 7.3 ExpectedRevision 强制约束
+
+- 三个内部 Command 的 `ExpectedRevision` 均为非空 `long`；Store 不接受 null 以绕过并发控制。
+- Create、Update、Revoke 的负数版本在应用服务与 Store 边界均拒绝，返回既有 `PolicyInvalid`（422）；版本不匹配返回 `PolicyConflict`（409）。
+- HTTP DTO 继续使用 `long?`，缺失/null/负数保持 HTTP 400 `INVALID_REQUEST`；不改变现有 HTTP 路由和响应结构。
+
+### 7.4 明确排除项
+
+- `application.discover` 的 N+1、分页、批量查询和审计事件命名/粒度仍属于独立调查，不在本轮实施。
+- 不新增部门成员版本字段；不修改 A3 冻结协议、Entity 授权体系或其他模块；不删除现有测试。
+
+### 7.5 当前实现与验证状态
+
+- 实施分支：`fix/a3-r5-department-context`。
+- Draft PR：`#2`，目标分支 `fix/d6-s1-e2e-operation`；未合并。
+- 已补充部门上下文、目录回退、缓存重用、ExpectedRevision 的单元及 PostgreSQL 集成测试。
+- **测试尚未获得远程 CI 结果，当前不能标记通过或 READY_FOR_MERGE。** 仓库 `.github/workflows/ci.yml` 的自动触发目标仅为 `main/master`，本 PR 的目标分支不在触发范围。需要在 GitHub Actions 页面通过 `workflow_dispatch` 选择分支 `fix/a3-r5-department-context` 执行 CI，或由负责人另行批准调整 CI 触发范围。
+- 在全量 CI（含真实 PostgreSQL、全部后端测试、前端、E2E）通过且独立审查完成前，保持 Draft，不合并。
