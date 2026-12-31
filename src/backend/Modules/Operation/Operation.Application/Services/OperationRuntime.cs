@@ -37,6 +37,8 @@ public sealed class OperationRuntime : IOperationRuntime
         OperationContractConstants.RulePhasePostCondition
     ];
 
+    private const string StateTransitionReplayMessage = "State transition is not allowed.";
+
     private readonly IOperationDefinitionRepository _definitions;
     private readonly IOperationTransactionRunner _transactions;
     private readonly IAuthorizationPdp _pdp;
@@ -592,7 +594,9 @@ public sealed class OperationRuntime : IOperationRuntime
                 var currentValue = TryReadStringField(snapshot.Data, group.Key);
                 if (!group.Any(transition => string.Equals(transition.From, currentValue, StringComparison.Ordinal)))
                 {
-                    var message = $"State transition for field '{group.Key}' from '{currentValue ?? "<missing>"}' is not allowed.";
+                    // AUD-003: never include the current (or target) field value in the rejection
+                    // message; it flows into the execution record, audit payload and API result.
+                    var message = $"State transition is not allowed for field '{group.Key}'.";
                     return await CompleteRejectedAsync(
                         tx,
                         executionId,
@@ -2324,10 +2328,18 @@ public sealed class OperationRuntime : IOperationRuntime
         OperationExecutionError? error = null;
         if (!string.IsNullOrEmpty(execution.ResultCode))
         {
+            // Historical rejected executions may have persisted the old state-transition message
+            // containing the current field value; never re-emit it on replay.
+            var replayedMessage = string.Equals(
+                execution.ResultCode,
+                OperationErrorCodes.StateTransitionInvalid,
+                StringComparison.Ordinal)
+                ? StateTransitionReplayMessage
+                : execution.ResultMessage ?? string.Empty;
             error = new OperationExecutionError
             {
                 Code = execution.ResultCode,
-                Message = execution.ResultMessage ?? string.Empty
+                Message = replayedMessage
             };
         }
 

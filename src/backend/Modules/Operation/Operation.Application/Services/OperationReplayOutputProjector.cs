@@ -20,10 +20,15 @@ public sealed class OperationReplayOutputProjector
         new(["children", "relations", "related_entities", "related"], StringComparer.Ordinal);
 
     private readonly IFieldMasker _fieldMasker;
+    private readonly IFieldAccessEvaluator _fieldAccessEvaluator;
 
-    public OperationReplayOutputProjector(IFieldMasker fieldMasker)
+    public OperationReplayOutputProjector(
+        IFieldMasker fieldMasker,
+        IFieldAccessEvaluator fieldAccessEvaluator)
     {
         _fieldMasker = fieldMasker ?? throw new ArgumentNullException(nameof(fieldMasker));
+        _fieldAccessEvaluator = fieldAccessEvaluator
+            ?? throw new ArgumentNullException(nameof(fieldAccessEvaluator));
     }
 
     public JsonElement ProjectOutput(
@@ -175,7 +180,8 @@ public sealed class OperationReplayOutputProjector
                 throw ProjectionFailure();
             }
 
-            if (policy?.Level is FieldPermissionLevel.Hidden or FieldPermissionLevel.WriteOnly)
+            // Single authoritative A3 read decision (Hidden/WriteOnly/Masked/usages whitelist).
+            if (!_fieldAccessEvaluator.IsFieldAllowed(fieldPolicies, fieldId, FieldAccessPurpose.Read))
             {
                 continue;
             }
