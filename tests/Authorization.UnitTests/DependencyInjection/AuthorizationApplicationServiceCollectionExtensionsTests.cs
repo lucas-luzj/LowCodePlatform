@@ -16,9 +16,13 @@ public sealed class AuthorizationApplicationServiceCollectionExtensionsTests
         var returned = services.AddAuthorizationApplication();
 
         Assert.Same(services, returned);
-        // Includes the 4 approved A3-RESOURCE-AUTH-SPEC-001 resource authorization services
-        // (cache, PDP, authorization service, and policy management service).
-        Assert.Equal(9, services.Count);
+        // Includes TimeProvider for cache expiration plus the 4 approved A3 resource
+        // authorization services (cache, PDP, authorization service, and policy management).
+        Assert.Equal(10, services.Count);
+
+        var timeProvider = Assert.Single(services, descriptor => descriptor.ServiceType == typeof(TimeProvider));
+        Assert.Equal(ServiceLifetime.Singleton, timeProvider.Lifetime);
+        Assert.NotNull(timeProvider.ImplementationFactory);
 
         var masker = Assert.Single(services, descriptor => descriptor.ServiceType == typeof(IFieldMasker));
         Assert.Equal(ServiceLifetime.Singleton, masker.Lifetime);
@@ -69,7 +73,7 @@ public sealed class AuthorizationApplicationServiceCollectionExtensionsTests
         services.AddAuthorizationApplication();
         services.AddAuthorizationApplication();
 
-        Assert.Equal(9, services.Count);
+        Assert.Equal(10, services.Count);
     }
 
     [Fact]
