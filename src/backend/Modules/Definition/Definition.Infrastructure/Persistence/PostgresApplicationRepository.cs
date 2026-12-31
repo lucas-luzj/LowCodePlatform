@@ -146,19 +146,18 @@ public sealed class PostgresApplicationRepository : IApplicationRepository
         string applicationCode,
         string displayName,
         string? description,
-        string status,
+        string? status,
         Guid? modifiedBy,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(applicationCode);
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        ArgumentException.ThrowIfNullOrWhiteSpace(status);
 
         const string sql = """
             UPDATE definition.application
             SET display_name = @display_name,
                 description = @description,
-                status = @status,
+                status = CASE WHEN @status IS NULL THEN status ELSE @status END,
                 modified_at = now(),
                 modified_by = @modified_by
             WHERE application_code = @application_code
@@ -179,7 +178,7 @@ public sealed class PostgresApplicationRepository : IApplicationRepository
         command.AddNullableText("description", description);
         command.Parameters.Add(new NpgsqlParameter("status", NpgsqlDbType.Varchar)
         {
-            Value = status
+            Value = (object?)status ?? DBNull.Value
         });
         command.AddNullableUuid("modified_by", modifiedBy);
 
