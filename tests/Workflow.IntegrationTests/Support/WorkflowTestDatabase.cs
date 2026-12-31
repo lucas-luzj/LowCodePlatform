@@ -315,6 +315,64 @@ public sealed class WorkflowTestDatabase : IAsyncLifetime
         return value is Guid id ? id : null;
     }
 
+    /// <summary>
+    /// Seeds a business record directly into this isolated PostgreSQL test database.
+    /// Workflow tests arrange input records here; they must not reopen the disabled legacy
+    /// runtime CRUD endpoint merely to create fixtures.
+    /// </summary>
+    public async Task<Guid> SeedBusinessRecordAsync(
+        Guid applicationId,
+        string entityCode,
+        Guid ownerPrincipalId,
+        string dataJson)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(entityCode);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataJson);
+
+        var recordId = Guid.NewGuid();
+        await using var connection = await OpenConnectionAsync().ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            """
+            WITH target AS (
+                SELECT definition.id AS entity_id
+                FROM definition.definition
+                WHERE definition.application_id = @application_id
+                  AND definition.definition_type = 'entity'
+                  AND definition.definition_code = @entity_code
+            ),
+            owner AS (
+                SELECT id, department_id
+                FROM auth.principal
+                WHERE id = @owner_principal_id
+                  AND is_active = TRUE
+            )
+            INSERT INTO business.business_record
+                (id, application_id, entity_id, definition_version, mapping_version,
+                 owner_department_id, owner_user_id, created_by, created_at,
+                 modified_by, modified_at, version, data)
+            SELECT @record_id, @application_id, target.entity_id, 1, 1,
+                   owner.department_id, owner.id, owner.id, now(),
+                   owner.id, now(), 1, @data::jsonb
+            FROM target CROSS JOIN owner
+            RETURNING id
+            """,
+            connection);
+        command.Parameters.AddWithValue("application_id", applicationId);
+        command.Parameters.AddWithValue("entity_code", entityCode);
+        command.Parameters.AddWithValue("owner_principal_id", ownerPrincipalId);
+        command.Parameters.AddWithValue("record_id", recordId);
+        command.Parameters.AddWithValue("data", dataJson);
+
+        var result = await command.ExecuteScalarAsync().ConfigureAwait(false);
+        if (result is not Guid seededId)
+        {
+            throw new InvalidOperationException(
+                $"Could not seed workflow fixture for entity '{entityCode}': application/entity or active owner principal was not found.");
+        }
+
+        return seededId;
+    }
+
     public async Task<WorkflowInstanceRow?> GetWorkflowInstanceRowAsync(Guid id)
     {
         await using var connection = await OpenConnectionAsync().ConfigureAwait(false);

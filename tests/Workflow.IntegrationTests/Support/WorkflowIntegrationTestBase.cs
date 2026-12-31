@@ -376,17 +376,8 @@ public abstract class WorkflowIntegrationTestBase : IAsyncLifetime
             """);
     }
 
-    protected async Task<Guid> CreateRecordAsync(string entityCode, string dataJson)
-    {
-        using var response = await SendAsync(
-            HttpMethod.Post,
-            $"/api/v1/runtime/applications/{SalesDemoApplication}/entities/{entityCode}/records",
-            $$"""{ "data": {{dataJson}} }""",
-            RuntimeWriterApiKey);
-        Assert.Equal(201, (int)response.StatusCode);
-        var body = await ReadJsonAsync(response);
-        return body.GetProperty("id").GetGuid();
-    }
+    protected Task<Guid> CreateRecordAsync(string entityCode, string dataJson) =>
+        Database.SeedBusinessRecordAsync(ApplicationId, entityCode, RuntimeWriterId, dataJson);
 
     protected async Task RegisterAndPublishOperationAsync(string operationId, JsonObject definition)
     {
