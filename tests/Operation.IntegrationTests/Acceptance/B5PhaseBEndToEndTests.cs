@@ -569,6 +569,22 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
                 Priority: 100,
                 IsActive: true);
             await Database.Policies.SavePolicyAsync(policy);
+
+            await Database.ExecuteSqlAsync($"""
+                INSERT INTO auth.resource_policy
+                    (id, application_id, resource_type, resource_id, action, effect,
+                     subject_type, subject_id, department_scope, department_id, status)
+                VALUES
+                    (gen_random_uuid(), '{{ApplicationId:D}}', 'application', 'sales_demo', 'access', 'permit',
+                     'role', '{{roleCode}}', 'global', NULL, 'active')
+                ON CONFLICT DO NOTHING;
+
+                INSERT INTO auth.resource_policy_revision (application_id, revision)
+                VALUES ('{{ApplicationId:D}}', 1)
+                ON CONFLICT (application_id) DO UPDATE
+                SET revision = auth.resource_policy_revision.revision + 1,
+                    updated_at = now();
+                """);
         }
     }
 
