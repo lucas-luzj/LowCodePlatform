@@ -82,27 +82,20 @@ public abstract class SalesScenarioTestBase : QueryApiTestBase
         await Database.UpsertMembershipAsync(PrincipalManagerId, DepartmentSalesId, isPrimary: true, isManager: true);
         await Database.AssignRoleAsync(PrincipalManagerId, SalesManagerRole, scopeDepartmentId: DepartmentSalesId);
 
-        // Sales rep: own records only; address is hidden, phone and order_no are masked.
+        // During fixture creation, keep the sales-rep write policy broad enough for all
+        // supplied customer/order fields. Query-specific read/mask/hidden semantics are applied
+        // only after the data is persisted, so the fixture does not bypass production write rules.
         await SavePermitPolicyAsync(
             ApplicationId,
             "sales_order",
             SalesRepRole,
             recordScope: RecordScopeAst.OwnedBySelf(),
-            fieldPolicies: new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
-            {
-                ["order_no"] = new(FieldPermissionLevel.Masked, "full")
-            },
             allowAggregate: true);
         await SavePermitPolicyAsync(
             ApplicationId,
             "customer",
             SalesRepRole,
             recordScope: RecordScopeAst.OwnedBySelf(),
-            fieldPolicies: new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
-            {
-                ["contact_phone"] = new(FieldPermissionLevel.Masked, "phone"),
-                ["address"] = new(FieldPermissionLevel.Hidden)
-            },
             allowAggregate: true);
 
         // Sales manager: records owned by managed departments only; aggregation allowed.
@@ -166,6 +159,31 @@ public abstract class SalesScenarioTestBase : QueryApiTestBase
         await SetOwnerDepartmentAsync(OrderA2Id, DepartmentSalesId);
         await SetOwnerDepartmentAsync(OrderB1Id, DepartmentSalesId);
         await SetOwnerDepartmentAsync(OrderOtherId, DepartmentOtherId);
+
+        // Apply the restrictive policies used by the query assertions only after all seed
+        // records are created. Runtime record writes correctly reject Hidden/Masked fields;
+        // moving setup data ahead of those policies preserves both write and query semantics.
+        await SavePermitPolicyAsync(
+            ApplicationId,
+            "sales_order",
+            SalesRepRole,
+            recordScope: RecordScopeAst.OwnedBySelf(),
+            fieldPolicies: new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["order_no"] = new(FieldPermissionLevel.Masked, "full")
+            },
+            allowAggregate: true);
+        await SavePermitPolicyAsync(
+            ApplicationId,
+            "customer",
+            SalesRepRole,
+            recordScope: RecordScopeAst.OwnedBySelf(),
+            fieldPolicies: new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["contact_phone"] = new(FieldPermissionLevel.Masked, "phone"),
+                ["address"] = new(FieldPermissionLevel.Hidden)
+            },
+            allowAggregate: true);
     }
 
     protected async Task<Guid> CreateRecordAsAsync(string apiKey, string entityCode, string dataJson)
