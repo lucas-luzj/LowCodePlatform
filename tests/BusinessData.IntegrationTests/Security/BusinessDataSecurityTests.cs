@@ -227,6 +227,7 @@ public sealed class BusinessDataSecurityTests : RuntimeApiTestBase
         await ImportPackageAsync(otherPackage);
         await PublishDefinitionAsync("sec_app", "entity", "sec_customer");
         await PublishDefinitionAsync("sec_app", "entity", "sec_order");
+        await SeedRuntimeReadAuthorizationAsync("sec_app", ["sec_customer", "sec_order"]);
 
         var crossEntityRead = await SendAsync(
             HttpMethod.Get,
