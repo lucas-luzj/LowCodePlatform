@@ -9,7 +9,7 @@ public sealed class ApplicationRepositoryTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _database.InitializeAsync();
+        await _database.InitializeAsync(GetType());
         await _database.MigrationRunner.MigrateAsync();
     }
 

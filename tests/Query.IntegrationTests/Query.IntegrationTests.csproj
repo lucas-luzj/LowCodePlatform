@@ -33,4 +33,7 @@
     <ProjectReference Include="..\..\src\backend\Modules\Query\Query.Application\Query.Application.csproj" />
     <ProjectReference Include="..\..\src\backend\Modules\Query\Query.Infrastructure\Query.Infrastructure.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\IntegrationTestSupport\IntegrationTestSupport.csproj" />
+  </ItemGroup>
 </Project>

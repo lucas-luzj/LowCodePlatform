@@ -1,4 +1,5 @@
 using System.Globalization;
+using LowCodePlatform.IntegrationTestSupport;
 using Npgsql;
 using Xunit;
 
@@ -28,7 +29,8 @@ public sealed class UiTestDatabase : IAsyncLifetime
     ];
 
     private readonly string _adminConnectionString;
-    private readonly string _databaseName;
+    private string _databaseName;
+    private bool _shared;
 
     public UiTestDatabase()
     {
@@ -50,7 +52,7 @@ public sealed class UiTestDatabase : IAsyncLifetime
         ConnectionString = builder.ConnectionString;
     }
 
-    public string ConnectionString { get; }
+    public string ConnectionString { get; private set; }
 
     public async Task InitializeAsync()
     {
@@ -60,6 +62,28 @@ public sealed class UiTestDatabase : IAsyncLifetime
             await command.ExecuteNonQueryAsync().ConfigureAwait(false);
         }
 
+        await RunMigrationsAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Class-scoped shared database (created + migrated once per test class, truncated per test).</summary>
+    public async Task InitializeAsync(Type owner)
+    {
+        _shared = true;
+        var connectionString = await SharedDatabaseRegistry.AcquireAsync(
+            owner,
+            "lowcode_test_c",
+            _adminConnectionString,
+            async (databaseName, cs) =>
+            {
+                _databaseName = databaseName;
+                ConnectionString = cs;
+                await RunMigrationsAsync().ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        ConnectionString = connectionString;
+    }
+
+    private async Task RunMigrationsAsync()
+    {
         var migrationsDirectory = FindMigrationsDirectory();
         foreach (var fileName in MigrationFiles)
         {
@@ -70,6 +94,11 @@ public sealed class UiTestDatabase : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        if (_shared)
+        {
+            return;
+        }
+
         NpgsqlConnection.ClearAllPools();
 
         try

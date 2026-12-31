@@ -86,7 +86,7 @@ public abstract class ManagementApiTestBase : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _database.InitializeAsync();
+        await _database.InitializeAsync(GetType());
         await _database.MigrationRunner.MigrateAsync();
         _factory = new ManagementApiFactory(_database.ConnectionString, ApiKey, OperatorId);
         Client = _factory.CreateClient();

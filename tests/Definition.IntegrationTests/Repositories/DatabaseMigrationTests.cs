@@ -7,7 +7,7 @@ public sealed class DatabaseMigrationTests : IAsyncLifetime
 {
     private readonly PostgresTestDatabase _database = new();
 
-    public Task InitializeAsync() => _database.InitializeAsync();
+    public Task InitializeAsync() => _database.InitializeAsync(GetType());
 
     public Task DisposeAsync() => _database.DisposeAsync();
 

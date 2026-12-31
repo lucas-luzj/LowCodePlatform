@@ -56,7 +56,7 @@ public abstract class WorkflowIntegrationTestBase : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _database.InitializeAsync();
+        await _database.InitializeAsync(GetType());
 
         _factory = CreateFactory();
         Client = _factory.CreateClient();

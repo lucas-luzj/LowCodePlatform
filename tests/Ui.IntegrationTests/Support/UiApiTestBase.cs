@@ -26,7 +26,7 @@ public abstract class UiApiTestBase : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _database.InitializeAsync();
+        await _database.InitializeAsync(GetType());
         _factory = new UiApiFactory(_database.ConnectionString, DefaultApiKey, DefaultOperatorId);
         Client = _factory.CreateClient();
         ApplicationId = await _database.SeedApplicationAsync(ApplicationCode);

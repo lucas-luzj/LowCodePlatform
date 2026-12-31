@@ -13,7 +13,7 @@ public sealed class BusinessRecordRepositoryTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _database.InitializeAsync();
+        await _database.InitializeAsync(GetType());
         _applicationId = await _database.CreateApplicationAsync();
         _entityId = await _database.CreateDefinitionAsync(_applicationId, "entity", "sales_order");
         _customerEntityId = await _database.CreateDefinitionAsync(_applicationId, "entity", "customer");

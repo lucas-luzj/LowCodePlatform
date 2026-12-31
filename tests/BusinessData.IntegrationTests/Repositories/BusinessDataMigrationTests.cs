@@ -8,7 +8,7 @@ public sealed class BusinessDataMigrationTests : IAsyncLifetime
 {
     private readonly BusinessDataTestDatabase _database = new();
 
-    public Task InitializeAsync() => _database.InitializeAsync();
+    public Task InitializeAsync() => _database.InitializeAsync(GetType());
 
     public Task DisposeAsync() => _database.DisposeAsync();
 

@@ -8,7 +8,7 @@ public sealed class PostgresAuthorizationPolicyStoreTests : IAsyncLifetime
 {
     private readonly AuthorizationTestDatabase _database = new();
 
-    public Task InitializeAsync() => _database.InitializeAsync();
+    public Task InitializeAsync() => _database.InitializeAsync(GetType());
 
     public Task DisposeAsync() => _database.DisposeAsync();
 

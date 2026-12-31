@@ -28,7 +28,7 @@ public abstract class PackageImportTestBase : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _database.InitializeAsync();
+        await _database.InitializeAsync(GetType());
         await _database.MigrationRunner.MigrateAsync();
         _factory = new ManagementApiFactory(_database.ConnectionString, DefaultApiKey, DefaultOperatorId);
         Client = _factory.CreateClient();

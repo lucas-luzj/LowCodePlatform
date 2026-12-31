@@ -4,6 +4,7 @@ using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.BusinessData.Infrastructure.Migrations;
 using LowCodePlatform.BusinessData.Infrastructure.Persistence;
 using LowCodePlatform.BusinessData.Infrastructure.Repositories;
+using LowCodePlatform.IntegrationTestSupport;
 using Npgsql;
 using Xunit;
 
@@ -42,7 +43,8 @@ internal sealed class BusinessDataTestDatabase : IAsyncLifetime
     private const string EnvironmentVariableName = PostgresFactAttribute.EnvironmentVariableName;
 
     private readonly string _adminConnectionString;
-    private readonly string _databaseName;
+    private string _databaseName;
+    private bool _shared;
 
     public BusinessDataTestDatabase()
     {
@@ -66,7 +68,7 @@ internal sealed class BusinessDataTestDatabase : IAsyncLifetime
 
     public string DatabaseName => _databaseName;
 
-    public string ConnectionString { get; }
+    public string ConnectionString { get; private set; }
 
     public BusinessDataMigrationRunner MigrationRunner => new(ConnectionString);
 
@@ -88,6 +90,28 @@ internal sealed class BusinessDataTestDatabase : IAsyncLifetime
             await command.ExecuteNonQueryAsync().ConfigureAwait(false);
         }
 
+        await RunMigrationsAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Class-scoped shared database (created + migrated once per test class, truncated per test).</summary>
+    public async Task InitializeAsync(Type owner)
+    {
+        _shared = true;
+        var connectionString = await SharedDatabaseRegistry.AcquireAsync(
+            owner,
+            "lowcode_test_a2",
+            _adminConnectionString,
+            async (databaseName, cs) =>
+            {
+                _databaseName = databaseName;
+                ConnectionString = cs;
+                await RunMigrationsAsync().ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        ConnectionString = connectionString;
+    }
+
+    private async Task RunMigrationsAsync()
+    {
         var migrationsDirectory = FindMigrationsDirectory();
         foreach (var fileName in new[] { "001_definition_schema.sql", "004_authorization_schema.sql", "005_principal_department.sql" })
         {
@@ -103,6 +127,11 @@ internal sealed class BusinessDataTestDatabase : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        if (_shared)
+        {
+            return;
+        }
+
         NpgsqlConnection.ClearAllPools();
 
         try

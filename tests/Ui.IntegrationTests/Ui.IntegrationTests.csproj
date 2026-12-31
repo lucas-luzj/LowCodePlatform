@@ -18,4 +18,7 @@
     <ProjectReference Include="..\..\src\backend\Platform.Api\Platform.Api.csproj" />
     <ProjectReference Include="..\..\src\backend\Platform.Infrastructure\Platform.Infrastructure.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\IntegrationTestSupport\IntegrationTestSupport.csproj" />
+  </ItemGroup>
 </Project>

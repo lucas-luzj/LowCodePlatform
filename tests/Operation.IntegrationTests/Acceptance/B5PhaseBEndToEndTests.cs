@@ -54,7 +54,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _database.InitializeAsync();
+        await _database.InitializeAsync(GetType());
         _factory = new OperationApiFactory(_database.ConnectionString, AdminApiKey, AdminOperatorId);
         _client = _factory.CreateClient();
     }

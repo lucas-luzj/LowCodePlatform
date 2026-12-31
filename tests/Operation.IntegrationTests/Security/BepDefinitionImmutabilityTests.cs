@@ -13,7 +13,7 @@ public sealed class BepDefinitionImmutabilityTests : IAsyncLifetime
     private Guid _otherApplicationId;
     private Guid _creatorId;
 
-    public Task InitializeAsync() => _database.InitializeAsync();
+    public Task InitializeAsync() => _database.InitializeAsync(GetType());
 
     public Task DisposeAsync() => _database.DisposeAsync();
 

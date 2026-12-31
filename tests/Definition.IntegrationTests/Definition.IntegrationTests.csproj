@@ -20,4 +20,7 @@
     <ProjectReference Include="..\..\src\backend\Modules\Definition\Definition.Application\Definition.Application.csproj" />
     <ProjectReference Include="..\..\src\backend\Modules\Definition\Definition.Infrastructure\Definition.Infrastructure.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\IntegrationTestSupport\IntegrationTestSupport.csproj" />
+  </ItemGroup>
 </Project>

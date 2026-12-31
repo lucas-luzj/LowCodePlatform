@@ -16,7 +16,7 @@ public sealed class RecordRelationRepositoryTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _database.InitializeAsync();
+        await _database.InitializeAsync(GetType());
         _applicationId = await _database.CreateApplicationAsync();
         _orderEntityId = await _database.CreateDefinitionAsync(_applicationId, "entity", "sales_order");
         _customerEntityId = await _database.CreateDefinitionAsync(_applicationId, "entity", "customer");

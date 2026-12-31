@@ -34,4 +34,7 @@
     <ProjectReference Include="..\..\src\backend\Modules\Authorization\Authorization.Application\Authorization.Application.csproj" />
     <ProjectReference Include="..\..\src\backend\Modules\Authorization\Authorization.Infrastructure\Authorization.Infrastructure.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\IntegrationTestSupport\IntegrationTestSupport.csproj" />
+  </ItemGroup>
 </Project>

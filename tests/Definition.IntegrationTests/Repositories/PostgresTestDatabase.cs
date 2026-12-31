@@ -2,6 +2,7 @@ using System.Text.Json;
 using LowCodePlatform.Definition.Contracts;
 using LowCodePlatform.Definition.Infrastructure.Hashing;
 using LowCodePlatform.Definition.Infrastructure.Persistence;
+using LowCodePlatform.IntegrationTestSupport;
 using Npgsql;
 using Xunit;
 
@@ -40,7 +41,8 @@ internal sealed class PostgresTestDatabase : IAsyncLifetime
     private const string EnvironmentVariableName = PostgresFactAttribute.EnvironmentVariableName;
 
     private readonly string _adminConnectionString;
-    private readonly string _databaseName;
+    private string _databaseName;
+    private bool _shared;
 
     public PostgresTestDatabase()
     {
@@ -64,13 +66,30 @@ internal sealed class PostgresTestDatabase : IAsyncLifetime
 
     public string DatabaseName => _databaseName;
 
-    public string ConnectionString { get; }
+    public string ConnectionString { get; private set; }
 
     public DatabaseMigrationRunner MigrationRunner => new(ConnectionString);
 
     public PostgresApplicationRepository Applications => new(ConnectionString);
 
     public PostgresDefinitionRepository Definitions => new(ConnectionString);
+
+    /// <summary>Class-scoped shared database (created once per test class, truncated per test).</summary>
+    public async Task InitializeAsync(Type owner)
+    {
+        _shared = true;
+        var connectionString = await SharedDatabaseRegistry.AcquireAsync(
+            owner,
+            "lowcode_test",
+            _adminConnectionString,
+            (databaseName, cs) =>
+            {
+                _databaseName = databaseName;
+                ConnectionString = cs;
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
+        ConnectionString = connectionString;
+    }
 
     public async Task InitializeAsync()
     {
@@ -91,6 +110,11 @@ internal sealed class PostgresTestDatabase : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        if (_shared)
+        {
+            return;
+        }
+
         NpgsqlConnection.ClearAllPools();
 
         var adminBuilder = new NpgsqlConnectionStringBuilder(_adminConnectionString)

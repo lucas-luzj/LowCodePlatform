@@ -50,7 +50,7 @@ public sealed class VersionBindingAndHistoryReadTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _database.InitializeAsync();
+        await _database.InitializeAsync(GetType());
     }
 
     public Task DisposeAsync() => _database.DisposeAsync();

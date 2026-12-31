@@ -46,7 +46,7 @@ public sealed class PostgresQueryExecutorTests
     public async Task ExecuteListAsync_WhenCommandTimesOut_MapsToQueryTimeout()
     {
         var database = new AuthorizationTestDatabase();
-        await database.InitializeAsync();
+        await database.InitializeAsync(GetType());
         try
         {
             var executor = new PostgresQueryExecutor(database.ConnectionString, CursorProtector);

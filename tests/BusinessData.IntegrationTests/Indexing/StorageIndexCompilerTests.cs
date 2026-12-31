@@ -19,7 +19,7 @@ public sealed class StorageIndexCompilerTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _database.InitializeAsync();
+        await _database.InitializeAsync(GetType());
         _applicationId = await _database.CreateApplicationAsync();
         _entityId = await _database.CreateDefinitionAsync(_applicationId, "entity", "sales_order");
     }

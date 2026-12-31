@@ -12,7 +12,7 @@ public sealed class DefinitionLifecycleAndImmutabilityTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _database.InitializeAsync();
+        await _database.InitializeAsync(GetType());
         await _database.MigrationRunner.MigrateAsync();
         await _database.Applications.CreateAsync(ApplicationCode, "生命周期测试应用", null, null);
     }

@@ -58,7 +58,7 @@ public abstract class RuntimeApiTestBase : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _database.InitializeAsync();
+        await _database.InitializeAsync(GetType());
 
         // Runtime business endpoints reject the shared bootstrap Admin key; seed an independent
         // database-backed principal that reuses DefaultOperatorId so audit assertions stay stable.

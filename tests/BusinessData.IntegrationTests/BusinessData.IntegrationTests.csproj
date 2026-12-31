@@ -25,4 +25,7 @@
     <ProjectReference Include="..\..\src\backend\Modules\BusinessData\BusinessData.Application\BusinessData.Application.csproj" />
     <ProjectReference Include="..\..\src\backend\Modules\BusinessData\BusinessData.Infrastructure\BusinessData.Infrastructure.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\IntegrationTestSupport\IntegrationTestSupport.csproj" />
+  </ItemGroup>
 </Project>

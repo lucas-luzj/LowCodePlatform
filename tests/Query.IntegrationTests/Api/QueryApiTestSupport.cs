@@ -61,7 +61,7 @@ public abstract class QueryApiTestBase : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _database.InitializeAsync();
+        await _database.InitializeAsync(GetType());
 
         // Business runtime endpoints reject the shared bootstrap Admin key, so record seeding
         // and runtime calls use an independent database-backed principal API key.

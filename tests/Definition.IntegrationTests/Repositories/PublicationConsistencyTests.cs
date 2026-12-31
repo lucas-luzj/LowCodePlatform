@@ -17,7 +17,7 @@ public sealed class PublicationConsistencyTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await _database.InitializeAsync();
+        await _database.InitializeAsync(GetType());
         await _database.MigrationRunner.MigrateAsync();
         await _database.Applications.CreateAsync(ApplicationCode, "发布一致性测试应用", null, null);
     }
