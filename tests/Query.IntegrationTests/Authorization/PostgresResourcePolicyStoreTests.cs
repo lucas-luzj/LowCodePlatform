@@ -234,6 +234,43 @@ public sealed class PostgresResourcePolicyStoreTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task NegativeExpectedRevision_IsRejectedForCreateUpdateAndRevokeWithoutSideEffects()
+    {
+        var applicationId = await _database.CreateApplicationAsync(UniqueCode("app_negative_rev"));
+        var created = await _store.CreatePolicyAsync(new CreateResourcePolicyCommand(
+            applicationId, AuthorizationContractConstants.ResourceTypePage, "existing_page",
+            AuthorizationContractConstants.ActionRead, AuthorizationContractConstants.EffectPermit,
+            AuthorizationContractConstants.SubjectTypeRole, "viewer",
+            AuthorizationContractConstants.DepartmentScopeGlobal, null, 0, null, "negative-seed"));
+
+        var createException = await Assert.ThrowsAsync<AuthorizationException>(() =>
+            _store.CreatePolicyAsync(new CreateResourcePolicyCommand(
+                applicationId, AuthorizationContractConstants.ResourceTypePage, "new_page",
+                AuthorizationContractConstants.ActionRead, AuthorizationContractConstants.EffectPermit,
+                AuthorizationContractConstants.SubjectTypeRole, "viewer",
+                AuthorizationContractConstants.DepartmentScopeGlobal, null, -1, null, "negative-create")));
+        var updateException = await Assert.ThrowsAsync<AuthorizationException>(() =>
+            _store.UpdatePolicyAsync(new UpdateResourcePolicyCommand(
+                applicationId, created.Policy.Id, AuthorizationContractConstants.EffectDeny,
+                AuthorizationContractConstants.DepartmentScopeGlobal, null,
+                AuthorizationContractConstants.PolicyStatusActive, -1, null, "negative-update")));
+        var revokeException = await Assert.ThrowsAsync<AuthorizationException>(() =>
+            _store.RevokePolicyAsync(new RevokeResourcePolicyCommand(
+                applicationId, created.Policy.Id, -1, null, "negative-revoke")));
+
+        foreach (var exception in new[] { createException, updateException, revokeException })
+        {
+            Assert.Equal(AuthorizationErrorCodes.PolicyInvalid, exception.Code);
+            Assert.Equal(422, exception.HttpStatusCode);
+        }
+
+        Assert.Equal(1L, await _store.GetPolicyRevisionAsync(applicationId));
+        var policies = await _store.ListPoliciesByApplicationAsync(applicationId);
+        Assert.Equal(AuthorizationContractConstants.EffectPermit, Assert.Single(policies.Policies).Effect);
+        Assert.Single(await ListAuditEventsForApplicationAsync(applicationId));
+    }
+
+    [PostgresFact]
     public async Task ConcurrentMutations_SerializeCleanly_WithMonotonicRevisions()
     {
         var applicationId = await _database.CreateApplicationAsync(UniqueCode("app_conc"));
