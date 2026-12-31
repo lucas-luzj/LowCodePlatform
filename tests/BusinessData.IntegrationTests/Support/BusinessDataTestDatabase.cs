@@ -113,7 +113,13 @@ internal sealed class BusinessDataTestDatabase : IAsyncLifetime
     private async Task RunMigrationsAsync()
     {
         var migrationsDirectory = FindMigrationsDirectory();
-        foreach (var fileName in new[] { "001_definition_schema.sql", "004_authorization_schema.sql", "005_principal_department.sql" })
+        foreach (var fileName in new[]
+                 {
+                     "001_definition_schema.sql",
+                     "004_authorization_schema.sql",
+                     "005_principal_department.sql",
+                     "011_a3_resource_authorization.sql"
+                 })
         {
             var sql = await File.ReadAllTextAsync(Path.Combine(migrationsDirectory, fileName)).ConfigureAwait(false);
             await using var connection = new NpgsqlConnection(ConnectionString);
