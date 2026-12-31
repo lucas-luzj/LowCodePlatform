@@ -92,7 +92,12 @@ public sealed class BepRuntime : IBepRuntime
                 400);
         }
 
-        await EnsureApplicationActiveByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        // Application status and application.access must be checked before resolving a
+        // published BEP, otherwise callers can probe protected definition existence.
+        await EnsureApplicationRuntimeAccessByCodeAsync(
+            command.Principal,
+            applicationCode,
+            cancellationToken).ConfigureAwait(false);
 
         var correlationId = string.IsNullOrWhiteSpace(command.CorrelationId)
             ? Guid.NewGuid().ToString("N")
@@ -114,12 +119,6 @@ public sealed class BepRuntime : IBepRuntime
                 BepErrorCodes.InvalidDefinition,
                 "Published BEP definition content is missing.",
                 422);
-
-        await EnsureApplicationAccessAsync(
-            command.Principal,
-            definitionRecord.ApplicationDbId,
-            applicationCode,
-            cancellationToken).ConfigureAwait(false);
 
         var now = _timeProvider.GetUtcNow();
         var runtimeContext = MergeInitialContext(command.Context, command.Input);
@@ -1893,7 +1892,8 @@ public sealed class BepRuntime : IBepRuntime
         };
     }
 
-    private async Task EnsureApplicationActiveByCodeAsync(
+    private async Task EnsureApplicationRuntimeAccessByCodeAsync(
+        PrincipalContext principal,
         string applicationCode,
         CancellationToken cancellationToken)
     {
@@ -1902,6 +1902,12 @@ public sealed class BepRuntime : IBepRuntime
         {
             throw new OperationException(BepRuntimeErrorCodes.DefinitionNotFound, "The application is unavailable.", 404);
         }
+
+        await EnsureApplicationAccessAsync(
+            principal,
+            application.Id,
+            application.ApplicationCode,
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async Task EnsureApplicationActiveByIdAsync(
