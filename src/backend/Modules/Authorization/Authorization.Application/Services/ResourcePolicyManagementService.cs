@@ -118,6 +118,11 @@ public sealed class ResourcePolicyManagementService : IResourcePolicyManagementS
         ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
 
+        if (command.ExpectedRevision < 0)
+        {
+            throw AuthorizationException.PolicyInvalid("ExpectedRevision must be non-negative.");
+        }
+
         if (!ResourceAuthorizationRegistry.ValidatePolicyFields(
                 command.ApplicationId,
                 AuthorizationContractConstants.ResourceTypeApplication,
