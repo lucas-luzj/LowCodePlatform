@@ -86,6 +86,12 @@ public static class AdminIdentity
                 "The shared Admin API key is restricted to bootstrap/operations endpoints and cannot be used as a business principal. Use a principal API key.");
         }
 
+        if (!principal.IsActive)
+        {
+            throw AuthorizationException.Unauthorized(
+                "The authenticated business principal is inactive.");
+        }
+
         return principal;
     }
 
