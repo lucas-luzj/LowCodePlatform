@@ -573,6 +573,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         }
 
         // Read endpoints remain available (record GET and a many_to_many relation list).
+        await SavePolicyAsync(SalesDemoApplication, "customer", SalesOperatorRole, RecordScopeAst.All());
         using (var get = await SendStrictAsync(HttpMethod.Get, $"{recordsPath}/{CustomerId:D}"))
         {
             Assert.Equal(200, (int)get.StatusCode);
@@ -581,6 +582,8 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         }
 
         await SeedRelationApplicationAsync();
+        await SavePolicyAsync("rel_app", "rel_article", SalesOperatorRole, RecordScopeAst.All());
+        await SavePolicyAsync("rel_app", "rel_tag", SalesOperatorRole, RecordScopeAst.All());
         var articleId = await CreateLegacyRecordAsync("rel_app", "rel_article", """{ "title": "文章" }""");
         var tagId = await CreateLegacyRecordAsync("rel_app", "rel_tag", """{ "name": "标签" }""");
         using (var listLinks = await SendStrictAsync(
@@ -885,6 +888,22 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
             Priority: 100,
             IsActive: true);
         await Database.Policies.SavePolicyAsync(policy);
+
+        await Database.ExecuteSqlAsync($"""
+            INSERT INTO auth.resource_policy
+                (id, application_id, resource_type, resource_id, action, effect,
+                 subject_type, subject_id, department_scope, department_id, status)
+            VALUES
+                (gen_random_uuid(), '{{applicationId:D}}', 'application', '{{applicationCode}}', 'access', 'permit',
+                 'role', '{{roleCode}}', 'global', NULL, 'active')
+            ON CONFLICT DO NOTHING;
+
+            INSERT INTO auth.resource_policy_revision (application_id, revision)
+            VALUES ('{{applicationId:D}}', 1)
+            ON CONFLICT (application_id) DO UPDATE
+            SET revision = auth.resource_policy_revision.revision + 1,
+                updated_at = now();
+            """);
     }
 
     private async Task RegisterAndPublishForAppAsync(string applicationCode, string operationId, JsonObject definition)
