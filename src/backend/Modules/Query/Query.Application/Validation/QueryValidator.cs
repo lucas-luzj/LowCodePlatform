@@ -41,12 +41,18 @@ public sealed class QueryValidator : IQueryValidator
 
     private readonly IRecordIdentityResolver _identityResolver;
     private readonly IAuthorizationPdp _pdp;
+    private readonly IApplicationAccessEvaluator _applicationAccessEvaluator;
     private readonly FilterAstParser _filterParser = new();
 
-    public QueryValidator(IRecordIdentityResolver identityResolver, IAuthorizationPdp pdp)
+    public QueryValidator(
+        IRecordIdentityResolver identityResolver,
+        IAuthorizationPdp pdp,
+        IApplicationAccessEvaluator applicationAccessEvaluator)
     {
         _identityResolver = identityResolver ?? throw new ArgumentNullException(nameof(identityResolver));
         _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
+        _applicationAccessEvaluator = applicationAccessEvaluator
+            ?? throw new ArgumentNullException(nameof(applicationAccessEvaluator));
     }
 
     public async Task<ValidatedQueryPlan> ValidateAndAuthorizeAsync(
@@ -71,6 +77,27 @@ public sealed class QueryValidator : IQueryValidator
         var cache = new ResolutionCache();
         var entity = await ResolveEntityAsync(applicationCode, request.Source.EntityId, cache, cancellationToken)
             .ConfigureAwait(false);
+
+        // Application access is an independent prerequisite. An EntityAccessPolicy
+        // permit must never implicitly grant access to the containing application.
+        var applicationDecision = await _applicationAccessEvaluator.EvaluateAsync(
+            principal,
+            entity.ApplicationDbId,
+            entity.ApplicationCode,
+            cancellationToken).ConfigureAwait(false);
+        if (!applicationDecision.Allowed)
+        {
+            var unavailable = string.Equals(
+                applicationDecision.ReasonCode,
+                AuthorizationErrorCodes.ServiceUnavailable,
+                StringComparison.Ordinal);
+            throw new QueryException(
+                unavailable ? AuthorizationErrorCodes.ServiceUnavailable : AuthorizationErrorCodes.ApplicationAccessDenied,
+                unavailable
+                    ? "Authorization service is temporarily unavailable."
+                    : "The principal is not authorized to access this application.",
+                unavailable ? 503 : 403);
+        }
 
         var aggregates = request.Aggregates ?? [];
         var groupBy = request.GroupBy ?? [];
