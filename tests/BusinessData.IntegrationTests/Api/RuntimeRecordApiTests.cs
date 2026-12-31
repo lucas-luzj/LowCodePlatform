@@ -93,6 +93,53 @@ public sealed class RuntimeRecordApiTests : RuntimeApiTestBase
     }
 
     [PostgresFact]
+    public async Task GetRecord_RequiresApplicationAndEntityAuthorizationBeforeReturningData()
+    {
+        var created = await CreateCustomerAsync("AUTH-001", "受保护客户");
+        var recordId = created.GetProperty("id").GetGuid();
+        var path = $"{RecordPath("sales_demo", "customer")}/{recordId:D}";
+
+        await ExecuteSqlAsync(
+            """
+            DELETE FROM auth.resource_policy
+            WHERE resource_type = 'application'
+              AND resource_id = 'sales_demo'
+              AND action = 'access';
+            """);
+        using (var noApplicationAccess = await SendAsync(HttpMethod.Get, path))
+        {
+            await AssertErrorAsync(
+                noApplicationAccess,
+                403,
+                LowCodePlatform.Authorization.Contracts.AuthorizationErrorCodes.ApplicationAccessDenied);
+        }
+
+        await ExecuteSqlAsync(
+            """
+            INSERT INTO auth.resource_policy
+                (id, application_id, resource_type, resource_id, action, effect,
+                 subject_type, subject_id, department_scope, department_id, status)
+            SELECT gen_random_uuid(), app.id, 'application', app.application_code, 'access', 'permit',
+                   'role', 'runtime_tester', 'global', NULL, 'active'
+            FROM definition.application app
+            WHERE app.application_code = 'sales_demo'
+            ON CONFLICT DO NOTHING;
+            """);
+        await ExecuteSqlAsync(
+            """
+            DELETE FROM auth.access_policy
+            WHERE entity_code = 'customer'
+              AND role_code = 'runtime_tester';
+            """);
+
+        using var noEntityAccess = await SendAsync(HttpMethod.Get, path);
+        await AssertErrorAsync(
+            noEntityAccess,
+            403,
+            LowCodePlatform.Authorization.Contracts.AuthorizationErrorCodes.Forbidden);
+    }
+
+    [PostgresFact]
     public async Task GetRecord_WhenMissing_Returns404WithEmptyDiagnosticsArray()
     {
         var response = await SendAsync(
