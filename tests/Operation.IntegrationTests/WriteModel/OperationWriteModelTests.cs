@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Authorization.Infrastructure.Security;
 using LowCodePlatform.Operation.IntegrationTests.Support;
 using Xunit;
 
