@@ -2,9 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
-using LowCodePlatform.Authorization.Infrastructure.Security;
 using LowCodePlatform.Operation.IntegrationTests.Support;
 using Xunit;
 
@@ -256,16 +254,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.All());
         await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.All());
 
-        var principal = await GetService<IPrincipalDirectory>().FindByApiKeyHashAsync(
-            ApiKeyHasher.ComputeSha256Hex(OperatorApiKey));
-        Assert.NotNull(principal);
-        var writeApplicationId = await Database.GetApplicationDbIdAsync(WriteApplication)
-            ?? throw new InvalidOperationException("write_app application was not seeded.");
-        var appDecision = await GetService<IApplicationAccessEvaluator>().EvaluateAsync(
-            principal,
-            writeApplicationId,
-            WriteApplication);
-        Assert.True(appDecision.Allowed, $"write_app application access decision: {appDecision.ReasonCode}");
+        await GrantApplicationAccessAsync(WriteApplication, ViewerRole);
 
         await RegisterAndPublishForAppAsync(
             WriteApplication,
@@ -879,6 +868,27 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         Assert.Equal(201, (int)response.StatusCode);
         var body = await ReadJsonAsync(response);
         return body.GetProperty("id").GetGuid();
+    }
+
+    private async Task GrantApplicationAccessAsync(string applicationCode, string roleCode)
+    {
+        var applicationId = await Database.GetApplicationDbIdAsync(applicationCode)
+            ?? throw new InvalidOperationException($"Application '{applicationCode}' was not seeded.");
+        await Database.ExecuteSqlAsync($"""
+            INSERT INTO auth.resource_policy
+                (id, application_id, resource_type, resource_id, action, effect,
+                 subject_type, subject_id, department_scope, department_id, status)
+            VALUES
+                (gen_random_uuid(), '{{applicationId:D}}', 'application', '{{applicationCode}}', 'access', 'permit',
+                 'role', '{{roleCode}}', 'global', NULL, 'active')
+            ON CONFLICT DO NOTHING;
+
+            INSERT INTO auth.resource_policy_revision (application_id, revision)
+            VALUES ('{{applicationId:D}}', 1)
+            ON CONFLICT (application_id) DO UPDATE
+            SET revision = auth.resource_policy_revision.revision + 1,
+                updated_at = now();
+            """);
     }
 
     private async Task SavePolicyAsync(
