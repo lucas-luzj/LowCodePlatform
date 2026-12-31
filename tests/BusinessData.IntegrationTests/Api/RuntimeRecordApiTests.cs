@@ -170,6 +170,33 @@ public sealed class RuntimeRecordApiTests : RuntimeApiTestBase
     }
 
     [PostgresFact]
+    public async Task GetRecord_EnforcesRecordScopeBeforeReturningData()
+    {
+        var created = await CreateCustomerAsync("AUTH-003", "范围权限客户");
+        var recordId = created.GetProperty("id").GetGuid();
+
+        await ExecuteSqlAsync(
+            $"""
+            UPDATE auth.access_policy
+            SET record_scope_json = '{"kind":"created_by_self"}'::jsonb
+            WHERE entity_code = 'customer'
+              AND role_code = 'runtime_tester';
+
+            UPDATE business.business_record
+            SET created_by = '99999999-9999-4999-8999-999999999999'
+            WHERE id = '{{recordId:D}}';
+            """);
+
+        using var response = await SendAsync(
+            HttpMethod.Get,
+            $"{RecordPath("sales_demo", "customer")}/{recordId:D}");
+        await AssertErrorAsync(
+            response,
+            403,
+            LowCodePlatform.Authorization.Contracts.AuthorizationErrorCodes.Forbidden);
+    }
+
+    [PostgresFact]
     public async Task GetRecord_WhenMissing_Returns404WithEmptyDiagnosticsArray()
     {
         var response = await SendAsync(
