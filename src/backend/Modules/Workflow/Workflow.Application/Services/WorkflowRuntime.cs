@@ -267,7 +267,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
             ?? throw InstanceNotFound(instanceId);
         EnsureInstanceAccess(principal, instance);
-        await EnsureApplicationActiveByIdAsync(instance.ApplicationDbId, cancellationToken).ConfigureAwait(false);
+        await EnsureApplicationRuntimeAccessByIdAsync(principal, instance.ApplicationDbId, cancellationToken).ConfigureAwait(false);
         return await _store.ExecuteWithInstanceLockAsync(
                 instanceId,
                 token => CancelCoreAsync(instanceId, principal, token),
@@ -330,7 +330,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         EnsureBusinessPrincipal(principal);
         var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
             ?? throw InstanceNotFound(instanceId);
-        await EnsureApplicationActiveByIdAsync(instance.ApplicationDbId, cancellationToken).ConfigureAwait(false);
+        await EnsureApplicationRuntimeAccessByIdAsync(principal, instance.ApplicationDbId, cancellationToken).ConfigureAwait(false);
         await EnsureInstanceReadAccessAsync(principal, instance, cancellationToken).ConfigureAwait(false);
         return await BuildDetailAsync(instance, cancellationToken).ConfigureAwait(false);
     }
