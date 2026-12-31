@@ -35,7 +35,7 @@
 | 协议重复 | **无重复** | 编号唯一；REM-CF-011 与 REM-CF-008 职责区分（执行点 vs 传播规则）；REM-BDM-013 已并入避免重复版本轴；D0 旧 PCR-002/003 与整改任务书 PCR-002/003 的编号互换已通过统一编号消解（旧编号仅作历史关联） |
 | 依赖循环 | **无** | 共享表达式内核独立（`Platform.Expressions.Contracts/Engine`），禁止 Operation.Domain 成为公共依赖；Workflow → Operation.Contracts 单向（`IWorkflowActionPort` 定义在 Operation 侧）；Operation → BusinessData.Contracts 单向；导出 → BQM/A3；模块 → 上游精确版本读端口（单向） |
 | 事务不一致 | **无发现** | Operation 受理事务与 Outbox 原子；Workflow 自身独立事务且不宣称跨 Runtime 原子；BDM 在 Operation 事务作用域内；模块发布不可见准备 + 激活 CAS 短事务；回滚=新版本；导出只读 |
-| 授权旁路 | **协议层无旁路设计；既有运行时 P0 旁路按 DEC-07 独立分支处理** | 授权唯一来源 A3；REM-CF-008/011 区分 read/compute；REM-EX-003 消费 export；REM-OP-009 BEP read 接入 A3；REM-BDM-015 逐动作授权；`field-permission-state.authoritative=false`；D7 在 `remediation/p0-field-auth` 独立 PR 实施（限制 L1） |
+| 授权旁路 | **Operation/BEP 字段 compute/read 的 DEC-07 P0 修复已存在于 main** | `OperationRuntime` 注入 A3 `IFieldAccessEvaluator`，表达式引用先校验 `compute` 并使用 `BuildComputeView`；`BepRuntime` read 节点先执行 A3 PDP、记录范围与 `ProjectReadableData`，表达式引用按 compute 校验。真实 PG 测试见 `docs/remediation/P0-FIELD-AUTH/SECURITY-FIX-REPORT.md`（Operation 10、BEP 8）；D7-S1 的输出 read 投影/状态迁移错误消息修复及独立审查见 `docs/phase-d-rebuild/remediation/D7-S1-SECURITY-REVIEW.md`。仍有 AUD-004 审计 payload 原值留存等明确残余，不代表所有审计/运行时风险已关闭。 |
 | 版本漂移 | **无发现（协议层）** | 发布快照固化表达式/依赖图/引擎版本；模块精确整数版本 + artifact_hash；禁止 latest/草稿；运行时固定版本、历史纯读；导出漂移 fail-closed；Schema 负向向量 `business-module-definition#reject_latest_reference` 等 |
 | 预览生产不一致 | **无发现（协议层）** | DEC-03 RenderPlan 单一渲染路径；预览与生产共享 UiDefinition/Compiler/RenderPlan/Registry/条件求值/绑定解析/Action 解析；生产读已发布不可变工件；`mock:true` 不得当预览；REM-UI-006 覆盖 |
 | Mock 依赖 | **无 Mock 冒充** | R1 契约测试使用真实 `JsonSchema.Net` 校验 73 条向量；协议明确禁止以 Mock 证明授权/文件/令牌/事务能力；REM-EX-005/006 暂缓不宣称已实现 |
