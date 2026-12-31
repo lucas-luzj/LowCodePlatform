@@ -3,6 +3,10 @@
     Manage a throwaway PostgreSQL 18 test instance on a RAM disk (e.g. ImDisk R:).
 
 .DESCRIPTION
+    Alternative (not the project default). The project test database is pgserve on the RAM disk:
+    see scripts/pgserve-testdb.ps1 (pgserve --data R:\pgserve-data). This initdb-based script is
+    kept only as a fallback when pgserve is unavailable.
+
     Creates an isolated PostgreSQL cluster (default R:\pgtest\data, port 5433) used only by
     integration tests. It never touches the system PostgreSQL service on 5432.
     The cluster is initialized with the same encoding/locale as the system cluster so test

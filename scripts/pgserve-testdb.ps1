@@ -3,20 +3,21 @@
     Manage the pgserve embedded PostgreSQL instance used as the project's local test database.
 
 .DESCRIPTION
-    Starts/stops a pgserve (embedded PostgreSQL 18) postmaster on localhost:5435 in pgserve's
-    default IN-MEMORY mode: no --data argument is passed, so on Windows the cluster lives in
-    memory (the --ram flag is Linux-only /dev/shm and is not used here). Nothing is persisted
-    and the system PostgreSQL service on 5432 is never touched.
+    Starts/stops a pgserve (embedded PostgreSQL 18) postmaster on localhost:5435 used as the
+    project's local test database. By default the cluster data directory is placed on a RAM disk
+    (R:\pgserve-data when drive R: exists) via --data, giving RAM-disk speed while staying
+    throwaway test data; when no RAM disk exists it falls back to pgserve's default ephemeral
+    %TEMP% mode (no --data). The system PostgreSQL service on 5432 is never touched.
 
-    Why pgserve: zero-config embedded PostgreSQL, auto-provisioned databases, no Windows service,
-    in-memory speed. The script also works around two known pgserve-on-Windows packaging issues:
+    Why pgserve: zero-config embedded PostgreSQL, auto-provisioned databases, no Windows service.
+    The script also works around two known pgserve-on-Windows packaging issues:
       1. the npm wrapper looks for node_modules/bun/bun.exe (we hardlink it to bun/bin/bun.exe);
       2. the first-run binary download/extract can miss the native/ folder, so the bundled
          @embedded-postgres/windows-x64/native binaries are copied into ~/.autopg/bin/windows-x64.
 
     Usage:
       powershell -File scripts\pgserve-testdb.ps1 init        # first time: ensure CLI + binaries + start
-      powershell -File scripts\pgserve-testdb.ps1 start       # start in-memory instance (idempotent)
+      powershell -File scripts\pgserve-testdb.ps1 start       # start (data on RAM disk R:\pgserve-data when available)
       powershell -File scripts\pgserve-testdb.ps1 status
       powershell -File scripts\pgserve-testdb.ps1 stop
       powershell -File scripts\pgserve-testdb.ps1 connection  # print PG_TEST_CONNECTION_STRING
@@ -140,14 +141,23 @@ function Invoke-Start {
     }
 
     $serverJs = Join-Path $pgRoot 'bin\postgres-server.js'
-    # Default (no -DataDir): omit --data -> pgserve's default ephemeral mode; the cluster is
-    # created under %TEMP% and discarded when the process exits. Pass -DataDir R:\pgserve-data
-    # to place the ephemeral cluster on a RAM disk instead.
+    # Project default: pgserve on a RAM disk (R:\pgserve-data) when R: exists; otherwise fall
+    # back to pgserve's default ephemeral %TEMP% mode (omit --data). Pass -DataDir '' to force
+    # ephemeral mode even when R: exists.
+    $effectiveDataDir = $DataDir
+    if ([string]::IsNullOrWhiteSpace($effectiveDataDir) -and (Test-Path 'R:\')) {
+        $effectiveDataDir = 'R:\pgserve-data'
+    }
     $serverArgs = @($serverJs, 'postmaster', '--port', "$Port", '--log', 'info')
-    if (-not [string]::IsNullOrWhiteSpace($DataDir)) {
-        $DataDir = $DataDir.TrimEnd('\', '/')
-        if (-not (Test-Path (Split-Path -Parent $DataDir))) { New-Item -ItemType Directory -Path (Split-Path -Parent $DataDir) -Force | Out-Null }
-        $serverArgs += @('--data', $DataDir)
+    if (-not [string]::IsNullOrWhiteSpace($effectiveDataDir)) {
+        $effectiveDataDir = $effectiveDataDir.TrimEnd('\', '/')
+        $parentDir = Split-Path -Parent $effectiveDataDir
+        if ($parentDir -and -not (Test-Path $parentDir)) { New-Item -ItemType Directory -Path $parentDir -Force | Out-Null }
+        $serverArgs += @('--data', $effectiveDataDir)
+        Write-Host "pgserve data directory: $effectiveDataDir (RAM disk)" -ForegroundColor DarkGray
+    }
+    else {
+        Write-Host 'pgserve data directory: default ephemeral mode (%TEMP%)' -ForegroundColor DarkGray
     }
     Start-Process -FilePath $bun `
         -ArgumentList $serverArgs `

@@ -14,23 +14,23 @@ $env:PG_CONNECTION_STRING = "Host=localhost;Port=5432;Database=postgres;Username
 - `QUERY_CURSOR_SIGNING_KEY`（或 `Query:CursorSigningKey`）：分页游标 HMAC-SHA256 签名密钥（至少 32 字节）。生产环境未配置或长度不足将启动失败；本地开发未配置时使用进程级随机密钥（仅单进程有效）。
 - `X-Active-Department-Id`：业务请求可选请求头，指定本次操作的期望有效部门；服务端校验其必须是主体当前有效成员关系，否则返回 `403 AUTH_DEPARTMENT_FORBIDDEN`。未提供时使用主体主部门（primary membership）。
 
-## 2. 测试数据库（pgserve 内存模式）
+## 2. 测试数据库（pgserve + 内存盘数据目录）
 
-本地集成测试统一使用 pgserve（嵌入式 PostgreSQL 18）的**内存模式**：不传 `--data`，集群不落盘（Windows 默认即内存存储，`--ram` 仅 Linux `/dev/shm` 无需使用），端口 5435，不触碰系统 5432 服务。CI 仍使用 5432 的 postgres service 容器。
+本地集成测试统一使用 pgserve（嵌入式 PostgreSQL 18），**数据目录放在内存盘 `R:\pgserve-data`**（`--data`，脚本检测到 `R:` 盘时自动启用；Windows 上不传 `--data` 时集群实际落在 `%TEMP%` 临时目录，实测慢约 1.8 倍）。端口 5435，不触碰系统 5432 服务；重启或清空内存盘即得到全新测试库。CI 仍使用 5432 的 postgres service 容器。
 
 ```powershell
 # 首次需安装一次（如尚未安装）
 npm install -g pgserve --registry=https://registry.npmmirror.com
 
 powershell -File scripts\pgserve-testdb.ps1 init      # 首次：准备 bun 硬链/二进制缓存并启动
-powershell -File scripts\pgserve-testdb.ps1 start     # 启动（幂等；自动关闭 fsync/synchronous_commit/full_page_writes）
-powershell -File scripts\pgserve-testdb.ps1 status    # 查看状态与连接串
-powershell -File scripts\pgserve-testdb.ps1 stop      # 停止（内存数据即丢弃）
+powershell -File scripts\pgserve-testdb.ps1 start     # 启动（默认数据目录 R:\pgserve-data；无 R: 时退回临时模式）
+powershell -File scripts\pgserve-testdb.ps1 status    # 查看状态、数据目录与连接串
+powershell -File scripts\pgserve-testdb.ps1 stop      # 停止
 
 $env:PG_TEST_CONNECTION_STRING = "Host=localhost;Port=5435;Database=postgres;Username=postgres;Password=postgres"
 ```
 
-说明：pgserve 会自动创建测试所需的临时库；测试结束/重启后实例数据不保留，无需清理。`scripts/pg-ramdisk.ps1` 为 initdb 内存盘方案的备选，不再是默认。
+说明：`-DataDir 'D:\pgserve-data'` 可指定其他目录，`-DataDir ''` 强制使用 pgserve 默认临时模式。pgserve 会自动创建测试所需的临时库；`scripts/pg-ramdisk.ps1` 为 initdb 方案备选，已不推荐。
 
 ## 3. 初始化开发库 `lowcode_dev`
 
