@@ -213,9 +213,18 @@ public sealed class RuntimeRecordApiTests : RuntimeApiTestBase
             """);
         await ExecuteSqlAsync(
             """
-            DELETE FROM auth.access_policy
-            WHERE entity_code = 'customer'
-              AND role_code = 'runtime_tester';
+            INSERT INTO auth.access_policy
+                (id, application_id, entity_code, role_code, effect, record_scope_json,
+                 field_policies_json, allow_aggregate, priority, is_active)
+            SELECT gen_random_uuid(), app.id, 'customer', 'runtime_tester', 'deny',
+                   '{"kind":"all"}'::jsonb, '{}'::jsonb, FALSE, 100, TRUE
+            FROM definition.application app
+            WHERE app.application_code = 'sales_demo'
+            ON CONFLICT (application_id, entity_code, role_code)
+            DO UPDATE SET effect = 'deny',
+                          record_scope_json = '{"kind":"all"}'::jsonb,
+                          field_policies_json = '{}'::jsonb,
+                          is_active = TRUE;
             """);
 
         using var noEntityAccess = await SendAsync(HttpMethod.Get, path);
