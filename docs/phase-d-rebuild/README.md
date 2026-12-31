@@ -60,9 +60,14 @@
 
 ## 当前分支与协作状态
 
-- 当前唯一开发主线：`main`。单人开发期不创建 feature/fix 分支，不使用 PR；正式发布后再启用完整分支和 PR 流程。该操作方式由项目负责人最新明确要求确定。
-- 当前 main 基线：`21ba5e4`；执行计划和 Phase E 任务书已追加到 main。
-- 当前远程还有 4 个非 main 分支。两个分支无独有提交：`fix/a3-r5-department-context`、`fix/runtime-authorization-p0-p1`；`copilot/metadata-driven-platform` 仅多一个无文件变更的空提交；`security/pr3-runtime-authorization-remediation` 仍有 5 个独有提交，包含运行时身份/应用状态安全修复候选，审查和移植前不得删除。
-- 当前 GitHub 连接未提供远程分支删除操作，因此分支清理尚未执行；不能把候选清单当作已删除结果。
-- 最近一次 CI：frontend、backend build、E2E 通过；backend Query.IntegrationTests 失败，已定位到旧 records 写接口播种夹具收到 403，须迁移夹具并全量复跑。
-- 当前 Phase D 状态：Gate R0 通过；Gate R1 可启动但尚未冻结/批准；Gate R2/R3 未开始；Gate R4 未就绪。54 项协议提案均需按 DECISION-001 对账和分批冻结。
+- 当前唯一开发主线：`main`。单人开发期直接提交 main，不创建 feature/fix 分支，不使用 PR；正式发布后再启用完整分支和 PR 流程。
+- 当前 main 已包含本轮 D/E 执行基线、Phase E 产品化任务书、Query 测试夹具迁移、R1 安全记录校正，以及 PR #5 历史安全整改计划归档。当前 head 在 GitHub 可查。
+- 远程仍有 4 个非 main 分支。逐项与 main 比较后：
+  - `fix/a3-r5-department-context`、`fix/runtime-authorization-p0-p1`：无独有提交（PR #3/#4 已合并）。
+  - `copilot/metadata-driven-platform`：仅有 1 个无文件变更的空提交（PR #1 已关闭）。
+  - `security/pr3-runtime-authorization-remediation`：有 5 个独有提交；其中 inactive principal、archived application 等修复已以等价或更完整实现进入 main，独有计划文档已归档到 `remediation/PR3-RUNTIME-AUTH-REMEDIATION-PLAN.md)。代码与文档核对后，这 4 个非 main 分支均可清理。
+- 当前 GitHub 连接不提供删除远程分支的 API 操作，因此分支删除尚未执行；不要把“可清理”误报成“已删除”。
+- Query 集成测试的旧 records HTTP 写入夹具已迁移为隔离 PostgreSQL 直接播种，生产旧写接口仍保持禁用。首次推送的 CI 因后续连续文档提交被自动取消；当前 head 的 GitHub Actions 正在重新执行，尚未取得最终全绿结果。
+- R1 登记册：54 项协议，Batch A 34 项 `READY_FOR_FREEZE`、Batch B 17 项 `PROPOSED`、Batch C 3 项 `DEFERRED`；11 个 Schema、73 条向量、14/14 契约测试。R1 审核报告 10/11 项满足，唯一待办是负责人批准 Batch A 首版冻结清单。
+- DEC-07 Operation/BEP 字段 compute/read P0 修复和 D7-S1 输出投影修复已在 main；R1 安全报告已校正过时分支状态。审计 payload 原始 before/after、BEP 节点失败响应语义等残余仍需后续安全验收。
+- 当前 Phase D：Gate R0 通过；R1 材料完成但待 Batch A 批准；R2/R3 未开始；R4/Phase D 未就绪。Phase E 范围已由负责人确认，但依赖 D 的冻结契约和核心能力。
