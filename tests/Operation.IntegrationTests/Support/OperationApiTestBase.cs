@@ -269,23 +269,6 @@ public abstract class OperationApiTestBase : IAsyncLifetime
         await Database.Policies.SavePolicyAsync(policy);
 
         await using var connection = await Database.OpenConnectionAsync();
-        await using var applicationPolicy = new NpgsqlCommand(
-            """
-            INSERT INTO auth.resource_policy
-                (id, application_id, resource_type, resource_id, action, effect,
-                 subject_type, subject_id, department_scope, department_id, status)
-            VALUES
-                (gen_random_uuid(), @application_id, 'application', 'sales_demo', 'access', 'permit',
-                 'role', @role_code, 'global', NULL, 'active')
-            ON CONFLICT DO NOTHING;
-
-            INSERT INTO auth.resource_policy_revision (application_id, revision)
-            VALUES (@application_id, 1)
-            ON CONFLICT (application_id) DO UPDATE
-            SET revision = auth.resource_policy_revision.revision + 1,
-                updated_at = now();
-            """,
-            connection);
         foreach (var roleCode in new[] { SalesOperatorRole, ViewerRole })
         {
             await using var applicationPolicy = new NpgsqlCommand(
