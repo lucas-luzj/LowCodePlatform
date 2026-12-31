@@ -483,14 +483,15 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         CancellationToken cancellationToken = default)
     {
         EnsureBusinessPrincipal(principal);
-        var tasks = await _store.ListHumanTasksAsync(status, cancellationToken).ConfigureAwait(false);
-        foreach (var instanceId in tasks.Select(task => task.InstanceId).Distinct())
+        var visibleTasks = (await _store.ListHumanTasksAsync(status, cancellationToken).ConfigureAwait(false))
+            .Where(task => IsTaskVisibleTo(principal, task))
+            .ToList();
+        foreach (var instanceId in visibleTasks.Select(task => task.InstanceId).Distinct())
         {
             await EnsureApplicationRuntimeAccessForInstanceAsync(principal, instanceId, cancellationToken).ConfigureAwait(false);
         }
-        return tasks
-            .Where(task => IsTaskVisibleTo(principal, task))
-            .ToList();
+
+        return visibleTasks;
     }
 
     public async Task<HumanTask> GetTaskAsync(
