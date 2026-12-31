@@ -99,7 +99,9 @@ public sealed class RuntimeRelationApiTests : RuntimeApiTestBase
         using (var create = await SendAsync(
                    HttpMethod.Post,
                    linksPath,
-                   $"""{ "source_record_id": "{{articleId:D}}", "target_record_id": "{{tagId:D}}" }"""))
+                   $"""
+                   { "source_record_id": "{{articleId:D}}", "target_record_id": "{{tagId:D}}" }
+                   """))
         {
             Assert.Equal(201, (int)create.StatusCode);
         }
@@ -120,7 +122,9 @@ public sealed class RuntimeRelationApiTests : RuntimeApiTestBase
         using var deniedCreate = await SendAsync(
             HttpMethod.Post,
             linksPath,
-            $"""{ "source_record_id": "{{articleId:D}}", "target_record_id": "{{Guid.NewGuid():D}}" }""");
+            $"""
+            { "source_record_id": "{{articleId:D}}", "target_record_id": "{{Guid.NewGuid():D}}" }
+            """);
         await AssertErrorAsync(
             deniedCreate,
             403,
