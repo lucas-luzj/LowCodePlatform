@@ -379,6 +379,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         await SeedWriteApplicationAsync();
         await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.CurrentDepartment());
         await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.All());
+        await GrantApplicationAccessAsync(WriteApplication, ViewerRole);
         await RegisterAndPublishForAppAsync(
             WriteApplication,
             "create_w_child",
