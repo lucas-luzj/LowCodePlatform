@@ -14,6 +14,7 @@
     <ProjectReference Include="..\..\BusinessData\BusinessData.Application\BusinessData.Application.csproj" />
     <ProjectReference Include="..\..\Authorization\Authorization.Contracts\Authorization.Contracts.csproj" />
     <ProjectReference Include="..\..\Authorization\Authorization.Application\Authorization.Application.csproj" />
+    <ProjectReference Include="..\..\Definition\Definition.Application\Definition.Application.csproj" />
     <ProjectReference Include="..\Operation.Contracts\Operation.Contracts.csproj" />
     <ProjectReference Include="..\Operation.Domain\Operation.Domain.csproj" />
   </ItemGroup>
