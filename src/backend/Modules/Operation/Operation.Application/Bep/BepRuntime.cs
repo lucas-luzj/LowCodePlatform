@@ -4,6 +4,7 @@ using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
+using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Operation.Domain.Bep;
@@ -27,6 +28,7 @@ public sealed class BepRuntime : IBepRuntime
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.General);
 
     private readonly IBepDefinitionRepository _definitions;
+    private readonly IApplicationRepository _applications;
     private readonly IBepExecutionStore _store;
     private readonly IOperationRuntime _operationRuntime;
     private readonly IBusinessDataRuntime _businessDataRuntime;
@@ -38,6 +40,7 @@ public sealed class BepRuntime : IBepRuntime
 
     public BepRuntime(
         IBepDefinitionRepository definitions,
+        IApplicationRepository applications,
         IBepExecutionStore store,
         IOperationRuntime operationRuntime,
         IBusinessDataRuntime businessDataRuntime,
@@ -48,6 +51,7 @@ public sealed class BepRuntime : IBepRuntime
         TimeProvider timeProvider)
     {
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
+        _applications = applications ?? throw new ArgumentNullException(nameof(applications));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _operationRuntime = operationRuntime ?? throw new ArgumentNullException(nameof(operationRuntime));
         _businessDataRuntime = businessDataRuntime ?? throw new ArgumentNullException(nameof(businessDataRuntime));
@@ -87,6 +91,8 @@ public sealed class BepRuntime : IBepRuntime
                 "max_duration_seconds and max_nodes must be positive integers.",
                 400);
         }
+
+        await EnsureApplicationActiveByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
 
         var correlationId = string.IsNullOrWhiteSpace(command.CorrelationId)
             ? Guid.NewGuid().ToString("N")
@@ -161,6 +167,7 @@ public sealed class BepRuntime : IBepRuntime
                 $"BEP instance '{instanceId:D}' was not found.",
                 404);
         EnsureInstanceAccess(principal, instance);
+        await EnsureApplicationActiveByIdAsync(instance.ApplicationId, cancellationToken).ConfigureAwait(false);
         await EnsureApplicationAccessAsync(
             principal,
             instance.ApplicationId,
@@ -207,6 +214,12 @@ public sealed class BepRuntime : IBepRuntime
         }
 
         EnsureInstanceAccess(principal, instance);
+        await EnsureApplicationActiveByIdAsync(instance.ApplicationId, cancellationToken).ConfigureAwait(false);
+        await EnsureApplicationAccessAsync(
+            principal,
+            instance.ApplicationId,
+            instance.ApplicationCode,
+            cancellationToken).ConfigureAwait(false);
 
         var nodeRecords = await _store.ListNodeExecutionsAsync(instanceId, cancellationToken).ConfigureAwait(false);
         var states = new Dictionary<string, NodeExecutionState>(StringComparer.Ordinal);
@@ -1878,6 +1891,28 @@ public sealed class BepRuntime : IBepRuntime
                 ["is_bootstrap"] = principal.IsBootstrapCredential
             }
         };
+    }
+
+    private async Task EnsureApplicationActiveByCodeAsync(
+        string applicationCode,
+        CancellationToken cancellationToken)
+    {
+        var application = await _applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        if (application is null || !string.Equals(application.Status, "active", StringComparison.Ordinal))
+        {
+            throw new OperationException(BepRuntimeErrorCodes.DefinitionNotFound, "The application is unavailable.", 404);
+        }
+    }
+
+    private async Task EnsureApplicationActiveByIdAsync(
+        Guid applicationId,
+        CancellationToken cancellationToken)
+    {
+        var application = await _applications.GetByIdAsync(applicationId, cancellationToken).ConfigureAwait(false);
+        if (application is null || !string.Equals(application.Status, "active", StringComparison.Ordinal))
+        {
+            throw new OperationException(BepRuntimeErrorCodes.DefinitionNotFound, "The application is unavailable.", 404);
+        }
     }
 
     private async Task EnsureApplicationAccessAsync(
