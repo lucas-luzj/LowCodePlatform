@@ -1,24 +1,44 @@
-using System.Collections.Concurrent;
 using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 
 namespace LowCodePlatform.Authorization.Application.Services;
 
 /// <summary>
-/// Thread-safe in-memory decision cache keyed by principal, active department, role revision,
-/// resource, action, and authoritative policy revision. Indeterminate decisions are never cached.
+/// Bounded, expiring in-memory decision cache keyed by principal, active department, role
+/// revision, resource, action, and authoritative policy revision. Indeterminate decisions are
+/// never cached. Expiration bounds stale entries after policy or resource churn; capacity bounds
+/// memory use even when authenticated callers request unbounded distinct resource identifiers.
 /// </summary>
 public sealed class ResourceAuthorizationCache : IResourceAuthorizationCache
 {
-    private readonly ConcurrentDictionary<ResourceAuthorizationCacheKey, ResourceAuthorizationDecision> _entries = new();
+    public const int MaximumEntries = 10_000;
+    public static readonly TimeSpan EntryTimeToLive = TimeSpan.FromMinutes(2);
+
+    private readonly object _gate = new();
+    private readonly Dictionary<ResourceAuthorizationCacheKey, CacheEntry> _entries = [];
+    private readonly TimeProvider _timeProvider;
+
+    public ResourceAuthorizationCache(TimeProvider timeProvider)
+    {
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+    }
 
     public bool TryGet(ResourceAuthorizationCacheKey key, out ResourceAuthorizationDecision? decision)
     {
-        if (_entries.TryGetValue(key, out var cached)
-            && cached.Decision != AuthorizationDecisionType.Indeterminate)
+        var now = _timeProvider.GetUtcNow();
+        lock (_gate)
         {
-            decision = cached;
-            return true;
+            if (_entries.TryGetValue(key, out var cached))
+            {
+                if (cached.ExpiresAt > now
+                    && cached.Decision.Decision != AuthorizationDecisionType.Indeterminate)
+                {
+                    decision = cached.Decision;
+                    return true;
+                }
+
+                _entries.Remove(key);
+            }
         }
 
         decision = null;
@@ -34,33 +54,68 @@ public sealed class ResourceAuthorizationCache : IResourceAuthorizationCache
             return;
         }
 
-        _entries[key] = decision;
+        var now = _timeProvider.GetUtcNow();
+        lock (_gate)
+        {
+            RemoveExpiredEntries(now);
+
+            if (!_entries.ContainsKey(key) && _entries.Count >= MaximumEntries)
+            {
+                // Evict the entry closest to expiry (the oldest inserted under a fixed TTL).
+                // This path is only reached at capacity, so the bounded O(n) scan is rare.
+                var oldest = _entries.MinBy(static pair => pair.Value.ExpiresAt);
+                if (!oldest.Equals(default(KeyValuePair<ResourceAuthorizationCacheKey, CacheEntry>)))
+                {
+                    _entries.Remove(oldest.Key);
+                }
+            }
+
+            _entries[key] = new CacheEntry(decision, now.Add(EntryTimeToLive));
+        }
     }
 
     public void InvalidateApplication(Guid applicationId)
     {
-        foreach (var key in _entries.Keys)
+        lock (_gate)
         {
-            if (key.ApplicationId == applicationId)
+            foreach (var key in _entries.Keys.Where(key => key.ApplicationId == applicationId).ToArray())
             {
-                _entries.TryRemove(key, out _);
+                _entries.Remove(key);
             }
         }
     }
 
     public void InvalidatePrincipal(Guid principalId)
     {
-        foreach (var key in _entries.Keys)
+        lock (_gate)
         {
-            if (key.PrincipalId == principalId)
+            foreach (var key in _entries.Keys.Where(key => key.PrincipalId == principalId).ToArray())
             {
-                _entries.TryRemove(key, out _);
+                _entries.Remove(key);
             }
         }
     }
 
     public void InvalidateAll()
     {
-        _entries.Clear();
+        lock (_gate)
+        {
+            _entries.Clear();
+        }
     }
+
+    private void RemoveExpiredEntries(DateTimeOffset now)
+    {
+        foreach (var key in _entries
+                     .Where(pair => pair.Value.ExpiresAt <= now)
+                     .Select(pair => pair.Key)
+                     .ToArray())
+        {
+            _entries.Remove(key);
+        }
+    }
+
+    private sealed record CacheEntry(
+        ResourceAuthorizationDecision Decision,
+        DateTimeOffset ExpiresAt);
 }
