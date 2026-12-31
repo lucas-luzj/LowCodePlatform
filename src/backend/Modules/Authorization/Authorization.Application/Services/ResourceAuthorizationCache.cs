@@ -18,9 +18,11 @@ public sealed class ResourceAuthorizationCache : IResourceAuthorizationCache
     private readonly Dictionary<ResourceAuthorizationCacheKey, CacheEntry> _entries = [];
     private readonly TimeProvider _timeProvider;
 
-    public ResourceAuthorizationCache(TimeProvider timeProvider)
+    public ResourceAuthorizationCache(TimeProvider? timeProvider = null)
     {
-        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        // Preserve source compatibility for existing tests and callers while production DI
+        // supplies the shared system clock for deterministic expiration behavior.
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public bool TryGet(ResourceAuthorizationCacheKey key, out ResourceAuthorizationDecision? decision)
