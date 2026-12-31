@@ -127,6 +127,10 @@ public abstract class OperationApiTestBase : IAsyncLifetime
     protected OperationApiFactory CreateFactory(Action<IServiceCollection>? configureServices = null) =>
         new(_database.ConnectionString, DefaultApiKey, DefaultOperatorId, configureServices);
 
+    protected T GetService<T>() where T : notnull =>
+        _factory?.Services.GetRequiredService<T>()
+        ?? throw new InvalidOperationException("The test API factory is not initialized.");
+
     protected Task<HttpResponseMessage> SendAsync(
         HttpMethod method,
         string path,
