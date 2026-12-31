@@ -386,16 +386,12 @@ internal static class RuntimeApiSupport
 {
     private const string InvalidRequestCode = "INVALID_REQUEST";
 
-    public static async Task<(PrincipalContext Principal, ResolvedEntityDefinition Entity, AuthorizationDecision Decision)>
-        AuthorizeEntityWriteAsync(
+    public static async Task<(PrincipalContext Principal, ApplicationRecord Application)>
+        AuthorizeApplicationAccessAsync(
             string applicationCode,
-            string entityCode,
-            string action,
             HttpContext context,
             IApplicationRepository applications,
-            IRecordIdentityResolver identityResolver,
             IApplicationAccessEvaluator applicationAccess,
-            IAuthorizationPdp entityPdp,
             CancellationToken cancellationToken)
     {
         var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
@@ -423,6 +419,27 @@ internal static class RuntimeApiSupport
                 "The principal is not authorized to access this application.");
         }
 
+        return (principal, application);
+    }
+
+    public static async Task<(PrincipalContext Principal, ResolvedEntityDefinition Entity, AuthorizationDecision Decision)>
+        AuthorizeEntityWriteAsync(
+            string applicationCode,
+            string entityCode,
+            string action,
+            HttpContext context,
+            IApplicationRepository applications,
+            IRecordIdentityResolver identityResolver,
+            IApplicationAccessEvaluator applicationAccess,
+            IAuthorizationPdp entityPdp,
+            CancellationToken cancellationToken)
+    {
+        var (principal, _) = await AuthorizeApplicationAccessAsync(
+            applicationCode,
+            context,
+            applications,
+            applicationAccess,
+            cancellationToken).ConfigureAwait(false);
         var entity = await identityResolver.ResolvePublishedEntityAsync(
             applicationCode,
             entityCode,
