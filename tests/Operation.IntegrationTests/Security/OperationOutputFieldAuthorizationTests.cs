@@ -149,11 +149,19 @@ public sealed class OperationOutputFieldAuthorizationTests : OperationApiTestBas
     [PostgresFact]
     public async Task Update_MaskedField_RequiresReadUsageForMaskedOutput()
     {
-        // Create both fixture records before applying the field policy under test: the
-        // direct runtime write path now correctly enforces field write permissions as well.
+        // Seed an explicit write-only grant before creating fixture records. Tests in this
+        // class share a PostgreSQL database, so a policy left by another test must not decide
+        // whether fixture setup can write order_no. This is the setup policy, not the policy
+        // being tested below.
+        await SaveSalesOrderPolicyAsync(new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+        {
+            ["order_no"] = new(FieldPermissionLevel.Edit, Usages: ["write"])
+        });
+
         var deniedOrderId = await CreateOrderAsync(MaskedOrderNo, "draft");
         var allowedOrderId = await CreateOrderAsync(ReadableOrderNo, "draft");
 
+        // Now apply the policy under test: compute is not a grant to read the masked output.
         await SaveSalesOrderPolicyAsync(new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
         {
             ["order_no"] = new(FieldPermissionLevel.Masked, "full", ["compute"])
