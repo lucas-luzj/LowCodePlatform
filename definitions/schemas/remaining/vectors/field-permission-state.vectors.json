@@ -1,0 +1,79 @@
+{
+  "schema": "field-permission-state",
+  "schema_id": "https://schemas.lowcode-platform.local/remaining/field-permission-state/1.0.0-draft",
+  "protocol": "REM-UI-005",
+  "vectors": [
+    {
+      "name": "valid_masked",
+      "description": "正向：masked 状态带脱敏策略",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "field_id": "customer_phone",
+        "state": "masked",
+        "source": "server_policy",
+        "authoritative": false,
+        "mask_strategy": "partial"
+      }
+    },
+    {
+      "name": "valid_hidden",
+      "description": "正向：hidden 状态（仅展示层，非授权门）",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "field_id": "cost_amount",
+        "state": "hidden",
+        "source": "adapter_declaration",
+        "authoritative": false
+      }
+    },
+    {
+      "name": "reject_authoritative_true",
+      "description": "负向：前端状态不得声明为权威授权（authoritative 必须为 false）",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "field_id": "customer_phone",
+        "state": "hidden",
+        "source": "adapter_declaration",
+        "authoritative": true
+      }
+    },
+    {
+      "name": "reject_masked_without_strategy",
+      "description": "负向：masked 状态缺少 mask_strategy",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "field_id": "customer_phone",
+        "state": "masked",
+        "source": "server_policy",
+        "authoritative": false
+      }
+    },
+    {
+      "name": "reject_invalid_state",
+      "description": "负向：非法状态枚举",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "field_id": "customer_phone",
+        "state": "visible",
+        "source": "server_policy",
+        "authoritative": false
+      }
+    },
+    {
+      "name": "reject_missing_field_id",
+      "description": "负向：缺少必填 field_id",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "state": "readonly",
+        "source": "server_policy",
+        "authoritative": false
+      }
+    }
+  ]
+}

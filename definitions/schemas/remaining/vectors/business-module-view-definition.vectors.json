@@ -1,0 +1,134 @@
+{
+  "schema": "business-module-view-definition",
+  "schema_id": "https://schemas.lowcode-platform.local/remaining/business-module-view-definition/1.0.0-draft",
+  "protocol": "REM-UI-001",
+  "vectors": [
+    {
+      "name": "valid_list_view",
+      "description": "正向：列表视图绑定实体版本、查询版本与操作版本",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "view_id": "order_list",
+        "module_code": "order_center",
+        "title": "订单列表",
+        "view_type": "list",
+        "entity": { "entity_id": "SalesOrder", "definition_version": 3 },
+        "fields": [
+          { "field_id": "order_no", "label": "订单号" },
+          { "field_id": "order_total", "label": "合计", "readonly": true }
+        ],
+        "query": { "query_code": "order_list_query", "query_version": 2, "page_size": 50 },
+        "actions": [
+          {
+            "action_id": "submit_order",
+            "operation_id": "submit_sales_order",
+            "operation_version": 2,
+            "label": "提交",
+            "trigger": "row_action"
+          }
+        ],
+        "permissions": {
+          "field_states": [
+            { "field_id": "order_total", "state": "read" },
+            { "field_id": "cost_amount", "state": "hidden" }
+          ]
+        },
+        "responsive": { "breakpoints": ["mobile", "desktop"] }
+      }
+    },
+    {
+      "name": "valid_form_view",
+      "description": "正向：表单视图必须声明 submit_action_id",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "view_id": "order_form",
+        "view_type": "form",
+        "entity": { "entity_id": "SalesOrder", "definition_version": 3 },
+        "fields": [{ "field_id": "order_no" }],
+        "form": { "submit_action_id": "update_order" },
+        "actions": [
+          {
+            "action_id": "update_order",
+            "operation_id": "update_order",
+            "operation_version": 1,
+            "trigger": "submit"
+          }
+        ]
+      }
+    },
+    {
+      "name": "reject_form_missing_submit",
+      "description": "负向：form 视图缺少 form.submit_action_id",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "view_id": "order_form",
+        "view_type": "form",
+        "entity": { "entity_id": "SalesOrder", "definition_version": 3 },
+        "fields": [{ "field_id": "order_no" }],
+        "actions": []
+      }
+    },
+    {
+      "name": "reject_missing_entity",
+      "description": "负向：缺少必填 entity",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "view_id": "order_list",
+        "view_type": "list",
+        "fields": [{ "field_id": "order_no" }],
+        "actions": []
+      }
+    },
+    {
+      "name": "reject_action_missing_version",
+      "description": "负向：动作未绑定精确 operation_version",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "view_id": "order_list",
+        "view_type": "list",
+        "entity": { "entity_id": "SalesOrder", "definition_version": 3 },
+        "fields": [{ "field_id": "order_no" }],
+        "actions": [
+          {
+            "action_id": "submit_order",
+            "operation_id": "submit_sales_order"
+          }
+        ]
+      }
+    },
+    {
+      "name": "reject_private_parameters_channel",
+      "description": "负向：禁止 data_source.parameters 私有 JSON 通道",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "view_id": "order_list",
+        "view_type": "list",
+        "entity": { "entity_id": "SalesOrder", "definition_version": 3 },
+        "fields": [{ "field_id": "order_no" }],
+        "actions": [],
+        "data_source": {
+          "parameters": "{\"view_kind\":\"list\"}"
+        }
+      }
+    },
+    {
+      "name": "reject_invalid_view_type",
+      "description": "负向：非法 view_type 枚举",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "view_id": "order_canvas",
+        "view_type": "canvas",
+        "entity": { "entity_id": "SalesOrder", "definition_version": 3 },
+        "fields": [{ "field_id": "order_no" }],
+        "actions": []
+      }
+    }
+  ]
+}

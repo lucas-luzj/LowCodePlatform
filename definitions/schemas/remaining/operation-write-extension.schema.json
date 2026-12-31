@@ -1,0 +1,264 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/remaining/operation-write-extension/1.0.0-draft",
+  "title": "OperationWriteExtension",
+  "description": "Gate R1 协议 REM-OP-001/REM-OP-002/REM-OP-005（Operation 写入扩展契约，v1.0-draft，Batch A）。作为 operation-contract/1.0.0 的可选增量片段：旧 operation_kind(update/create/delete) 与既有必需字段语义保持不变；新 kind 仅在显式声明时生效，未声明能力的旧读取端必须拒绝。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "operation_kind"],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "operation_kind": {
+      "type": "string",
+      "enum": [
+        "update",
+        "create",
+        "delete",
+        "child_update",
+        "child_delete",
+        "replace_child_collection",
+        "relation_link",
+        "relation_unlink",
+        "business_action",
+        "workflow_start",
+        "workflow_task_action"
+      ]
+    },
+    "capabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["aggregate_mutations", "business_action", "workflow_actions", "relation_write"]
+      }
+    },
+    "aggregate_mutations": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/aggregate_mutation" }
+    },
+    "business_action": { "$ref": "#/$defs/business_action" },
+    "workflow_binding": { "$ref": "#/$defs/workflow_binding" },
+    "relation_binding": { "$ref": "#/$defs/relation_binding" },
+    "parent_authorization": { "$ref": "#/$defs/authorization_action" },
+    "child_authorization": { "$ref": "#/$defs/child_authorization" },
+    "relationship_authorization": { "$ref": "#/$defs/authorization_action" },
+    "idempotency_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required"],
+      "properties": {
+        "required": { "type": "boolean" }
+      }
+    }
+  },
+  "$defs": {
+    "field_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$"
+    },
+    "relationship_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,149}$"
+    },
+    "operation_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$"
+    },
+    "authorization_action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action"],
+      "properties": {
+        "action": { "type": "string", "minLength": 1, "maxLength": 150 }
+      }
+    },
+    "child_authorization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["create_action", "update_action", "delete_action"],
+      "properties": {
+        "create_action": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "update_action": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "delete_action": { "type": "string", "minLength": 1, "maxLength": 150 }
+      }
+    },
+    "parent_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relationship_id", "input_field"],
+      "properties": {
+        "relationship_id": { "$ref": "#/$defs/relationship_id" },
+        "input_field": { "$ref": "#/$defs/field_id" }
+      }
+    },
+    "aggregate_mutation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relationship_id", "input_field", "operation"],
+      "properties": {
+        "relationship_id": { "$ref": "#/$defs/relationship_id" },
+        "input_field": { "$ref": "#/$defs/field_id" },
+        "operation": {
+          "type": "string",
+          "enum": ["create", "update", "delete"]
+        },
+        "id_field": { "$ref": "#/$defs/field_id" },
+        "expected_version_field": { "$ref": "#/$defs/field_id" },
+        "parent_binding": { "$ref": "#/$defs/parent_binding" },
+        "delete_mode": {
+          "type": "string",
+          "enum": ["soft_delete", "restrict", "cascade"]
+        }
+      }
+    },
+    "business_action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action_binding"],
+      "properties": {
+        "action_binding": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "bep_id"],
+              "properties": {
+                "type": { "const": "bep" },
+                "bep_id": { "$ref": "#/$defs/operation_id" },
+                "bep_version": { "type": "integer", "minimum": 1 }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "steps"],
+              "properties": {
+                "type": { "const": "operation_sequence" },
+                "steps": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["operation_id", "version"],
+                    "properties": {
+                      "operation_id": { "$ref": "#/$defs/operation_id" },
+                      "version": { "type": "integer", "minimum": 1 }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "failure_policy": {
+          "type": "string",
+          "enum": ["reject", "fail", "compensate"]
+        }
+      }
+    },
+    "workflow_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workflow_id"],
+      "properties": {
+        "workflow_id": { "$ref": "#/$defs/operation_id" },
+        "workflow_version": { "type": "integer", "minimum": 1 },
+        "action": {
+          "type": "string",
+          "enum": ["claim", "complete", "reject", "transfer"]
+        }
+      }
+    },
+    "relation_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relationship_id", "source_input_field", "target_input_field"],
+      "properties": {
+        "relationship_id": { "$ref": "#/$defs/relationship_id" },
+        "source_input_field": { "$ref": "#/$defs/field_id" },
+        "target_input_field": { "$ref": "#/$defs/field_id" }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "operation_kind": {
+            "enum": ["child_update", "child_delete", "replace_child_collection"]
+          }
+        },
+        "required": ["operation_kind"]
+      },
+      "then": {
+        "required": ["aggregate_mutations"]
+      }
+    },
+    {
+      "if": {
+        "properties": { "operation_kind": { "const": "business_action" } },
+        "required": ["operation_kind"]
+      },
+      "then": {
+        "required": ["business_action", "idempotency_policy"],
+        "properties": {
+          "idempotency_policy": {
+            "properties": { "required": { "const": true } }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation_kind": { "enum": ["workflow_start", "workflow_task_action"] }
+        },
+        "required": ["operation_kind"]
+      },
+      "then": {
+        "required": ["workflow_binding", "idempotency_policy"],
+        "properties": {
+          "idempotency_policy": {
+            "properties": { "required": { "const": true } }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation_kind": { "enum": ["relation_link", "relation_unlink"] }
+        },
+        "required": ["operation_kind"]
+      },
+      "then": {
+        "required": ["relation_binding", "idempotency_policy"],
+        "properties": {
+          "idempotency_policy": {
+            "properties": { "required": { "const": true } }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "operation_kind": { "const": "workflow_task_action" } },
+        "required": ["operation_kind"]
+      },
+      "then": {
+        "properties": {
+          "workflow_binding": {
+            "required": ["action"]
+          }
+        }
+      }
+    }
+  ],
+  "x-r1-protocol": "REM-OP-001/REM-OP-002/REM-OP-005",
+  "x-r1-batch": "A",
+  "x-r1-compatible-with": "operation-contract/1.0.0"
+}

@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/remaining/export-request/1.0.0-draft",
+  "title": "ExportRequest",
+  "description": "Gate R1 协议 REM-EX-002（导出请求 DTO，v1.0-draft，Batch B 草案，按依赖分阶段冻结）。复用 BQM QueryRequest 子集 + 显式导出字段集合 + format=csv + mode + idempotency_key。字段集合由服务端按 A3 确定；禁止通配符 '*'；禁止先全查再过滤；首版仅同步 CSV，async 模式协议暂缓（REM-EX-005 Batch C）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "application_code",
+    "entity_id",
+    "fields",
+    "format",
+    "mode"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "application_code": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$"
+    },
+    "entity_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]{0,149}$"
+    },
+    "definition_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "fields": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,149}$"
+      }
+    },
+    "format": {
+      "const": "csv"
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["sync", "async"],
+      "description": "首版仅支持 sync（同步 CSV，≤2,000 行）；async 属 REM-EX-005 Batch C 暂缓，未冻结前必须显式拒绝 EXPORT_NOT_READY。"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 8,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_.:-]+$"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "view_name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,149}$"
+        }
+      }
+    },
+    "projection": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["field_id"],
+        "properties": {
+          "field_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,149}$"
+          },
+          "alias": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,149}$"
+          }
+        }
+      }
+    },
+    "filter": {
+      "type": "object"
+    },
+    "sort": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["field_id", "direction"],
+        "properties": {
+          "field_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,149}$"
+          },
+          "direction": {
+            "type": "string",
+            "enum": ["asc", "desc"]
+          }
+        }
+      }
+    },
+    "relationships": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["relationship_id", "alias"],
+        "properties": {
+          "relationship_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,149}$"
+          },
+          "alias": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,149}$"
+          },
+          "fields": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,149}$"
+            }
+          }
+        }
+      }
+    }
+  },
+  "x-r1-protocol": "REM-EX-002",
+  "x-r1-batch": "B",
+  "x-r1-status": "draft"
+}

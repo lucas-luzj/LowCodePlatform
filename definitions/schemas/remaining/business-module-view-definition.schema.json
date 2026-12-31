@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/remaining/business-module-view-definition/1.0.0-draft",
+  "title": "BusinessModuleViewDefinition",
+  "description": "Gate R1 协议 REM-UI-001（BusinessModule View Definition 契约，v1.0-draft，Batch A）。强类型业务视图定义，由唯一适配器确定性映射为标准 UiDefinition（1.0.0）；动作必须精确绑定已发布 Operation 版本；禁止 data_source.parameters 私有 JSON 作为映射通道。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "view_id",
+    "view_type",
+    "entity",
+    "fields",
+    "actions"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "view_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$"
+    },
+    "module_code": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "view_type": {
+      "type": "string",
+      "enum": ["list", "form", "detail", "workspace"]
+    },
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entity_id", "definition_version"],
+      "properties": {
+        "entity_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,149}$"
+        },
+        "definition_version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "fields": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/view_field" }
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["query_code", "query_version"],
+      "properties": {
+        "query_code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,149}$"
+        },
+        "query_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "page_size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      }
+    },
+    "form": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["submit_action_id"],
+      "properties": {
+        "submit_action_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,149}$"
+        }
+      }
+    },
+    "detail": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["group_id", "fields"],
+            "properties": {
+              "group_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,149}$"
+              },
+              "label": { "type": "string", "maxLength": 200 },
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,149}$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "actions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/view_action" }
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "field_states": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["field_id", "state"],
+            "properties": {
+              "field_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,149}$"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["hidden", "readonly", "masked", "write_only", "read", "edit"]
+              }
+            }
+          }
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "permissions 仅为展示提示，不构成授权；服务端 A3/BQM/Operation 为最终裁决。"
+        }
+      }
+    },
+    "responsive": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "breakpoints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["mobile", "tablet", "desktop"]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "view_field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field_id"],
+      "properties": {
+        "field_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,149}$"
+        },
+        "label": { "type": "string", "maxLength": 200 },
+        "visible": { "type": "boolean", "default": true },
+        "readonly": { "type": "boolean", "default": false }
+      }
+    },
+    "view_action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action_id", "operation_id", "operation_version"],
+      "properties": {
+        "action_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,149}$"
+        },
+        "operation_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,149}$"
+        },
+        "operation_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "label": { "type": "string", "maxLength": 200 },
+        "trigger": {
+          "type": "string",
+          "enum": ["click", "submit", "row_action", "load"]
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "view_type": { "const": "form" } },
+        "required": ["view_type"]
+      },
+      "then": {
+        "required": ["form"]
+      }
+    }
+  ],
+  "x-r1-protocol": "REM-UI-001",
+  "x-r1-batch": "A"
+}

@@ -1,0 +1,119 @@
+{
+  "schema": "operation-write-extension",
+  "schema_id": "https://schemas.lowcode-platform.local/remaining/operation-write-extension/1.0.0-draft",
+  "protocol": "REM-OP-001/REM-OP-002/REM-OP-005",
+  "vectors": [
+    {
+      "name": "valid_legacy_update",
+      "description": "正向：向后兼容旧 operation_kind=update，无新增字段",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "update"
+      }
+    },
+    {
+      "name": "valid_child_update",
+      "description": "正向：child_update 带 aggregate_mutations 与父子授权配置",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "child_update",
+        "capabilities": ["aggregate_mutations"],
+        "aggregate_mutations": [
+          {
+            "relationship_id": "order_lines",
+            "input_field": "lines",
+            "operation": "update",
+            "id_field": "id",
+            "expected_version_field": "version",
+            "parent_binding": { "relationship_id": "order_header", "input_field": "order_id" }
+          }
+        ],
+        "parent_authorization": { "action": "order.update" },
+        "child_authorization": {
+          "create_action": "order_line.create",
+          "update_action": "order_line.update",
+          "delete_action": "order_line.delete"
+        }
+      }
+    },
+    {
+      "name": "valid_workflow_start",
+      "description": "正向：workflow_start 带 workflow_binding 且幂等 required=true",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "workflow_start",
+        "capabilities": ["workflow_actions"],
+        "workflow_binding": { "workflow_id": "order_approval", "workflow_version": 2 },
+        "idempotency_policy": { "required": true }
+      }
+    },
+    {
+      "name": "valid_business_action",
+      "description": "正向：business_action 绑定已发布 BEP 且幂等必填",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "business_action",
+        "capabilities": ["business_action"],
+        "business_action": {
+          "action_binding": { "type": "bep", "bep_id": "price_approval", "bep_version": 1 }
+        },
+        "idempotency_policy": { "required": true }
+      }
+    },
+    {
+      "name": "reject_child_update_missing_mutations",
+      "description": "负向：child_update 缺少 aggregate_mutations",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "child_update"
+      }
+    },
+    {
+      "name": "reject_business_action_idempotency_false",
+      "description": "负向：高风险动作 business_action 要求幂等 required=true",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "business_action",
+        "business_action": {
+          "action_binding": { "type": "bep", "bep_id": "price_approval" }
+        },
+        "idempotency_policy": { "required": false }
+      }
+    },
+    {
+      "name": "reject_unknown_kind",
+      "description": "负向：非法 operation_kind 枚举",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "bulk_update"
+      }
+    },
+    {
+      "name": "reject_relation_link_missing_binding",
+      "description": "负向：relation_link 缺少 relation_binding",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "relation_link",
+        "idempotency_policy": { "required": true }
+      }
+    },
+    {
+      "name": "reject_unknown_property",
+      "description": "负向：未知字段被拒绝",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "update",
+        "legacy_sql": "UPDATE business_record SET x = 1"
+      }
+    }
+  ]
+}

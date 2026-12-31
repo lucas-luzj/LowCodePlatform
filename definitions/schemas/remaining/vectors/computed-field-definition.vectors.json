@@ -1,0 +1,133 @@
+{
+  "schema": "computed-field-definition",
+  "schema_id": "https://schemas.lowcode-platform.local/remaining/computed-field-definition/1.0.0-draft",
+  "protocol": "REM-CF-001",
+  "vectors": [
+    {
+      "name": "valid_display_field",
+      "description": "display 模式可发布计算字段正向向量",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "field_id": "order_total",
+        "mode": "display",
+        "result_type": "money",
+        "expression": {
+          "kind": "binary",
+          "op": "mul",
+          "left": { "kind": "field_ref", "field": "quantity" },
+          "right": { "kind": "field_ref", "field": "unit_price" }
+        },
+        "dependencies": ["quantity", "unit_price"],
+        "expression_version": 2,
+        "usages": ["read", "export"],
+        "enabled": true
+      }
+    },
+    {
+      "name": "valid_business_field",
+      "description": "business 模式（有条件批准，D7 完成后）正向向量",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "field_id": "approval_risk_score",
+        "mode": "business",
+        "result_type": "decimal",
+        "expression": {
+          "kind": "call",
+          "function": "coalesce",
+          "args": [
+            { "kind": "field_ref", "field": "risk_score" },
+            { "kind": "literal", "value": 0 }
+          ]
+        },
+        "dependencies": ["risk_score"],
+        "expression_version": 2
+      }
+    },
+    {
+      "name": "reject_query_mode",
+      "description": "负向：query 模式作为可发布计算字段被 Schema 拒绝（首版不支持）",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "field_id": "order_total_query",
+        "mode": "query",
+        "result_type": "decimal",
+        "expression": { "kind": "field_ref", "field": "amount" },
+        "dependencies": ["amount"],
+        "expression_version": 2
+      }
+    },
+    {
+      "name": "reject_stored_mode",
+      "description": "负向：stored 模式首版拒绝（REM-CF-006 Batch C 暂缓）",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "field_id": "order_total_stored",
+        "mode": "stored",
+        "result_type": "decimal",
+        "expression": { "kind": "field_ref", "field": "amount" },
+        "dependencies": ["amount"],
+        "expression_version": 2
+      }
+    },
+    {
+      "name": "reject_missing_expression",
+      "description": "负向：缺少必填字段 expression",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "field_id": "order_total",
+        "mode": "display",
+        "result_type": "decimal",
+        "dependencies": [],
+        "expression_version": 2
+      }
+    },
+    {
+      "name": "reject_unknown_property_default",
+      "description": "负向：禁止 default（计算字段不可客户端赋值），未知字段被拒绝",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "field_id": "order_total",
+        "mode": "display",
+        "result_type": "decimal",
+        "expression": { "kind": "literal", "value": 0 },
+        "dependencies": [],
+        "expression_version": 2,
+        "default": 0
+      }
+    },
+    {
+      "name": "reject_expression_version_1",
+      "description": "负向：计算字段必须使用表达式 v2，expression_version=1 被拒绝",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "field_id": "order_total",
+        "mode": "display",
+        "result_type": "decimal",
+        "expression": { "kind": "field_ref", "field": "amount" },
+        "dependencies": ["amount"],
+        "expression_version": 1
+      }
+    },
+    {
+      "name": "reject_unknown_result_type",
+      "description": "负向：非法枚举 result_type",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "field_id": "order_total",
+        "mode": "display",
+        "result_type": "currency",
+        "expression": { "kind": "literal", "value": 0 },
+        "dependencies": [],
+        "expression_version": 2
+      }
+    }
+  ]
+}

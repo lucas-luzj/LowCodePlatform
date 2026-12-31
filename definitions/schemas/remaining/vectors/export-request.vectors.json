@@ -1,0 +1,82 @@
+{
+  "schema": "export-request",
+  "schema_id": "https://schemas.lowcode-platform.local/remaining/export-request/1.0.0-draft",
+  "protocol": "REM-EX-002",
+  "vectors": [
+    {
+      "name": "valid_sync_csv",
+      "description": "正向：同步 CSV 导出请求（Batch B 草案）",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "application_code": "sales",
+        "entity_id": "SalesOrder",
+        "definition_version": 3,
+        "fields": ["order_no", "customer_name", "order_total"],
+        "format": "csv",
+        "mode": "sync",
+        "idempotency_key": "export-20261231-0001",
+        "sort": [{ "field_id": "order_no", "direction": "asc" }],
+        "relationships": [
+          {
+            "relationship_id": "order_customer",
+            "alias": "customer",
+            "fields": ["customer_name"]
+          }
+        ]
+      }
+    },
+    {
+      "name": "reject_wildcard_field",
+      "description": "负向：fields 禁止通配符 '*' 绕过逐字段校验",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "application_code": "sales",
+        "entity_id": "SalesOrder",
+        "fields": ["*"],
+        "format": "csv",
+        "mode": "sync"
+      }
+    },
+    {
+      "name": "reject_unsupported_format",
+      "description": "负向：非法 format 枚举（仅 csv）",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "application_code": "sales",
+        "entity_id": "SalesOrder",
+        "fields": ["order_no"],
+        "format": "xlsx",
+        "mode": "sync"
+      }
+    },
+    {
+      "name": "reject_missing_fields",
+      "description": "负向：缺少必填 fields",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "application_code": "sales",
+        "entity_id": "SalesOrder",
+        "format": "csv",
+        "mode": "sync"
+      }
+    },
+    {
+      "name": "reject_unknown_property",
+      "description": "负向：未知字段（禁止客户端注入原始查询）",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "application_code": "sales",
+        "entity_id": "SalesOrder",
+        "fields": ["order_no"],
+        "format": "csv",
+        "mode": "sync",
+        "raw_sql": "SELECT * FROM business_record"
+      }
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+using System.Text.Json.Nodes;
+using Json.Schema;
+
+namespace LowCodePlatform.Protocol.ContractTests.TestSupport;
+
+internal static class ProtocolSchemaCatalog
+{
+    public const string RemainingSchemasRelativeDir = "definitions/schemas/remaining";
+    public const string VectorsRelativeDir = "definitions/schemas/remaining/vectors";
+
+    public static string FindRepoRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "global.json")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName ?? throw new DirectoryNotFoundException("Repository root (global.json) not found.");
+    }
+
+    public static string RepoPath(string relativePath) =>
+        Path.Combine(FindRepoRoot(), relativePath.Replace('/', Path.DirectorySeparatorChar));
+
+    public static IReadOnlyList<string> EnumerateRemainingSchemaFiles() =>
+        Directory.GetFiles(RepoPath(RemainingSchemasRelativeDir), "*.schema.json", SearchOption.TopDirectoryOnly)
+            .OrderBy(p => p, StringComparer.Ordinal)
+            .ToArray();
+
+    public static IReadOnlyList<string> EnumerateVectorFiles() =>
+        Directory.GetFiles(RepoPath(VectorsRelativeDir), "*.vectors.json", SearchOption.TopDirectoryOnly)
+            .OrderBy(p => p, StringComparer.Ordinal)
+            .ToArray();
+
+    public static IReadOnlyDictionary<string, JsonSchema> LoadRemainingSchemasById()
+    {
+        var map = new Dictionary<string, JsonSchema>(StringComparer.Ordinal);
+        foreach (var file in EnumerateRemainingSchemaFiles())
+        {
+            var text = File.ReadAllText(file);
+            var id = JsonNode.Parse(text)!["$id"]?.GetValue<string>()
+                ?? throw new InvalidOperationException($"Schema missing $id: {file}");
+            map[id] = JsonSchema.FromText(text);
+        }
+
+        return map;
+    }
+
+    public static EvaluationOptions CreateOptions(IEnumerable<JsonSchema> schemas)
+    {
+        var options = new EvaluationOptions { OutputFormat = OutputFormat.List };
+        foreach (var schema in schemas)
+        {
+            options.SchemaRegistry.Register(schema);
+        }
+
+        return options;
+    }
+
+    public static bool Validate(JsonSchema schema, JsonNode instance, IEnumerable<JsonSchema> allSchemas) =>
+        schema.Evaluate(instance, CreateOptions(allSchemas)).IsValid;
+}

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/remaining/field-permission-state/1.0.0-draft",
+  "title": "FieldPermissionState",
+  "description": "Gate R1 协议 REM-UI-005（字段权限状态标准映射，v1.0-draft，Batch B 草案）。仅表达前端展示层状态（hidden/readonly/masked/write_only/read/edit）；authoritative 必须为 false，表示前端状态不构成授权门，最终裁决在 A3/BQM/Operation 服务端。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "field_id",
+    "state",
+    "source",
+    "authoritative"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "field_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$"
+    },
+    "state": {
+      "type": "string",
+      "enum": ["hidden", "readonly", "masked", "write_only", "read", "edit"]
+    },
+    "source": {
+      "type": "string",
+      "enum": ["server_policy", "adapter_declaration"]
+    },
+    "authoritative": {
+      "const": false,
+      "description": "客户端展示状态永远不是授权事实；服务端拒绝/裁剪/脱敏为最终事实。"
+    },
+    "mask_strategy": {
+      "type": "string",
+      "enum": ["partial", "full", "hash", "none"]
+    },
+    "reason_code": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{1,99}$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "state": { "const": "masked" } },
+        "required": ["state"]
+      },
+      "then": {
+        "required": ["mask_strategy"]
+      }
+    }
+  ],
+  "x-r1-protocol": "REM-UI-005",
+  "x-r1-batch": "B",
+  "x-r1-status": "draft"
+}

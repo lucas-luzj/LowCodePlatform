@@ -1,0 +1,126 @@
+{
+  "schema": "function-registry",
+  "schema_id": "https://schemas.lowcode-platform.local/remaining/function-registry/1.0.0-draft",
+  "protocol": "REM-CF-003",
+  "vectors": [
+    {
+      "name": "valid_registry",
+      "description": "正向：合法函数 Registry（确定性纯函数）",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "registry_version": 1,
+        "functions": [
+          {
+            "name": "coalesce",
+            "version": 1,
+            "signature": {
+              "parameters": [
+                { "name": "value", "type": "any" },
+                { "name": "fallback", "type": "any" }
+              ],
+              "return_type": "any"
+            },
+            "deterministic": true,
+            "null_semantics": "coalesce",
+            "mode_allowlist": ["display", "business"],
+            "introduced_in": "2.0.0"
+          },
+          {
+            "name": "round",
+            "version": 1,
+            "signature": {
+              "parameters": [
+                { "name": "value", "type": "decimal" },
+                { "name": "scale", "type": "integer", "optional": true }
+              ],
+              "return_type": "decimal"
+            },
+            "deterministic": true,
+            "null_semantics": "propagate",
+            "mode_allowlist": ["display", "business"],
+            "introduced_in": "2.0.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "reject_non_deterministic",
+      "description": "负向：非确定性函数（如 now/random）必须拒绝",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "registry_version": 1,
+        "functions": [
+          {
+            "name": "now",
+            "version": 1,
+            "signature": {
+              "parameters": [],
+              "return_type": "datetime"
+            },
+            "deterministic": false,
+            "null_semantics": "propagate",
+            "mode_allowlist": ["display"],
+            "introduced_in": "2.0.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "reject_missing_return_type",
+      "description": "负向：缺少签名返回类型（必填缺失）",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "registry_version": 1,
+        "functions": [
+          {
+            "name": "upper",
+            "version": 1,
+            "signature": {
+              "parameters": [{ "name": "value", "type": "string" }]
+            },
+            "deterministic": true,
+            "null_semantics": "propagate",
+            "mode_allowlist": ["display"],
+            "introduced_in": "2.0.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "reject_unknown_mode_in_allowlist",
+      "description": "负向：mode_allowlist 非法枚举",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "registry_version": 1,
+        "functions": [
+          {
+            "name": "upper",
+            "version": 1,
+            "signature": {
+              "parameters": [{ "name": "value", "type": "string" }],
+              "return_type": "string"
+            },
+            "deterministic": true,
+            "null_semantics": "propagate",
+            "mode_allowlist": ["preview"],
+            "introduced_in": "2.0.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "reject_empty_functions",
+      "description": "负向：functions 不能为空（越界 minItems）",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "registry_version": 1,
+        "functions": []
+      }
+    }
+  ]
+}

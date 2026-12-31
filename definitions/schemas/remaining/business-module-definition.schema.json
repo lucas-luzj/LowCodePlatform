@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/remaining/business-module-definition/1.0.0-draft",
+  "title": "BusinessModuleDefinition",
+  "description": "Gate R1 协议 REM-BDM-001/REM-BDM-002（BusinessModuleDefinition / BusinessModuleVersion 精确引用绑定，v1.0-draft，Batch A）。模块版本是聚合版本，必须精确引用平台已发布定义版本；禁止 latest/current 动态引用；状态机含异常路径；未满足发布前置（绑定/发布标识/时间）不得为 Published。REM-BDM-013 并入本版本依赖模型，不再建立独立版本轴。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "application_code",
+    "module_code",
+    "name",
+    "module_version",
+    "status",
+    "draft_revision",
+    "version_reference",
+    "content_hash",
+    "updated_at"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "application_code": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$"
+    },
+    "module_code": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "description": {
+      "type": ["string", "null"],
+      "maxLength": 4000
+    },
+    "module_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "Draft",
+        "Validating",
+        "Compiling",
+        "Provisioning",
+        "Ready",
+        "Published",
+        "ValidationFailed",
+        "CompilationFailed",
+        "ProvisioningFailed",
+        "PublicationFailed",
+        "Archived"
+      ]
+    },
+    "draft_revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "version_reference": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/version_reference" }
+    },
+    "content_hash": {
+      "$ref": "#/$defs/sha256"
+    },
+    "artifact_hash": {
+      "$ref": "#/$defs/sha256"
+    },
+    "publication_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "published_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "diagnostics": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/diagnostic" }
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "diagnostic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{1,99}$"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "target_ref": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "version_reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target_type",
+        "target_code",
+        "target_version",
+        "target_artifact_hash",
+        "mapping_version"
+      ],
+      "properties": {
+        "target_type": {
+          "type": "string",
+          "enum": [
+            "entity",
+            "relationship",
+            "computed_field",
+            "query_definition",
+            "operation",
+            "bep",
+            "workflow",
+            "ui_definition",
+            "permission_definition",
+            "storage_mapping"
+          ]
+        },
+        "target_code": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,149}$"
+        },
+        "target_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "精确版本号；禁止 latest/current/字符串版本。"
+        },
+        "target_artifact_hash": {
+          "$ref": "#/$defs/sha256"
+        },
+        "mapping_version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "status": { "const": "Published" } },
+        "required": ["status"]
+      },
+      "then": {
+        "required": ["publication_id", "published_at", "artifact_hash"],
+        "properties": {
+          "version_reference": { "minItems": 1 }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": ["ValidationFailed", "CompilationFailed", "ProvisioningFailed", "PublicationFailed"]
+          }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "required": ["diagnostics"]
+      }
+    }
+  ],
+  "x-r1-protocol": "REM-BDM-001/REM-BDM-002/REM-BDM-003",
+  "x-r1-batch": "A"
+}

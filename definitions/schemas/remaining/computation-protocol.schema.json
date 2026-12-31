@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/remaining/computation-protocol/1.0.0-draft",
+  "title": "ComputationProtocol",
+  "description": "Gate R1 协议 REM-CF-005（ComputationContext / ComputationResult / ComputationError，v1.0-draft，Batch A）。以 kind 判别三类对象；错误对象仅允许 code/message/field_id/usage/correlation_id，禁止携带字段值、中间结果或存在性信息。",
+  "oneOf": [
+    { "$ref": "#/$defs/context" },
+    { "$ref": "#/$defs/result" },
+    { "$ref": "#/$defs/error" }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "field_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$"
+    },
+    "usage": {
+      "type": "string",
+      "enum": ["read", "compute", "filter", "sort", "aggregate", "export"]
+    },
+    "error_code": {
+      "type": "string",
+      "enum": [
+        "COMPUTED_FIELD_DEPENDENCY_FORBIDDEN",
+        "COMPUTED_FIELD_USAGE_FORBIDDEN",
+        "COMPUTED_FIELD_EVALUATION_FAILED",
+        "COMPUTED_FIELD_BUDGET_EXCEEDED",
+        "COMPUTED_FIELD_UNSUPPORTED_MODE",
+        "COMPUTED_FIELD_TYPE_MISMATCH",
+        "COMPUTED_FIELD_DEPENDENCY_CYCLE",
+        "COMPUTED_FIELD_DEPENDENCY_INVALID"
+      ]
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "principal_id",
+        "application_code",
+        "entity_id",
+        "mode",
+        "requested_usages",
+        "correlation_id"
+      ],
+      "properties": {
+        "kind": { "const": "context" },
+        "principal_id": { "$ref": "#/$defs/uuid" },
+        "active_department_id": { "$ref": "#/$defs/uuid" },
+        "application_code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,149}$"
+        },
+        "entity_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,149}$"
+        },
+        "definition_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["display", "business"]
+        },
+        "requested_usages": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/usage" }
+        },
+        "policy_version": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "correlation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "field_id",
+        "computed",
+        "masked",
+        "value"
+      ],
+      "properties": {
+        "kind": { "const": "result" },
+        "field_id": { "$ref": "#/$defs/field_id" },
+        "computed": { "type": "boolean" },
+        "masked": { "type": "boolean" },
+        "value": {
+          "type": ["string", "number", "boolean", "null"]
+        },
+        "definition_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "engine_semantic_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "code", "message", "correlation_id"],
+      "properties": {
+        "kind": { "const": "error" },
+        "code": { "$ref": "#/$defs/error_code" },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "field_id": { "$ref": "#/$defs/field_id" },
+        "usage": { "$ref": "#/$defs/usage" },
+        "correlation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      }
+    }
+  },
+  "x-r1-protocol": "REM-CF-005",
+  "x-r1-batch": "A"
+}

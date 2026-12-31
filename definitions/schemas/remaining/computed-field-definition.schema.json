@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/remaining/computed-field-definition/1.0.0-draft",
+  "title": "ComputedFieldDefinition",
+  "description": "Gate R1 协议 REM-CF-001（计算字段定义契约，v1.0-draft，Batch A，READY_FOR_FREEZE 待负责人批准）。首版仅允许 display 与 business 两种可发布模式；query/stored 模式在首版由 Schema 拒绝并返回稳定错误码 COMPUTED_FIELD_UNSUPPORTED_MODE。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "field_id",
+    "mode",
+    "result_type",
+    "expression",
+    "dependencies",
+    "expression_version"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "field_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$"
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["display", "business"],
+      "description": "首版可发布计算模式。query/stored 属于 Batch C（REM-CF-006 暂缓、query 首版拒绝），作为可发布计算字段定义时由 Schema 拒绝；运行时稳定错误码 COMPUTED_FIELD_UNSUPPORTED_MODE。"
+    },
+    "result_type": {
+      "type": "string",
+      "enum": [
+        "string",
+        "integer",
+        "decimal",
+        "boolean",
+        "date",
+        "datetime",
+        "uuid",
+        "enum",
+        "money",
+        "quantity",
+        "reference",
+        "phone",
+        "email",
+        "file",
+        "array",
+        "object"
+      ]
+    },
+    "expression": {
+      "$ref": "https://schemas.lowcode-platform.local/remaining/computation-expression-v2/1.0.0-draft"
+    },
+    "dependencies": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]{0,149}$"
+      }
+    },
+    "expression_version": {
+      "type": "integer",
+      "minimum": 2,
+      "description": "计算字段使用表达式 AST v2（REM-CF-002）；1.0.0 仅供 Operation/BEP/Workflow 规则使用。"
+    },
+    "usages": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["read", "filter", "sort", "aggregate", "compute", "export"]
+      }
+    },
+    "enabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "description": {
+      "type": ["string", "null"],
+      "maxLength": 2000
+    }
+  },
+  "x-r1-protocol": "REM-CF-001",
+  "x-r1-batch": "A",
+  "x-r1-rejected-modes": ["query", "stored"],
+  "x-r1-rejected-modes-error-code": "COMPUTED_FIELD_UNSUPPORTED_MODE"
+}

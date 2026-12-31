@@ -1,0 +1,161 @@
+{
+  "schema": "business-module-definition",
+  "schema_id": "https://schemas.lowcode-platform.local/remaining/business-module-definition/1.0.0-draft",
+  "protocol": "REM-BDM-001/REM-BDM-002/REM-BDM-003",
+  "vectors": [
+    {
+      "name": "valid_draft",
+      "description": "正向：草稿状态模块版本",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "application_code": "sales",
+        "module_code": "order_center",
+        "name": "订单中心",
+        "module_version": 1,
+        "status": "Draft",
+        "draft_revision": 1,
+        "version_reference": [],
+        "content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "updated_at": "2026-12-31T10:00:00Z"
+      }
+    },
+    {
+      "name": "valid_published",
+      "description": "正向：已发布模块版本，精确版本引用齐全",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "application_code": "sales",
+        "module_code": "order_center",
+        "name": "订单中心",
+        "module_version": 2,
+        "status": "Published",
+        "draft_revision": 4,
+        "version_reference": [
+          {
+            "target_type": "entity",
+            "target_code": "SalesOrder",
+            "target_version": 3,
+            "target_artifact_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "mapping_version": 2
+          },
+          {
+            "target_type": "ui_definition",
+            "target_code": "order_list_page",
+            "target_version": 1,
+            "target_artifact_hash": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "mapping_version": 1
+          }
+        ],
+        "content_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "artifact_hash": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "publication_id": "33333333-3333-3333-3333-333333333333",
+        "published_at": "2026-12-31T10:30:00Z",
+        "updated_at": "2026-12-31T10:30:00Z"
+      }
+    },
+    {
+      "name": "reject_published_missing_publication",
+      "description": "负向：非法状态组合——Published 但缺少 publication_id",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "application_code": "sales",
+        "module_code": "order_center",
+        "name": "订单中心",
+        "module_version": 2,
+        "status": "Published",
+        "draft_revision": 4,
+        "version_reference": [
+          {
+            "target_type": "entity",
+            "target_code": "SalesOrder",
+            "target_version": 3,
+            "target_artifact_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "mapping_version": 2
+          }
+        ],
+        "content_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "artifact_hash": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "published_at": "2026-12-31T10:30:00Z",
+        "updated_at": "2026-12-31T10:30:00Z"
+      }
+    },
+    {
+      "name": "reject_latest_reference",
+      "description": "负向：版本引用使用 latest 而非精确整数版本",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "application_code": "sales",
+        "module_code": "order_center",
+        "name": "订单中心",
+        "module_version": 1,
+        "status": "Draft",
+        "draft_revision": 1,
+        "version_reference": [
+          {
+            "target_type": "entity",
+            "target_code": "SalesOrder",
+            "target_version": "latest",
+            "target_artifact_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "mapping_version": 1
+          }
+        ],
+        "content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "updated_at": "2026-12-31T10:00:00Z"
+      }
+    },
+    {
+      "name": "reject_invalid_status",
+      "description": "负向：非法状态枚举",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "application_code": "sales",
+        "module_code": "order_center",
+        "name": "订单中心",
+        "module_version": 1,
+        "status": "Deployed",
+        "draft_revision": 1,
+        "version_reference": [],
+        "content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "updated_at": "2026-12-31T10:00:00Z"
+      }
+    },
+    {
+      "name": "reject_failed_without_diagnostics",
+      "description": "负向：异常路径状态缺少诊断信息",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "application_code": "sales",
+        "module_code": "order_center",
+        "name": "订单中心",
+        "module_version": 1,
+        "status": "ValidationFailed",
+        "draft_revision": 1,
+        "version_reference": [],
+        "content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "updated_at": "2026-12-31T10:00:00Z"
+      }
+    },
+    {
+      "name": "reject_missing_content_hash",
+      "description": "负向：缺少必填 content_hash",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "application_code": "sales",
+        "module_code": "order_center",
+        "name": "订单中心",
+        "module_version": 1,
+        "status": "Draft",
+        "draft_revision": 1,
+        "version_reference": [],
+        "updated_at": "2026-12-31T10:00:00Z"
+      }
+    }
+  ]
+}

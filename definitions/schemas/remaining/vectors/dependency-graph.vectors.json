@@ -1,0 +1,114 @@
+{
+  "schema": "dependency-graph",
+  "schema_id": "https://schemas.lowcode-platform.local/remaining/dependency-graph/1.0.0-draft",
+  "protocol": "REM-CF-004",
+  "vectors": [
+    {
+      "name": "valid_dag",
+      "description": "正向：无环依赖图与预算内",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "root_field_id": "order_total",
+        "acyclic": true,
+        "nodes": [
+          {
+            "field_id": "order_total",
+            "mode": "display",
+            "dependencies": ["line_total"],
+            "expression_version": 2
+          },
+          {
+            "field_id": "line_total",
+            "mode": "display",
+            "dependencies": ["quantity", "unit_price"],
+            "expression_version": 2
+          }
+        ],
+        "budget": {
+          "max_dependency_depth": 8,
+          "max_dependency_nodes": 64,
+          "max_fanout": 32,
+          "max_expression_depth": 16,
+          "max_expression_nodes": 128
+        },
+        "topological_order": ["quantity", "unit_price", "line_total", "order_total"],
+        "engine_semantic_version": "2.0.0"
+      }
+    },
+    {
+      "name": "reject_cycle_artifact",
+      "description": "负向：acyclic=false 的环图必须拒绝发布",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "root_field_id": "a",
+        "acyclic": false,
+        "nodes": [
+          { "field_id": "a", "mode": "display", "dependencies": ["b"] },
+          { "field_id": "b", "mode": "display", "dependencies": ["a"] }
+        ],
+        "budget": {
+          "max_dependency_depth": 8,
+          "max_dependency_nodes": 64,
+          "max_fanout": 32,
+          "max_expression_depth": 16,
+          "max_expression_nodes": 128
+        }
+      }
+    },
+    {
+      "name": "reject_missing_budget",
+      "description": "负向：缺少必填 budget",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "root_field_id": "order_total",
+        "acyclic": true,
+        "nodes": [
+          { "field_id": "order_total", "mode": "display", "dependencies": [] }
+        ]
+      }
+    },
+    {
+      "name": "reject_budget_out_of_range",
+      "description": "负向：预算上限越界（max_dependency_depth=9 超过 8）",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "root_field_id": "order_total",
+        "acyclic": true,
+        "nodes": [
+          { "field_id": "order_total", "mode": "display", "dependencies": [] }
+        ],
+        "budget": {
+          "max_dependency_depth": 9,
+          "max_dependency_nodes": 64,
+          "max_fanout": 32,
+          "max_expression_depth": 16,
+          "max_expression_nodes": 128
+        }
+      }
+    },
+    {
+      "name": "reject_node_unsupported_mode",
+      "description": "负向：节点模式为 query（首版不可发布）",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "root_field_id": "order_total",
+        "acyclic": true,
+        "nodes": [
+          { "field_id": "order_total", "mode": "query", "dependencies": [] }
+        ],
+        "budget": {
+          "max_dependency_depth": 8,
+          "max_dependency_nodes": 64,
+          "max_fanout": 32,
+          "max_expression_depth": 16,
+          "max_expression_nodes": 128
+        }
+      }
+    }
+  ]
+}

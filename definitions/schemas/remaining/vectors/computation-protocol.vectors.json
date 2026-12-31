@@ -1,0 +1,97 @@
+{
+  "schema": "computation-protocol",
+  "schema_id": "https://schemas.lowcode-platform.local/remaining/computation-protocol/1.0.0-draft",
+  "protocol": "REM-CF-005",
+  "vectors": [
+    {
+      "name": "valid_context",
+      "description": "正向：ComputationContext",
+      "expected": "valid",
+      "instance": {
+        "kind": "context",
+        "principal_id": "11111111-1111-1111-1111-111111111111",
+        "active_department_id": "22222222-2222-2222-2222-222222222222",
+        "application_code": "sales",
+        "entity_id": "SalesOrder",
+        "definition_version": 3,
+        "mode": "display",
+        "requested_usages": ["read", "compute"],
+        "correlation_id": "corr-001"
+      }
+    },
+    {
+      "name": "valid_result",
+      "description": "正向：ComputationResult",
+      "expected": "valid",
+      "instance": {
+        "kind": "result",
+        "field_id": "order_total",
+        "computed": true,
+        "masked": false,
+        "value": 128.5,
+        "definition_version": 3,
+        "engine_semantic_version": "2.0.0"
+      }
+    },
+    {
+      "name": "valid_error",
+      "description": "正向：ComputationError（不泄露值/存在性）",
+      "expected": "valid",
+      "instance": {
+        "kind": "error",
+        "code": "COMPUTED_FIELD_DEPENDENCY_FORBIDDEN",
+        "message": "Computed field dependency denied.",
+        "field_id": "order_total",
+        "usage": "read",
+        "correlation_id": "corr-001"
+      }
+    },
+    {
+      "name": "reject_error_with_value",
+      "description": "负向：错误对象不得携带字段值/中间结果",
+      "expected": "invalid",
+      "instance": {
+        "kind": "error",
+        "code": "COMPUTED_FIELD_EVALUATION_FAILED",
+        "message": "evaluation failed",
+        "correlation_id": "corr-001",
+        "value": "secret-value"
+      }
+    },
+    {
+      "name": "reject_unknown_error_code",
+      "description": "负向：未知错误码（必须使用冻结稳定错误码集合）",
+      "expected": "invalid",
+      "instance": {
+        "kind": "error",
+        "code": "SOME_RANDOM_ERROR",
+        "message": "failed",
+        "correlation_id": "corr-001"
+      }
+    },
+    {
+      "name": "reject_context_stored_mode",
+      "description": "负向：Context 模式为 stored（首版拒绝）",
+      "expected": "invalid",
+      "instance": {
+        "kind": "context",
+        "principal_id": "11111111-1111-1111-1111-111111111111",
+        "application_code": "sales",
+        "entity_id": "SalesOrder",
+        "mode": "stored",
+        "requested_usages": ["read"],
+        "correlation_id": "corr-001"
+      }
+    },
+    {
+      "name": "reject_error_missing_correlation",
+      "description": "负向：错误对象缺少必填 correlation_id",
+      "expected": "invalid",
+      "instance": {
+        "kind": "error",
+        "code": "COMPUTED_FIELD_USAGE_FORBIDDEN",
+        "message": "usage denied"
+      }
+    }
+  ]
+}
