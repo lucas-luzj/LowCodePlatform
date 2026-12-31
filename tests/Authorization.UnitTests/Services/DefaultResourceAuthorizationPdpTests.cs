@@ -262,7 +262,7 @@ public sealed class DefaultResourceAuthorizationPdpTests
     public async Task EvaluateAsync_InvalidDepartmentMembershipContext_FailsClosedForGlobalPolicy()
     {
         var store = new InMemoryResourcePolicyStore();
-        await SeedPolicyAsync(store, resourceId: "global_page");
+        var policy = await SeedPolicyAsync(store, resourceId: "global_page");
         var pdp = new DefaultResourceAuthorizationPdp(store);
         var now = DateTimeOffset.UtcNow;
 
@@ -274,7 +274,6 @@ public sealed class DefaultResourceAuthorizationPdpTests
             CreatePrincipal(activeDepartmentId: DeptA, memberships: [new DepartmentMembership(DeptA, ValidFrom: now.AddSeconds(1))])
         };
 
-        var policy = await SeedPolicyAsync(store, resourceId: "global_page");
         foreach (var principal in invalidPrincipals)
         {
             var directDecision = ResourcePolicyEvaluator.Evaluate(
