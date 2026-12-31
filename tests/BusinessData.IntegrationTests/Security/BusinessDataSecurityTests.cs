@@ -1,5 +1,5 @@
 using System.Net;
-using System.Text;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessData.Contracts;
@@ -304,66 +304,22 @@ public sealed class BusinessDataSecurityTests : RuntimeApiTestBase
     [Fact]
     public async Task RuntimeEndpoints_WithoutOrWithInvalidApiKey_Return401()
     {
-        using var noKeyFactory = CreateFactory();
-        using var noKeyClient = noKeyFactory.CreateClient();
-        using var noKeyRequest = new HttpRequestMessage(
-            HttpMethod.Get,
-            "/api/v1/runtime/applications/sales_demo/entities/customer/records");
-        using (var noKeyResponse = await noKeyClient.SendAsync(noKeyRequest))
+        using (var noKeyResponse = await SendAsync(
+                   HttpMethod.Get,
+                   "/api/v1/runtime/applications/sales_demo/entities/customer/records",
+                   authenticated: false))
         {
             var body = await AssertErrorAsync(noKeyResponse, 401, AuthorizationErrorCodes.Unauthorized);
             Assert.False(body.TryGetProperty("stackTrace", out _));
         }
 
-        using var invalidKeyFactory = CreateFactory();
-        using var invalidKeyClient = invalidKeyFactory.CreateClient();
-        using var invalidKeyRequest = new HttpRequestMessage(
+        using var invalidKeyResponse = await SendAsync(
             HttpMethod.Get,
-            "/api/v1/runtime/applications/sales_demo/entities/customer/records");
-        invalidKeyRequest.Headers.Authorization =
-            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "not-a-valid-runtime-key");
-        using var invalidKeyResponse = await invalidKeyClient.SendAsync(invalidKeyRequest);
-        var invalidBody = await AssertErrorAsync(invalidKeyResponse, 401, AuthorizationErrorCodes.Unauthorized);
+            "/api/v1/runtime/applications/sales_demo/entities/customer/records",
+            configure: request => request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", "not-a-valid-runtime-key"));
+        var invalidBody = await AssertErrorAsync(
+            invalidKeyResponse, 401, AuthorizationErrorCodes.Unauthorized);
         Assert.False(invalidBody.TryGetProperty("stackTrace", out _));
-    }
-
-    private async Task SeedRuntimeReadAuthorizationAsync(string applicationCode, IReadOnlyList<string> entityCodes)
-    {
-        await ExecuteSqlAsync(
-            $$"""
-            INSERT INTO auth.resource_policy
-                (id, application_id, resource_type, resource_id, action, effect,
-                 subject_type, subject_id, department_scope, department_id, status)
-            SELECT gen_random_uuid(), app.id, 'application', app.application_code, 'access', 'permit',
-                   'role', 'runtime_tester', 'global', NULL, 'active'
-            FROM definition.application app
-            WHERE app.application_code = '{{applicationCode}}'
-            ON CONFLICT DO NOTHING;
-            UPDATE auth.resource_policy_revision
-            SET revision = revision + 1, updated_at = now()
-            WHERE application_id = (SELECT id FROM definition.application WHERE application_code = '{{applicationCode}}');
-            """);
-
-        foreach (var entityCode in entityCodes)
-        {
-            await ExecuteSqlAsync(
-                $$"""
-                INSERT INTO auth.access_policy
-                    (id, application_id, entity_code, role_code, effect, record_scope_json,
-                     field_policies_json, allow_aggregate, priority, is_active)
-                SELECT gen_random_uuid(), app.id, '{{entityCode}}', role.code, 'permit',
-                       '{"kind":"all"}'::jsonb, '{}'::jsonb, TRUE, 100, TRUE
-                FROM definition.application app
-                CROSS JOIN auth.principal_role principal_role
-                JOIN auth.role role ON role.id = principal_role.role_id
-                WHERE app.application_code = '{{applicationCode}}'
-                  AND principal_role.principal_id = '{{DefaultOperatorId:D}}'
-                ON CONFLICT (application_id, entity_code, role_code)
-                DO UPDATE SET effect = 'permit',
-                              record_scope_json = '{"kind":"all"}'::jsonb,
-                              field_policies_json = '{}'::jsonb,
-                              is_active = TRUE;
-                """);
-        }
     }
 }

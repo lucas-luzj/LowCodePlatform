@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessData.IntegrationTests.Support;
 using Xunit;
 
