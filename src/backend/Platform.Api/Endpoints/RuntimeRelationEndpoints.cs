@@ -1,5 +1,8 @@
 using System.Text.Json;
+using LowCodePlatform.Api.Auth;
 using LowCodePlatform.Api.Middleware;
+using LowCodePlatform.Authorization.Application.Abstractions;
+using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
 
@@ -96,16 +99,128 @@ public static class RuntimeRelationEndpoints
         string relationshipCode,
         HttpContext context,
         IBusinessDataRuntime runtime,
+        IRecordIdentityResolver identityResolver,
+        IApplicationAccessEvaluator applicationAccess,
+        IAuthorizationPdp entityPdp,
+        IRecordAuthorizationEvaluator recordAuthorization,
         CancellationToken cancellationToken)
     {
+        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
+        if (!principal.IsActive)
+        {
+            throw AuthorizationException.Unauthorized("The business principal is inactive.");
+        }
+
         var sourceRecordId = RequireGuidQuery(context.Request, "source_record_id");
         var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
+        var relationship = await identityResolver.ResolvePublishedRelationshipAsync(
+            applicationCode,
+            relationshipCode,
+            cancellationToken).ConfigureAwait(false);
+
+        var applicationDecision = await applicationAccess.EvaluateAsync(
+            principal,
+            relationship.ApplicationDbId,
+            relationship.ApplicationCode,
+            cancellationToken).ConfigureAwait(false);
+        if (!applicationDecision.Allowed)
+        {
+            if (string.Equals(applicationDecision.ReasonCode, AuthorizationErrorCodes.ServiceUnavailable, StringComparison.Ordinal))
+            {
+                throw AuthorizationException.ServiceUnavailable("Authorization service is temporarily unavailable.");
+            }
+
+            throw AuthorizationException.ApplicationAccessDenied("The principal is not authorized to access this application.");
+        }
+
+        var sourceEntity = await identityResolver.ResolvePublishedEntityAsync(
+            applicationCode,
+            relationship.SourceEntityCode,
+            version: null,
+            cancellationToken).ConfigureAwait(false);
+        var targetEntity = await identityResolver.ResolvePublishedEntityAsync(
+            applicationCode,
+            relationship.TargetEntityCode,
+            version: null,
+            cancellationToken).ConfigureAwait(false);
+
+        var sourceDecision = await entityPdp.EvaluateAsync(
+            new AuthorizationRequest(principal, sourceEntity.ApplicationDbId, sourceEntity.ApplicationCode, sourceEntity.EntityCode, "read"),
+            cancellationToken).ConfigureAwait(false);
+        var targetDecision = await entityPdp.EvaluateAsync(
+            new AuthorizationRequest(principal, targetEntity.ApplicationDbId, targetEntity.ApplicationCode, targetEntity.EntityCode, "read"),
+            cancellationToken).ConfigureAwait(false);
+        EnsureEntityReadPermitted(sourceDecision);
+        EnsureEntityReadPermitted(targetDecision);
+
+        var sourceRecord = await runtime.GetAsync(
+            new GetRecordQuery(applicationCode, relationship.SourceEntityCode, sourceRecordId, executionContext),
+            cancellationToken).ConfigureAwait(false);
+        EnsureRecordScope(recordAuthorization, principal, sourceDecision, sourceRecord);
+
         var relations = await runtime.ListRelationsAsync(
             new ListRelationsQuery(applicationCode, relationshipCode, sourceRecordId, executionContext),
             cancellationToken).ConfigureAwait(false);
 
-        return Results.Ok(relations);
+        var visible = new List<RecordRelationResult>(relations.Count);
+        foreach (var relation in relations)
+        {
+            var targetRecord = await runtime.GetAsync(
+                new GetRecordQuery(applicationCode, relationship.TargetEntityCode, relation.TargetRecordId, executionContext),
+                cancellationToken).ConfigureAwait(false);
+            if (IsRecordInScope(recordAuthorization, principal, targetDecision, targetRecord))
+            {
+                visible.Add(relation);
+            }
+        }
+
+        return Results.Ok(visible);
     }
+
+    private static void EnsureEntityReadPermitted(AuthorizationDecision decision)
+    {
+        if (decision.Decision == AuthorizationDecisionType.Permit)
+        {
+            return;
+        }
+
+        if (decision.Decision == AuthorizationDecisionType.Indeterminate)
+        {
+            throw AuthorizationException.ResourceIndeterminate("Entity authorization could not be determined.");
+        }
+
+        throw AuthorizationException.Forbidden(
+            AuthorizationErrorCodes.Forbidden,
+            "The principal is not authorized to read this relationship.");
+    }
+
+    private static void EnsureRecordScope(
+        IRecordAuthorizationEvaluator evaluator,
+        PrincipalContext principal,
+        AuthorizationDecision decision,
+        BusinessRecordResult record)
+    {
+        if (!IsRecordInScope(evaluator, principal, decision, record))
+        {
+            throw AuthorizationException.Forbidden(
+                AuthorizationErrorCodes.Forbidden,
+                "The source record is outside the permitted record scope.");
+        }
+    }
+
+    private static bool IsRecordInScope(
+        IRecordAuthorizationEvaluator evaluator,
+        PrincipalContext principal,
+        AuthorizationDecision decision,
+        BusinessRecordResult record) =>
+        evaluator.Evaluate(new RecordAuthorizationContext(
+            principal,
+            decision,
+            new RecordAuthorizationResource(
+                record.Id,
+                record.System.OwnerDepartmentId,
+                record.System.OwnerUserId,
+                record.System.CreatedBy))).Allowed;
 
     private static async Task<IResult> DeleteRelationAsync(
         string applicationCode,
