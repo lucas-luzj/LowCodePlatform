@@ -89,6 +89,8 @@ public abstract class RuntimeApiTestBase : IAsyncLifetime
 
     protected Task<long> CountRowsAsync(string tableName) => _database.CountRowsAsync(tableName);
 
+    protected Task ExecuteSqlAsync(string sql) => _database.ExecuteSqlAsync(sql);
+
     protected Task<HttpResponseMessage> SendAsync(
         HttpMethod method,
         string path,
