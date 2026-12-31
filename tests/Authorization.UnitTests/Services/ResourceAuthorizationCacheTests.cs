@@ -1,3 +1,4 @@
+using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Application.Services;
 using LowCodePlatform.Authorization.Contracts;
 using Xunit;
