@@ -29,6 +29,77 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     }
 
     [Fact]
+    public async Task RuntimeGet_BusinessPrincipal_ReturnsSavedDefinition_ManagementStaysAdminOnly()
+    {
+        const string businessKey = "ui-business-principal-key-001";
+        await Database.CreateBusinessPrincipalAsync("ui.business", businessKey);
+        var definition = ParseValidDefinition();
+
+        using (var createResponse = await SendAsync(
+                   HttpMethod.Put,
+                   PagePath("sales_order_list"),
+                   SaveBody(0, definition.ToJsonString())))
+        {
+            Assert.Equal(201, (int)createResponse.StatusCode);
+        }
+
+        using (var runtimeResponse = await SendAsync(
+                   HttpMethod.Get,
+                   RuntimePagePath("sales_order_list"),
+                   apiKey: businessKey))
+        {
+            Assert.Equal(200, (int)runtimeResponse.StatusCode);
+            var fetched = await ReadJsonAsync(runtimeResponse);
+            Assert.Equal("sales_order_list", fetched.GetProperty("page_id").GetString());
+            Assert.Equal(1, fetched.GetProperty("revision").GetInt64());
+            Assert.True(JsonNode.DeepEquals(
+                JsonNode.Parse(fetched.GetProperty("content").GetRawText()),
+                definition));
+        }
+
+        using (var managementResponse = await SendAsync(
+                   HttpMethod.Get,
+                   PagePath("sales_order_list"),
+                   apiKey: businessKey))
+        {
+            await AssertErrorAsync(managementResponse, 403, "AUTH_ADMIN_PERMISSION_REQUIRED");
+        }
+    }
+
+    [Fact]
+    public async Task RuntimeGet_WithoutAuthentication_Returns401()
+    {
+        using var response = await SendAsync(
+            HttpMethod.Get,
+            RuntimePagePath("sales_order_list"),
+            apiKey: null);
+
+        Assert.Equal(401, (int)response.StatusCode);
+    }
+
+    [Fact]
+    public async Task RuntimeGet_BootstrapAdminKey_Returns403BootstrapForbidden()
+    {
+        using var response = await SendAsync(HttpMethod.Get, RuntimePagePath("sales_order_list"));
+
+        await AssertErrorAsync(response, 403, "AUTH_BOOTSTRAP_CREDENTIAL_FORBIDDEN");
+    }
+
+    [Fact]
+    public async Task RuntimeGet_MissingDefinition_Returns404()
+    {
+        const string businessKey = "ui-business-principal-key-002";
+        await Database.CreateBusinessPrincipalAsync("ui.business2", businessKey);
+
+        using var response = await SendAsync(
+            HttpMethod.Get,
+            RuntimePagePath("sales_order_list"),
+            apiKey: businessKey);
+
+        await AssertErrorAsync(response, 404, "UI_DEFINITION_NOT_FOUND");
+    }
+
+    [Fact]
     public async Task Put_Create_WithBaseRevisionZero_ReturnsRevision1_AndGetReturnsSameContent()
     {
         var definition = ParseValidDefinition();

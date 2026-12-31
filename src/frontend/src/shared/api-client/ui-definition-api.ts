@@ -122,6 +122,21 @@ export class UiDefinitionApiClient {
     return this.client.get<UiDefinitionRecord>(this.pagePath(applicationCode, pageId), options);
   }
 
+  /**
+   * Runtime surface read: business principals load the saved page definition from the runtime
+   * endpoint (the management route stays platform-admin only). Used by RuntimePageHost.
+   */
+  async getRuntime(
+    applicationCode: string,
+    pageId: string,
+    options?: ApiCallOptions,
+  ): Promise<UiDefinitionRecord> {
+    return this.client.get<UiDefinitionRecord>(
+      `/api/v1/runtime/applications/${encodeURIComponent(applicationCode)}/ui-definitions/${encodeURIComponent(pageId)}`,
+      options,
+    );
+  }
+
   async save(
     applicationCode: string,
     pageId: string,

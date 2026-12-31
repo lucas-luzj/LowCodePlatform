@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using LowCodePlatform.IntegrationTestSupport;
 using Npgsql;
 using Xunit;
@@ -142,6 +144,28 @@ public sealed class UiTestDatabase : IAsyncLifetime
         command.Parameters.AddWithValue("id", id);
         command.Parameters.AddWithValue("code", applicationCode);
         command.Parameters.AddWithValue("name", displayName);
+        await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+        return id;
+    }
+
+    public async Task<Guid> CreateBusinessPrincipalAsync(
+        string username,
+        string apiKey,
+        string displayName = "UI 测试业务主体")
+    {
+        var id = Guid.NewGuid();
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(apiKey))).ToLowerInvariant();
+        await using var connection = await OpenConnectionAsync().ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            """
+            INSERT INTO auth.principal (id, username, display_name, api_key_hash, is_active)
+            VALUES (@id, @username, @name, @hash, TRUE)
+            """,
+            connection);
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("username", username);
+        command.Parameters.AddWithValue("name", displayName);
+        command.Parameters.AddWithValue("hash", hash);
         await command.ExecuteNonQueryAsync().ConfigureAwait(false);
         return id;
     }

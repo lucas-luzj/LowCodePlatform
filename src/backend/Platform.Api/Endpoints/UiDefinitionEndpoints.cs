@@ -32,6 +32,7 @@ public sealed record UiErrorResponse(
 public static class UiDefinitionEndpoints
 {
     private const string BasePath = "/api/v1/management/applications/{applicationCode}/ui-definitions";
+    private const string RuntimeBasePath = "/api/v1/runtime/applications/{applicationCode}/ui-definitions";
 
     private static readonly Regex IdentifierPattern = new("^[a-z][a-z0-9_]{0,149}$", RegexOptions.Compiled);
 
@@ -82,7 +83,48 @@ public static class UiDefinitionEndpoints
             .Produces<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)
             .RequireAuthorization();
 
+        // Runtime surface: business principals need the saved page definition to render a
+        // runtime page. Management routes above stay platform-admin only; this read route is
+        // authenticated business-principal only (the shared bootstrap Admin key is rejected).
+        var runtime = endpoints.MapGroup(RuntimeBasePath).WithTags("Runtime - UI Definitions");
+
+        runtime.MapGet("/{pageId}", GetRuntimeUiDefinitionAsync)
+            .WithName("GetRuntimeUiDefinition")
+            .Produces<UiDefinitionRecord>(StatusCodes.Status200OK)
+            .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
+            .RequireAuthorization();
+
         return endpoints;
+    }
+
+    private static async Task<IResult> GetRuntimeUiDefinitionAsync(
+        string applicationCode,
+        string pageId,
+        HttpContext context,
+        UiDefinitionStore store,
+        CancellationToken cancellationToken)
+    {
+        AdminIdentity.RequireBusinessPrincipalContext(context);
+
+        if (!IsValidIdentifier(applicationCode) || !IsValidIdentifier(pageId))
+        {
+            return Error(context, 400, "INVALID_REQUEST", "applicationCode or pageId is invalid.");
+        }
+
+        var record = await store.GetAsync(applicationCode, pageId, cancellationToken).ConfigureAwait(false);
+        if (record is null)
+        {
+            return Error(
+                context,
+                404,
+                UiErrorCodes.DefinitionNotFound,
+                $"UI definition '{pageId}' was not found in application '{applicationCode}'.");
+        }
+
+        return Results.Ok(record);
     }
 
     private static async Task<IResult> ListUiDefinitionsAsync(

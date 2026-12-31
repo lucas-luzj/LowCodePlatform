@@ -476,7 +476,7 @@ async function load(): Promise<void> {
   }
 
   try {
-    const record = await client.get(props.appCode, props.pageId);
+    const record = await client.getRuntime(props.appCode, props.pageId);
     if (token !== loadToken) {
       return;
     }

@@ -1,9 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 
 const apiUrl = required('E2E_API_URL');
 const departmentId = required('E2E_DEPARTMENT_ID');
 const operatorKey = required('E2E_OPERATOR_KEY');
+const operatorId = required('E2E_OPERATOR_ID');
 const managerKey = required('E2E_MANAGER_KEY');
 const outsiderKey = required('E2E_OUTSIDER_KEY');
 const taskId = required('E2E_TASK_ID');
@@ -90,7 +92,7 @@ async function withDatabase<T>(action: (client: Client) => Promise<T>): Promise<
   }
 }
 
-test('PC: E2E identity enters published module, creates a record, and executes Operation once', async ({
+test('PC: E2E identity enters published module, creates a draft order, and executes Operation once', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1366, height: 900 });
@@ -110,25 +112,34 @@ test('PC: E2E identity enters published module, creates a record, and executes O
     );
     return result.rows[0].id as string;
   });
-  const created = await authFetch(
-    page,
-    '/api/v1/runtime/applications/sales_demo/entities/sales_order/records',
-    operatorKey,
-    {
-      method: 'POST',
-      body: {
-        data: {
+  const createdOrderId = await withDatabase(async (client) => {
+    // Fixture insert: Operation create effects are restricted to scalar/list expression values
+    // and cannot build the object-valued money field (sales_order.total_amount). No legacy
+    // direct record write endpoint is called (it stays 403 LEGACY_WRITE_DISABLED).
+    const result = await client.query(
+      `INSERT INTO business.business_record
+         (id, application_id, entity_id, definition_version, mapping_version,
+          owner_department_id, owner_user_id, created_by, created_at,
+          modified_by, modified_at, version, data)
+       SELECT $1, d.application_id, d.id, 1, 1, $2, $3, $3, now(), $3, now(), 1, $4::jsonb
+       FROM definition.definition d
+       WHERE d.definition_type = 'entity' AND d.definition_code = 'sales_order'
+       RETURNING id::text AS id`,
+      [
+        randomUUID(),
+        departmentId,
+        operatorId,
+        JSON.stringify({
           order_no: 'E2E-SO-UI-003',
           customer_id: customerId,
           order_date: '2026-12-28',
           business_status: 'draft',
           total_amount: { amount: '300.00', currency: 'CNY' },
-        },
-      },
-    },
-  );
-  expect(created.status).toBe(201);
-  const createdOrderId = (created.body as { id: string }).id;
+        }),
+      ],
+    );
+    return result.rows[0].id as string;
+  });
 
   await page.locator('[data-action="reload"]').click();
   const orderRow = page.locator('.f9-list__row', { hasText: 'E2E-SO-UI-003' });
@@ -173,6 +184,29 @@ test('PC: E2E identity enters published module, creates a record, and executes O
     return { ...result.rows[0], executions: executions.rows[0].count as number };
   });
   expect(state).toEqual({ version: '2', status: 'submitted', executions: 1 });
+});
+
+test('legacy direct record writes stay permanently disabled', async ({ page }) => {
+  await login(page, operatorKey);
+  const legacyCreate = await authFetch(
+    page,
+    '/api/v1/runtime/applications/sales_demo/entities/sales_order/records',
+    operatorKey,
+    {
+      method: 'POST',
+      body: {
+        data: {
+          order_no: 'E2E-SO-LEGACY-001',
+          customer_id: orderIds[0],
+          order_date: '2026-12-28',
+          business_status: 'draft',
+          total_amount: { amount: '1.00', currency: 'CNY' },
+        },
+      },
+    },
+  );
+  expect(legacyCreate.status).toBe(403);
+  expect((legacyCreate.body as { code: string }).code).toBe('LEGACY_WRITE_DISABLED');
 });
 
 test('approval: invalid UI completion is rejected without side effects, then legal claim and complete succeeds', async ({

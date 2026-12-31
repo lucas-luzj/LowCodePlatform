@@ -194,7 +194,7 @@ describe('C7 RuntimePageHost 加载、状态与渲染', () => {
     expect(wrapper.find('.f9-text').text()).toBe('销售订单录入页');
     expect(wrapper.find('.f9-button').text()).toContain('提交订单');
     expect(calls[0]?.url).toBe(
-      'https://api.form9.local/api/v1/management/applications/sales_demo/ui-definitions/sales_order_entry',
+      'https://api.form9.local/api/v1/runtime/applications/sales_demo/ui-definitions/sales_order_entry',
     );
     expect(calls[0]?.method).toBe('GET');
 
