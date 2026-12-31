@@ -74,6 +74,12 @@ public static class RuntimeRecordEndpoints
         HttpContext context,
         IConfiguration configuration,
         IBusinessDataRuntime runtime,
+        IApplicationRepository applications,
+        IRecordIdentityResolver identityResolver,
+        IApplicationAccessEvaluator applicationAccess,
+        IAuthorizationPdp entityPdp,
+        IRecordAuthorizationEvaluator recordAuthorization,
+        IFieldAccessEvaluator fieldAccess,
         CancellationToken cancellationToken)
     {
         if (!LegacyWritePolicy.IsEnabled(configuration))
@@ -90,6 +96,36 @@ public static class RuntimeRecordEndpoints
                 "The request body must contain a 'data' JSON object.");
         }
 
+        // Child aggregates must be created through Operation so each child action, row scope,
+        // field policy and transaction is checked by the authoritative Operation pipeline.
+        if (request.Children is { Count: > 0 })
+        {
+            throw AuthorizationException.Forbidden(
+                AuthorizationErrorCodes.Forbidden,
+                "Legacy direct writes cannot create child aggregates; use the Operation runtime.");
+        }
+
+        var authorized = await RuntimeApiSupport.AuthorizeEntityWriteAsync(
+            applicationCode,
+            entityCode,
+            "create",
+            context,
+            applications,
+            identityResolver,
+            applicationAccess,
+            entityPdp,
+            cancellationToken).ConfigureAwait(false);
+        RuntimeApiSupport.EnsureRecordWriteAccess(
+            recordAuthorization,
+            authorized.Principal,
+            authorized.Decision,
+            new RecordAuthorizationResource(
+                Guid.NewGuid(),
+                authorized.Principal.ActiveDepartmentId,
+                authorized.Principal.PrincipalId,
+                authorized.Principal.PrincipalId),
+            request.Data.EnumerateObject().Select(property => property.Name).ToArray());
+
         var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
         var result = await runtime.CreateAsync(
             new CreateRecordCommand(
@@ -100,9 +136,13 @@ public static class RuntimeRecordEndpoints
                 executionContext),
             cancellationToken).ConfigureAwait(false);
 
-        context.Response.Headers.ETag = RuntimeApiSupport.FormatETag(result.Version);
-        var location = RuntimeApiSupport.BuildRecordLocation(applicationCode, entityCode, result.Id);
-        return Results.Created(location, result);
+        var safeResult = result with
+        {
+            Data = fieldAccess.ProjectReadableData(authorized.Decision.FieldPolicies, result.Data)
+        };
+        context.Response.Headers.ETag = RuntimeApiSupport.FormatETag(safeResult.Version);
+        var location = RuntimeApiSupport.BuildRecordLocation(applicationCode, entityCode, safeResult.Id);
+        return Results.Created(location, safeResult);
     }
 
     private static async Task<IResult> GetRecordAsync(
@@ -213,6 +253,12 @@ public static class RuntimeRecordEndpoints
         HttpContext context,
         IConfiguration configuration,
         IBusinessDataRuntime runtime,
+        IApplicationRepository applications,
+        IRecordIdentityResolver identityResolver,
+        IApplicationAccessEvaluator applicationAccess,
+        IAuthorizationPdp entityPdp,
+        IRecordAuthorizationEvaluator recordAuthorization,
+        IFieldAccessEvaluator fieldAccess,
         CancellationToken cancellationToken)
     {
         if (!LegacyWritePolicy.IsEnabled(configuration))
@@ -231,7 +277,31 @@ public static class RuntimeRecordEndpoints
                 "The request body must contain a 'data' JSON object.");
         }
 
+        var authorized = await RuntimeApiSupport.AuthorizeEntityWriteAsync(
+            applicationCode,
+            entityCode,
+            "update",
+            context,
+            applications,
+            identityResolver,
+            applicationAccess,
+            entityPdp,
+            cancellationToken).ConfigureAwait(false);
         var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
+        var existing = await runtime.GetAsync(
+            new GetRecordQuery(applicationCode, entityCode, recordId, executionContext),
+            cancellationToken).ConfigureAwait(false);
+        RuntimeApiSupport.EnsureRecordWriteAccess(
+            recordAuthorization,
+            authorized.Principal,
+            authorized.Decision,
+            new RecordAuthorizationResource(
+                existing.Id,
+                existing.System.OwnerDepartmentId,
+                existing.System.OwnerUserId,
+                existing.System.CreatedBy),
+            request.Data.EnumerateObject().Select(property => property.Name).ToArray());
+
         var result = await runtime.UpdateAsync(
             new UpdateRecordCommand(
                 applicationCode,
@@ -242,8 +312,12 @@ public static class RuntimeRecordEndpoints
                 executionContext),
             cancellationToken).ConfigureAwait(false);
 
-        context.Response.Headers.ETag = RuntimeApiSupport.FormatETag(result.Version);
-        return Results.Ok(result);
+        var safeResult = result with
+        {
+            Data = fieldAccess.ProjectReadableData(authorized.Decision.FieldPolicies, result.Data)
+        };
+        context.Response.Headers.ETag = RuntimeApiSupport.FormatETag(safeResult.Version);
+        return Results.Ok(safeResult);
     }
 
     private static async Task<IResult> DeleteRecordAsync(
@@ -253,6 +327,11 @@ public static class RuntimeRecordEndpoints
         HttpContext context,
         IConfiguration configuration,
         IBusinessDataRuntime runtime,
+        IApplicationRepository applications,
+        IRecordIdentityResolver identityResolver,
+        IApplicationAccessEvaluator applicationAccess,
+        IAuthorizationPdp entityPdp,
+        IRecordAuthorizationEvaluator recordAuthorization,
         CancellationToken cancellationToken)
     {
         if (!LegacyWritePolicy.IsEnabled(configuration))
@@ -261,7 +340,31 @@ public static class RuntimeRecordEndpoints
         }
 
         var expectedVersion = RuntimeApiSupport.ParseIfMatchVersion(context.Request);
+        var authorized = await RuntimeApiSupport.AuthorizeEntityWriteAsync(
+            applicationCode,
+            entityCode,
+            "delete",
+            context,
+            applications,
+            identityResolver,
+            applicationAccess,
+            entityPdp,
+            cancellationToken).ConfigureAwait(false);
         var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
+        var existing = await runtime.GetAsync(
+            new GetRecordQuery(applicationCode, entityCode, recordId, executionContext),
+            cancellationToken).ConfigureAwait(false);
+        RuntimeApiSupport.EnsureRecordWriteAccess(
+            recordAuthorization,
+            authorized.Principal,
+            authorized.Decision,
+            new RecordAuthorizationResource(
+                existing.Id,
+                existing.System.OwnerDepartmentId,
+                existing.System.OwnerUserId,
+                existing.System.CreatedBy),
+            fieldsToWrite: null);
+
         await runtime.DeleteAsync(
             new DeleteRecordCommand(
                 applicationCode,
@@ -282,6 +385,92 @@ public static class RuntimeRecordEndpoints
 internal static class RuntimeApiSupport
 {
     private const string InvalidRequestCode = "INVALID_REQUEST";
+
+    public static async Task<(PrincipalContext Principal, ResolvedEntityDefinition Entity, AuthorizationDecision Decision)>
+        AuthorizeEntityWriteAsync(
+            string applicationCode,
+            string entityCode,
+            string action,
+            HttpContext context,
+            IApplicationRepository applications,
+            IRecordIdentityResolver identityResolver,
+            IApplicationAccessEvaluator applicationAccess,
+            IAuthorizationPdp entityPdp,
+            CancellationToken cancellationToken)
+    {
+        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        if (application is null || !string.Equals(application.Status, "active", StringComparison.Ordinal))
+        {
+            throw BusinessDataException.NotFound(
+                BusinessDataErrorCodes.ApplicationNotFound,
+                $"Application '{applicationCode}' was not found.");
+        }
+
+        var appDecision = await applicationAccess.EvaluateAsync(
+            principal,
+            application.Id,
+            application.ApplicationCode,
+            cancellationToken).ConfigureAwait(false);
+        if (!appDecision.Allowed)
+        {
+            if (string.Equals(appDecision.ReasonCode, AuthorizationErrorCodes.ServiceUnavailable, StringComparison.Ordinal))
+            {
+                throw AuthorizationException.ServiceUnavailable("Authorization service is temporarily unavailable.");
+            }
+
+            throw AuthorizationException.ApplicationAccessDenied(
+                "The principal is not authorized to access this application.");
+        }
+
+        var entity = await identityResolver.ResolvePublishedEntityAsync(
+            applicationCode,
+            entityCode,
+            version: null,
+            cancellationToken).ConfigureAwait(false);
+        var decision = await entityPdp.EvaluateAsync(
+            new AuthorizationRequest(
+                principal,
+                entity.ApplicationDbId,
+                entity.ApplicationCode,
+                entity.EntityCode,
+                action),
+            cancellationToken).ConfigureAwait(false);
+        if (decision.Decision == AuthorizationDecisionType.Indeterminate)
+        {
+            throw AuthorizationException.ResourceIndeterminate(
+                "Entity authorization could not be determined.");
+        }
+
+        if (decision.Decision != AuthorizationDecisionType.Permit)
+        {
+            throw AuthorizationException.Forbidden(
+                AuthorizationErrorCodes.Forbidden,
+                $"The principal is not authorized to {action} this entity.");
+        }
+
+        return (principal, entity, decision);
+    }
+
+    public static void EnsureRecordWriteAccess(
+        IRecordAuthorizationEvaluator evaluator,
+        PrincipalContext principal,
+        AuthorizationDecision decision,
+        RecordAuthorizationResource record,
+        IReadOnlyCollection<string>? fieldsToWrite)
+    {
+        var result = evaluator.Evaluate(new RecordAuthorizationContext(
+            principal,
+            decision,
+            record,
+            fieldsToWrite));
+        if (!result.Allowed)
+        {
+            throw AuthorizationException.Forbidden(
+                result.DenyCode ?? AuthorizationErrorCodes.Forbidden,
+                result.DenyMessage ?? "The principal is not authorized to write this record.");
+        }
+    }
 
     public static async Task<JsonElement> ReadJsonBodyAsync(HttpContext context, CancellationToken cancellationToken)
     {
