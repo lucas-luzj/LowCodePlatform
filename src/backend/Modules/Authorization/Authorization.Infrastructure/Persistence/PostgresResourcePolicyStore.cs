@@ -154,6 +154,11 @@ public sealed class PostgresResourcePolicyStore : IResourcePolicyStore
         Guid applicationId,
         CancellationToken cancellationToken = default)
     {
+        if (expectedRevision < 0)
+        {
+            throw AuthorizationException.PolicyInvalid("ExpectedRevision must be non-negative.");
+        }
+
         await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
         return await ReadRevisionAsync(connection, transaction: null, SelectRevisionSql, applicationId, cancellationToken)
             .ConfigureAwait(false);
@@ -550,7 +555,7 @@ public sealed class PostgresResourcePolicyStore : IResourcePolicyStore
 
     private async Task<ResourcePolicyMutationResult> ExecuteMutationAsync(
         Guid applicationId,
-        long? expectedRevision,
+        long expectedRevision,
         Guid? actorId,
         string correlationId,
         string auditAction,
@@ -572,10 +577,10 @@ public sealed class PostgresResourcePolicyStore : IResourcePolicyStore
                 applicationId,
                 cancellationToken).ConfigureAwait(false);
 
-            if (expectedRevision is { } expected && expected != currentRevision)
+            if (expectedRevision != currentRevision)
             {
                 throw AuthorizationException.PolicyConflict(
-                    $"Policy revision conflict for application '{applicationId:D}'. Expected {expected}, current is {currentRevision}.");
+                    $"Policy revision conflict for application '{applicationId:D}'. Expected {expectedRevision}, current is {currentRevision}.");
             }
 
             var policy = await mutateAsync(connection, transaction, cancellationToken).ConfigureAwait(false);
