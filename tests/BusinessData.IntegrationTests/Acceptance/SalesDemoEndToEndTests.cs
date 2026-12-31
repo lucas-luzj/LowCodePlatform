@@ -16,62 +16,68 @@ public sealed class SalesDemoEndToEndTests : RuntimeApiTestBase
         var customerId = await SeedBusinessRecordAsync(
             "sales_demo",
             "customer",
-            """{
-              "customer_code": "C-1001",
-              "name": "华东客户",
-              "contact_phone": "+86 138-0000-0000",
-              "address": "上海市浦东新区世纪大道 100 号"
-            }""");
+            JsonSerializer.Serialize(new
+            {
+                customer_code = "C-1001",
+                name = "华东客户",
+                contact_phone = "+86 138-0000-0000",
+                address = "上海市浦东新区世纪大道 100 号"
+            }));
         var product1Id = await SeedBusinessRecordAsync(
             "sales_demo",
             "product",
-            """{
-              "product_code": "P-1001",
-              "name": "工业传感器",
-              "unit": "件",
-              "default_price": { "amount": "199.99", "currency": "CNY" }
-            }""");
+            JsonSerializer.Serialize(new
+            {
+                product_code = "P-1001",
+                name = "工业传感器",
+                unit = "件",
+                default_price = new { amount = "199.99", currency = "CNY" }
+            }));
         var product2Id = await SeedBusinessRecordAsync(
             "sales_demo",
             "product",
-            """{
-              "product_code": "P-1002",
-              "name": "精密轴承",
-              "unit": "件",
-              "default_price": { "amount": "88.50", "currency": "CNY" }
-            }""");
+            JsonSerializer.Serialize(new
+            {
+                product_code = "P-1002",
+                name = "精密轴承",
+                unit = "件",
+                default_price = new { amount = "88.50", currency = "CNY" }
+            }));
         var orderId = await SeedBusinessRecordAsync(
             "sales_demo",
             "sales_order",
-            $$"""{
-              "order_no": "SO-2026-0001",
-              "customer_id": "{{customerId:D}}",
-              "order_date": "2026-12-27",
-              "business_status": "draft",
-              "total_amount": { "amount": "1234567890123456.88", "currency": "CNY" }
-            }""");
+            JsonSerializer.Serialize(new
+            {
+                order_no = "SO-2026-0001",
+                customer_id = customerId.ToString("D"),
+                order_date = "2026-12-27",
+                business_status = "draft",
+                total_amount = new { amount = "1234567890123456.88", currency = "CNY" }
+            }));
         var item1Id = await SeedBusinessRecordAsync(
             "sales_demo",
             "sales_order_item",
-            $$"""{
-              "sales_order_id": "{{orderId:D}}",
-              "product_id": "{{product1Id:D}}",
-              "quantity": { "value": "1.2500", "unit": "件" },
-              "unit_price": { "amount": "0.10", "currency": "CNY" },
-              "discount": "0.8750",
-              "item_amount": { "amount": "0.13", "currency": "CNY" }
-            }""");
+            JsonSerializer.Serialize(new
+            {
+                sales_order_id = orderId.ToString("D"),
+                product_id = product1Id.ToString("D"),
+                quantity = new { value = "1.2500", unit = "件" },
+                unit_price = new { amount = "0.10", currency = "CNY" },
+                discount = "0.8750",
+                item_amount = new { amount = "0.13", currency = "CNY" }
+            }));
         var item2Id = await SeedBusinessRecordAsync(
             "sales_demo",
             "sales_order_item",
-            $$"""{
-              "sales_order_id": "{{orderId:D}}",
-              "product_id": "{{product2Id:D}}",
-              "quantity": { "value": "2", "unit": "件" },
-              "unit_price": { "amount": "1234567890123456.78", "currency": "CNY" },
-              "discount": "1.0000",
-              "item_amount": { "amount": "1234567890123456.78", "currency": "CNY" }
-            }""");
+            JsonSerializer.Serialize(new
+            {
+                sales_order_id = orderId.ToString("D"),
+                product_id = product2Id.ToString("D"),
+                quantity = new { value = "2", unit = "件" },
+                unit_price = new { amount = "1234567890123456.78", currency = "CNY" },
+                discount = "1.0000",
+                item_amount = new { amount = "1234567890123456.78", currency = "CNY" }
+            }));
 
         Assert.Equal(6, await CountRowsAsync("business_record"));
 
