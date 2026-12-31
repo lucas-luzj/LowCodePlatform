@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessData.Contracts;
+using LowCodePlatform.BusinessData.IntegrationTests.Api;
 using LowCodePlatform.BusinessData.IntegrationTests.Support;
 using Xunit;
 
