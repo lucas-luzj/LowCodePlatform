@@ -124,6 +124,11 @@ public sealed class RuntimeRecordApiTests : RuntimeApiTestBase
             FROM definition.application app
             WHERE app.application_code = 'sales_demo'
             ON CONFLICT DO NOTHING;
+            UPDATE auth.resource_policy_revision
+            SET revision = revision + 1, updated_at = now()
+            WHERE application_id = (
+                SELECT id FROM definition.application WHERE application_code = 'sales_demo'
+            );
             """);
         await ExecuteSqlAsync(
             """
