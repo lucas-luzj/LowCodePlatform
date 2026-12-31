@@ -247,7 +247,8 @@ public static class UiDefinitionEndpoints
         }
 
         var application = await applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
-        if (application is null)
+        if (application is null
+            || !string.Equals(application.Status, "active", StringComparison.Ordinal))
         {
             return Error(
                 context,
