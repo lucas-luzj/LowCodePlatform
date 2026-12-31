@@ -258,6 +258,33 @@ public sealed class DefaultResourceAuthorizationPdpTests
     }
 
     [Fact]
+    public async Task EvaluateAsync_InvalidDepartmentMembershipContext_FailsClosedForGlobalPolicy()
+    {
+        var store = new InMemoryResourcePolicyStore();
+        await SeedPolicyAsync(store, resourceId: "global_page");
+        var pdp = new DefaultResourceAuthorizationPdp(store);
+        var now = DateTimeOffset.UtcNow;
+
+        var invalidPrincipals = new[]
+        {
+            CreatePrincipal(activeDepartmentId: DeptA, memberships: []),
+            CreatePrincipal(activeDepartmentId: DeptA, memberships: [new DepartmentMembership(DeptB)]),
+            CreatePrincipal(activeDepartmentId: DeptA, memberships: [new DepartmentMembership(DeptA, ValidTo: now.AddSeconds(-1))]),
+            CreatePrincipal(activeDepartmentId: DeptA, memberships: [new DepartmentMembership(DeptA, ValidFrom: now.AddSeconds(1))])
+        };
+
+        foreach (var principal in invalidPrincipals)
+        {
+            var decision = await pdp.EvaluateAsync(CreateRequest(
+                principal: principal,
+                resource: new AuthorizationResource(AppId, AuthorizationContractConstants.ResourceTypePage, "global_page")));
+
+            Assert.Equal(AuthorizationDecisionType.Indeterminate, decision.Decision);
+            Assert.Equal(AuthorizationContractConstants.ReasonInvalidDepartmentContext, Assert.Single(decision.ReasonCodes));
+        }
+    }
+
+    [Fact]
     public async Task EvaluateAsync_MalformedWildcardStoredPolicy_ReturnsIndeterminatePolicyEvaluationError()
     {
         var malformedPolicy = new ResourcePolicy(
@@ -505,7 +532,7 @@ public sealed class DefaultResourceAuthorizationPdpTests
             SubjectId: roleCode,
             DepartmentScope: departmentScope,
             DepartmentId: departmentId,
-            ExpectedRevision: null,
+            ExpectedRevision: 0L,
             ActorId: PrincipalId,
             CorrelationId: "seed"));
         return result.Policy;
