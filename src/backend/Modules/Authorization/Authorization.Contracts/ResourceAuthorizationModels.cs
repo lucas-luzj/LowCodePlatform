@@ -122,7 +122,7 @@ public sealed record UpdateResourcePolicyCommand(
     string DepartmentScope,
     Guid? DepartmentId,
     string Status,
-    long? ExpectedRevision,
+    long ExpectedRevision,
     Guid? ActorId,
     string CorrelationId);
 
@@ -132,7 +132,7 @@ public sealed record UpdateResourcePolicyCommand(
 public sealed record RevokeResourcePolicyCommand(
     Guid ApplicationId,
     Guid PolicyId,
-    long? ExpectedRevision,
+    long ExpectedRevision,
     Guid? ActorId,
     string CorrelationId);
 
