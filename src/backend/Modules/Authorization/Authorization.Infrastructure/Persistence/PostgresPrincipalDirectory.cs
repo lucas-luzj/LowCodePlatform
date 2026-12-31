@@ -32,7 +32,7 @@ public sealed class PostgresPrincipalDirectory : IPrincipalDirectory
         """;
 
     private const string GetByIdSql = """
-        SELECT p.id, p.username, p.display_name, p.department_id, p.is_active
+        SELECT p.id, p.username, p.display_name, p.is_active
         FROM auth.principal p
         WHERE p.id = @principal_id
         LIMIT 1
