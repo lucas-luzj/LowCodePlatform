@@ -279,12 +279,17 @@ public sealed class InMemoryResourcePolicyStore : IResourcePolicyStore
         }
     }
 
-    private static void EnsureExpectedRevision(long? expectedRevision, long currentRevision)
+    private static void EnsureExpectedRevision(long expectedRevision, long currentRevision)
     {
-        if (expectedRevision is { } expected && expected != currentRevision)
+        if (expectedRevision < 0)
+        {
+            throw AuthorizationException.PolicyInvalid("ExpectedRevision must be non-negative.");
+        }
+
+        if (expectedRevision != currentRevision)
         {
             throw AuthorizationException.PolicyConflict(
-                $"Policy revision mismatch: expected {expected}, actual {currentRevision}.");
+                $"Policy revision mismatch: expected {expectedRevision}, actual {currentRevision}.");
         }
     }
 
