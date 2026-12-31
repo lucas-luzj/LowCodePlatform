@@ -77,9 +77,75 @@ public abstract class QueryApiTestBase : IAsyncLifetime
         _factory = new QueryApiFactory(_database.ConnectionString, DefaultApiKey, DefaultOperatorId);
         Client = _factory.CreateClient();
         await OnInitializedAsync();
+        await SeedRuntimeWriterAuthorizationAsync();
     }
 
     protected virtual Task OnInitializedAsync() => Task.CompletedTask;
+
+    private async Task SeedRuntimeWriterAuthorizationAsync()
+    {
+        // RuntimeWriter is a dedicated fixture-only data seeding principal. The legacy CRUD
+        // endpoints now enforce the same independent application/entity/row/field gates as
+        // other business entry points, so give this principal an explicit least-purpose role
+        // for the four entities used by Query integration fixtures.
+        const string roleCode = "query_runtime_writer";
+        await CreateRoleAsync(roleCode);
+        await Database.AssignRoleAsync(RuntimeWriterId, roleCode);
+
+        Guid? applicationId;
+        await using (var connection = await Database.OpenConnectionAsync())
+        await using (var command = new NpgsqlCommand(
+            "SELECT id FROM definition.application WHERE application_code = @application_code",
+            connection))
+        {
+            command.Parameters.AddWithValue("application_code", SalesDemoApplication);
+            var value = await command.ExecuteScalarAsync();
+            applicationId = value is Guid id ? id : null;
+        }
+
+        // Some focused Query tests do not import sales_demo and never use CreateRecordAsync.
+        if (applicationId is not { } appId)
+        {
+            return;
+        }
+
+        foreach (var entityCode in new[] { "customer", "product", "sales_order", "sales_order_item" })
+        {
+            await Database.Policies.SavePolicyAsync(new EntityAccessPolicy(
+                Id: Guid.NewGuid(),
+                ApplicationId: appId,
+                EntityCode: entityCode,
+                RoleCode: roleCode,
+                Effect: AuthorizationContractConstants.EffectPermit,
+                RecordScope: RecordScopeAst.All(),
+                FieldPolicies: new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal),
+                AllowAggregate: true,
+                Priority: 100,
+                IsActive: true));
+        }
+
+        await using var policyConnection = await Database.OpenConnectionAsync();
+        await using var policyCommand = new NpgsqlCommand(
+            """
+            INSERT INTO auth.resource_policy
+                (id, application_id, resource_type, resource_id, action, effect,
+                 subject_type, subject_id, department_scope, department_id, status)
+            VALUES
+                (gen_random_uuid(), @application_id, 'application', 'sales_demo', 'access', 'permit',
+                 'role', @role_code, 'global', NULL, 'active')
+            ON CONFLICT DO NOTHING;
+
+            INSERT INTO auth.resource_policy_revision (application_id, revision)
+            VALUES (@application_id, 1)
+            ON CONFLICT (application_id) DO UPDATE
+            SET revision = auth.resource_policy_revision.revision + 1,
+                updated_at = now();
+            """,
+            policyConnection);
+        policyCommand.Parameters.AddWithValue("application_id", appId);
+        policyCommand.Parameters.AddWithValue("role_code", roleCode);
+        await policyCommand.ExecuteNonQueryAsync();
+    }
 
     public async Task DisposeAsync()
     {
