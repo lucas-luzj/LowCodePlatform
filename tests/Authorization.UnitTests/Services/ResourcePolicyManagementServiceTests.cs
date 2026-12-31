@@ -189,14 +189,14 @@ public sealed class ResourcePolicyManagementServiceTests
                 DepartmentScope: AuthorizationContractConstants.DepartmentScopeGlobal,
                 DepartmentId: null,
                 Status: AuthorizationContractConstants.PolicyStatusActive,
-                ExpectedRevision: null,
+                ExpectedRevision: 0L,
                 ActorId: ActorId,
                 CorrelationId: "corr-missing-update")));
         var revokeEx = await Assert.ThrowsAsync<AuthorizationException>(() =>
             service.RevokePolicyAsync(new RevokeResourcePolicyCommand(
                 ApplicationId: AppA,
                 PolicyId: missingId,
-                ExpectedRevision: null,
+                ExpectedRevision: 0L,
                 ActorId: ActorId,
                 CorrelationId: "corr-missing-revoke")));
 
@@ -225,14 +225,14 @@ public sealed class ResourcePolicyManagementServiceTests
                 DepartmentScope: AuthorizationContractConstants.DepartmentScopeGlobal,
                 DepartmentId: null,
                 Status: AuthorizationContractConstants.PolicyStatusActive,
-                ExpectedRevision: null,
+                ExpectedRevision: 0L,
                 ActorId: ActorId,
                 CorrelationId: "corr-cross-update")));
         var revokeEx = await Assert.ThrowsAsync<AuthorizationException>(() =>
             service.RevokePolicyAsync(new RevokeResourcePolicyCommand(
                 ApplicationId: AppB,
                 PolicyId: created.Policy.Id,
-                ExpectedRevision: null,
+                ExpectedRevision: 0L,
                 ActorId: ActorId,
                 CorrelationId: "corr-cross-revoke")));
 
@@ -252,7 +252,7 @@ public sealed class ResourcePolicyManagementServiceTests
         string subjectId = "sales_employee",
         string departmentScope = AuthorizationContractConstants.DepartmentScopeGlobal,
         Guid? departmentId = null,
-        long? expectedRevision = null) =>
+        long expectedRevision = 0L) =>
         new(
             ApplicationId: applicationId,
             ResourceType: resourceType,
