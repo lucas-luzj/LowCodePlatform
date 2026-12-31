@@ -212,14 +212,20 @@ public sealed class RuntimeRecordApiTests : RuntimeApiTestBase
             );
             """);
         await ExecuteSqlAsync(
-            """
+            $$"""
+            -- The shared integration principal may carry more than one role from prior
+            -- fixture setup. Deny every assigned role so the test isolates entity PDP
+            -- enforcement instead of depending on a fixture's incidental role set.
             INSERT INTO auth.access_policy
                 (id, application_id, entity_code, role_code, effect, record_scope_json,
                  field_policies_json, allow_aggregate, priority, is_active)
-            SELECT gen_random_uuid(), app.id, 'customer', 'runtime_tester', 'deny',
+            SELECT gen_random_uuid(), app.id, 'customer', role.code, 'deny',
                    '{"kind":"all"}'::jsonb, '{}'::jsonb, FALSE, 100, TRUE
             FROM definition.application app
+            CROSS JOIN auth.principal_role principal_role
+            JOIN auth.role role ON role.id = principal_role.role_id
             WHERE app.application_code = 'sales_demo'
+              AND principal_role.principal_id = '{{DefaultOperatorId:D}}'
             ON CONFLICT (application_id, entity_code, role_code)
             DO UPDATE SET effect = 'deny',
                           record_scope_json = '{"kind":"all"}'::jsonb,
