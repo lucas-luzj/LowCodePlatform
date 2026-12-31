@@ -7,7 +7,7 @@
 
 ## 0. D7 P0 字段授权旁路修复的边界声明（DEC-07）
 
-- **D7 P0 修复正在独立分支 `remediation/p0-field-auth` 实施（独立 PR、独立审查）**，不在本分支、不在本 R1 交付内修改任何业务代码。
+- **D7 P0 字段 compute/read 修复现已在 main**，本次 R1 仅校正审查记录中的历史状态，不重新修改业务实现。代码证据与真实 PostgreSQL 测试见 `docs/remediation/P0-FIELD-AUTH/SECURITY-FIX-REPORT.md`；Operation 输出投影和状态转换消息修复见 `docs/phase-d-rebuild/remediation/D7-S1-SECURITY-REVIEW.md`。
 - D7 范围严格限制为：修复现有 Operation/BEP 字段授权旁路、复用现有 A3、添加必要安全负向测试；**不新增计算字段功能、不修改未批准的计算字段协议、不顺便重构其他 Operation/BEP 功能**。
 - R1 为 D7 及后续 R2 定义**共享授权上下文**与**负向测试向量要求**（见 §2、§3）；R1 产出的 `computation-protocol`、`computed-field-definition`、`operation-write-extension` 等 Schema 负向向量作为协议层契约测试，真实 PostgreSQL 负向测试在 D7/R2 实施阶段补齐。
 
@@ -17,8 +17,8 @@
 
 | 审查项 | 审查结论 | 协议约束 / 证据 | 处置 |
 |---|---|---|---|
-| Operation 表达式直接读取 `snapshot.Data` 原值（`OperationRuntime.cs:650-665`） | **P0 风险（既有，R-01）**；R1 协议要求禁止 | REM-CF-008 依赖闭包 `read`∩`compute`；REM-OP-009 扩展 A3；REM-CF-002 计算字段禁用 `context_ref`；D7 独立分支修复 | D7 在 `remediation/p0-field-auth` 修复并补安全负向测试；R1 协议负向向量 `computation-protocol#reject_error_with_value` 等就绪 |
-| BEP `read` 节点经 `BusinessDataRuntime.GetAsync` 无字段级 PDP（`BepRuntime.cs:793`） | **P0 风险（既有，R-01）**；R1 协议要求经 A3 | REM-OP-009 明确 BEP read 接入 A3 记录/字段授权；REM-OP-005 BEP 动作经 Operation 受理 | D7 修复 BEP 旁路；R2 真实 PG 负向测试（跨部门/隐藏字段/行范围） |
+| Operation 表达式读取原始 `snapshot.Data`（修复前 R-01） | **已在 main 修复** | 当前 `OperationRuntime` 注入 A3 `IFieldAccessEvaluator`，静态收集字段引用后按 `Compute` 用途 fail-closed，并使用 `BuildComputeView` 裁剪表达式上下文；详见 `docs/remediation/P0-FIELD-AUTH/SECURITY-FIX-REPORT.md`，真实 PostgreSQL Operation 安全测试 10 项通过 | P0 compute 旁路已不再是 main 的未修复项；D7-S1 又补充 Operation 输出 `read` 投影，见 `D7-S1-SECURITY-REVIEW.md`。AUD-004 成功审计 payload 仍保留 before/after 原值，单独登记为残余风险 |
+| BEP `read` 节点读取未裁剪记录（修复前 R-01） | **已在 main 修复** | 当前 `BepRuntime` 对 read 节点执行 A3 `IAuthorizationPdp` + `IRecordAuthorizationEvaluator`，并用 `IFieldAccessEvaluator.ProjectReadableData` 裁剪/掩码；计算、decision、input mapping 等表达式引用还会检查 `Compute` 用途。详见 P0 字段授权修复报告，真实 PostgreSQL BEP 安全测试 8 项通过 | 仍需在 R2 对跨部门、Hidden/Masked、Resume 策略变化及节点状态语义做完整回归；节点级失败目前保留 BEP 实例状态响应语义，不代表所有运行时风险已关闭 |
 | 父/子记录仅检查父存在、硬编码动作 | 协议已禁止 | REM-OP-002/009：父/子/关系授权可配置、事务内锁内复核、不得信任客户端父/子 UUID/归属/版本；Schema `operation-write-extension` 强制显式授权配置（`child_authorization` 三项必填） | R2 向量 V-01/V-02/V-05/V-06 |
 | 关系写入无关系级授权 | 协议已禁止 | REM-OP-006/009：源/目标实体 PDP + 记录级授权 + 关系级授权 | R2 向量 V-06/V-17 |
 | Workflow 启动/任务动作绕过 Operation 无 PDP | 协议已收口 | REM-OP-004：经 Operation 统一受理，目标记录/任务关联记录 PDP；候选角色/部门仅附加约束，不替代 A3 | R2 向量 V-15/V-16 |
@@ -139,7 +139,7 @@ R1 已交付的协议层 Schema 负向向量（真实运行通过，见 R1-CONTR
 | 前端当安全门 | `field-permission-state#reject_authoritative_true`、`#reject_masked_without_strategy` |
 | 私有映射通道/缺版本 | `business-module-view-definition#reject_private_parameters_channel`、`#reject_action_missing_version` |
 
-D7（`remediation/p0-field-auth` 独立 PR）与 R2 真实 PostgreSQL 负向测试要求（**R1 不执行**）：
+已落地的 D7 P0 修复证据及 R2 仍需执行的真实 PostgreSQL 负向回归要求（**R1 不执行**）：
 
 | 编号 | 场景 | 期望 |
 |---|---|---|
@@ -172,7 +172,7 @@ D7（`remediation/p0-field-auth` 独立 PR）与 R2 真实 PostgreSQL 负向测�
 
 | 编号 | 风险 | 级别 | 处置 | 责任/状态 |
 |---|---|---|---|---|
-| SR-01 | Operation/BEP 字段授权旁路（既有实现，R-01） | **P0** | D7 独立分支 `remediation/p0-field-auth` 修复（独立 PR/审查）；R1 定义共享授权上下文与 NEG-AUTH-01～12；R1 不修改运行时 | D7 分支处理中；R2 验证 |
+| SR-01 | Operation/BEP 字段授权旁路（修复前 R-01） | **P0，修复已在 main** | Operation `BuildComputeView`/Compute 授权、BEP PDP/记录范围/read 投影/Compute 限制均有实现与真实 PG 测试；D7-S1 的输出 `read` 投影也已合入 main | P0 原始缺陷已关闭；R2 仍需完整复测和检查 AUD-004 等残余风险 |
 | SR-02 | 计算字段 `business` 模式若在 D7 前开放会放大旁路 | P0（条件） | DEC-01 规定 business 有条件批准（先完成 D7）；Schema 允许 business 但 R2 不得在 D7 验收前启用 | 由 R1 出口条件与 R2 门禁约束 |
 | SR-03 | 导出 `Action` 语义（复用 read vs 独立 export）未最终裁定（REM-EX-004） | P1 | 协议保留两选项并标注待 A3 决策；Phase 1 推荐复用 read + 字段 export；Batch B 冻结前由 A3 确认 | REM-EX-004（Batch B PROPOSED） |
 | SR-04 | BQM `MaxResultRows=1000` 静默截断若被导出误用导致数据缺失 | P1 | DEC-04 要求先解决截断并验证受控分页（顺序稳定、分页期间变化一致性）；导出超限显式失败 `EXPORT_LIMIT_EXCEEDED`；同步 2,000 行上限以真实分页验证为前提 | REM-EX-008（Batch B）+ R2 验证 |
@@ -184,6 +184,6 @@ D7（`remediation/p0-field-auth` 独立 PR）与 R2 真实 PostgreSQL 负向测�
 
 ## 6. 审查结论
 
-- R1 协议与 Schema 层面：**无未处置的协议设计级授权旁路**；P0 旁路属于既有运行时实现缺陷，按 DEC-07 在独立分支 `remediation/p0-field-auth` 修复（独立 PR），R1 已定义共享授权上下文与负向测试向量要求，并在 R1-GATE-REPORT 中如实记录为限制/前置条件。
+- R1 协议与 Schema 层面：**无未处置的协议设计级授权旁路**；DEC-07 Operation/BEP 字段 compute/read P0 修复和 D7-S1 输出投影修复均已在当前 main，具备对应真实 PostgreSQL 测试报告。R2 仍须按 NEG-AUTH-01～12 复测最终集成链路，并处理已记录的审计 payload 原始值等残余，不得把历史 P0 修复报告等同于 Phase D 全部安全验收。
 - 需要 R2 真实 PostgreSQL/HTTP 验证的安全项：NEG-AUTH-01～12、导出 403 不生成文件、分页完整性、模块发布不可见准备与激活原子性、预览/生产一致性。
 - **未用 Mock 冒充任何能力验证**；R1 契约测试为真实 Schema 校验。
