@@ -137,6 +137,31 @@ describe('UiDefinitionApiClient 请求构造与认证', () => {
     expect(init?.method).toBe('GET');
   });
 
+  it('authorizeInteract 在运行时专用端点独立检查 page.interact', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      mockResponse({
+        body: {
+          permitted: true,
+          application_code: 'sales_demo',
+          page_id: 'sales_order_list',
+          action: 'interact',
+        },
+      }),
+    );
+    const { api } = makeClient({ fetchImpl });
+
+    const response = await api.authorizeInteract('sales_demo', 'sales_order_list');
+
+    expect(response.permitted).toBe(true);
+    expect(response.action).toBe('interact');
+    const [url, init] = fetchImpl.mock.calls[0] ?? [];
+    expect(url).toBe(
+      'https://api.form9.local/api/v1/runtime/applications/sales_demo/ui-definitions/sales_order_list/interact/authorize',
+    );
+    expect(init?.method).toBe('POST');
+    expect(init?.body).toBe('{}');
+  });
+
   it('save 使用 PUT 提交 base_revision 与 definition', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
       mockResponse({ body: sampleRecord(1) }),
