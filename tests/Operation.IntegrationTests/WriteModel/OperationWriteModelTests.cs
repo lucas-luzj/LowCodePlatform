@@ -740,17 +740,8 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         }
     }
 
-    private async Task<Guid> CreateLegacyRecordAsync(string applicationCode, string entityCode, string dataJson)
-    {
-        using var response = await SendAsync(
-            HttpMethod.Post,
-            $"/api/v1/runtime/applications/{applicationCode}/entities/{entityCode}/records",
-            $$"""{ "data": {{dataJson}} }""",
-            RuntimeWriterApiKey);
-        Assert.Equal(201, (int)response.StatusCode);
-        var body = await ReadJsonAsync(response);
-        return body.GetProperty("id").GetGuid();
-    }
+    private Task<Guid> CreateLegacyRecordAsync(string applicationCode, string entityCode, string dataJson) =>
+        SeedBusinessRecordAsync(applicationCode, entityCode, RuntimeWriterId, dataJson);
 
     private async Task SeedWriteApplicationAsync()
     {
