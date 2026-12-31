@@ -186,50 +186,6 @@ public static class ResourceAuthorizationRegistry
     }
 
     /// <summary>
-    /// Validates that the active department is backed by a currently effective membership.
-    /// A null active department is valid and can only match global policies.
-    /// </summary>
-    public static bool ValidateDepartmentContext(
-        PrincipalContext? principal,
-        DateTimeOffset nowUtc,
-        out string? errorMessage)
-    {
-        if (principal is null)
-        {
-            errorMessage = "Principal context is required.";
-            return false;
-        }
-
-        if (principal.ActiveDepartmentId is null)
-        {
-            errorMessage = null;
-            return true;
-        }
-
-        var activeDepartmentId = principal.ActiveDepartmentId.Value;
-        if (activeDepartmentId == Guid.Empty)
-        {
-            errorMessage = "Active department must not be empty.";
-            return false;
-        }
-
-        var hasCurrentMembership = principal.DepartmentMemberships.Any(membership =>
-            membership.DepartmentId == activeDepartmentId
-            && membership.DepartmentId != Guid.Empty
-            && (membership.ValidFrom is null || membership.ValidFrom.Value <= nowUtc)
-            && (membership.ValidTo is null || membership.ValidTo.Value > nowUtc));
-
-        if (!hasCurrentMembership)
-        {
-            errorMessage = "Active department is not backed by a current membership.";
-            return false;
-        }
-
-        errorMessage = null;
-        return true;
-    }
-
-    /// <summary>
     /// Validates department scope and its pairing with <paramref name="departmentId"/>.
     /// </summary>
     public static bool ValidateDepartmentScope(
