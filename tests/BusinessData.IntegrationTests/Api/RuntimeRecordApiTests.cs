@@ -141,7 +141,7 @@ public sealed class RuntimeRecordApiTests : RuntimeApiTestBase
         await AssertErrorAsync(
             noEntityAccess,
             403,
-            "OPERATION_FORBIDDEN");
+            LowCodePlatform.Authorization.Contracts.AuthorizationErrorCodes.Forbidden);
     }
 
     [PostgresFact]
@@ -198,7 +198,7 @@ public sealed class RuntimeRecordApiTests : RuntimeApiTestBase
         await AssertErrorAsync(
             response,
             403,
-            LowCodePlatform.Authorization.Contracts.AuthorizationErrorCodes.Forbidden);
+            "OPERATION_FORBIDDEN");
     }
 
     [PostgresFact]
