@@ -573,7 +573,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
                 await Database.Policies.SavePolicyAsync(policy);
             }
 
-            await Database.ExecuteSqlAsync($"""
+            await Database.ExecuteSqlAsync($$"""
                 INSERT INTO auth.resource_policy
                     (id, application_id, resource_type, resource_id, action, effect,
                      subject_type, subject_id, department_scope, department_id, status)
