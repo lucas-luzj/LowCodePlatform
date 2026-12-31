@@ -41,6 +41,7 @@ public sealed class OperationRuntime : IOperationRuntime
     private readonly IOperationTransactionRunner _transactions;
     private readonly IAuthorizationPdp _pdp;
     private readonly IRecordAuthorizationEvaluator _recordAuthorizationEvaluator;
+    private readonly IFieldAccessEvaluator _fieldAccessEvaluator;
     private readonly IRecordIdentityResolver _identityResolver;
     private readonly IStorageMappingResolver _storageMappingResolver;
     private readonly IBusinessValueValidator _valueValidator;
@@ -54,6 +55,7 @@ public sealed class OperationRuntime : IOperationRuntime
         IOperationTransactionRunner transactions,
         IAuthorizationPdp pdp,
         IRecordAuthorizationEvaluator recordAuthorizationEvaluator,
+        IFieldAccessEvaluator fieldAccessEvaluator,
         IRecordIdentityResolver identityResolver,
         IStorageMappingResolver storageMappingResolver,
         IBusinessValueValidator valueValidator,
@@ -67,6 +69,8 @@ public sealed class OperationRuntime : IOperationRuntime
         _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
         _recordAuthorizationEvaluator = recordAuthorizationEvaluator
             ?? throw new ArgumentNullException(nameof(recordAuthorizationEvaluator));
+        _fieldAccessEvaluator = fieldAccessEvaluator
+            ?? throw new ArgumentNullException(nameof(fieldAccessEvaluator));
         _identityResolver = identityResolver ?? throw new ArgumentNullException(nameof(identityResolver));
         _storageMappingResolver = storageMappingResolver
             ?? throw new ArgumentNullException(nameof(storageMappingResolver));
@@ -546,10 +550,15 @@ public sealed class OperationRuntime : IOperationRuntime
                 409);
         }
 
+        // Expression contexts never receive raw snapshot values: only fields the principal is
+        // allowed to use for computation are visible. Referencing a denied field fails closed.
+        var computeSnapshot = BuildComputeView(snapshot.Data, authorizationDecision.FieldPolicies);
+
         // 6. Preconditions (business rejection, not technical failure).
         foreach (var precondition in definition.Preconditions)
         {
-            var evaluation = new RuleEvaluationContext(snapshot.Data, input, ruleContext);
+            EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, precondition.Expression);
+            var evaluation = new RuleEvaluationContext(computeSnapshot, input, ruleContext);
             if (!RuleEvaluator.EvaluateCondition(precondition.Expression, evaluation))
             {
                 var message = string.IsNullOrWhiteSpace(precondition.Message)
@@ -610,7 +619,8 @@ public sealed class OperationRuntime : IOperationRuntime
         {
             foreach (var rule in definition.RulesInPhase(phase))
             {
-                var evaluation = new RuleEvaluationContext(snapshot.Data, input, ruleContext);
+                EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, rule.Expression);
+                var evaluation = new RuleEvaluationContext(computeSnapshot, input, ruleContext);
                 if (!RuleEvaluator.EvaluateCondition(rule.Expression, evaluation))
                 {
                     return await CompleteRejectedAsync(
@@ -647,7 +657,8 @@ public sealed class OperationRuntime : IOperationRuntime
                     501);
             }
 
-            var fieldsForEffect = JsonElementFromNode(mutableData);
+            EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, effect.Value);
+            var fieldsForEffect = BuildComputeView(JsonElementFromNode(mutableData), authorizationDecision.FieldPolicies);
             var evaluation = new RuleEvaluationContext(fieldsForEffect, input, ruleContext);
             var value = RuleEvaluator.Evaluate(effect.Value, evaluation);
             mutableData[effect.FieldId] = RuleValueToJsonNode(value);
@@ -666,11 +677,13 @@ public sealed class OperationRuntime : IOperationRuntime
         }
 
         var updatedData = JsonElementFromNode(mutableData);
+        var computeUpdatedData = BuildComputeView(updatedData, authorizationDecision.FieldPolicies);
 
         // 10. Invariants (definition invariants + invariant/post_condition rules) on updated data.
         foreach (var invariant in definition.Invariants)
         {
-            var evaluation = new RuleEvaluationContext(updatedData, input, ruleContext);
+            EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, invariant.Expression);
+            var evaluation = new RuleEvaluationContext(computeUpdatedData, input, ruleContext);
             if (!RuleEvaluator.EvaluateCondition(invariant.Expression, evaluation))
             {
                 var message = string.IsNullOrWhiteSpace(invariant.Message)
@@ -700,7 +713,8 @@ public sealed class OperationRuntime : IOperationRuntime
         {
             foreach (var rule in definition.RulesInPhase(phase))
             {
-                var evaluation = new RuleEvaluationContext(updatedData, input, ruleContext);
+                EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, rule.Expression);
+                var evaluation = new RuleEvaluationContext(computeUpdatedData, input, ruleContext);
                 if (!RuleEvaluator.EvaluateCondition(rule.Expression, evaluation))
                 {
                     return await CompleteRejectedAsync(
@@ -925,9 +939,11 @@ public sealed class OperationRuntime : IOperationRuntime
             CreatedBy: principal.PrincipalId);
 
         // Preconditions are evaluated against the empty record plus the operation input.
+        var computeEmptyRecord = BuildComputeView(emptyRecord, authorizationDecision.FieldPolicies);
         foreach (var precondition in definition.Preconditions)
         {
-            var evaluation = new RuleEvaluationContext(emptyRecord, input, ruleContext);
+            EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, precondition.Expression);
+            var evaluation = new RuleEvaluationContext(computeEmptyRecord, input, ruleContext);
             if (!RuleEvaluator.EvaluateCondition(precondition.Expression, evaluation))
             {
                 var message = string.IsNullOrWhiteSpace(precondition.Message)
@@ -958,7 +974,8 @@ public sealed class OperationRuntime : IOperationRuntime
         {
             foreach (var rule in definition.RulesInPhase(phase))
             {
-                var evaluation = new RuleEvaluationContext(emptyRecord, input, ruleContext);
+                EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, rule.Expression);
+                var evaluation = new RuleEvaluationContext(computeEmptyRecord, input, ruleContext);
                 if (!RuleEvaluator.EvaluateCondition(rule.Expression, evaluation))
                 {
                     return await CompleteRejectedAsync(
@@ -995,7 +1012,8 @@ public sealed class OperationRuntime : IOperationRuntime
                     501);
             }
 
-            var fieldsForEffect = JsonElementFromNode(mutableData);
+            EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, effect.Value);
+            var fieldsForEffect = BuildComputeView(JsonElementFromNode(mutableData), authorizationDecision.FieldPolicies);
             var evaluation = new RuleEvaluationContext(fieldsForEffect, input, ruleContext);
             var value = RuleEvaluator.Evaluate(effect.Value, evaluation);
             mutableData[effect.FieldId] = RuleValueToJsonNode(value);
@@ -1031,11 +1049,13 @@ public sealed class OperationRuntime : IOperationRuntime
         }
 
         var createdData = JsonElementFromNode(mutableData);
+        var computeCreatedData = BuildComputeView(createdData, authorizationDecision.FieldPolicies);
 
         // Invariants and post-effect rules on the new record data.
         foreach (var invariant in definition.Invariants)
         {
-            var evaluation = new RuleEvaluationContext(createdData, input, ruleContext);
+            EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, invariant.Expression);
+            var evaluation = new RuleEvaluationContext(computeCreatedData, input, ruleContext);
             if (!RuleEvaluator.EvaluateCondition(invariant.Expression, evaluation))
             {
                 var message = string.IsNullOrWhiteSpace(invariant.Message)
@@ -1065,7 +1085,8 @@ public sealed class OperationRuntime : IOperationRuntime
         {
             foreach (var rule in definition.RulesInPhase(phase))
             {
-                var evaluation = new RuleEvaluationContext(createdData, input, ruleContext);
+                EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, rule.Expression);
+                var evaluation = new RuleEvaluationContext(computeCreatedData, input, ruleContext);
                 if (!RuleEvaluator.EvaluateCondition(rule.Expression, evaluation))
                 {
                     return await CompleteRejectedAsync(
@@ -1356,9 +1377,11 @@ public sealed class OperationRuntime : IOperationRuntime
                 409);
         }
 
+        var computeSnapshot = BuildComputeView(snapshot.Data, authorizationDecision.FieldPolicies);
         foreach (var precondition in definition.Preconditions)
         {
-            var evaluation = new RuleEvaluationContext(snapshot.Data, input, ruleContext);
+            EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, precondition.Expression);
+            var evaluation = new RuleEvaluationContext(computeSnapshot, input, ruleContext);
             if (!RuleEvaluator.EvaluateCondition(precondition.Expression, evaluation))
             {
                 var message = string.IsNullOrWhiteSpace(precondition.Message)
@@ -1388,7 +1411,8 @@ public sealed class OperationRuntime : IOperationRuntime
         {
             foreach (var rule in definition.RulesInPhase(phase))
             {
-                var evaluation = new RuleEvaluationContext(snapshot.Data, input, ruleContext);
+                EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, rule.Expression);
+                var evaluation = new RuleEvaluationContext(computeSnapshot, input, ruleContext);
                 if (!RuleEvaluator.EvaluateCondition(rule.Expression, evaluation))
                 {
                     return await CompleteRejectedAsync(
@@ -2666,6 +2690,50 @@ public sealed class OperationRuntime : IOperationRuntime
         {
             MaskNode(node, sensitive);
         }
+    }
+
+    private JsonElement BuildComputeView(
+        JsonElement data,
+        IReadOnlyDictionary<string, FieldPolicyRule> fieldPolicies)
+    {
+        if (data.ValueKind != JsonValueKind.Object || fieldPolicies.Count == 0)
+        {
+            return data;
+        }
+
+        var filtered = new JsonObject();
+        foreach (var property in data.EnumerateObject())
+        {
+            if (_fieldAccessEvaluator.IsFieldAllowed(fieldPolicies, property.Name, FieldAccessPurpose.Compute))
+            {
+                filtered[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+            }
+        }
+
+        return JsonElementFromNode(filtered);
+    }
+
+    private void EnsureComputeReferencesAllowed(
+        IReadOnlyDictionary<string, FieldPolicyRule> fieldPolicies,
+        RuleExpression expression)
+    {
+        var referenced = RuleExpressionFields.CollectFieldReferences(expression);
+        if (referenced.Count == 0)
+        {
+            return;
+        }
+
+        var decision = _fieldAccessEvaluator.Evaluate(fieldPolicies, referenced, FieldAccessPurpose.Compute);
+        if (decision.IsAllowed)
+        {
+            return;
+        }
+
+        var deniedFields = string.Join(", ", decision.DeniedFields.OrderBy(static field => field, StringComparer.Ordinal));
+        throw new OperationException(
+            OperationErrorCodes.FieldForbidden,
+            $"One or more referenced fields are not permitted for computation: {deniedFields}.",
+            403);
     }
 
     private RecordAuthorizationResult EvaluateRecordAuthorization(

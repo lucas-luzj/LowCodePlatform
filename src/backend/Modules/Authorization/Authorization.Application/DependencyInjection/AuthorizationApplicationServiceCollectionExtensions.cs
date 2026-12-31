@@ -18,6 +18,7 @@ public static class AuthorizationApplicationServiceCollectionExtensions
 
         services.TryAddSingleton<IFieldMasker, DefaultFieldMasker>();
         services.TryAddSingleton<IRecordAuthorizationEvaluator, DefaultRecordAuthorizationEvaluator>();
+        services.TryAddSingleton<IFieldAccessEvaluator, DefaultFieldAccessEvaluator>();
         // The PDP reads policies/principals through scoped stores (e.g. PostgresAuthorizationPolicyStore),
         // so it must share the request scope instead of being a singleton captive dependency.
         services.TryAddScoped<IAuthorizationPdp, DefaultAuthorizationPdp>();
