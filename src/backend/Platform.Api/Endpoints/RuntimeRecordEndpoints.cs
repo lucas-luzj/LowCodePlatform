@@ -128,7 +128,9 @@ public static class RuntimeRecordEndpoints
         var application = await applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
         if (application is null || !string.Equals(application.Status, "active", StringComparison.Ordinal))
         {
-            throw AuthorizationException.ResourceMismatch("The application was not found.");
+            throw BusinessDataException.NotFound(
+                BusinessDataErrorCodes.ApplicationNotFound,
+                $"Application '{applicationCode}' was not found.");
         }
 
         var applicationDecision = await applicationAccess.EvaluateAsync(
