@@ -161,6 +161,7 @@ public sealed class BepInstanceAuthorizationTests : OperationApiTestBase
                 sp.GetRequiredService<IOperationDefinitionRepository>(),
                 sp.GetRequiredService<IOperationTransactionRunner>(),
                 sp.GetRequiredService<IAuthorizationPdp>(),
+                sp.GetRequiredService<IApplicationAccessEvaluator>(),
                 sp.GetRequiredService<IRecordAuthorizationEvaluator>(),
                 sp.GetRequiredService<IFieldAccessEvaluator>(),
                 sp.GetRequiredService<IRecordIdentityResolver>(),
