@@ -227,6 +227,31 @@ public abstract class WorkflowIntegrationTestBase : IAsyncLifetime
         Assert.Equal(200, (int)response.StatusCode);
     }
 
+    protected async Task GrantApplicationAccessAsync(string roleCode)
+    {
+        await using var connection = await Database.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            INSERT INTO auth.resource_policy
+                (id, application_id, resource_type, resource_id, action, effect,
+                 subject_type, subject_id, department_scope, department_id, status)
+            VALUES
+                (gen_random_uuid(), @application_id, 'application', 'sales_demo', 'access', 'permit',
+                 'role', @role_code, 'global', NULL, 'active')
+            ON CONFLICT DO NOTHING;
+
+            INSERT INTO auth.resource_policy_revision (application_id, revision)
+            VALUES (@application_id, 1)
+            ON CONFLICT (application_id) DO UPDATE
+            SET revision = auth.resource_policy_revision.revision + 1,
+                updated_at = now();
+            """,
+            connection);
+        command.Parameters.AddWithValue("application_id", ApplicationId);
+        command.Parameters.AddWithValue("role_code", roleCode);
+        await command.ExecuteNonQueryAsync();
+    }
+
     protected async Task SeedAuthorizationAsync()
     {
         var applicationId = await Database.GetApplicationDbIdAsync(SalesDemoApplication)
@@ -300,7 +325,7 @@ public abstract class WorkflowIntegrationTestBase : IAsyncLifetime
         }
 
         await using var connection = await Database.OpenConnectionAsync();
-        foreach (var roleCode in new[] { SalesOperatorRole, SalesManagerRole })
+        foreach (var roleCode in new[] { SalesOperatorRole, SalesManagerRole, ViewerRole })
         {
             await using var applicationPolicy = new NpgsqlCommand(
                 """
