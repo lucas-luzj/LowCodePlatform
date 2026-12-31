@@ -316,6 +316,39 @@ public sealed class DefaultResourceAuthorizationPdpTests
     }
 
     [Fact]
+    public async Task DefaultAuthorizationService_DoesNotCachePermitWhenMembershipExpiresDuringEvaluation()
+    {
+        var innerStore = new InMemoryResourcePolicyStore();
+        await SeedPolicyAsync(innerStore);
+        var countingStore = new CountingResourcePolicyStore(innerStore);
+        var memberships = new List<DepartmentMembership> { new(DeptA) };
+        var principal = CreatePrincipal(
+            activeDepartmentId: DeptA,
+            memberships: memberships);
+        var mutatingPdp = new MutatingPdp(
+            new DefaultResourceAuthorizationPdp(countingStore),
+            () => memberships.Clear());
+        var service = new DefaultAuthorizationService(
+            mutatingPdp,
+            countingStore,
+            new ResourceAuthorizationCache());
+        var request = CreateRequest(principal: principal);
+
+        var first = await service.EvaluateResourceAsync(request);
+        Assert.Equal(AuthorizationDecisionType.Indeterminate, first.Decision);
+        Assert.Equal(AuthorizationContractConstants.ReasonInvalidDepartmentContext, Assert.Single(first.ReasonCodes));
+
+        // Restore membership and retry. If the first Permit had been cached after the
+        // membership was cleared, this request would return it without another PDP read.
+        memberships.Add(new DepartmentMembership(DeptA));
+        var second = await service.EvaluateResourceAsync(request);
+
+        Assert.Equal(AuthorizationDecisionType.Indeterminate, second.Decision);
+        Assert.Equal(AuthorizationContractConstants.ReasonInvalidDepartmentContext, Assert.Single(second.ReasonCodes));
+        Assert.Equal(2, countingStore.ListActiveCallCount);
+    }
+
+    [Fact]
     public async Task EvaluateAsync_MalformedWildcardStoredPolicy_ReturnsIndeterminatePolicyEvaluationError()
     {
         var malformedPolicy = new ResourcePolicy(
@@ -666,6 +699,18 @@ public sealed class DefaultResourceAuthorizationPdpTests
     {
         public Task RecordAsync(AuditEventRecord entry, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("audit sink unavailable");
+    }
+
+    private sealed class MutatingPdp(IResourceAuthorizationPdp inner, Action afterEvaluation) : IResourceAuthorizationPdp
+    {
+        public async Task<ResourceAuthorizationDecision> EvaluateAsync(
+            ResourceAuthorizationRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            var decision = await inner.EvaluateAsync(request, cancellationToken);
+            afterEvaluation();
+            return decision;
+        }
     }
 
     private sealed class StubResourcePolicyStore(
