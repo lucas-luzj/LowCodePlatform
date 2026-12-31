@@ -294,7 +294,7 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
             HttpMethod.Get,
             RuntimePagePath("archived_page"),
             apiKey: businessKey);
-        await AssertErrorAsync(response, 404, "UI_APPLICATION_NOT_FOUND");
+        await AssertErrorAsync(response, 404, "APPLICATION_NOT_FOUND");
     }
 
     [Fact]
