@@ -6,6 +6,8 @@ import { openClient } from './postgres.mjs';
 const ADMIN_KEY = 'e2e-admin-key-7d8f2aa1-4e77-45a9-9c2c-3f6a8b4d91e0';
 export const credentials = {
   admin: ADMIN_KEY,
+  platformAdmin:
+    process.env.E2E_PLATFORM_ADMIN_KEY || `e2e-platform-admin-key-${randomUUID()}`,
   operator: 'e2e-operator-key-2e7c8f91',
   manager: 'e2e-manager-key-4a18cd62',
   outsider: 'e2e-outsider-key-9b31ed47',
@@ -110,6 +112,79 @@ function operationDefinition() {
       outcome_unknown: 'OutcomeUnknown',
       retry_on_unknown: false,
     },
+    compensation_policy: { mode: 'none' },
+  };
+}
+
+function inputRef(path) {
+  return { kind: 'input_ref', path };
+}
+
+function setField(fieldId, path) {
+  return { type: 'set_field', field_id: fieldId, value: inputRef(path) };
+}
+
+function createOutputSchema() {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['record_id', 'version', 'data'],
+    properties: {
+      record_id: { type: 'string' },
+      version: { type: 'integer' },
+      data: { type: 'object' },
+    },
+  };
+}
+
+function failurePolicy() {
+  return {
+    business_rejection: 'Rejected',
+    technical_failure: 'Failed',
+    outcome_unknown: 'OutcomeUnknown',
+    retry_on_unknown: false,
+  };
+}
+
+function createCustomerDefinition() {
+  return {
+    operation_id: 'create_customer',
+    operation_kind: 'create',
+    version: 1,
+    name: '创建客户',
+    description: 'E2E 创建客户（统一写入入口）',
+    target: { entity_id: 'customer' },
+    input_schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['customer_code', 'name', 'contact_phone', 'address'],
+      properties: {
+        customer_code: { type: 'string' },
+        name: { type: 'string' },
+        contact_phone: { type: 'string' },
+        address: { type: 'string' },
+      },
+    },
+    output_schema: createOutputSchema(),
+    preconditions: [],
+    authorization: { action: 'customer.write' },
+    invariants: [],
+    rules: [],
+    state_transitions: [],
+    transaction_policy: { mode: 'single_transaction' },
+    concurrency_policy: { mode: 'none' },
+    idempotency_policy: { required: false, retention_seconds: 86400 },
+    effects: [
+      setField('customer_code', 'customer_code'),
+      setField('name', 'name'),
+      setField('contact_phone', 'contact_phone'),
+      setField('address', 'address'),
+    ],
+    domain_events: [
+      { event_type: 'customer.created', payload_schema: { type: 'object' } },
+    ],
+    audit_policy: { strong: true, sensitive_fields: [] },
+    failure_policy: failurePolicy(),
     compensation_policy: { mode: 'none' },
   };
 }
@@ -232,6 +307,7 @@ async function seedAuthorization(connection) {
   const client = await openClient(connection);
   const ids = {
     departmentId: randomUUID(),
+    platformAdminId: randomUUID(),
     operatorId: randomUUID(),
     managerId: randomUUID(),
     outsiderId: randomUUID(),
@@ -243,6 +319,7 @@ async function seedAuthorization(connection) {
       [ids.departmentId],
     );
     const roles = [
+      [randomUUID(), 'platform_admin'],
       [randomUUID(), 'sales_operator'],
       [randomUUID(), 'sales_manager'],
       [randomUUID(), 'viewer'],
@@ -254,11 +331,12 @@ async function seedAuthorization(connection) {
       );
     }
     const principals = [
-      [ids.operatorId, 'e2e.operator', credentials.operator, 'sales_operator'],
-      [ids.managerId, 'e2e.manager', credentials.manager, 'sales_manager'],
-      [ids.outsiderId, 'e2e.outsider', credentials.outsider, 'viewer'],
+      [ids.platformAdminId, 'e2e.platform_admin', credentials.platformAdmin, 'platform_admin', null],
+      [ids.operatorId, 'e2e.operator', credentials.operator, 'sales_operator', ids.departmentId],
+      [ids.managerId, 'e2e.manager', credentials.manager, 'sales_manager', ids.departmentId],
+      [ids.outsiderId, 'e2e.outsider', credentials.outsider, 'viewer', ids.departmentId],
     ];
-    for (const [id, username, key, role] of principals) {
+    for (const [id, username, key, role, scopeDepartmentId] of principals) {
       await client.query(
         `INSERT INTO auth.principal
           (id, username, display_name, department_id, api_key_hash, is_active)
@@ -268,7 +346,7 @@ async function seedAuthorization(connection) {
       await client.query(
         `INSERT INTO auth.principal_role (principal_id, role_id, scope_department_id)
          SELECT $1, id, $3 FROM auth.role WHERE code = $2`,
-        [id, role, ids.departmentId],
+        [id, role, scopeDepartmentId],
       );
       await client.query(
         `INSERT INTO auth.principal_department
@@ -298,6 +376,90 @@ async function seedAuthorization(connection) {
           [randomUUID(), applicationId, entityCode, roleCode],
         );
       }
+    }
+    // A3 explicit resource authorization policies for sales_demo (viewer intentionally has none).
+    const resourcePolicies = [
+      ['application', 'sales_demo', 'access', 'platform_admin'],
+      ['page', 'e2e_orders', 'design', 'platform_admin'],
+      ['page', 'e2e_orders', 'publish', 'platform_admin'],
+      ['application', 'sales_demo', 'access', 'sales_operator'],
+      ['page', 'e2e_orders', 'read', 'sales_operator'],
+      ['page', 'e2e_orders', 'interact', 'sales_operator'],
+      ['application', 'sales_demo', 'access', 'sales_manager'],
+      ['page', 'e2e_orders', 'read', 'sales_manager'],
+      ['page', 'e2e_orders', 'interact', 'sales_manager'],
+    ];
+    for (const [resourceType, resourceId, action, subjectId] of resourcePolicies) {
+      await client.query(
+        `INSERT INTO auth.resource_policy
+          (id, application_id, resource_type, resource_id, action, effect,
+           subject_type, subject_id, department_scope, department_id, status)
+         VALUES ($1, $2, $3, $4, $5, 'permit', 'role', $6, 'global', NULL, 'active')`,
+        [randomUUID(), applicationId, resourceType, resourceId, action, subjectId],
+      );
+    }
+    await client.query(
+      `INSERT INTO auth.resource_policy_revision (application_id, revision, updated_at)
+       VALUES ($1, 1, now())
+       ON CONFLICT (application_id) DO UPDATE
+       SET revision = GREATEST(auth.resource_policy_revision.revision, 1),
+           updated_at = now()`,
+      [applicationId],
+    );
+    await client.query('COMMIT');
+    return { ...ids, applicationId };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    await client.end();
+  }
+}
+
+async function seedDraftOrders(connection, {
+  applicationId,
+  departmentId,
+  operatorId,
+  customerId,
+  orders,
+}) {
+  const client = await openClient(connection);
+  try {
+    await client.query('BEGIN');
+    const entity = await client.query(
+      `SELECT id FROM definition.definition
+       WHERE application_id = $1 AND definition_type = 'entity' AND definition_code = 'sales_order'`,
+      [applicationId],
+    );
+    if (entity.rowCount !== 1) {
+      throw new Error('sales_order entity definition was not found.');
+    }
+    const entityId = entity.rows[0].id;
+    const ids = [];
+    for (const [orderNo, amount] of orders) {
+      const recordId = randomUUID();
+      await client.query(
+        `INSERT INTO business.business_record
+           (id, application_id, entity_id, definition_version, mapping_version,
+            owner_department_id, owner_user_id, created_by, created_at,
+            modified_by, modified_at, version, data)
+         VALUES ($1, $2, $3, 1, 1, $4, $5, $5, now(), $5, now(), 1, $6::jsonb)`,
+        [
+          recordId,
+          applicationId,
+          entityId,
+          departmentId,
+          operatorId,
+          JSON.stringify({
+            order_no: orderNo,
+            customer_id: customerId,
+            order_date: '2026-12-28',
+            business_status: 'draft',
+            total_amount: { amount, currency: 'CNY' },
+          }),
+        ],
+      );
+      ids.push(recordId);
     }
     await client.query('COMMIT');
     return ids;
@@ -347,25 +509,38 @@ export async function seedE2e({ root, apiBaseUrl, connection }) {
   }
 
   const ids = await seedAuthorization(connection);
-  await request(apiBaseUrl, '/api/v1/management/operations', credentials.admin, {
-    method: 'POST',
-    body: { application_code: 'sales_demo', definition: operationDefinition() },
-  });
-  await request(
-    apiBaseUrl,
-    '/api/v1/management/operations/sales_demo/submit_sales_order/publish',
-    credentials.admin,
-    { method: 'POST' },
-  );
+  for (const definition of [operationDefinition(), createCustomerDefinition()]) {
+    await request(apiBaseUrl, '/api/v1/management/operations', credentials.admin, {
+      method: 'POST',
+      body: { application_code: 'sales_demo', definition },
+    });
+    await request(
+      apiBaseUrl,
+      `/api/v1/management/operations/sales_demo/${definition.operation_id}/publish`,
+      credentials.admin,
+      { method: 'POST' },
+    );
+  }
 
   const uiDefinition = await buildUiDefinition(root);
   await request(
     apiBaseUrl,
     '/api/v1/management/applications/sales_demo/ui-definitions/e2e_orders',
-    credentials.admin,
+    credentials.platformAdmin,
     {
       method: 'PUT',
       body: { base_revision: 0, definition: uiDefinition },
+    },
+  );
+  // Runtime UI reads only explicitly published definitions (D6-S1B-1 transitional publish
+  // gate); editing a published page reverts it to draft.
+  await request(
+    apiBaseUrl,
+    '/api/v1/management/applications/sales_demo/ui-definitions/e2e_orders/publish',
+    credentials.platformAdmin,
+    {
+      method: 'POST',
+      body: { expected_revision: 1 },
     },
   );
 
@@ -381,48 +556,45 @@ export async function seedE2e({ root, apiBaseUrl, connection }) {
     { method: 'POST' },
   );
 
+  // Business records are created through the unified Operation entry point (legacy direct
+  // record writes are permanently disabled with 403 LEGACY_WRITE_DISABLED).
   const customer = await request(
     apiBaseUrl,
-    '/api/v1/runtime/applications/sales_demo/entities/customer/records',
+    '/api/v1/runtime/applications/sales_demo/operations/create_customer/execute',
     credentials.operator,
     {
       method: 'POST',
       departmentId: ids.departmentId,
       body: {
-        data: {
+        input: {
           customer_code: 'E2E-CUST-001',
           name: 'E2E 客户',
           contact_phone: '13800138000',
           address: 'E2E 地址',
         },
+        idempotency_key: 'e2e-seed-create-customer-1',
       },
     },
   );
-  const orders = [];
-  for (const [orderNo, amount] of [
-    ['E2E-SO-001', '100.00'],
-    ['E2E-SO-002', '200.00'],
-  ]) {
-    const created = await request(
-      apiBaseUrl,
-      '/api/v1/runtime/applications/sales_demo/entities/sales_order/records',
-      credentials.operator,
-      {
-        method: 'POST',
-        departmentId: ids.departmentId,
-        body: {
-          data: {
-            order_no: orderNo,
-            customer_id: customer.body.id,
-            order_date: '2026-12-28',
-            business_status: 'draft',
-            total_amount: { amount, currency: 'CNY' },
-          },
-        },
-      },
+  const customerId = customer.body.output?.record_id;
+  if (typeof customerId !== 'string' || customerId.length === 0) {
+    throw new Error(
+      `create_customer did not return a record_id: ${JSON.stringify(customer.body)}`,
     );
-    orders.push(created.body.id);
   }
+  // Draft sales orders are seeded as fixture rows: Operation create effects are restricted to
+  // scalar/list expression values, so they cannot yet build the object-valued money field
+  // (sales_order.total_amount = { amount, currency }). No legacy write endpoint is called.
+  const orders = await seedDraftOrders(connection, {
+    applicationId: ids.applicationId,
+    departmentId: ids.departmentId,
+    operatorId: ids.operatorId,
+    customerId,
+    orders: [
+      ['E2E-SO-001', '100.00'],
+      ['E2E-SO-002', '200.00'],
+    ],
+  });
 
   const started = await request(
     apiBaseUrl,

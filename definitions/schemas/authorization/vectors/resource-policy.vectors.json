@@ -1,0 +1,206 @@
+{
+  "schema": "resource-policy",
+  "schema_id": "https://schemas.lowcode-platform.local/authorization/resource-policy/1.0.0",
+  "protocol": "A3-RESOURCE-AUTH-SPEC-001",
+  "vectors": [
+    {
+      "name": "valid_application_access_global",
+      "description": "正向：application.access 全局角色允许策略",
+      "expected": "valid",
+      "instance": {
+        "policy_id": "11111111-1111-1111-1111-111111111111",
+        "application_id": "22222222-2222-2222-2222-222222222222",
+        "resource_type": "application",
+        "resource_id": "sales_demo",
+        "action": "access",
+        "effect": "permit",
+        "subject_type": "role",
+        "subject_id": "sales_operator",
+        "department_scope": "global",
+        "department_id": null,
+        "status": "active"
+      }
+    },
+    {
+      "name": "valid_page_design_exact_department_revoked",
+      "description": "正向：page.design 精确部门撤销策略",
+      "expected": "valid",
+      "instance": {
+        "policy_id": "11111111-1111-1111-1111-111111111112",
+        "application_id": "22222222-2222-2222-2222-222222222222",
+        "resource_type": "page",
+        "resource_id": "sales_order_page",
+        "action": "design",
+        "effect": "deny",
+        "subject_type": "role",
+        "subject_id": "sales_manager",
+        "department_scope": "exact_department",
+        "department_id": "33333333-3333-3333-3333-333333333333",
+        "status": "revoked"
+      }
+    },
+    {
+      "name": "reject_application_read_action",
+      "description": "负向：application 资源禁止使用 read 动作",
+      "expected": "invalid",
+      "instance": {
+        "policy_id": "11111111-1111-1111-1111-111111111113",
+        "application_id": "22222222-2222-2222-2222-222222222222",
+        "resource_type": "application",
+        "resource_id": "sales_demo",
+        "action": "read",
+        "effect": "permit",
+        "subject_type": "role",
+        "subject_id": "sales_operator",
+        "department_scope": "global",
+        "department_id": null,
+        "status": "active"
+      }
+    },
+    {
+      "name": "reject_page_admin_action",
+      "description": "负向：page 资源禁止使用 admin 动作",
+      "expected": "invalid",
+      "instance": {
+        "policy_id": "11111111-1111-1111-1111-111111111114",
+        "application_id": "22222222-2222-2222-2222-222222222222",
+        "resource_type": "page",
+        "resource_id": "sales_order_page",
+        "action": "admin",
+        "effect": "permit",
+        "subject_type": "role",
+        "subject_id": "platform_admin",
+        "department_scope": "global",
+        "department_id": null,
+        "status": "active"
+      }
+    },
+    {
+      "name": "reject_wildcard_resource_id",
+      "description": "负向：禁止 resource_id 通配符 *",
+      "expected": "invalid",
+      "instance": {
+        "policy_id": "11111111-1111-1111-1111-111111111115",
+        "application_id": "22222222-2222-2222-2222-222222222222",
+        "resource_type": "page",
+        "resource_id": "sales_*",
+        "action": "read",
+        "effect": "permit",
+        "subject_type": "role",
+        "subject_id": "sales_operator",
+        "department_scope": "global",
+        "department_id": null,
+        "status": "active"
+      }
+    },
+    {
+      "name": "reject_wildcard_subject_id",
+      "description": "负向：禁止 subject_id 通配符 *",
+      "expected": "invalid",
+      "instance": {
+        "policy_id": "11111111-1111-1111-1111-111111111116",
+        "application_id": "22222222-2222-2222-2222-222222222222",
+        "resource_type": "application",
+        "resource_id": "sales_demo",
+        "action": "access",
+        "effect": "permit",
+        "subject_type": "role",
+        "subject_id": "*",
+        "department_scope": "global",
+        "department_id": null,
+        "status": "active"
+      }
+    },
+    {
+      "name": "reject_non_role_subject_type",
+      "description": "负向：第一阶段仅允许 subject_type = role",
+      "expected": "invalid",
+      "instance": {
+        "policy_id": "11111111-1111-1111-1111-111111111117",
+        "application_id": "22222222-2222-2222-2222-222222222222",
+        "resource_type": "application",
+        "resource_id": "sales_demo",
+        "action": "access",
+        "effect": "permit",
+        "subject_type": "principal",
+        "subject_id": "user_1",
+        "department_scope": "global",
+        "department_id": null,
+        "status": "active"
+      }
+    },
+    {
+      "name": "reject_reserved_entity_resource_type",
+      "description": "负向：第一阶段禁止启用 entity 资源类型",
+      "expected": "invalid",
+      "instance": {
+        "policy_id": "11111111-1111-1111-1111-111111111118",
+        "application_id": "22222222-2222-2222-2222-222222222222",
+        "resource_type": "entity",
+        "resource_id": "sales_order",
+        "action": "read",
+        "effect": "permit",
+        "subject_type": "role",
+        "subject_id": "sales_operator",
+        "department_scope": "global",
+        "department_id": null,
+        "status": "active"
+      }
+    },
+    {
+      "name": "reject_global_with_department_id",
+      "description": "负向：global 范围禁止指定 department_id",
+      "expected": "invalid",
+      "instance": {
+        "policy_id": "11111111-1111-1111-1111-111111111119",
+        "application_id": "22222222-2222-2222-2222-222222222222",
+        "resource_type": "application",
+        "resource_id": "sales_demo",
+        "action": "access",
+        "effect": "permit",
+        "subject_type": "role",
+        "subject_id": "sales_operator",
+        "department_scope": "global",
+        "department_id": "33333333-3333-3333-3333-333333333333",
+        "status": "active"
+      }
+    },
+    {
+      "name": "reject_exact_department_with_null_id",
+      "description": "负向：exact_department 范围必须提供 department_id",
+      "expected": "invalid",
+      "instance": {
+        "policy_id": "11111111-1111-1111-1111-111111111120",
+        "application_id": "22222222-2222-2222-2222-222222222222",
+        "resource_type": "application",
+        "resource_id": "sales_demo",
+        "action": "access",
+        "effect": "permit",
+        "subject_type": "role",
+        "subject_id": "sales_operator",
+        "department_scope": "exact_department",
+        "department_id": null,
+        "status": "active"
+      }
+    },
+    {
+      "name": "reject_priority_field",
+      "description": "负向：禁止引入 priority 字段破坏 Deny Overrides",
+      "expected": "invalid",
+      "instance": {
+        "policy_id": "11111111-1111-1111-1111-111111111121",
+        "application_id": "22222222-2222-2222-2222-222222222222",
+        "resource_type": "application",
+        "resource_id": "sales_demo",
+        "action": "access",
+        "effect": "permit",
+        "subject_type": "role",
+        "subject_id": "sales_operator",
+        "department_scope": "global",
+        "department_id": null,
+        "status": "active",
+        "priority": 100
+      }
+    }
+  ]
+}

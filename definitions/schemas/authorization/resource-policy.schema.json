@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/authorization/resource-policy/1.0.0",
+  "title": "A3 Unified Resource Authorization Policy",
+  "description": "Strict Phase 1 schema for auth.resource_policy per A3-RESOURCE-AUTH-SPEC-001.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "policy_id",
+    "application_id",
+    "resource_type",
+    "resource_id",
+    "action",
+    "effect",
+    "subject_type",
+    "subject_id",
+    "department_scope",
+    "department_id",
+    "status"
+  ],
+  "properties": {
+    "policy_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "application_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "resource_type": {
+      "type": "string",
+      "enum": ["application", "page"]
+    },
+    "resource_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 150,
+      "pattern": "^[^\\s*](?:[^*]{0,148}[^\\s*])?$"
+    },
+    "action": {
+      "type": "string",
+      "enum": ["discover", "access", "admin", "read", "interact", "design", "publish"]
+    },
+    "effect": {
+      "type": "string",
+      "enum": ["permit", "deny"]
+    },
+    "subject_type": {
+      "type": "string",
+      "const": "role"
+    },
+    "subject_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 150,
+      "pattern": "^[^\\s*](?:[^*]{0,148}[^\\s*])?$"
+    },
+    "department_scope": {
+      "type": "string",
+      "enum": ["global", "exact_department"]
+    },
+    "department_id": {
+      "type": ["string", "null"],
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["active", "revoked"]
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "created_by": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_by": {
+      "type": ["string", "null"],
+      "format": "uuid"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "resource_type": { "const": "application" } },
+        "required": ["resource_type"]
+      },
+      "then": {
+        "properties": {
+          "action": { "enum": ["discover", "access", "admin"] }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "resource_type": { "const": "page" } },
+        "required": ["resource_type"]
+      },
+      "then": {
+        "properties": {
+          "action": { "enum": ["read", "interact", "design", "publish"] }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "department_scope": { "const": "global" } },
+        "required": ["department_scope"]
+      },
+      "then": {
+        "properties": {
+          "department_id": { "type": "null" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "department_scope": { "const": "exact_department" } },
+        "required": ["department_scope"]
+      },
+      "then": {
+        "properties": {
+          "department_id": { "type": "string" }
+        }
+      }
+    }
+  ]
+}

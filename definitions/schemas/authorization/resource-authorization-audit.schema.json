@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/authorization/resource-authorization-audit/1.0.0",
+  "title": "A3 Resource Authorization Audit Event",
+  "description": "Audit payload schema for A3-RESOURCE-AUTH-SPEC-001 §15 & §16.1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_type",
+    "principal_id",
+    "active_department_id",
+    "application_id",
+    "resource_type",
+    "resource_id",
+    "action",
+    "decision",
+    "reason_codes",
+    "policy_revision",
+    "correlation_id",
+    "occurred_at"
+  ],
+  "properties": {
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "ResourcePolicyCreated",
+        "ResourcePolicyUpdated",
+        "ResourcePolicyRevoked",
+        "ResourceAuthorizationDenied",
+        "ResourceAuthorizationIndeterminate",
+        "ApplicationAccessGranted",
+        "ApplicationAccessDenied",
+        "PageAccessGranted",
+        "PageAccessDenied",
+        "SensitiveAuthorizationFailure"
+      ]
+    },
+    "principal_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "active_department_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "application_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "resource_type": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "resource_id": {
+      "type": "string",
+      "maxLength": 150
+    },
+    "action": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "decision": {
+      "type": "string",
+      "enum": ["permit", "deny", "not_applicable", "indeterminate", "ok"]
+    },
+    "reason_codes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "PERMIT_POLICY_MATCHED",
+          "DENY_POLICY_MATCHED",
+          "NO_MATCHING_POLICY",
+          "INVALID_RESOURCE",
+          "INVALID_ACTION",
+          "RESOURCE_MISMATCH",
+          "INVALID_PRINCIPAL_CONTEXT",
+          "INVALID_DEPARTMENT_CONTEXT",
+          "POLICY_STORE_UNAVAILABLE",
+          "POLICY_EVALUATION_FAILED",
+          "POLICY_REVISION_UNAVAILABLE"
+        ]
+      }
+    },
+    "policy_revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "correlation_id": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

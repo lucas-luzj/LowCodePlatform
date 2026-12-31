@@ -86,7 +86,7 @@ public sealed class QueryApiContractTests
 
             Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
             var body = await ReadJsonAsync(response);
-            Assert.Equal("UNAUTHORIZED", body.GetProperty("code").GetString());
+            Assert.Equal("AUTH_UNAUTHORIZED", body.GetProperty("code").GetString());
             Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("message").GetString()));
             Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("correlation_id").GetString()));
             Assert.False(body.TryGetProperty("stackTrace", out _));

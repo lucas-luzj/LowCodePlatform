@@ -45,7 +45,7 @@ public static class BusinessDataErrorCodes
 
     // 16.5 Concurrency, Auth, Transaction & System errors
     public const string PreconditionRequired = "PRECONDITION_REQUIRED";
-    public const string Unauthorized = "UNAUTHORIZED";
+    public const string Unauthorized = "AUTH_UNAUTHORIZED";
     public const string TransactionFailed = "TRANSACTION_FAILED";
     public const string TransactionRollbackFailed = "TRANSACTION_ROLLBACK_FAILED";
     public const string StorageOperationFailed = "STORAGE_OPERATION_FAILED";

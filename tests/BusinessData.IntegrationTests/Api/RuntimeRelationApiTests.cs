@@ -91,6 +91,40 @@ public sealed class RuntimeRelationApiTests : RuntimeApiTestBase
     }
 
     [PostgresFact]
+    public async Task RelationLinks_ListRequiresApplicationAccess()
+    {
+        var articleId = await CreateRecordAsync("rel_app", "rel_article", """{ "data": { "title": "受保护文章" } }""");
+        var tagId = await CreateRecordAsync("rel_app", "rel_tag", """{ "data": { "name": "受保护标签" } }""");
+        var linksPath = RelationLinksPath("rel_app", "rel_article_tags");
+        using (var create = await SendAsync(
+                   HttpMethod.Post,
+                   linksPath,
+                   $$"""{ "source_record_id": "{{articleId:D}}", "target_record_id": "{{tagId:D}}" }"""))
+        {
+            Assert.Equal(201, (int)create.StatusCode);
+        }
+
+        await ExecuteSqlAsync(
+            """
+            DELETE FROM auth.resource_policy
+            WHERE resource_type = 'application'
+              AND resource_id = 'rel_app'
+              AND action = 'access';
+            UPDATE auth.resource_policy_revision
+            SET revision = revision + 1, updated_at = now()
+            WHERE application_id = (SELECT id FROM definition.application WHERE application_code = 'rel_app');
+            """);
+
+        using var response = await SendAsync(
+            HttpMethod.Get,
+            $"{linksPath}?source_record_id={articleId:D}");
+        await AssertErrorAsync(
+            response,
+            403,
+            LowCodePlatform.Authorization.Contracts.AuthorizationErrorCodes.ApplicationAccessDenied);
+    }
+
+    [PostgresFact]
     public async Task RelationLinks_InvalidQueryOrBody_Returns400()
     {
         var linksPath = RelationLinksPath("rel_app", "rel_article_tags");

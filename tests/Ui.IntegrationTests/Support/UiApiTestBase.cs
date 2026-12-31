@@ -66,6 +66,9 @@ public abstract class UiApiTestBase : IAsyncLifetime
     protected string PagePath(string pageId) =>
         $"/api/v1/management/applications/{ApplicationCode}/ui-definitions/{pageId}";
 
+    protected string RuntimePagePath(string pageId) =>
+        $"/api/v1/runtime/applications/{ApplicationCode}/ui-definitions/{pageId}";
+
     protected string ListPath => $"/api/v1/management/applications/{ApplicationCode}/ui-definitions";
 
     protected string SaveBody(long baseRevision, string definitionJson) =>

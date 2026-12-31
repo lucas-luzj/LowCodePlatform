@@ -3,6 +3,7 @@ using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
+using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Definition.Contracts;
 using LowCodePlatform.Query.Application.Validation;
 using LowCodePlatform.Query.Contracts;
@@ -309,6 +310,47 @@ internal sealed class FakeAuthorizationPdp : IAuthorizationPdp
             [QueryValidationTestData.MatchedPolicyId]);
 }
 
+internal sealed class FakeApplicationAccessEvaluator : IApplicationAccessEvaluator
+{
+    public ApplicationAccessDecision Decision { get; set; } = ApplicationAccessDecision.Permit();
+
+    public Task<ApplicationAccessDecision> EvaluateAsync(
+        PrincipalContext principal,
+        Guid applicationId,
+        string applicationCode,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Decision);
+}
+
+internal sealed class FakeApplicationRepository : IApplicationRepository
+{
+    private readonly ApplicationRecord _application = new(
+        Id: QueryValidationTestData.ApplicationDbId,
+        ApplicationCode: QueryValidationTestData.ApplicationCode,
+        DisplayName: QueryValidationTestData.ApplicationCode,
+        Description: null,
+        Status: "active",
+        CreatedAt: DateTimeOffset.UnixEpoch,
+        CreatedBy: null,
+        ModifiedAt: DateTimeOffset.UnixEpoch,
+        ModifiedBy: null);
+
+    public Task<ApplicationRecord?> GetByCodeAsync(string applicationCode, CancellationToken cancellationToken = default) =>
+        Task.FromResult<ApplicationRecord?>(string.Equals(applicationCode, _application.ApplicationCode, StringComparison.Ordinal) ? _application : null);
+
+    public Task<ApplicationRecord?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        Task.FromResult<ApplicationRecord?>(id == _application.Id ? _application : null);
+
+    public Task<IReadOnlyList<ApplicationRecord>> ListAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ApplicationRecord>>([_application]);
+
+    public Task<ApplicationRecord> CreateAsync(string applicationCode, string displayName, string? description, Guid? createdBy, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    public Task<ApplicationRecord?> UpdateAsync(string applicationCode, string displayName, string? description, string status, Guid? modifiedBy, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+}
+
 internal sealed class QueryValidationFixture
 {
     public QueryValidationFixture()
@@ -337,12 +379,16 @@ internal sealed class QueryValidationFixture
         Resolver.AddRelationship(QueryValidationTestData.Relationship("b_c", "one_to_one", "node_b", "node_c"));
         Resolver.AddRelationship(QueryValidationTestData.Relationship("c_d", "one_to_one", "node_c", "node_d"));
 
-        Validator = new QueryValidator(Resolver, Pdp);
+        Validator = new QueryValidator(Resolver, Pdp, ApplicationAccess, Applications);
     }
 
     public FakeRecordIdentityResolver Resolver { get; } = new();
 
     public FakeAuthorizationPdp Pdp { get; } = new();
+
+    public FakeApplicationAccessEvaluator ApplicationAccess { get; } = new();
+
+    public FakeApplicationRepository Applications { get; } = new();
 
     public QueryValidator Validator { get; }
 }

@@ -65,7 +65,7 @@ function createFakeBackend(options: FakeBackendOptions = {}) {
     calls.push({ url, method, headers, body });
     const path = new URL(url).pathname;
 
-    const uiMatch = /^\/api\/v1\/management\/applications\/([^/]+)\/ui-definitions\/([^/]+)$/.exec(path);
+    const uiMatch = /^\/api\/v1\/(?:management|runtime)\/applications\/([^/]+)\/ui-definitions\/([^/]+)$/.exec(path);
     if (uiMatch) {
       const pageId = decodeURIComponent(uiMatch[2] ?? '');
       if (method === 'GET') {

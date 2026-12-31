@@ -105,6 +105,7 @@ public sealed class WorkflowInstanceAuthorizationTests : WorkflowIntegrationTest
             displayName: username);
         await Database.AssignRoleAsync(principalId, roleCode);
         await Database.UpsertMembershipAsync(principalId, DepartmentId, isPrimary: true);
+        await GrantApplicationAccessAsync(roleCode);
         return await GetPrincipalAsync(principalId);
     }
 

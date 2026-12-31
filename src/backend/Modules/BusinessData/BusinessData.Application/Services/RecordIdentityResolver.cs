@@ -168,8 +168,12 @@ public sealed class RecordIdentityResolver : IRecordIdentityResolver
     private async Task<ApplicationRecord> GetApplicationAsync(string applicationCode, CancellationToken cancellationToken)
     {
         var application = await _applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
-        if (application is null)
+        if (application is null
+            || !string.Equals(application.Status, "active", StringComparison.Ordinal))
         {
+            // Archived applications are unavailable to every published runtime consumer.
+            // Return the same not-found shape as an unknown application to avoid exposing
+            // application lifecycle state through runtime definition resolution.
             throw BusinessDataException.NotFound(
                 BusinessDataErrorCodes.ApplicationNotFound,
                 $"Application '{applicationCode}' was not found.");

@@ -32,4 +32,25 @@ public sealed class AuthorizationException : Exception
 
     public static AuthorizationException PolicyInvalid(string message) =>
         new(AuthorizationErrorCodes.PolicyInvalid, message, 422);
+
+    public static AuthorizationException ServiceUnavailable(string message, Exception? innerException = null) =>
+        new(AuthorizationErrorCodes.ServiceUnavailable, message, 503, innerException: innerException);
+
+    public static AuthorizationException ResourceIndeterminate(string message, Exception? innerException = null) =>
+        new(AuthorizationErrorCodes.Indeterminate, message, 503, innerException: innerException);
+
+    public static AuthorizationException ApplicationAccessDenied(string message) =>
+        new(AuthorizationErrorCodes.ApplicationAccessDenied, message, 403);
+
+    public static AuthorizationException PageAccessDenied(string message) =>
+        new(AuthorizationErrorCodes.PageAccessDenied, message, 403);
+
+    public static AuthorizationException ResourceMismatch(string message) =>
+        new(AuthorizationErrorCodes.ResourceMismatch, message, 404);
+
+    public static AuthorizationException PolicyConflict(string message) =>
+        new(AuthorizationErrorCodes.PolicyConflict, message, 409);
+
+    public static AuthorizationException PolicyNotFound(string message) =>
+        new(AuthorizationErrorCodes.PolicyNotFound, message, 404);
 }

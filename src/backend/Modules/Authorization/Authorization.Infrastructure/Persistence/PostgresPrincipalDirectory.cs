@@ -25,14 +25,14 @@ namespace LowCodePlatform.Authorization.Infrastructure.Persistence;
 public sealed class PostgresPrincipalDirectory : IPrincipalDirectory
 {
     private const string FindByApiKeyHashSql = """
-        SELECT p.id, p.username, p.display_name, p.department_id, p.is_active
+        SELECT p.id, p.username, p.display_name, p.is_active
         FROM auth.principal p
         WHERE p.api_key_hash = @api_key_hash
         LIMIT 1
         """;
 
     private const string GetByIdSql = """
-        SELECT p.id, p.username, p.display_name, p.department_id, p.is_active
+        SELECT p.id, p.username, p.display_name, p.is_active
         FROM auth.principal p
         WHERE p.id = @principal_id
         LIMIT 1
@@ -125,7 +125,6 @@ public sealed class PostgresPrincipalDirectory : IPrincipalDirectory
         Guid principalId;
         string username;
         string displayName;
-        Guid? legacyDepartmentId;
         bool isActive;
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -137,18 +136,11 @@ public sealed class PostgresPrincipalDirectory : IPrincipalDirectory
             principalId = reader.GetGuid(0);
             username = reader.GetString(1);
             displayName = reader.GetString(2);
-            legacyDepartmentId = reader.IsDBNull(3) ? (Guid?)null : reader.GetGuid(3);
-            isActive = reader.GetBoolean(4);
+            isActive = reader.GetBoolean(3);
         }
 
         var memberships = await LoadActiveMembershipsAsync(connection, principalId, cancellationToken)
             .ConfigureAwait(false);
-        if (memberships.Count == 0 && legacyDepartmentId is { } legacyDepartment)
-        {
-            // Compatibility fallback for databases where the membership backfill has not run yet.
-            memberships.Add(new DepartmentMembership(legacyDepartment, IsPrimary: true));
-        }
-
         var activeDepartmentId = ResolveActiveDepartment(principalId, memberships, requestedDepartmentId);
         var roleCodes = await LoadEffectiveRoleCodesAsync(
             connection,

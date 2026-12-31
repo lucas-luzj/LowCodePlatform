@@ -81,21 +81,40 @@ public sealed class InMemoryPrincipalDirectory : IPrincipalDirectory
 
     private static PrincipalContext ResolveActiveDepartment(PrincipalContext principal, Guid? requestedDepartmentId)
     {
-        if (requestedDepartmentId is not { } requested)
+        var nowUtc = DateTimeOffset.UtcNow;
+        var activeMemberships = principal.DepartmentMemberships
+            .Where(membership => membership.DepartmentId != Guid.Empty
+                && (membership.ValidFrom is null || membership.ValidFrom.Value <= nowUtc)
+                && (membership.ValidTo is null || membership.ValidTo.Value > nowUtc))
+            .ToArray();
+
+        if (requestedDepartmentId is { } requested)
         {
-            return principal;
+            if (!activeMemberships.Any(membership => membership.DepartmentId == requested))
+            {
+                throw AuthorizationException.Forbidden(
+                    AuthorizationErrorCodes.DepartmentForbidden,
+                    $"Department '{requested:D}' is not an active membership of principal '{principal.PrincipalId:D}'.");
+            }
+
+            return principal with
+            {
+                ActiveDepartmentId = requested,
+                DepartmentMemberships = activeMemberships
+            };
         }
 
-        var isMember = principal.DepartmentMemberships.Any(membership => membership.DepartmentId == requested)
-            || (principal.DepartmentMemberships.Count == 0 && principal.ActiveDepartmentId == requested);
-        if (!isMember)
-        {
-            throw AuthorizationException.Forbidden(
-                AuthorizationErrorCodes.DepartmentForbidden,
-                $"Department '{requested:D}' is not an active membership of principal '{principal.PrincipalId:D}'.");
-        }
+        var activeDepartmentId = principal.ActiveDepartmentId is { } current
+            && activeMemberships.Any(membership => membership.DepartmentId == current)
+                ? current
+                : activeMemberships.FirstOrDefault(static membership => membership.IsPrimary)?.DepartmentId
+                    ?? activeMemberships.FirstOrDefault()?.DepartmentId;
 
-        return principal with { ActiveDepartmentId = requested };
+        return principal with
+        {
+            ActiveDepartmentId = activeDepartmentId,
+            DepartmentMemberships = activeMemberships
+        };
     }
 
     private static PrincipalContext Copy(PrincipalContext principal) =>

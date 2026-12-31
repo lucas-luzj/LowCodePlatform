@@ -1,0 +1,65 @@
+{
+  "schema": "resource-authorization-audit",
+  "schema_id": "https://schemas.lowcode-platform.local/authorization/resource-authorization-audit/1.0.0",
+  "protocol": "A3-RESOURCE-AUTH-SPEC-001",
+  "vectors": [
+    {
+      "name": "valid_application_access_denied",
+      "description": "正向：标准 ApplicationAccessDenied 审计事件",
+      "expected": "valid",
+      "instance": {
+        "event_type": "ApplicationAccessDenied",
+        "principal_id": "11111111-1111-1111-1111-111111111111",
+        "active_department_id": "22222222-2222-2222-2222-222222222222",
+        "application_id": "33333333-3333-3333-3333-333333333333",
+        "resource_type": "application",
+        "resource_id": "sales_demo",
+        "action": "access",
+        "decision": "not_applicable",
+        "reason_codes": ["NO_MATCHING_POLICY"],
+        "policy_revision": 12,
+        "correlation_id": "corr-001",
+        "occurred_at": "2026-12-31T00:00:00Z"
+      }
+    },
+    {
+      "name": "reject_unregistered_reason_code",
+      "description": "负向：拒绝未在 §16.1 注册的 ReasonCode",
+      "expected": "invalid",
+      "instance": {
+        "event_type": "ApplicationAccessDenied",
+        "principal_id": "11111111-1111-1111-1111-111111111111",
+        "active_department_id": null,
+        "application_id": "33333333-3333-3333-3333-333333333333",
+        "resource_type": "application",
+        "resource_id": "sales_demo",
+        "action": "access",
+        "decision": "deny",
+        "reason_codes": ["CUSTOM_UNAPPROVED_REASON"],
+        "policy_revision": 1,
+        "correlation_id": "corr-002",
+        "occurred_at": "2026-12-31T00:00:00Z"
+      }
+    },
+    {
+      "name": "reject_sensitive_api_key_field",
+      "description": "负向：审计载荷禁止携带 api_key 等敏感字段",
+      "expected": "invalid",
+      "instance": {
+        "event_type": "ApplicationAccessGranted",
+        "principal_id": "11111111-1111-1111-1111-111111111111",
+        "active_department_id": null,
+        "application_id": "33333333-3333-3333-3333-333333333333",
+        "resource_type": "application",
+        "resource_id": "sales_demo",
+        "action": "access",
+        "decision": "permit",
+        "reason_codes": ["PERMIT_POLICY_MATCHED"],
+        "policy_revision": 1,
+        "correlation_id": "corr-003",
+        "occurred_at": "2026-12-31T00:00:00Z",
+        "api_key": "secret-should-never-be-logged"
+      }
+    }
+  ]
+}

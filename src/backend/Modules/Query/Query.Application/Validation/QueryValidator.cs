@@ -4,6 +4,7 @@ using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
+using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Definition.Contracts;
 using LowCodePlatform.Query.Application.Abstractions;
 using LowCodePlatform.Query.Application.Compilation;
@@ -41,12 +42,21 @@ public sealed class QueryValidator : IQueryValidator
 
     private readonly IRecordIdentityResolver _identityResolver;
     private readonly IAuthorizationPdp _pdp;
+    private readonly IApplicationAccessEvaluator _applicationAccessEvaluator;
+    private readonly IApplicationRepository _applications;
     private readonly FilterAstParser _filterParser = new();
 
-    public QueryValidator(IRecordIdentityResolver identityResolver, IAuthorizationPdp pdp)
+    public QueryValidator(
+        IRecordIdentityResolver identityResolver,
+        IAuthorizationPdp pdp,
+        IApplicationAccessEvaluator applicationAccessEvaluator,
+        IApplicationRepository applications)
     {
         _identityResolver = identityResolver ?? throw new ArgumentNullException(nameof(identityResolver));
         _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
+        _applicationAccessEvaluator = applicationAccessEvaluator
+            ?? throw new ArgumentNullException(nameof(applicationAccessEvaluator));
+        _applications = applications ?? throw new ArgumentNullException(nameof(applications));
     }
 
     public async Task<ValidatedQueryPlan> ValidateAndAuthorizeAsync(
@@ -67,6 +77,35 @@ public sealed class QueryValidator : IQueryValidator
         }
 
         EnsureIdentifier(request.Source.EntityId, "source.entity_id");
+
+        // Resolve and authorize the application before entity lookup so callers
+        // without application access cannot probe entity existence or archived state.
+        var application = await _applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        if (application is null || !string.Equals(application.Status, "active", StringComparison.Ordinal))
+        {
+            throw QueryException.NotFound(
+                QueryErrorCodes.QueryEntityNotFound,
+                $"Application '{applicationCode}' was not found.");
+        }
+
+        var applicationDecision = await _applicationAccessEvaluator.EvaluateAsync(
+            principal,
+            application.Id,
+            application.ApplicationCode,
+            cancellationToken).ConfigureAwait(false);
+        if (!applicationDecision.Allowed)
+        {
+            var unavailable = string.Equals(
+                applicationDecision.ReasonCode,
+                AuthorizationErrorCodes.ServiceUnavailable,
+                StringComparison.Ordinal);
+            throw new QueryException(
+                unavailable ? AuthorizationErrorCodes.ServiceUnavailable : AuthorizationErrorCodes.ApplicationAccessDenied,
+                unavailable
+                    ? "Authorization service is temporarily unavailable."
+                    : "The principal is not authorized to access this application.",
+                unavailable ? 503 : 403);
+        }
 
         var cache = new ResolutionCache();
         var entity = await ResolveEntityAsync(applicationCode, request.Source.EntityId, cache, cancellationToken)

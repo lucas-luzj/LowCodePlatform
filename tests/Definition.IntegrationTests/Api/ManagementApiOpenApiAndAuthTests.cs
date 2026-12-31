@@ -56,7 +56,7 @@ public sealed class ManagementApiOpenApiAndAuthTests
         var missingBody = await ManagementApiTestBase.AssertErrorAsync(
             missingHeader,
             (int)HttpStatusCode.Unauthorized,
-            "UNAUTHORIZED");
+            "AUTH_UNAUTHORIZED");
         Assert.False(string.IsNullOrWhiteSpace(missingBody.GetProperty("correlation_id").GetString()));
 
         var wrongBearer = await client.SendAsync(CreateRawRequest(
@@ -64,14 +64,14 @@ public sealed class ManagementApiOpenApiAndAuthTests
             "/api/v1/management/definitions",
             definitionJson,
             bearerToken: "wrong-key"));
-        await ManagementApiTestBase.AssertErrorAsync(wrongBearer, 401, "UNAUTHORIZED");
+        await ManagementApiTestBase.AssertErrorAsync(wrongBearer, 401, "AUTH_UNAUTHORIZED");
 
         var wrongHeader = await client.SendAsync(CreateRawRequest(
             HttpMethod.Post,
             "/api/v1/management/applications",
             applicationJson,
             headerKey: "wrong-key"));
-        await ManagementApiTestBase.AssertErrorAsync(wrongHeader, 401, "UNAUTHORIZED");
+        await ManagementApiTestBase.AssertErrorAsync(wrongHeader, 401, "AUTH_UNAUTHORIZED");
     }
 
     [Fact]

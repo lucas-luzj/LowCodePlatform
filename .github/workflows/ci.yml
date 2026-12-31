@@ -38,6 +38,9 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - name: Check clean baseline
+        shell: pwsh
+        run: ./scripts/check-clean-baseline.ps1
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json

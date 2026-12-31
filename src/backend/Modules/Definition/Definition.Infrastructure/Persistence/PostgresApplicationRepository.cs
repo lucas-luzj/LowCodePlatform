@@ -142,6 +142,53 @@ public sealed class PostgresApplicationRepository : IApplicationRepository
         }
     }
 
+    public async Task<ApplicationRecord?> UpdateAsync(
+        string applicationCode,
+        string displayName,
+        string? description,
+        string status,
+        Guid? modifiedBy,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(applicationCode);
+        ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(status);
+
+        const string sql = """
+            UPDATE definition.application
+            SET display_name = @display_name,
+                description = @description,
+                status = @status,
+                modified_at = now(),
+                modified_by = @modified_by
+            WHERE application_code = @application_code
+            RETURNING id, application_code, display_name, description, status,
+                      created_at, created_by, modified_at, modified_by
+            """;
+
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("application_code", NpgsqlDbType.Varchar)
+        {
+            Value = applicationCode
+        });
+        command.Parameters.Add(new NpgsqlParameter("display_name", NpgsqlDbType.Varchar)
+        {
+            Value = displayName
+        });
+        command.AddNullableText("description", description);
+        command.Parameters.Add(new NpgsqlParameter("status", NpgsqlDbType.Varchar)
+        {
+            Value = status
+        });
+        command.AddNullableUuid("modified_by", modifiedBy);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
+            ? Map(reader)
+            : null;
+    }
+
     private static ApplicationRecord Map(NpgsqlDataReader reader) => new(
         Id: reader.GetGuid(0),
         ApplicationCode: reader.GetString(1),

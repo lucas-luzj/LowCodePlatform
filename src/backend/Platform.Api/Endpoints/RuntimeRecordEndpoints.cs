@@ -2,8 +2,11 @@ using System.Globalization;
 using System.Text.Json;
 using LowCodePlatform.Api.Auth;
 using LowCodePlatform.Api.Middleware;
+using LowCodePlatform.Authorization.Application.Abstractions;
+using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
+using LowCodePlatform.Definition.Application.Abstractions;
 
 namespace LowCodePlatform.Api.Endpoints;
 
@@ -108,15 +111,99 @@ public static class RuntimeRecordEndpoints
         Guid recordId,
         HttpContext context,
         IBusinessDataRuntime runtime,
+        IApplicationRepository applications,
+        IRecordIdentityResolver identityResolver,
+        IApplicationAccessEvaluator applicationAccess,
+        IAuthorizationPdp entityPdp,
+        IRecordAuthorizationEvaluator recordAuthorization,
+        IFieldAccessEvaluator fieldAccess,
         CancellationToken cancellationToken)
     {
+        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
+        if (!principal.IsActive)
+        {
+            throw AuthorizationException.Unauthorized("The business principal is inactive.");
+        }
+
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        if (application is null || !string.Equals(application.Status, "active", StringComparison.Ordinal))
+        {
+            throw BusinessDataException.NotFound(
+                BusinessDataErrorCodes.ApplicationNotFound,
+                $"Application '{applicationCode}' was not found.");
+        }
+
+        var applicationDecision = await applicationAccess.EvaluateAsync(
+            principal,
+            application.Id,
+            application.ApplicationCode,
+            cancellationToken).ConfigureAwait(false);
+        if (!applicationDecision.Allowed)
+        {
+            if (string.Equals(applicationDecision.ReasonCode, AuthorizationErrorCodes.ServiceUnavailable, StringComparison.Ordinal))
+            {
+                throw AuthorizationException.ServiceUnavailable("Authorization service is temporarily unavailable.");
+            }
+
+            throw AuthorizationException.ApplicationAccessDenied("The principal is not authorized to access this application.");
+        }
+
+        var entity = await identityResolver.ResolvePublishedEntityAsync(
+            applicationCode,
+            entityCode,
+            version: null,
+            cancellationToken).ConfigureAwait(false);
+
+        var entityDecision = await entityPdp.EvaluateAsync(
+            new AuthorizationRequest(
+                principal,
+                entity.ApplicationDbId,
+                entity.ApplicationCode,
+                entity.EntityCode,
+                "read"),
+            cancellationToken).ConfigureAwait(false);
+        if (entityDecision.Decision != AuthorizationDecisionType.Permit)
+        {
+            if (entityDecision.Decision == AuthorizationDecisionType.Indeterminate)
+            {
+                throw AuthorizationException.ResourceIndeterminate("Entity authorization could not be determined.");
+            }
+
+            throw AuthorizationException.Forbidden(
+                AuthorizationErrorCodes.Forbidden,
+                "The principal is not authorized to read this entity.");
+        }
+
+        // Resolve application and entity authorization before loading the record so
+        // callers without either permission cannot probe record existence.
         var executionContext = RuntimeApiSupport.BuildExecutionContext(context);
         var result = await runtime.GetAsync(
             new GetRecordQuery(applicationCode, entityCode, recordId, executionContext),
             cancellationToken).ConfigureAwait(false);
 
-        context.Response.Headers.ETag = RuntimeApiSupport.FormatETag(result.Version);
-        return Results.Ok(result);
+        var recordDecision = recordAuthorization.Evaluate(
+            new RecordAuthorizationContext(
+                principal,
+                entityDecision,
+                new RecordAuthorizationResource(
+                    result.Id,
+                    result.System.OwnerDepartmentId,
+                    result.System.OwnerUserId,
+                    result.System.CreatedBy)));
+        if (!recordDecision.Allowed)
+        {
+            throw AuthorizationException.Forbidden(
+                recordDecision.DenyCode ?? AuthorizationErrorCodes.Forbidden,
+                recordDecision.DenyMessage ?? "The principal is not authorized to read this record.");
+        }
+
+        var safeResult = result with
+        {
+            Data = fieldAccess.ProjectReadableData(entityDecision.FieldPolicies, result.Data)
+        };
+
+        context.Response.Headers.ETag = RuntimeApiSupport.FormatETag(safeResult.Version);
+        return Results.Ok(safeResult);
     }
 
     private static async Task<IResult> UpdateRecordAsync(

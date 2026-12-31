@@ -120,6 +120,23 @@ describe('UiDefinitionApiClient 请求构造与认证', () => {
     expect(headers['Accept']).toBe('application/json');
   });
 
+  it('getRuntime 使用运行时路径读取 UI 定义（业务主体可访问，管理路径保持不变）', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      mockResponse({ body: sampleRecord(3) }),
+    );
+    const { api } = makeClient({ fetchImpl });
+
+    const record = await api.getRuntime('sales_demo', 'sales_order_list');
+
+    expect(record.revision).toBe(3);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0] ?? [];
+    expect(url).toBe(
+      'https://api.form9.local/api/v1/runtime/applications/sales_demo/ui-definitions/sales_order_list',
+    );
+    expect(init?.method).toBe('GET');
+  });
+
   it('save 使用 PUT 提交 base_revision 与 definition', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
       mockResponse({ body: sampleRecord(1) }),

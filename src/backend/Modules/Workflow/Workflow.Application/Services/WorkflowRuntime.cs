@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Workflow.Application.Abstractions;
@@ -19,27 +20,34 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
     private const int MaxStepIterations = 1000;
 
     private readonly IWorkflowDefinitionRepository _definitions;
+    private readonly IApplicationRepository _applications;
     private readonly IWorkflowStore _store;
     private readonly IOperationRuntime _operations;
     private readonly IOperationDefinitionRepository _operationDefinitions;
     private readonly IPrincipalDirectory _principalDirectory;
+    private readonly IApplicationAccessEvaluator _applicationAccessEvaluator;
     private readonly TimeProvider _timeProvider;
     private readonly IWorkflowEventFaultInjector _eventFaultInjector;
 
     public WorkflowRuntime(
         IWorkflowDefinitionRepository definitions,
+        IApplicationRepository applications,
         IWorkflowStore store,
         IOperationRuntime operations,
         IOperationDefinitionRepository operationDefinitions,
         IPrincipalDirectory principalDirectory,
+        IApplicationAccessEvaluator applicationAccessEvaluator,
         TimeProvider timeProvider,
         IWorkflowEventFaultInjector eventFaultInjector)
     {
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
+        _applications = applications ?? throw new ArgumentNullException(nameof(applications));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _operationDefinitions = operationDefinitions ?? throw new ArgumentNullException(nameof(operationDefinitions));
         _principalDirectory = principalDirectory ?? throw new ArgumentNullException(nameof(principalDirectory));
+        _applicationAccessEvaluator = applicationAccessEvaluator
+            ?? throw new ArgumentNullException(nameof(applicationAccessEvaluator));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _eventFaultInjector = eventFaultInjector ?? throw new ArgumentNullException(nameof(eventFaultInjector));
     }
@@ -61,6 +69,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
 
         var applicationCode = command.ApplicationCode.Trim();
         var workflowId = command.WorkflowId.Trim();
+        await EnsureApplicationRuntimeAccessByCodeAsync(command.Principal, applicationCode, cancellationToken).ConfigureAwait(false);
         var record = await _definitions
             .GetPublishedAsync(applicationCode, workflowId, command.Version, cancellationToken)
             .ConfigureAwait(false);
@@ -143,6 +152,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
             ?? throw InstanceNotFound(instanceId);
         EnsureInstanceAccess(principal, instance);
+        await EnsureApplicationRuntimeAccessByIdAsync(principal, instance.ApplicationDbId, cancellationToken).ConfigureAwait(false);
         return await _store.ExecuteWithInstanceLockAsync(
                 instanceId,
                 token => ResumeCoreAsync(instanceId, principal, token),
@@ -257,6 +267,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
             ?? throw InstanceNotFound(instanceId);
         EnsureInstanceAccess(principal, instance);
+        await EnsureApplicationRuntimeAccessByIdAsync(principal, instance.ApplicationDbId, cancellationToken).ConfigureAwait(false);
         return await _store.ExecuteWithInstanceLockAsync(
                 instanceId,
                 token => CancelCoreAsync(instanceId, principal, token),
@@ -319,6 +330,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         EnsureBusinessPrincipal(principal);
         var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
             ?? throw InstanceNotFound(instanceId);
+        await EnsureApplicationRuntimeAccessByIdAsync(principal, instance.ApplicationDbId, cancellationToken).ConfigureAwait(false);
         await EnsureInstanceReadAccessAsync(principal, instance, cancellationToken).ConfigureAwait(false);
         return await BuildDetailAsync(instance, cancellationToken).ConfigureAwait(false);
     }
@@ -471,10 +483,15 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         CancellationToken cancellationToken = default)
     {
         EnsureBusinessPrincipal(principal);
-        var tasks = await _store.ListHumanTasksAsync(status, cancellationToken).ConfigureAwait(false);
-        return tasks
+        var visibleTasks = (await _store.ListHumanTasksAsync(status, cancellationToken).ConfigureAwait(false))
             .Where(task => IsTaskVisibleTo(principal, task))
             .ToList();
+        foreach (var instanceId in visibleTasks.Select(task => task.InstanceId).Distinct())
+        {
+            await EnsureApplicationRuntimeAccessForInstanceAsync(principal, instanceId, cancellationToken).ConfigureAwait(false);
+        }
+
+        return visibleTasks;
     }
 
     public async Task<HumanTask> GetTaskAsync(
@@ -485,6 +502,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         EnsureBusinessPrincipal(principal);
         var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false)
             ?? throw TaskNotFound(taskId);
+        await EnsureApplicationRuntimeAccessForInstanceAsync(principal, task.InstanceId, cancellationToken).ConfigureAwait(false);
         if (!IsTaskVisibleTo(principal, task))
         {
             throw new WorkflowException(
@@ -504,6 +522,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         EnsureBusinessPrincipal(principal);
         var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false)
             ?? throw TaskNotFound(taskId);
+        await EnsureApplicationRuntimeAccessForInstanceAsync(principal, task.InstanceId, cancellationToken).ConfigureAwait(false);
         return await _store.ExecuteWithInstanceLockAsync(
                 task.InstanceId,
                 token => ClaimTaskCoreAsync(taskId, principal, token),
@@ -565,6 +584,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         EnsureBusinessPrincipal(principal);
         var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false)
             ?? throw TaskNotFound(taskId);
+        await EnsureApplicationRuntimeAccessForInstanceAsync(principal, task.InstanceId, cancellationToken).ConfigureAwait(false);
         return await _store.ExecuteWithInstanceLockAsync(
                 task.InstanceId,
                 token => CompleteTaskCoreAsync(taskId, principal, input, token),
@@ -645,6 +665,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         EnsureBusinessPrincipal(principal);
         var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false)
             ?? throw TaskNotFound(taskId);
+        await EnsureApplicationRuntimeAccessForInstanceAsync(principal, task.InstanceId, cancellationToken).ConfigureAwait(false);
         return await _store.ExecuteWithInstanceLockAsync(
                 task.InstanceId,
                 token => RejectTaskCoreAsync(taskId, principal, reason, token),
@@ -733,6 +754,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         EnsureBusinessPrincipal(principal);
         var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false)
             ?? throw TaskNotFound(taskId);
+        await EnsureApplicationRuntimeAccessForInstanceAsync(principal, task.InstanceId, cancellationToken).ConfigureAwait(false);
         return await _store.ExecuteWithInstanceLockAsync(
                 task.InstanceId,
                 token => TransferTaskCoreAsync(taskId, principal, toPrincipalId, token),
@@ -2345,6 +2367,75 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         }
 
         WorkflowStateMachine.EnsureInstanceTransition(from, to);
+    }
+
+    private async Task EnsureApplicationRuntimeAccessByCodeAsync(
+        PrincipalContext principal,
+        string applicationCode,
+        CancellationToken cancellationToken)
+    {
+        var application = await _applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        if (application is null || !string.Equals(application.Status, "active", StringComparison.Ordinal))
+        {
+            throw new WorkflowException(WorkflowErrorCodes.DefinitionNotFound, "The application is unavailable.", 404);
+        }
+
+        await EnsureApplicationAccessAsync(principal, application.Id, application.ApplicationCode, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task EnsureApplicationRuntimeAccessByIdAsync(
+        PrincipalContext principal,
+        Guid applicationId,
+        CancellationToken cancellationToken)
+    {
+        var application = await _applications.GetByIdAsync(applicationId, cancellationToken).ConfigureAwait(false);
+        if (application is null || !string.Equals(application.Status, "active", StringComparison.Ordinal))
+        {
+            throw new WorkflowException(WorkflowErrorCodes.DefinitionNotFound, "The application is unavailable.", 404);
+        }
+
+        await EnsureApplicationAccessAsync(principal, application.Id, application.ApplicationCode, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task EnsureApplicationRuntimeAccessForInstanceAsync(
+        PrincipalContext principal,
+        Guid instanceId,
+        CancellationToken cancellationToken)
+    {
+        var instance = await _store.GetInstanceAsync(instanceId, cancellationToken).ConfigureAwait(false)
+            ?? throw InstanceNotFound(instanceId);
+        await EnsureApplicationRuntimeAccessByIdAsync(principal, instance.ApplicationDbId, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task EnsureApplicationAccessAsync(
+        PrincipalContext principal,
+        Guid applicationId,
+        string applicationCode,
+        CancellationToken cancellationToken)
+    {
+        var decision = await _applicationAccessEvaluator.EvaluateAsync(
+            principal,
+            applicationId,
+            applicationCode,
+            cancellationToken).ConfigureAwait(false);
+        if (decision.Allowed)
+        {
+            return;
+        }
+
+        var unavailable = string.Equals(
+            decision.ReasonCode,
+            AuthorizationErrorCodes.ServiceUnavailable,
+            StringComparison.Ordinal);
+        throw new WorkflowException(
+            unavailable ? AuthorizationErrorCodes.ServiceUnavailable : AuthorizationErrorCodes.ApplicationAccessDenied,
+            unavailable
+                ? "Authorization service is temporarily unavailable."
+                : "The principal is not authorized to access this application.",
+            unavailable ? 503 : 403);
     }
 
     private static void EnsureBusinessPrincipal(PrincipalContext? principal)

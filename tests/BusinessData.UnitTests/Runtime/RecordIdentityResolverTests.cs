@@ -94,6 +94,23 @@ public sealed class RecordIdentityResolverTests
     }
 
     [Fact]
+    public async Task ResolvePublishedEntityAsync_ArchivedApplication_IsUnavailableToRuntime()
+    {
+        var harness = RuntimeHarness.CreateSalesDemo();
+        harness.Applications.Add(
+            RuntimeTestData.Application(RuntimeTestData.ApplicationDbId, RuntimeTestData.ApplicationCode)
+                with { Status = "archived" });
+
+        var exception = await Assert.ThrowsAsync<BusinessDataException>(() =>
+            harness.IdentityResolver.ResolvePublishedEntityAsync(
+                RuntimeTestData.ApplicationCode,
+                RuntimeTestData.CustomerEntityCode));
+
+        Assert.Equal(BusinessDataErrorCodes.ApplicationNotFound, exception.Code);
+        Assert.Equal(404, exception.HttpStatusCode);
+    }
+
+    [Fact]
     public async Task ResolvePublishedEntityAsync_UnknownEntity_ThrowsEntityDefinitionNotFound()
     {
         var harness = RuntimeHarness.CreateSalesDemo();

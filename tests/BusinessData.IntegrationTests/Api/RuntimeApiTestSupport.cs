@@ -89,6 +89,55 @@ public abstract class RuntimeApiTestBase : IAsyncLifetime
 
     protected Task<long> CountRowsAsync(string tableName) => _database.CountRowsAsync(tableName);
 
+    protected Task ExecuteSqlAsync(string sql) => _database.ExecuteSqlAsync(sql);
+
+    protected async Task SeedRuntimeReadAuthorizationAsync(string applicationCode, IReadOnlyList<string> entityCodes)
+    {
+        // Runtime record/relation read integration tests use an explicit role and both
+        // independent authorization layers: application.access (A3) and entity read
+        // (legacy EntityAccessPolicy, which still carries record/field scopes).
+        var entityPolicies = string.Join(
+            Environment.NewLine,
+            entityCodes.Select(entityCode => $$"""
+                INSERT INTO auth.access_policy
+                    (id, application_id, entity_code, role_code, effect, record_scope_json,
+                     field_policies_json, allow_aggregate, priority, is_active)
+                SELECT gen_random_uuid(), app.id, '{{entityCode}}', 'runtime_tester', 'permit',
+                       '{"kind":"all"}'::jsonb, '{}'::jsonb, TRUE, 100, TRUE
+                FROM definition.application app
+                WHERE app.application_code = '{{applicationCode}}'
+                ON CONFLICT (application_id, entity_code, role_code) DO NOTHING;
+                """));
+
+        await _database.ExecuteSqlAsync($$"""
+            INSERT INTO auth.role (id, code, name)
+            VALUES (gen_random_uuid(), 'runtime_tester', 'Runtime Integration Tester')
+            ON CONFLICT (code) DO NOTHING;
+
+            INSERT INTO auth.principal_role (principal_id, role_id)
+            SELECT '{{DefaultOperatorId:D}}', role.id
+            FROM auth.role role
+            WHERE role.code = 'runtime_tester'
+            ON CONFLICT DO NOTHING;
+
+            INSERT INTO auth.resource_policy
+                (id, application_id, resource_type, resource_id, action, effect,
+                 subject_type, subject_id, department_scope, department_id, status)
+            SELECT gen_random_uuid(), app.id, 'application', app.application_code, 'access', 'permit',
+                   'role', 'runtime_tester', 'global', NULL, 'active'
+            FROM definition.application app
+            WHERE app.application_code = '{{applicationCode}}'
+            ON CONFLICT DO NOTHING;
+
+            INSERT INTO auth.resource_policy_revision (application_id, revision)
+            SELECT app.id, 1
+            FROM definition.application app
+            WHERE app.application_code = '{{applicationCode}}'
+            ON CONFLICT (application_id) DO NOTHING;
+            {{entityPolicies}}
+            """);
+    }
+
     protected Task<HttpResponseMessage> SendAsync(
         HttpMethod method,
         string path,
@@ -185,6 +234,10 @@ public abstract class RuntimeApiTestBase : IAsyncLifetime
         {
             await PublishDefinitionAsync("sales_demo", "relationship", relationship);
         }
+
+        await SeedRuntimeReadAuthorizationAsync(
+            "sales_demo",
+            ["customer", "product", "sales_order", "sales_order_item"]);
     }
 
     protected async Task SeedAggregatePackageAsync()
@@ -193,6 +246,7 @@ public abstract class RuntimeApiTestBase : IAsyncLifetime
         await PublishDefinitionAsync("agg_app", "entity", "agg_parent");
         await PublishDefinitionAsync("agg_app", "entity", "agg_child");
         await PublishDefinitionAsync("agg_app", "relationship", "agg_parent_children");
+        await SeedRuntimeReadAuthorizationAsync("agg_app", ["agg_parent", "agg_child"]);
     }
 
     protected async Task SeedRelationPackageAsync()
@@ -202,6 +256,7 @@ public abstract class RuntimeApiTestBase : IAsyncLifetime
         await PublishDefinitionAsync("rel_app", "entity", "rel_tag");
         await PublishDefinitionAsync("rel_app", "entity", "rel_article_tag");
         await PublishDefinitionAsync("rel_app", "relationship", "rel_article_tags");
+        await SeedRuntimeReadAuthorizationAsync("rel_app", ["rel_article", "rel_tag", "rel_article_tag"]);
     }
 
     protected static string RecordPath(string applicationCode, string entityCode) =>

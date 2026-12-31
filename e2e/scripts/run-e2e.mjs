@@ -131,7 +131,7 @@ async function applyMigrations(connection) {
   const files = (await readdir(migrationsDirectory))
     .filter((name) => /^\d{3}_.*\.sql$/.test(name))
     .sort();
-  const required = Array.from({ length: 9 }, (_, index) =>
+  const required = Array.from({ length: 11 }, (_, index) =>
     String(index + 1).padStart(3, '0'));
   for (const number of required) {
     if (!files.some((file) => file.startsWith(`${number}_`))) {

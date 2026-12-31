@@ -28,6 +28,15 @@ internal sealed class InMemoryApplicationRepository : IApplicationRepository
         Guid? createdBy,
         CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("In-memory application repository does not support CreateAsync.");
+
+    public Task<ApplicationRecord?> UpdateAsync(
+        string applicationCode,
+        string displayName,
+        string? description,
+        string status,
+        Guid? modifiedBy,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("In-memory application repository does not support UpdateAsync.");
 }
 
 internal sealed class InMemoryDefinitionRepository : IDefinitionRepository

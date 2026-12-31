@@ -1,3 +1,4 @@
+using Npgsql;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Authorization.Infrastructure.Security;
 using LowCodePlatform.Query.IntegrationTests.Support;
@@ -137,6 +138,28 @@ public sealed class PostgresPrincipalDirectoryTests : IAsyncLifetime
                 () => _database.Principals.FindByApiKeyHashAsync(hash, invalidDepartment));
             Assert.Equal(AuthorizationErrorCodes.DepartmentForbidden, exception.Code);
         }
+    }
+
+    [PostgresFact]
+    public async Task GetById_DoesNotRecreateMembershipFromLegacyDepartmentColumn()
+    {
+        var departmentId = await _database.CreateDepartmentAsync("legacy_fallback", "旧字段回退测试");
+        var principalId = await _database.CreatePrincipalAsync(
+            "legacy.fallback", null, departmentId: departmentId);
+
+        await using (var connection = await _database.OpenConnectionAsync())
+        await using (var command = new NpgsqlCommand(
+            "DELETE FROM auth.principal_department WHERE principal_id = @principal_id", connection))
+        {
+            command.Parameters.AddWithValue("principal_id", principalId);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync());
+        }
+
+        var context = await _database.Principals.GetByIdAsync(principalId);
+
+        Assert.NotNull(context);
+        Assert.Null(context!.ActiveDepartmentId);
+        Assert.Empty(context.DepartmentMemberships);
     }
 
     [PostgresFact]

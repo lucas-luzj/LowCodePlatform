@@ -53,6 +53,156 @@ public sealed class UiDefinitionStore
         return ReadRecord(reader);
     }
 
+    /// <summary>
+    /// Runtime read: returns only an explicitly published definition. Draft, missing or
+    /// unpublished rows return <c>null</c> so callers can apply the unified
+    /// <c>UI_DEFINITION_NOT_PUBLISHED</c> semantics without leaking existence.
+    /// </summary>
+    public async Task<UiDefinitionRecord?> GetPublishedAsync(
+        string applicationCode,
+        string pageId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _connections.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            $"""
+            SELECT {QualifiedRecordColumns}
+            FROM ui.ui_definition d
+            JOIN definition.application a ON a.id = d.application_id
+            WHERE a.application_code = @application_code
+              AND d.page_id = @page_id
+              AND d.status = 'published'
+            """,
+            connection);
+        command.Parameters.AddWithValue("application_code", applicationCode);
+        command.Parameters.AddWithValue("page_id", pageId);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        return ReadRecord(reader);
+    }
+
+    /// <summary>
+    /// Runtime read strictly scoped by resolved <paramref name="applicationId"/>: returns only an
+    /// explicitly published definition and cannot return a row from another application.
+    /// </summary>
+    public async Task<UiDefinitionRecord?> GetPublishedByApplicationIdAsync(
+        Guid applicationId,
+        string pageId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _connections.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            $"""
+            SELECT {QualifiedRecordColumns}
+            FROM ui.ui_definition d
+            WHERE d.application_id = @application_id
+              AND d.page_id = @page_id
+              AND d.status = 'published'
+            """,
+            connection);
+        command.Parameters.AddWithValue("application_id", applicationId);
+        command.Parameters.AddWithValue("page_id", pageId);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        return ReadRecord(reader);
+    }
+
+    /// <summary>
+    /// Explicitly publishes the current revision of a saved definition. This is a transitional
+    /// publish gate (not an immutable published artifact): the stored revision is re-validated,
+    /// <c>expected_revision</c> is checked under a row lock, and any later save resets the row
+    /// to <c>draft</c>. Re-publishing the same revision is idempotent.
+    /// </summary>
+    public async Task<UiDefinitionRecord> PublishAsync(
+        string applicationCode,
+        string pageId,
+        long expectedRevision,
+        Guid operatorId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _connections.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        var applicationId = await ResolveApplicationIdAsync(connection, transaction, applicationCode, cancellationToken)
+            .ConfigureAwait(false);
+
+        Guid existingId;
+        long currentRevision;
+        string contentText;
+        await using (var lockCommand = new NpgsqlCommand(
+                         """
+                         SELECT id, revision, content::text
+                         FROM ui.ui_definition
+                         WHERE application_id = @application_id AND page_id = @page_id
+                         FOR UPDATE
+                         """,
+                         connection,
+                         transaction))
+        {
+            lockCommand.Parameters.AddWithValue("application_id", applicationId);
+            lockCommand.Parameters.AddWithValue("page_id", pageId);
+            await using var reader = await lockCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                throw new UiDefinitionException(
+                    UiErrorCodes.DefinitionNotFound,
+                    $"UI definition '{pageId}' was not found in application '{applicationCode}'.",
+                    404);
+            }
+
+            existingId = reader.GetGuid(0);
+            currentRevision = reader.GetInt64(1);
+            contentText = reader.GetString(2);
+        }
+
+        if (expectedRevision != currentRevision)
+        {
+            throw new UiRevisionConflictException(currentRevision);
+        }
+
+        // Publishing must re-validate the exact stored revision: a definition that no longer
+        // passes validation (e.g. stored before a validator change) must never be published.
+        using (var contentDocument = JsonDocument.Parse(contentText))
+        {
+            var validation = _validator.Validate(contentDocument.RootElement);
+            if (!validation.Valid)
+            {
+                throw new UiDefinitionValidationException(validation.Diagnostics);
+            }
+        }
+
+        await using (var updateCommand = new NpgsqlCommand(
+                         $"""
+                         UPDATE ui.ui_definition
+                         SET status = 'published',
+                             updated_at = now(),
+                             updated_by = @operator_id
+                         WHERE id = @id AND revision = @expected_revision
+                         RETURNING {RecordColumns}
+                         """,
+                         connection,
+                         transaction))
+        {
+            updateCommand.Parameters.AddWithValue("id", existingId);
+            updateCommand.Parameters.AddWithValue("expected_revision", expectedRevision);
+            updateCommand.Parameters.AddWithValue("operator_id", operatorId);
+
+            var record = await ExecuteRecordCommandAsync(updateCommand, cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return record;
+        }
+    }
+
     public async Task<IReadOnlyList<UiDefinitionListItem>> ListAsync(
         string applicationCode,
         CancellationToken cancellationToken = default)
@@ -179,6 +329,7 @@ public sealed class UiDefinitionStore
                          $"""
                          UPDATE ui.ui_definition
                          SET revision = revision + 1,
+                             status = 'draft',
                              schema_version = @schema_version,
                              content = @content,
                              content_hash = @content_hash,

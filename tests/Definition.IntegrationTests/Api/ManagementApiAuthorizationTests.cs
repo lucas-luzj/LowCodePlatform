@@ -36,12 +36,18 @@ public sealed class ManagementApiAuthorizationTests : ManagementApiTestBase
         new("POST", "/api/v1/management/applications", "{}"),
         new("GET", "/api/v1/management/applications"),
         new("GET", "/api/v1/management/applications/sales_demo"),
+        new("PUT", "/api/v1/management/applications/sales_demo", "{}"),
         new("POST", "/api/v1/management/packages/import", "[]"),
         new("GET", "/api/v1/management/applications/sales_demo/ui-definitions"),
         new("GET", "/api/v1/management/applications/sales_demo/ui-definitions/page_x"),
         new("PUT", "/api/v1/management/applications/sales_demo/ui-definitions/page_x", "{}"),
         new("POST", "/api/v1/management/applications/sales_demo/ui-definitions/page_x/validate", "{}"),
         new("POST", "/api/v1/management/applications/sales_demo/ui-definitions/page_x/preview", "{}"),
+        new("POST", "/api/v1/management/applications/sales_demo/ui-definitions/page_x/publish", "{\"expected_revision\":1}"),
+        new("GET", "/api/v1/management/applications/sales_demo/resource-policies"),
+        new("POST", "/api/v1/management/applications/sales_demo/resource-policies", "{}"),
+        new("PUT", "/api/v1/management/applications/sales_demo/resource-policies/00000000-0000-0000-0000-000000000001", "{}"),
+        new("POST", "/api/v1/management/applications/sales_demo/resource-policies/00000000-0000-0000-0000-000000000001/revoke", "{}"),
         new("POST", "/api/v1/management/operations", "{}"),
         new("POST", "/api/v1/management/operations/sales_demo/op_x/publish"),
         new("GET", "/api/v1/management/operations/sales_demo/op_x"),
@@ -59,7 +65,7 @@ public sealed class ManagementApiAuthorizationTests : ManagementApiTestBase
     [PostgresFact]
     public async Task AllManagementRoutes_Anonymous_Return401Unauthorized()
     {
-        Assert.Equal(29, ManagementRoutes.Count);
+        Assert.Equal(35, ManagementRoutes.Count);
 
         foreach (var route in ManagementRoutes)
         {
@@ -68,7 +74,7 @@ public sealed class ManagementApiAuthorizationTests : ManagementApiTestBase
                 route.Path,
                 route.Json,
                 authenticated: false);
-            await AssertErrorAsync(response, 401, "UNAUTHORIZED");
+            await AssertErrorAsync(response, 401, "AUTH_UNAUTHORIZED");
         }
     }
 
@@ -157,7 +163,7 @@ public sealed class ManagementApiAuthorizationTests : ManagementApiTestBase
         using var runtimeResponse = await client.PostAsync(
             "/api/v1/runtime/applications/sales_demo/query",
             new StringContent("{}", Encoding.UTF8, "application/json"));
-        await AssertErrorAsync(runtimeResponse, 401, "UNAUTHORIZED");
+        await AssertErrorAsync(runtimeResponse, 401, "AUTH_UNAUTHORIZED");
 
         using var health = await client.GetAsync("/health");
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);

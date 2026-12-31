@@ -21,6 +21,8 @@ public static class AuthorizationInfrastructureServiceCollectionExtensions
             new PostgresPrincipalDirectory(sp.GetRequiredService<PostgresConnectionFactory>()));
         services.TryAddScoped<IAuthorizationPolicyStore>(sp =>
             new PostgresAuthorizationPolicyStore(sp.GetRequiredService<PostgresConnectionFactory>()));
+        services.TryAddScoped<IResourcePolicyStore>(sp =>
+            new PostgresResourcePolicyStore(sp.GetRequiredService<PostgresConnectionFactory>()));
         services.TryAddScoped<IAuditTrail>(sp =>
             new PostgresAuditTrail(sp.GetRequiredService<PostgresConnectionFactory>()));
         services.TryAddSingleton(sp =>

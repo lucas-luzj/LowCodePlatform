@@ -4,6 +4,7 @@ using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
+using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Definition.Contracts;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.Application.Validation;
@@ -40,8 +41,10 @@ public sealed class OperationRuntime : IOperationRuntime
     private const string StateTransitionReplayMessage = "State transition is not allowed.";
 
     private readonly IOperationDefinitionRepository _definitions;
+    private readonly IApplicationRepository _applications;
     private readonly IOperationTransactionRunner _transactions;
     private readonly IAuthorizationPdp _pdp;
+    private readonly IApplicationAccessEvaluator _applicationAccessEvaluator;
     private readonly IRecordAuthorizationEvaluator _recordAuthorizationEvaluator;
     private readonly IFieldAccessEvaluator _fieldAccessEvaluator;
     private readonly IRecordIdentityResolver _identityResolver;
@@ -54,8 +57,10 @@ public sealed class OperationRuntime : IOperationRuntime
 
     public OperationRuntime(
         IOperationDefinitionRepository definitions,
+        IApplicationRepository applications,
         IOperationTransactionRunner transactions,
         IAuthorizationPdp pdp,
+        IApplicationAccessEvaluator applicationAccessEvaluator,
         IRecordAuthorizationEvaluator recordAuthorizationEvaluator,
         IFieldAccessEvaluator fieldAccessEvaluator,
         IRecordIdentityResolver identityResolver,
@@ -67,8 +72,11 @@ public sealed class OperationRuntime : IOperationRuntime
         TimeProvider timeProvider)
     {
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
+        _applications = applications ?? throw new ArgumentNullException(nameof(applications));
         _transactions = transactions ?? throw new ArgumentNullException(nameof(transactions));
         _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
+        _applicationAccessEvaluator = applicationAccessEvaluator
+            ?? throw new ArgumentNullException(nameof(applicationAccessEvaluator));
         _recordAuthorizationEvaluator = recordAuthorizationEvaluator
             ?? throw new ArgumentNullException(nameof(recordAuthorizationEvaluator));
         _fieldAccessEvaluator = fieldAccessEvaluator
@@ -105,6 +113,33 @@ public sealed class OperationRuntime : IOperationRuntime
         var correlationId = string.IsNullOrWhiteSpace(command.CorrelationId)
             ? Guid.NewGuid().ToString("N")
             : command.CorrelationId;
+
+        // Application existence, lifecycle and access are checked before resolving the
+        // operation definition, preventing archived/unauthorized callers from probing it.
+        var application = await _applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        if (application is null || !string.Equals(application.Status, "active", StringComparison.Ordinal))
+        {
+            throw new OperationException(OperationErrorCodes.NotFound, "The application was not found.", 404);
+        }
+
+        var applicationDecision = await _applicationAccessEvaluator.EvaluateAsync(
+            command.Principal,
+            application.Id,
+            application.ApplicationCode,
+            cancellationToken).ConfigureAwait(false);
+        if (!applicationDecision.Allowed)
+        {
+            var unavailable = string.Equals(
+                applicationDecision.ReasonCode,
+                AuthorizationErrorCodes.ServiceUnavailable,
+                StringComparison.Ordinal);
+            throw new OperationException(
+                unavailable ? AuthorizationErrorCodes.ServiceUnavailable : AuthorizationErrorCodes.ApplicationAccessDenied,
+                unavailable
+                    ? "Authorization service is temporarily unavailable."
+                    : "The principal is not authorized to access this application.",
+                unavailable ? 503 : 403);
+        }
 
         // 1. Resolve the exact published operation definition.
         var definitionRecord = await _definitions
@@ -175,6 +210,11 @@ public sealed class OperationRuntime : IOperationRuntime
         // 4. Server-side authorization (fail closed). A deny must return 403 without touching
         //    the idempotency table (no replay, no existence leak).
         var applicationId = definitionRecord.ApplicationDbId;
+        if (applicationId != application.Id)
+        {
+            throw new OperationException(OperationErrorCodes.NotFound, "The application was not found.", 404);
+        }
+
         var action = string.IsNullOrWhiteSpace(definition.Authorization.Action)
             ? "execute"
             : definition.Authorization.Action;

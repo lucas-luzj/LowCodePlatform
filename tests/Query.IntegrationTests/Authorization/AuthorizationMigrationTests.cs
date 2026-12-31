@@ -69,6 +69,287 @@ public sealed class AuthorizationMigrationTests : IAsyncLifetime
 
         Assert.True(File.Exists(Path.Combine(directory, "004_authorization_schema.sql")));
         Assert.True(File.Exists(Path.Combine(directory, "005_principal_department.sql")));
+        Assert.True(File.Exists(Path.Combine(directory, "011_a3_resource_authorization.sql")));
+    }
+
+    [PostgresFact]
+    public async Task Migrations_011_CreateResourcePolicyAndRevisionObjects_Idempotently()
+    {
+        var applicationId = await _database.CreateApplicationAsync($"a3_mig_{Guid.NewGuid():N}"[..24]);
+        var policyId = Guid.NewGuid();
+
+        await using var connection = await _database.OpenConnectionAsync();
+        await using (var insertPolicy = new NpgsqlCommand(
+                         """
+                         INSERT INTO auth.resource_policy
+                             (id, application_id, resource_type, resource_id, action, effect,
+                              subject_type, subject_id, department_scope, department_id, status)
+                         VALUES
+                             (@id, @application_id, 'page', 'dashboard', 'read', 'permit',
+                              'role', 'viewer', 'global', NULL, 'active')
+                         """,
+                         connection))
+        {
+            insertPolicy.Parameters.AddWithValue("id", policyId);
+            insertPolicy.Parameters.AddWithValue("application_id", applicationId);
+            await insertPolicy.ExecuteNonQueryAsync();
+        }
+
+        await using (var insertRevision = new NpgsqlCommand(
+                         """
+                         INSERT INTO auth.resource_policy_revision (application_id, revision)
+                         VALUES (@application_id, 1)
+                         """,
+                         connection))
+        {
+            insertRevision.Parameters.AddWithValue("application_id", applicationId);
+            await insertRevision.ExecuteNonQueryAsync();
+        }
+
+        // Re-running migrations twice must be safe and preserve existing rows.
+        await _database.MigrationRunner.MigrateAsync();
+        await _database.MigrationRunner.MigrateAsync();
+
+        foreach (var table in new[] { "auth.resource_policy", "auth.resource_policy_revision" })
+        {
+            await using var command = new NpgsqlCommand("SELECT to_regclass(@name)::text", connection);
+            command.Parameters.AddWithValue("name", table);
+            Assert.Equal(table, await command.ExecuteScalarAsync() as string);
+        }
+
+        await using (var indexCommand = new NpgsqlCommand(
+                         """
+                         SELECT COUNT(*)
+                         FROM pg_indexes
+                         WHERE schemaname = 'auth'
+                           AND indexname IN ('uq_auth_resource_policy_key', 'ix_auth_resource_policy_lookup')
+                         """,
+                         connection))
+        {
+            Assert.Equal(2, Convert.ToInt32(await indexCommand.ExecuteScalarAsync()));
+        }
+
+        await using (var verifyPolicy = new NpgsqlCommand(
+                         "SELECT resource_id FROM auth.resource_policy WHERE id = @id",
+                         connection))
+        {
+            verifyPolicy.Parameters.AddWithValue("id", policyId);
+            Assert.Equal("dashboard", await verifyPolicy.ExecuteScalarAsync() as string);
+        }
+
+        await using (var verifyRevision = new NpgsqlCommand(
+                         "SELECT revision FROM auth.resource_policy_revision WHERE application_id = @application_id",
+                         connection))
+        {
+            verifyRevision.Parameters.AddWithValue("application_id", applicationId);
+            Assert.Equal(1L, Convert.ToInt64(await verifyRevision.ExecuteScalarAsync()));
+        }
+    }
+
+    [PostgresFact]
+    public async Task ResourcePolicyConstraints_EnforceProtocolInvariants()
+    {
+        var applicationId = await _database.CreateApplicationAsync($"a3_chk_{Guid.NewGuid():N}"[..24]);
+        var departmentId = await _database.CreateDepartmentAsync($"dept_{Guid.NewGuid():N}"[..16], "约束测试部门");
+
+        await using var connection = await _database.OpenConnectionAsync();
+
+        // Wildcard resource_id rejected (23514).
+        await AssertResourcePolicySqlStateAsync(
+            connection,
+            applicationId,
+            "page",
+            "*",
+            "read",
+            "permit",
+            "role",
+            "viewer",
+            "global",
+            null,
+            "23514");
+
+        // Wildcard subject_id rejected (23514).
+        await AssertResourcePolicySqlStateAsync(
+            connection,
+            applicationId,
+            "page",
+            "home",
+            "read",
+            "permit",
+            "role",
+            "*",
+            "global",
+            null,
+            "23514");
+
+        // Illegal combo resource_type='application', action='read' rejected (23514).
+        await AssertResourcePolicySqlStateAsync(
+            connection,
+            applicationId,
+            "application",
+            applicationId.ToString("D"),
+            "read",
+            "permit",
+            "role",
+            "viewer",
+            "global",
+            null,
+            "23514");
+
+        // Illegal combo resource_type='page', action='delete' rejected (23514).
+        await AssertResourcePolicySqlStateAsync(
+            connection,
+            applicationId,
+            "page",
+            "home",
+            "delete",
+            "permit",
+            "role",
+            "viewer",
+            "global",
+            null,
+            "23514");
+
+        // subject_type='principal' rejected (23514).
+        await AssertResourcePolicySqlStateAsync(
+            connection,
+            applicationId,
+            "page",
+            "home",
+            "read",
+            "permit",
+            "principal",
+            Guid.NewGuid().ToString("D"),
+            "global",
+            null,
+            "23514");
+
+        // department_scope='global' with non-null department_id rejected (23514).
+        await AssertResourcePolicySqlStateAsync(
+            connection,
+            applicationId,
+            "page",
+            "home",
+            "read",
+            "permit",
+            "role",
+            "viewer",
+            "global",
+            departmentId,
+            "23514");
+
+        // department_scope='exact_department' with null department_id rejected (23514).
+        await AssertResourcePolicySqlStateAsync(
+            connection,
+            applicationId,
+            "page",
+            "home",
+            "read",
+            "permit",
+            "role",
+            "viewer",
+            "exact_department",
+            null,
+            "23514");
+
+        // NULLS NOT DISTINCT duplicate insert with department_id IS NULL rejected (23505).
+        await InsertResourcePolicyAsync(
+            connection,
+            applicationId,
+            "page",
+            "unique_page",
+            "read",
+            "permit",
+            "role",
+            "viewer",
+            "global",
+            null);
+        await AssertResourcePolicySqlStateAsync(
+            connection,
+            applicationId,
+            "page",
+            "unique_page",
+            "read",
+            "permit",
+            "role",
+            "viewer",
+            "global",
+            null,
+            "23505");
+
+        // auth.resource_policy_revision.revision = 0 rejected (23514).
+        await using var revisionCommand = new NpgsqlCommand(
+            """
+            INSERT INTO auth.resource_policy_revision (application_id, revision)
+            VALUES (@application_id, 0)
+            """,
+            connection);
+        revisionCommand.Parameters.AddWithValue("application_id", applicationId);
+        var revisionException = await Assert.ThrowsAsync<PostgresException>(() => revisionCommand.ExecuteNonQueryAsync());
+        Assert.Equal("23514", revisionException.SqlState);
+    }
+
+    private static async Task AssertResourcePolicySqlStateAsync(
+        NpgsqlConnection connection,
+        Guid applicationId,
+        string resourceType,
+        string resourceId,
+        string action,
+        string effect,
+        string subjectType,
+        string subjectId,
+        string departmentScope,
+        Guid? departmentId,
+        string expectedSqlState)
+    {
+        var exception = await Assert.ThrowsAsync<PostgresException>(() =>
+            InsertResourcePolicyAsync(
+                connection,
+                applicationId,
+                resourceType,
+                resourceId,
+                action,
+                effect,
+                subjectType,
+                subjectId,
+                departmentScope,
+                departmentId));
+        Assert.Equal(expectedSqlState, exception.SqlState);
+    }
+
+    private static async Task InsertResourcePolicyAsync(
+        NpgsqlConnection connection,
+        Guid applicationId,
+        string resourceType,
+        string resourceId,
+        string action,
+        string effect,
+        string subjectType,
+        string subjectId,
+        string departmentScope,
+        Guid? departmentId)
+    {
+        await using var command = new NpgsqlCommand(
+            """
+            INSERT INTO auth.resource_policy
+                (id, application_id, resource_type, resource_id, action, effect,
+                 subject_type, subject_id, department_scope, department_id, status)
+            VALUES
+                (@id, @application_id, @resource_type, @resource_id, @action, @effect,
+                 @subject_type, @subject_id, @department_scope, @department_id, 'active')
+            """,
+            connection);
+        command.Parameters.AddWithValue("id", Guid.NewGuid());
+        command.Parameters.AddWithValue("application_id", applicationId);
+        command.Parameters.AddWithValue("resource_type", resourceType);
+        command.Parameters.AddWithValue("resource_id", resourceId);
+        command.Parameters.AddWithValue("action", action);
+        command.Parameters.AddWithValue("effect", effect);
+        command.Parameters.AddWithValue("subject_type", subjectType);
+        command.Parameters.AddWithValue("subject_id", subjectId);
+        command.Parameters.AddWithValue("department_scope", departmentScope);
+        command.Parameters.AddWithValue("department_id", (object?)departmentId ?? DBNull.Value);
+        await command.ExecuteNonQueryAsync();
     }
 
     [PostgresFact]

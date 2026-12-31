@@ -476,7 +476,7 @@ async function load(): Promise<void> {
   }
 
   try {
-    const record = await client.get(props.appCode, props.pageId);
+    const record = await client.getRuntime(props.appCode, props.pageId);
     if (token !== loadToken) {
       return;
     }
@@ -930,7 +930,7 @@ defineExpose({
       class="f9-page-host__state f9-page-host__state--error"
       data-state-panel="unauthorized"
       role="alert"
-      :data-error-code="loadError?.code ?? 'UNAUTHORIZED'"
+      :data-error-code="loadError?.code ?? 'AUTH_UNAUTHORIZED'"
     >
       <h2>未认证或登录已失效（401）</h2>
       <p>{{ loadError?.message ?? '请重新登录后再访问该页面。' }}</p>
@@ -963,8 +963,11 @@ defineExpose({
       data-state-panel="unsaved"
       role="status"
     >
-      <h2>页面尚未保存</h2>
-      <p>未找到页面 {{ pageId }} 的已保存 UI Definition，请先在设计器中创建并保存。</p>
+      <h2>{{ loadError?.code === 'UI_DEFINITION_NOT_PUBLISHED' ? '页面尚未发布' : '页面尚未保存' }}</h2>
+      <p v-if="loadError?.code === 'UI_DEFINITION_NOT_PUBLISHED'">
+        页面 {{ pageId }} 尚未发布或不存在，请联系管理员发布后再访问。
+      </p>
+      <p v-else>未找到页面 {{ pageId }} 的已保存 UI Definition，请先在设计器中创建并保存。</p>
       <a :href="designerHref" data-link="designer">前往设计器</a>
     </div>
 

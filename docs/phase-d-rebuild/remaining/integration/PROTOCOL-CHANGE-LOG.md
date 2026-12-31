@@ -102,3 +102,15 @@
 ## 7. 负责人裁决与编号迁移（2026-12-31）
 
 负责人裁决 `DOC-D-REMAINING-DECISION-001` 后：本日志 54 项仍全部为 `PROPOSED`；统一编号映射与 Batch A/B/C 划分见 `PROTOCOL-REGISTER.md` §7 与 `../DECISION-001.md`。R1 阶段将按新编号（`REM-CF/OP/BDM/EX/UI-xxx`）重新登记并冻结 Batch A 首版协议；R2 未获批准。
+
+---
+
+## 8. D6-S1B 协议变更提案（DEC-D6-04，2026-12-31）
+
+> 依据负责人裁决 `DEC-D6-01～04`：以下三项登记为 **PROPOSED**；不修改 R1 已冻结的 Batch A 34 项（`../r1/R1-PROTOCOL-REGISTER.md` 保持原状）。D6-S1B-1 已实现其中发布门禁的过渡切片，**不宣称 REM-UI-006 完成**；随后 `D6-CR-03` 已按 `A3-RESOURCE-AUTH-SPEC-001` 第一阶段完成落地与真实 E2E 验证（详见 `../../remediation/A3-PHASE1-ACCEPTANCE-REPORT.md`）。
+
+| 编号（提案） | 关联 | 变更点 | 当前状态 | 说明 |
+|---|---|---|---|---|
+| D6-CR-01 | REM-UI-006（部分） | 运行时 UI 定义读取接口 `GET /api/v1/runtime/applications/{applicationCode}/ui-definitions/{pageId}`：仅已认证业务主体（拒绝 bootstrap Admin key）+ A3 资源授权（`application.access` → `page.read`）+ 仅返回 `status='published'` 的定义；应用未授权 403 `APPLICATION_ACCESS_DENIED`，页面未授权 403 `PAGE_ACCESS_DENIED`，授权不可用 503 `AUTH_SERVICE_UNAVAILABLE`；不存在/草稿/未发布统一 404 `UI_DEFINITION_NOT_PUBLISHED`；检查顺序为 认证 → 拒绝 bootstrap → 校验标识 → 解析应用 → `application.access` → `page.read` → 读取已发布定义（按 `application_id` 限定） | **IMPLEMENTED（待合并评审）** | 端点与 A3 资源授权均已接入并完成真实 PG 与 Playwright E2E 验证；不可变发布工件仍属 REM-UI-006 |
+| D6-CR-02 | REM-UI-006 / REM-BDM-011（部分） | UI 定义发布/读取状态语义：新建恒 `draft`；`PUT` 保存更新原子置 `draft`（编辑已发布定义即失效，无历史版本回退）；管理端 `POST .../ui-definitions/{pageId}/publish`（仅 PlatformAdmin + A3 `application.access` + `page.publish`，body `{ expected_revision }`，发布前重新执行完整定义验证，失败 422 `UI_DEFINITION_INVALID`，修订不匹配 409 `UI_REVISION_CONFLICT`，缺失 404 `UI_DEFINITION_NOT_FOUND`，同修订重复发布幂等）；新错误码 `UI_DEFINITION_NOT_PUBLISHED`；**过渡门禁，不是不可变发布工件**（无版本历史/精确版本绑定/防漂移） | **PROPOSED（过渡切片已实施）** | D6-S1B-1 已实现过渡发布门禁；A3 第一阶段已补齐管理端 `PUT`/`publish` 资源授权门禁（无 bootstrap Admin 绕过）；完整不可变发布工件与版本绑定仍属 REM-UI-006/REM-BDM-011 后续工作 |
+| D6-CR-03 | REM-BDM-012 / REM-UI-006（A3） | 统一资源授权模型（`A3-RESOURCE-AUTH-SPEC-001`）：覆盖 `application`（`discover`/`access`/`admin`）与 `page`（`read`/`interact`/`design`/`publish`）、仅 `subject_type=role`、部门作用域 `global`/`exact_department`、默认拒绝、Deny Overrides、区分大小写精确匹配、禁通配符、PostgreSQL 策略持久化（迁移 011）+ 强制 `expected_revision` 与原子审计、JSON Schema + 契约测试、§15.1 标准审计事件与高风险 fail-closed、§16.1 标准 ReasonCode、Revision 验证缓存及高风险动作绕过、管理端与运行时 API；不得由实体策略隐式推导资源权限 | **IMPLEMENTED（A3-R1～R4 完成，待合并评审）** | 已按 `A3-RESOURCE-AUTH-SPEC-001` 全文 §0–§22 完整落地，旧占位类 `FailClosedApplicationAccessEvaluator` 已删除，401 错误码已统一为 `AUTH_UNAUTHORIZED`；详见 `../../remediation/A3-PHASE1-ACCEPTANCE-REPORT.md` |

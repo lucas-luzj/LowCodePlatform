@@ -203,7 +203,7 @@ describe('C7 app-shell 路由与页面接线', () => {
     const unauthorizedFetch = vi.fn<typeof fetch>().mockResolvedValue(
       mockResponse({
         status: 401,
-        body: { code: 'UNAUTHORIZED', message: '未登录', correlation_id: 'corr-d-401' },
+        body: { code: 'AUTH_UNAUTHORIZED', message: '未登录', correlation_id: 'corr-d-401' },
       }),
     );
     const unauthorizedClient = createApiClient({

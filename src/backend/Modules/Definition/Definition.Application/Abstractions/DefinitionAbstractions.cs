@@ -42,6 +42,13 @@ public interface IApplicationRepository
         string? description,
         Guid? createdBy,
         CancellationToken cancellationToken = default);
+    Task<ApplicationRecord?> UpdateAsync(
+        string applicationCode,
+        string displayName,
+        string? description,
+        string status,
+        Guid? modifiedBy,
+        CancellationToken cancellationToken = default);
 }
 
 public interface IDefinitionRepository

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Query.IntegrationTests.Support;
+using Npgsql;
 using Xunit;
 
 namespace LowCodePlatform.Query.IntegrationTests.Api;
@@ -9,6 +10,47 @@ namespace LowCodePlatform.Query.IntegrationTests.Api;
 public sealed class QueryApiTests : QueryApiTestBase
 {
     protected override Task OnInitializedAsync() => SeedSalesDemoAsync();
+
+    [PostgresFact]
+    public async Task Query_EntityPermitWithoutApplicationAccess_IsDenied()
+    {
+        var applicationId = await GetApplicationDbIdAsync();
+        const string role = "entity_only_reader";
+        const string apiKey = "sk-entity-only-reader";
+        await SavePermitPolicyAsync(applicationId, "customer", role);
+        await CreatePrincipalAsync("entity.only.reader", apiKey, role);
+
+        // Remove only the independently granted application.access policy while leaving
+        // the EntityAccessPolicy permit intact.
+        await using (var connection = await Database.OpenConnectionAsync())
+        await using (var command = new NpgsqlCommand(
+            """
+            DELETE FROM auth.resource_policy
+            WHERE application_id = @application_id
+              AND resource_type = 'application'
+              AND resource_id = 'sales_demo'
+              AND action = 'access'
+              AND subject_id = @role_code;
+
+            UPDATE auth.resource_policy_revision
+            SET revision = revision + 1, updated_at = now()
+            WHERE application_id = @application_id;
+            """,
+            connection))
+        {
+            command.Parameters.AddWithValue("application_id", applicationId);
+            command.Parameters.AddWithValue("role_code", role);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        using var response = await QueryAsync(
+            """{ "source": { "entity_id": "customer" } }""",
+            apiKey);
+        await AssertErrorAsync(
+            response,
+            403,
+            AuthorizationErrorCodes.ApplicationAccessDenied);
+    }
 
     [PostgresFact]
     public async Task Query_FilterSortOffsetPagination_ReturnsProjectedRowsAndTotalCount()
@@ -482,7 +524,7 @@ public sealed class QueryApiTests : QueryApiTestBase
 
         using (var wrongKeyResponse = await QueryAsync("""{ "source": { "entity_id": "customer" } }""", "sk-wrong-key"))
         {
-            await AssertErrorAsync(wrongKeyResponse, 401, "UNAUTHORIZED");
+            await AssertErrorAsync(wrongKeyResponse, 401, "AUTH_UNAUTHORIZED");
         }
 
         const string role = "no_policy_role";
