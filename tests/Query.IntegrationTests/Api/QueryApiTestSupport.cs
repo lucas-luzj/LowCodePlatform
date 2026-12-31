@@ -36,9 +36,7 @@ internal sealed class QueryApiFactory : WebApplicationFactory<Program>
                 ["Database:ConnectionStringEnvVar"] = "LOWCODE_QUERY_API_TEST_UNUSED_ENV_VAR",
                 ["Admin:ApiKey"] = _apiKey,
                 ["Admin:OperatorId"] = _operatorId.ToString("D"),
-                ["Query:CursorSigningKey"] = "query-api-test-cursor-signing-key-0123456789",
-                // Migration window regression: query scenario seeding still uses legacy runtime records.
-                ["Runtime:LegacyRecordWrites:Enabled"] = "true"
+                ["Query:CursorSigningKey"] = "query-api-test-cursor-signing-key-0123456789"
             });
         });
     }
@@ -378,16 +376,65 @@ public abstract class QueryApiTestBase : IAsyncLifetime
         await command.ExecuteNonQueryAsync();
     }
 
-    protected async Task<Guid> CreateRecordAsync(string entityCode, string dataJson)
+    protected Task<Guid> CreateRecordAsync(string entityCode, string dataJson) =>
+        SeedBusinessRecordAsync(entityCode, dataJson, RuntimeWriterApiKey);
+
+    /// <summary>
+    /// Seeds query-test data directly into the isolated PostgreSQL test database.
+    /// Query tests exercise BQM read authorization; they must not use the disabled legacy
+    /// runtime write API merely to arrange fixtures. Production writes remain Operation-only.
+    /// </summary>
+    protected async Task<Guid> SeedBusinessRecordAsync(string entityCode, string dataJson, string ownerApiKey)
     {
-        var response = await SendAsync(
-            HttpMethod.Post,
-            $"/api/v1/runtime/applications/{SalesDemoApplication}/entities/{entityCode}/records",
-            $$"""{ "data": {{dataJson}} }""",
-            RuntimeWriterApiKey);
-        Assert.Equal(201, (int)response.StatusCode);
-        var body = await ReadJsonAsync(response);
-        return body.GetProperty("id").GetGuid();
+        ArgumentException.ThrowIfNullOrWhiteSpace(entityCode);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataJson);
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerApiKey);
+
+        var principalHash = ApiKeyHasher.ComputeSha256Hex(ownerApiKey);
+        var recordId = Guid.NewGuid();
+
+        await using var connection = await Database.OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            WITH target AS (
+                SELECT app.id AS application_id, definition.id AS entity_id
+                FROM definition.application app
+                JOIN definition.definition definition ON definition.application_id = app.id
+                WHERE app.application_code = @application_code
+                  AND definition.definition_type = 'entity'
+                  AND definition.definition_code = @entity_code
+            ),
+            owner AS (
+                SELECT id, department_id
+                FROM auth.principal
+                WHERE api_key_hash = @principal_hash
+                  AND is_active = TRUE
+            )
+            INSERT INTO business.business_record
+                (id, application_id, entity_id, definition_version, mapping_version,
+                 owner_department_id, owner_user_id, created_by, created_at,
+                 modified_by, modified_at, version, data)
+            SELECT @record_id, target.application_id, target.entity_id, 1, 1,
+                   owner.department_id, owner.id, owner.id, now(),
+                   owner.id, now(), 1, @data::jsonb
+            FROM target CROSS JOIN owner
+            RETURNING id
+            """,
+            connection);
+        command.Parameters.AddWithValue("application_code", SalesDemoApplication);
+        command.Parameters.AddWithValue("entity_code", entityCode);
+        command.Parameters.AddWithValue("principal_hash", principalHash);
+        command.Parameters.AddWithValue("record_id", recordId);
+        command.Parameters.AddWithValue("data", dataJson);
+
+        var result = await command.ExecuteScalarAsync();
+        if (result is not Guid seededId)
+        {
+            throw new InvalidOperationException(
+                $"Could not seed query fixture for entity '{entityCode}': application/entity or active owner principal was not found.");
+        }
+
+        return seededId;
     }
 
     protected async Task SetOwnerDepartmentAsync(Guid recordId, Guid departmentId)
