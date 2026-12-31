@@ -154,11 +154,6 @@ public sealed class PostgresResourcePolicyStore : IResourcePolicyStore
         Guid applicationId,
         CancellationToken cancellationToken = default)
     {
-        if (expectedRevision < 0)
-        {
-            throw AuthorizationException.PolicyInvalid("ExpectedRevision must be non-negative.");
-        }
-
         await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
         return await ReadRevisionAsync(connection, transaction: null, SelectRevisionSql, applicationId, cancellationToken)
             .ConfigureAwait(false);
@@ -562,6 +557,11 @@ public sealed class PostgresResourcePolicyStore : IResourcePolicyStore
         Func<NpgsqlConnection, NpgsqlTransaction, CancellationToken, Task<ResourcePolicy>> mutateAsync,
         CancellationToken cancellationToken)
     {
+        if (expectedRevision < 0)
+        {
+            throw AuthorizationException.PolicyInvalid("ExpectedRevision must be non-negative.");
+        }
+
         await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
