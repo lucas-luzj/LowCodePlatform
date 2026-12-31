@@ -143,13 +143,14 @@ public static class ApplicationEndpoints
 
         if (request is null
             || string.IsNullOrWhiteSpace(request.DisplayName)
+            || request.DisplayName.Trim().Length > 200
             || (request.Status is not null
                 && !string.Equals(request.Status, "active", StringComparison.Ordinal)
                 && !string.Equals(request.Status, "archived", StringComparison.Ordinal)))
         {
             throw new DefinitionDomainException(
                 "INVALID_REQUEST",
-                "display_name is required and status must be 'active' or 'archived' when provided.",
+                "display_name is required and must not exceed 200 characters; status must be 'active' or 'archived' when provided.",
                 StatusCodes.Status400BadRequest);
         }
 
@@ -180,7 +181,7 @@ public static class ApplicationEndpoints
                 existing.ApplicationCode,
                 request.DisplayName.Trim(),
                 request.Description,
-                request.Status ?? existing.Status,
+                request.Status,
                 operatorId,
                 cancellationToken)
             .ConfigureAwait(false)
