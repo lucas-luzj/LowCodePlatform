@@ -42,6 +42,7 @@ public sealed class OperationRuntime : IOperationRuntime
     private readonly IOperationDefinitionRepository _definitions;
     private readonly IOperationTransactionRunner _transactions;
     private readonly IAuthorizationPdp _pdp;
+    private readonly IApplicationAccessEvaluator _applicationAccessEvaluator;
     private readonly IRecordAuthorizationEvaluator _recordAuthorizationEvaluator;
     private readonly IFieldAccessEvaluator _fieldAccessEvaluator;
     private readonly IRecordIdentityResolver _identityResolver;
@@ -56,6 +57,7 @@ public sealed class OperationRuntime : IOperationRuntime
         IOperationDefinitionRepository definitions,
         IOperationTransactionRunner transactions,
         IAuthorizationPdp pdp,
+        IApplicationAccessEvaluator applicationAccessEvaluator,
         IRecordAuthorizationEvaluator recordAuthorizationEvaluator,
         IFieldAccessEvaluator fieldAccessEvaluator,
         IRecordIdentityResolver identityResolver,
@@ -69,6 +71,8 @@ public sealed class OperationRuntime : IOperationRuntime
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _transactions = transactions ?? throw new ArgumentNullException(nameof(transactions));
         _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
+        _applicationAccessEvaluator = applicationAccessEvaluator
+            ?? throw new ArgumentNullException(nameof(applicationAccessEvaluator));
         _recordAuthorizationEvaluator = recordAuthorizationEvaluator
             ?? throw new ArgumentNullException(nameof(recordAuthorizationEvaluator));
         _fieldAccessEvaluator = fieldAccessEvaluator
@@ -175,6 +179,25 @@ public sealed class OperationRuntime : IOperationRuntime
         // 4. Server-side authorization (fail closed). A deny must return 403 without touching
         //    the idempotency table (no replay, no existence leak).
         var applicationId = definitionRecord.ApplicationDbId;
+        var applicationDecision = await _applicationAccessEvaluator.EvaluateAsync(
+            command.Principal,
+            applicationId,
+            applicationCode,
+            cancellationToken).ConfigureAwait(false);
+        if (!applicationDecision.Allowed)
+        {
+            var unavailable = string.Equals(
+                applicationDecision.ReasonCode,
+                AuthorizationErrorCodes.ServiceUnavailable,
+                StringComparison.Ordinal);
+            throw new OperationException(
+                unavailable ? AuthorizationErrorCodes.ServiceUnavailable : AuthorizationErrorCodes.ApplicationAccessDenied,
+                unavailable
+                    ? "Authorization service is temporarily unavailable."
+                    : "The principal is not authorized to access this application.",
+                unavailable ? 503 : 403);
+        }
+
         var action = string.IsNullOrWhiteSpace(definition.Authorization.Action)
             ? "execute"
             : definition.Authorization.Action;
