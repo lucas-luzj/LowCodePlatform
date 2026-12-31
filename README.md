@@ -119,7 +119,7 @@ LowCodePlatform/
 | 变量 | 用途 |
 |---|---|
 | `PG_CONNECTION_STRING` | `Platform.Api` 运行连接串，例如 `Host=localhost;Port=5432;Database=lowcode_dev;Username=postgres;Password=CHANGE_ME` |
-| `PG_TEST_CONNECTION_STRING` | 集成测试连接串，指向 `postgres` 维护库，测试会自行创建/删除临时库 |
+| `PG_TEST_CONNECTION_STRING` | 集成测试连接串，指向 `postgres` 维护库，测试会自行创建/删除临时库；本地推荐指向 pgserve 内存实例（`Host=localhost;Port=5435;Database=postgres;Username=postgres;Password=postgres`，见下方“本地测试数据库”） |
 | `ADMIN_API_KEY`（或 `Admin:ApiKey`） | 引导/运维用共享管理密钥（至少 32 字符）；**运行时业务端点拒绝该凭据** |
 | `ADMIN_PREVIOUS_API_KEYS` | 可选，密钥轮换窗口内仍接受的旧管理密钥（逗号或分号分隔） |
 | `QUERY_CURSOR_SIGNING_KEY`（或 `Query:CursorSigningKey`） | 分页游标 HMAC-SHA256 签名密钥（至少 32 字节）；生产必填，未配置时非生产环境使用进程级随机密钥 |
@@ -189,19 +189,39 @@ npm run dev --prefix src/frontend
 
 ### 后端
 
+#### 本地测试数据库（pgserve 内存模式）
+
+本地集成测试统一使用 [pgserve](https://www.npmjs.com/package/pgserve)（嵌入式 PostgreSQL 18）的**内存模式**：不传 `--data`，集群运行在内存中、不落盘（Windows 默认即内存存储；`--ram` 仅 Linux `/dev/shm`，无需使用），不占用也不触碰系统 PostgreSQL 5432 服务。首次需安装一次（`npm install -g pgserve --registry=https://registry.npmmirror.com`），之后：
+
+```powershell
+# 首次：确保 CLI/bun 硬链/二进制缓存就绪并启动（幂等，可重复执行）
+powershell -File scripts\pgserve-testdb.ps1 init
+# 日常
+powershell -File scripts\pgserve-testdb.ps1 start      # 启动（端口 5435，内存模式，自动关闭 fsync/synchronous_commit/full_page_writes）
+powershell -File scripts\pgserve-testdb.ps1 status     # 查看状态与连接串
+powershell -File scripts\pgserve-testdb.ps1 stop
+
+# 指向 pgserve 后运行测试
+$env:PG_TEST_CONNECTION_STRING = "Host=localhost;Port=5435;Database=postgres;Username=postgres;Password=postgres"
+```
+
+> 脚本自动处理 pgserve 在 Windows 上的两个打包问题（bun 硬链、embedded-postgres 二进制缓存）。CI（GitHub Actions）仍使用 5432 的 `postgres` service 容器，不依赖 pgserve。`scripts/pg-ramdisk.ps1` 为 initdb 方案的备选，不再是默认。
+
+#### 运行测试
+
 ```bash
 # 构建（0 警告 0 错误）
 dotnet build LowCodePlatform.sln --no-incremental -v q
 
 # 串行执行全部测试工程（与 CI 等价；集成测试需要 PG_TEST_CONNECTION_STRING）
-export PG_TEST_CONNECTION_STRING="Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=postgres"
+export PG_TEST_CONNECTION_STRING="Host=localhost;Port=5435;Database=postgres;Username=postgres;Password=postgres"
 for csproj in tests/*/*.csproj; do
   project="$(basename "$csproj" .csproj)"
   dotnet test "$csproj" --no-build --logger trx --results-directory "TestResults/${project}" || exit 1
 done
 ```
 
-> 测试工程须**串行**执行：集成测试会为每个测试类创建并在结束时 `DROP DATABASE ... WITH (FORCE)` 临时库，并发运行多个工程会偶发删库失败。测试依赖本机 PostgreSQL 18，不使用 Docker / Testcontainers。
+> 测试工程须**串行**执行：集成测试会为每个测试类创建并在结束时 `DROP DATABASE ... WITH (FORCE)` 临时库，并发运行多个工程会偶发删库失败。测试依赖真实 PostgreSQL 18，不使用 Docker / Testcontainers；pgserve 内存模式重启即清空，适合一次性测试库。
 
 ### 前端
 
