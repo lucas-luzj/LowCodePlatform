@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
-import type { InteractionDefinition, LayoutNode, UiDefinition } from '../../shared/contracts';
+import type { ConditionRef, InteractionDefinition, LayoutNode, UiDefinition } from '../../shared/contracts';
+import { evaluateCondition } from '../../ui-runtime/interaction-runtime/condition';
+import type { InteractionContext } from '../../ui-runtime/interaction-runtime/types';
 import type { ResponsiveResolutionInfo } from '../../ui-runtime/responsive';
 import { RenderPlanRenderer } from '../../ui-runtime/renderer';
 import type { ComponentEventPayload } from '../../ui-runtime/renderer';
@@ -19,6 +21,8 @@ const props = withDefaults(
     validationOptions?: DesignerValidationOptions;
     initialViewport?: PreviewViewport;
     viewportWidths?: Partial<Record<PreviewViewport, number>>;
+    conditionResolver?: (condition: ConditionRef, context: InteractionContext) => boolean;
+    conditionContext?: InteractionContext;
   }>(),
   {},
 );
@@ -81,6 +85,21 @@ const responsiveResult = computed(() => {
 const plan = computed(() => responsiveResult.value?.plan ?? null);
 const responsiveInfo = computed<ResponsiveResolutionInfo | null>(() => responsiveResult.value?.info ?? null);
 const diagnostics = computed(() => previewResult.value.diagnostics);
+
+const previewConditionContext = computed<InteractionContext>(() => ({
+  ...props.conditionContext,
+  page: {
+    ...(props.conditionContext?.page ?? {}),
+    id: sourceDocument.value.page_id,
+    revision: sourceDocument.value.version,
+  },
+}));
+
+function evaluatePreviewCondition(condition: ConditionRef): boolean {
+  return evaluateCondition(condition, previewConditionContext.value, {
+    ...(props.conditionResolver ? { conditionResolver: props.conditionResolver } : {}),
+  });
+}
 const viewportWidth = computed(() => responsiveResult.value?.viewportWidth ?? (viewport.value === 'mobile' ? 375 : 1280));
 
 function setViewport(next: PreviewViewport): void {
@@ -302,7 +321,12 @@ defineExpose({
           </li>
         </ul>
       </div>
-      <RenderPlanRenderer v-else :plan="plan" @component-event="onComponentEvent" />
+      <RenderPlanRenderer
+        v-else
+        :plan="plan"
+        :condition-evaluator="evaluatePreviewCondition"
+        @component-event="onComponentEvent"
+      />
     </div>
 
     <div class="f9-preview__log" data-preview-log="true">
