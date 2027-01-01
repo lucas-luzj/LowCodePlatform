@@ -514,6 +514,34 @@ public sealed class ComputedFieldV2TypeChecker : IExpressionTypeChecker
             }
         }
 
+        if (definition.ReturnType.Kind == ExpressionValueKind.Any
+            && definition.NullSemantics == ExpressionNullSemantics.Coalesce)
+        {
+            ExpressionTypeDescriptor? inferred = null;
+            foreach (var argument in arguments)
+            {
+                if (argument.Kind is ExpressionValueKind.Null or ExpressionValueKind.Missing)
+                    continue;
+
+                if (inferred is null)
+                {
+                    inferred = argument;
+                    continue;
+                }
+
+                if (!TryMerge(inferred, argument, out var merged))
+                {
+                    AddError(diagnostics, ExpressionTypeCheckDiagnosticCodes.TypeMismatch,
+                        "Coalesced function arguments have incompatible result types.", path);
+                    return ExpressionTypeDescriptor.Unknown;
+                }
+
+                inferred = merged;
+            }
+
+            return inferred ?? ExpressionTypeDescriptor.Null;
+        }
+
         return definition.ReturnType;
     }
 
