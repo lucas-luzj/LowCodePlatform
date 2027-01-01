@@ -1933,6 +1933,7 @@ public sealed class OperationRuntime : IOperationRuntime
                 principal,
                 applicationId,
                 targetRecordId,
+                OperationContractConstants.WorkflowAcceptedResultCode,
                 correlationId,
                 cancellationToken).ConfigureAwait(false);
         }
