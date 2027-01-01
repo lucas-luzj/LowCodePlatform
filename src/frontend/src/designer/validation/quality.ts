@@ -16,6 +16,7 @@ const INTERACTIVE_COMPONENTS = new Set([
   'core.tabs',
   'data.pagination',
   'data.data_list',
+  'data.business_list',
 ]);
 
 const FORM_COMPONENTS = new Set([
@@ -266,7 +267,7 @@ function checkComponentNode(
   }
 
   // 移动端表格降级策略检查
-  if (componentId === 'data.data_list' && props['view_mode'] === 'table') {
+  if (['data.data_list', 'data.business_list'].includes(componentId) && props['view_mode'] === 'table') {
     const responsive = Array.isArray(node['responsive']) ? node['responsive'] : [];
     const hasCardFallback = responsive.some((item) => {
       if (!isRecord(item)) {
