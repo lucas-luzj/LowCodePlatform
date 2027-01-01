@@ -91,6 +91,11 @@ public sealed record BusinessModuleDraftRecord(
     DateTimeOffset CreatedAt,
     DateTimeOffset ModifiedAt);
 
+public sealed record BusinessModuleDraftSaveResult(
+    bool Saved,
+    BusinessModuleDraftRecord? Draft,
+    IReadOnlyList<BusinessModuleDiagnostic> Diagnostics);
+
 public sealed class BusinessModuleDraftConcurrencyException : Exception
 {
     public BusinessModuleDraftConcurrencyException(long expectedRevision, long? actualRevision)
