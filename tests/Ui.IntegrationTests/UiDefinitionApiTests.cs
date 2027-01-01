@@ -1166,7 +1166,7 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
     }
 
     [Fact]
-    public async Task Preview_ValidDefinition_ReturnsMockPreview_WithoutBusinessSideEffects()
+    public async Task Preview_ValidDefinition_ReturnsValidationOnlyWarning_WithoutBusinessSideEffects()
     {
         using var response = await SendAsync(
             HttpMethod.Post,
@@ -1175,8 +1175,13 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
 
         Assert.Equal(200, (int)response.StatusCode);
         var body = await ReadJsonAsync(response);
-        Assert.True(body.GetProperty("preview").GetBoolean());
-        Assert.True(body.GetProperty("mock").GetBoolean());
+        Assert.True(body.GetProperty("valid").GetBoolean());
+        Assert.False(body.GetProperty("preview").GetBoolean());
+        Assert.False(body.GetProperty("mock").GetBoolean());
+        Assert.Contains(
+            body.GetProperty("diagnostics").EnumerateArray(),
+            diagnostic => diagnostic.GetProperty("code").GetString() == "UI_PREVIEW_NOT_COMPILED"
+                && diagnostic.GetProperty("severity").GetString() == "warning");
         Assert.Equal("sales_order_list", body.GetProperty("page_id").GetString());
         Assert.Equal(1, body.GetProperty("revision").GetInt64());
         Assert.Equal("1.0", body.GetProperty("plan_version").GetString());
