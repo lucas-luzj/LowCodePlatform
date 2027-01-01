@@ -409,6 +409,100 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<WorkflowOperationActionReceipt?> GetOperationActionReceiptAsync(
+        Guid operationExecutionId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT operation_execution_id, application_id, task_id, action,
+                   request_fingerprint, status, result, error_code,
+                   created_at, updated_at, completed_at
+            FROM workflow.operation_action_receipt
+            WHERE operation_execution_id = @operation_execution_id
+            """;
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = CreateCommand(sql, lease.Connection);
+        command.Parameters.Add(new NpgsqlParameter("operation_execution_id", NpgsqlDbType.Uuid) { Value = operationExecutionId });
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            return null;
+
+        return new WorkflowOperationActionReceipt(
+            reader.GetGuid(0),
+            reader.GetGuid(1),
+            reader.GetGuid(2),
+            reader.GetString(3),
+            reader.GetString(4).Trim(),
+            reader.GetString(5),
+            reader.IsDBNull(6) ? null : ParseJson(reader.GetString(6)),
+            reader.IsDBNull(7) ? null : reader.GetString(7),
+            reader.GetFieldValue<DateTimeOffset>(8),
+            reader.GetFieldValue<DateTimeOffset>(9),
+            reader.IsDBNull(10) ? null : reader.GetFieldValue<DateTimeOffset>(10));
+    }
+
+    public async Task<bool> TryCreateOperationActionReceiptAsync(
+        WorkflowOperationActionReceipt receipt,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        if (receipt.OperationExecutionId == Guid.Empty
+            || receipt.ApplicationId == Guid.Empty
+            || receipt.TaskId == Guid.Empty
+            || string.IsNullOrWhiteSpace(receipt.Action)
+            || receipt.RequestFingerprint.Length != 64
+            || !receipt.RequestFingerprint.All(static character =>
+                character is >= '0' and <= '9' or >= 'a' and <= 'f'))
+        {
+            throw new ArgumentException("Workflow Operation action receipt identity is invalid.", nameof(receipt));
+        }
+
+        const string sql = """
+            INSERT INTO workflow.operation_action_receipt
+                (operation_execution_id, application_id, task_id, action, request_fingerprint,
+                 status, result, error_code, created_at, updated_at, completed_at)
+            VALUES
+                (@operation_execution_id, @application_id, @task_id, @action, @request_fingerprint,
+                 'Pending', NULL, NULL, @created_at, @updated_at, NULL)
+            ON CONFLICT (operation_execution_id) DO NOTHING
+            """;
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = CreateCommand(sql, lease.Connection);
+        command.Parameters.Add(new NpgsqlParameter("operation_execution_id", NpgsqlDbType.Uuid) { Value = receipt.OperationExecutionId });
+        command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = receipt.ApplicationId });
+        command.Parameters.Add(new NpgsqlParameter("task_id", NpgsqlDbType.Uuid) { Value = receipt.TaskId });
+        command.Parameters.Add(new NpgsqlParameter("action", NpgsqlDbType.Varchar) { Value = receipt.Action });
+        command.Parameters.Add(new NpgsqlParameter("request_fingerprint", NpgsqlDbType.Varchar) { Value = receipt.RequestFingerprint });
+        command.Parameters.Add(new NpgsqlParameter("created_at", NpgsqlDbType.TimestampTz) { Value = receipt.CreatedAt });
+        command.Parameters.Add(new NpgsqlParameter("updated_at", NpgsqlDbType.TimestampTz) { Value = receipt.UpdatedAt });
+        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1;
+    }
+
+    public async Task CompleteOperationActionReceiptAsync(
+        Guid operationExecutionId,
+        JsonElement? result,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            UPDATE workflow.operation_action_receipt
+            SET status = 'Completed',
+                result = @result,
+                error_code = NULL,
+                updated_at = @completed_at,
+                completed_at = @completed_at
+            WHERE operation_execution_id = @operation_execution_id
+              AND status = 'Pending'
+            """;
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = CreateCommand(sql, lease.Connection);
+        AddNullableJson(command, "result", result);
+        command.Parameters.Add(new NpgsqlParameter("completed_at", NpgsqlDbType.TimestampTz) { Value = completedAt });
+        command.Parameters.Add(new NpgsqlParameter("operation_execution_id", NpgsqlDbType.Uuid) { Value = operationExecutionId });
+        if (await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
+            throw new InvalidOperationException("Workflow Operation action receipt was not pending when completion was recorded.");
+    }
+
     public async Task<HumanTask?> GetHumanTaskAsync(Guid taskId, CancellationToken cancellationToken = default)
     {
         const string sql = HumanTaskSelect + " WHERE id = @id LIMIT 1";
