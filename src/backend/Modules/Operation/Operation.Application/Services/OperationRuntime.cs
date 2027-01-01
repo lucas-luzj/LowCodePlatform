@@ -2226,13 +2226,23 @@ public sealed class OperationRuntime : IOperationRuntime
                     && execution.ResultCode is OperationErrorCodes.PreconditionFailed
                         or OperationErrorCodes.RuleEvaluationFailed
                         or OperationErrorCodes.InvariantViolated;
+                var isWorkflowAction = string.Equals(
+                    acceptedResultCode,
+                    OperationContractConstants.WorkflowAcceptedResultCode,
+                    StringComparison.Ordinal);
+                var succeeded = isWorkflowAction
+                    && string.Equals(execution.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal)
+                    && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowActionSucceededResultCode, StringComparison.Ordinal);
+                var failed = isWorkflowAction
+                    && string.Equals(execution.Status, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal)
+                    && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowActionFailedResultCode, StringComparison.Ordinal);
                 if (execution.ApplicationId != applicationId
                     || execution.PrincipalId != principal.PrincipalId
                     || execution.OperationId != definition.OperationId
                     || execution.OperationVersion != definition.Version
                     || execution.TargetRecordId != targetRecordId
                     || idempotency.TargetRecordId != targetRecordId
-                    || (!accepted && !rejected))
+                    || (!accepted && !rejected && !succeeded && !failed))
                 {
                     throw UnsafeReplayException();
                 }
@@ -2245,7 +2255,7 @@ public sealed class OperationRuntime : IOperationRuntime
                     OperationId = definition.OperationId,
                     OperationVersion = definition.Version,
                     Output = execution.Output,
-                    Error = rejected
+                    Error = rejected || failed
                         ? new OperationExecutionError
                         {
                             Code = execution.ResultCode!,
