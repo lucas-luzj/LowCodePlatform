@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from 'vue';
 
+type BusinessFormFieldType = 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'datetime' | 'uuid';
+
 interface FormField {
   field_id: string;
+  type?: BusinessFormFieldType;
   label?: string;
   visible?: boolean;
   readonly?: boolean;
@@ -42,21 +45,50 @@ watch(() => props.initial_values, (next) => {
   Object.assign(values, next);
 }, { deep: true });
 
-function setValue(fieldId: string, value: string): void {
+function isEmpty(field: FormField, value: unknown): boolean {
+  if (field.type === 'boolean') return value === undefined || value === null;
+  if (field.type === 'integer' || field.type === 'decimal') {
+    return value === undefined || value === null || value === '' || typeof value !== 'number' || !Number.isFinite(value);
+  }
+  return String(value ?? '').trim().length === 0;
+}
+
+function setValue(fieldId: string, value: unknown): void {
   values[fieldId] = value;
-  if (String(value).trim().length > 0) requiredError.value = '';
+  const field = props.fields.find((item) => item.field_id === fieldId);
+  if (field && !isEmpty(field, value)) requiredError.value = '';
   emit('change', { values: { ...values } });
 }
 
-function onInput(fieldId: string, event: Event): void {
+function inputType(type: BusinessFormFieldType | undefined): string {
+  if (type === 'integer' || type === 'decimal') return 'number';
+  if (type === 'date') return 'date';
+  if (type === 'datetime') return 'datetime-local';
+  return 'text';
+}
+
+function onInput(field: FormField, event: Event): void {
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;
-  setValue(fieldId, target.value);
+  if (field.type === 'boolean') {
+    setValue(field.field_id, target.checked);
+    return;
+  }
+  if (field.type === 'integer' || field.type === 'decimal') {
+    if (target.value.trim().length === 0) {
+      setValue(field.field_id, undefined);
+      return;
+    }
+    const numeric = Number(target.value);
+    setValue(field.field_id, Number.isFinite(numeric) && (field.type !== 'integer' || Number.isInteger(numeric)) ? numeric : undefined);
+    return;
+  }
+  setValue(field.field_id, target.value.length > 0 ? target.value : undefined);
 }
 
 function submit(): void {
   if (props.loading || props.disabled || props.error) return;
-  const missing = props.fields.find((field) => field.visible !== false && field.readonly !== true && field.required && !String(values[field.field_id] ?? '').trim());
+  const missing = props.fields.find((field) => field.visible !== false && field.readonly !== true && field.required && isEmpty(field, values[field.field_id]));
   if (missing) {
     requiredError.value = `请填写${missing.label || missing.field_id}`;
     return;
@@ -64,7 +96,7 @@ function submit(): void {
   requiredError.value = '';
   const submittedValues: Record<string, unknown> = {};
   for (const field of props.fields) {
-    if (field.visible !== false) submittedValues[field.field_id] = values[field.field_id];
+    if (field.visible !== false && values[field.field_id] !== undefined) submittedValues[field.field_id] = values[field.field_id];
   }
   const record: Record<string, unknown> = {};
   if (typeof props.initial_values['id'] === 'string') record['id'] = props.initial_values['id'];
@@ -89,12 +121,16 @@ function submit(): void {
       <span>{{ field.label || field.field_id }}<span v-if="field.required" aria-hidden="true"> *</span></span>
       <input
         :name="field.field_id"
-        :value="values[field.field_id] == null ? '' : String(values[field.field_id])"
+        :type="field.type === 'boolean' ? 'checkbox' : inputType(field.type)"
+        :value="field.type === 'boolean' ? undefined : (values[field.field_id] == null ? '' : String(values[field.field_id]))"
+        :checked="field.type === 'boolean' ? values[field.field_id] === true : undefined"
+        :step="field.type === 'integer' ? '1' : field.type === 'decimal' ? 'any' : undefined"
         :placeholder="field.placeholder"
         :required="field.required"
-        :readonly="field.readonly"
-        :disabled="disabled || loading"
-        @input="onInput(field.field_id, $event)"
+        :readonly="field.type !== 'boolean' && field.readonly"
+        :disabled="disabled || loading || (field.type === 'boolean' && field.readonly === true)"
+        @input="field.type !== 'boolean' && onInput(field, $event)"
+        @change="field.type === 'boolean' && onInput(field, $event)"
       />
     </label>
     <footer class="f9-business-form__footer">
@@ -108,6 +144,7 @@ function submit(): void {
 .f9-business-form__header h2 { margin:0; font-size:18px; }
 .f9-business-form__field { display:flex; flex-direction:column; gap:5px; font-size:13px; }
 .f9-business-form__field input { min-height:38px; width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid var(--f9-color-border-strong,#cbd5e1); border-radius:6px; background:var(--f9-color-bg-surface,#fff); color:var(--f9-color-text-primary,#111827); }
+.f9-business-form__field input[type=checkbox] { width:auto; min-height:auto; align-self:flex-start; }
 .f9-business-form__error { margin:0; color:var(--f9-color-danger,#b91c1c); }
 .f9-business-form__error-state { display:flex; align-items:center; gap:12px; }
 .f9-business-form__footer { display:flex; justify-content:flex-end; }
