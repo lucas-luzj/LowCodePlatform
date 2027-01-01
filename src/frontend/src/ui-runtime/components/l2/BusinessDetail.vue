@@ -5,6 +5,8 @@ interface DetailField {
   field_id: string;
   label?: string;
   format?: 'plain_text' | 'money' | 'date' | 'date_time' | 'decimal' | 'number' | 'boolean';
+  group?: string;
+  group_label?: string;
 }
 
 const props = withDefaults(defineProps<{
@@ -24,6 +26,17 @@ const props = withDefaults(defineProps<{
 });
 
 const visibleFields = computed(() => props.fields.filter((field) => field.field_id.length > 0));
+const sections = computed(() => {
+  const grouped = new Map<string, { id: string; label: string; fields: DetailField[] }>();
+  const ungrouped: DetailField[] = [];
+  for (const field of visibleFields.value) {
+    if (!field.group) { ungrouped.push(field); continue; }
+    const entry = grouped.get(field.group) ?? { id: field.group, label: field.group_label ?? field.group, fields: [] };
+    entry.fields.push(field);
+    grouped.set(field.group, entry);
+  }
+  return [...grouped.values(), ...(ungrouped.length > 0 ? [{ id: '__ungrouped', label: '', fields: ungrouped }] : [])];
+});
 
 function display(value: unknown, format?: DetailField['format']): string {
   if (value === null || value === undefined || value === '') return '—';
@@ -43,18 +56,26 @@ function display(value: unknown, format?: DetailField['format']): string {
     <p v-if="loading" role="status">加载中…</p>
     <p v-else-if="error" class="f9-business-detail__error" role="alert">{{ error }}</p>
     <p v-else-if="!record" class="f9-business-detail__empty">{{ empty_text }}</p>
-    <dl v-else class="f9-business-detail__fields">
-      <template v-for="field in visibleFields" :key="field.field_id">
-        <dt>{{ field.label || field.field_id }}</dt>
-        <dd :data-detail-field="field.field_id">{{ display(record[field.field_id], field.format) }}</dd>
-      </template>
-    </dl>
+    <div v-else class="f9-business-detail__sections">
+      <section v-for="section in sections" :key="section.id" class="f9-business-detail__section">
+        <h3 v-if="section.label" class="f9-business-detail__group-title">{{ section.label }}</h3>
+        <dl class="f9-business-detail__fields">
+          <template v-for="field in section.fields" :key="field.field_id">
+            <dt>{{ field.label || field.field_id }}</dt>
+            <dd :data-detail-field="field.field_id">{{ display(record[field.field_id], field.format) }}</dd>
+          </template>
+        </dl>
+      </section>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .f9-business-detail { display:flex; flex-direction:column; gap:10px; min-width:0; }
 .f9-business-detail__header h2 { margin:0; font-size:18px; }
+.f9-business-detail__sections { display:flex; flex-direction:column; gap:12px; }
+.f9-business-detail__section { border:1px solid var(--f9-color-border-subtle,#e3e7ee); border-radius:8px; padding:12px; }
+.f9-business-detail__group-title { margin:0 0 8px; font-size:14px; }
 .f9-business-detail__fields { display:grid; grid-template-columns:minmax(100px, 180px) minmax(0,1fr); gap:8px 14px; margin:0; }
 .f9-business-detail__fields dt { color:var(--f9-color-text-secondary,#64748b); font-size:13px; }
 .f9-business-detail__fields dd { margin:0; overflow-wrap:anywhere; font-size:14px; }
