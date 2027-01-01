@@ -1672,7 +1672,7 @@ public sealed class OperationRuntime : IOperationRuntime
                 throw BuildRecordAuthorizationException(childAuthorization);
             }
 
-            var childRecord = await _businessDataWritePort.CreateInTransactionAsync(
+            var childRecord = await CreateBusinessRecordInTransactionAsync(
                 childEntity,
                 new CreateRecordCommand(
                     applicationCode,
