@@ -17,6 +17,23 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
 {
     private static readonly SemaphoreSlim InstanceLockSlots = new(32, 32);
     private readonly Func<CancellationToken, Task<NpgsqlConnection>> _openConnection;
+    private readonly AsyncLocal<WorkflowTransactionContext?> _ambientTransaction = new();
+
+    private sealed record WorkflowTransactionContext(
+        Guid InstanceId,
+        NpgsqlConnection Connection,
+        NpgsqlTransaction Transaction);
+
+    private sealed class WorkflowConnectionLease(NpgsqlConnection connection, bool ownsConnection) : IAsyncDisposable
+    {
+        public NpgsqlConnection Connection { get; } = connection;
+
+        public async ValueTask DisposeAsync()
+        {
+            if (ownsConnection)
+                await Connection.DisposeAsync().ConfigureAwait(false);
+        }
+    }
 
     public PostgresWorkflowStore(PostgresConnectionFactory connectionFactory)
     {
@@ -45,17 +62,26 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(action);
+        var existingScope = _ambientTransaction.Value;
+        if (existingScope is not null)
+        {
+            if (existingScope.InstanceId != instanceId)
+                throw new InvalidOperationException("Nested workflow instance locks must target the same instance.");
+            return await action(cancellationToken).ConfigureAwait(false);
+        }
+
         await InstanceLockSlots.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             while (true)
             {
-                await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+                await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+                var connection = lease.Connection;
                 await using var transaction = await connection
                     .BeginTransactionAsync(cancellationToken)
                     .ConfigureAwait(false);
                 bool acquired;
-                await using (var command = new NpgsqlCommand(
+                await using (var command = CreateCommand(
                            "SELECT pg_try_advisory_xact_lock(hashtextextended(@key, 0))",
                            connection,
                            transaction))
@@ -72,6 +98,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
                     continue;
                 }
 
+                _ambientTransaction.Value = new WorkflowTransactionContext(instanceId, connection, transaction);
                 try
                 {
                     var result = await action(cancellationToken).ConfigureAwait(false);
@@ -82,6 +109,10 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
                 {
                     await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
                     throw;
+                }
+                finally
+                {
+                    _ambientTransaction.Value = null;
                 }
             }
         }
@@ -153,8 +184,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
                )
             ORDER BY i.id
             """;
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("now", NpgsqlDbType.TimestampTz) { Value = now });
         var ids = new List<Guid>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -179,8 +211,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
                  @target_record_id, @status, @current_step_id, @context, @principal_id, @active_department_id,
                  @correlation_id, @created_at, @updated_at, @completed_at)
             """;
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = instance.Id });
         command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = instance.ApplicationDbId });
         command.Parameters.Add(new NpgsqlParameter("workflow_id", NpgsqlDbType.Varchar) { Value = instance.WorkflowId });
@@ -222,8 +255,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
                  @correlation_id, @created_at, @updated_at, @completed_at)
             ON CONFLICT (operation_execution_id) WHERE operation_execution_id IS NOT NULL DO NOTHING
             """;
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = instance.Id });
         command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = instance.ApplicationDbId });
         command.Parameters.Add(new NpgsqlParameter("workflow_id", NpgsqlDbType.Varchar) { Value = instance.WorkflowId });
@@ -255,8 +289,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             WHERE id = @id
             LIMIT 1
             """;
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = instanceId });
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -280,8 +315,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             WHERE operation_execution_id = @operation_execution_id
             LIMIT 1
             """;
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("operation_execution_id", NpgsqlDbType.Uuid) { Value = operationExecutionId });
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -305,8 +341,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
                 completed_at = @completed_at
             WHERE id = @id
             """;
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("workflow_version", NpgsqlDbType.Integer) { Value = instance.WorkflowVersion });
         command.Parameters.Add(new NpgsqlParameter("status", NpgsqlDbType.Varchar) { Value = instance.Status });
         AddNullableVarchar(command, "current_step_id", instance.CurrentStepId);
@@ -337,8 +374,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
                  @candidate_roles, @candidate_departments, @status, @input_schema, @input, @result,
                  @due_at, @priority, @created_at, @claimed_at, @claimed_by, @completed_at, @completed_by, @version)
             """;
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = task.Id });
         command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = task.InstanceId });
         command.Parameters.Add(new NpgsqlParameter("step_id", NpgsqlDbType.Varchar) { Value = task.StepId });
@@ -365,8 +403,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
     public async Task<HumanTask?> GetHumanTaskAsync(Guid taskId, CancellationToken cancellationToken = default)
     {
         const string sql = HumanTaskSelect + " WHERE id = @id LIMIT 1";
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = taskId });
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
@@ -380,8 +419,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         CancellationToken cancellationToken = default)
     {
         const string sql = HumanTaskSelect + " WHERE instance_id = @instance_id AND step_id = @step_id LIMIT 1";
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = instanceId });
         command.Parameters.Add(new NpgsqlParameter("step_id", NpgsqlDbType.Varchar) { Value = stepId });
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -395,8 +435,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         CancellationToken cancellationToken = default)
     {
         const string sql = HumanTaskSelect + " WHERE instance_id = @instance_id ORDER BY created_at ASC, id ASC";
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = instanceId });
         return await ReadHumanTasksAsync(command, cancellationToken).ConfigureAwait(false);
     }
@@ -407,8 +448,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
     {
         const string sql = HumanTaskSelect
             + " WHERE (@status IS NULL OR status = @status) ORDER BY created_at ASC, id ASC";
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         AddNullableVarchar(command, "status", status);
         return await ReadHumanTasksAsync(command, cancellationToken).ConfigureAwait(false);
     }
@@ -678,8 +720,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
                AND due_at <= @now
              ORDER BY due_at ASC, id ASC
             """;
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("now", NpgsqlDbType.TimestampTz) { Value = now });
         return await ReadHumanTasksAsync(command, cancellationToken).ConfigureAwait(false);
     }
@@ -693,8 +736,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             VALUES
                 (@id, @instance_id, @step_id, @wait_type, @event_name, @due_at, @status, @created_at, @completed_at)
             """;
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = waitState.Id });
         command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = waitState.InstanceId });
         command.Parameters.Add(new NpgsqlParameter("step_id", NpgsqlDbType.Varchar) { Value = waitState.StepId });
@@ -713,8 +757,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         CancellationToken cancellationToken = default)
     {
         const string sql = WaitStateSelect + " WHERE instance_id = @instance_id AND step_id = @step_id LIMIT 1";
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = instanceId });
         command.Parameters.Add(new NpgsqlParameter("step_id", NpgsqlDbType.Varchar) { Value = stepId });
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -728,8 +773,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         CancellationToken cancellationToken = default)
     {
         const string sql = WaitStateSelect + " WHERE instance_id = @instance_id ORDER BY created_at ASC, id ASC";
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = instanceId });
         return await ReadWaitStatesAsync(command, cancellationToken).ConfigureAwait(false);
     }
@@ -745,8 +791,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
                AND due_at <= @now
              ORDER BY due_at ASC, id ASC
             """;
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("now", NpgsqlDbType.TimestampTz) { Value = now });
         return await ReadWaitStatesAsync(command, cancellationToken).ConfigureAwait(false);
     }
@@ -818,9 +865,10 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         DateTimeOffset receivedAt,
         CancellationToken cancellationToken = default)
     {
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
         var created = false;
-        await using (var command = new NpgsqlCommand(
+        await using (var command = CreateCommand(
             """
             INSERT INTO workflow.event_inbox
                 (id, instance_id, wait_id, step_id, source, event_id, payload,
@@ -845,7 +893,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             created = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is Guid;
         }
 
-        await using var select = new NpgsqlCommand(
+        await using var select = CreateCommand(
             EventInboxSelect
             + " WHERE instance_id = @instance_id AND step_id = @step_id AND source = @source AND event_id = @event_id",
             connection);
@@ -867,8 +915,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         Guid eventRecordId,
         CancellationToken cancellationToken = default)
     {
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(EventInboxSelect + " WHERE id = @id", connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(EventInboxSelect + " WHERE id = @id", connection);
         command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = eventRecordId });
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
@@ -883,8 +932,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         DateTimeOffset leaseUntil,
         CancellationToken cancellationToken = default)
     {
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(
             """
             UPDATE workflow.event_inbox
             SET lease_owner = @owner,
@@ -932,11 +982,12 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         DateTimeOffset completedAt,
         CancellationToken cancellationToken = default)
     {
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await using var eventLock = new NpgsqlCommand(
+            await using var eventLock = CreateCommand(
                 "SELECT lease_owner, status FROM workflow.event_inbox WHERE id = @id FOR UPDATE",
                 connection,
                 transaction);
@@ -954,7 +1005,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
                 return false;
             }
 
-            await using var waitLock = new NpgsqlCommand(
+            await using var waitLock = CreateCommand(
                 "SELECT status, completed_by_event_id FROM workflow.wait_state WHERE id = @id FOR UPDATE",
                 connection,
                 transaction);
@@ -972,7 +1023,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
 
             if (waitStatus == WorkflowContractConstants.WaitStatusWaiting)
             {
-                await using var completeWait = new NpgsqlCommand(
+                await using var completeWait = CreateCommand(
                     """
                     UPDATE workflow.wait_state
                     SET status = 'Completed',
@@ -997,7 +1048,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
                 return false;
             }
 
-            await using var updateEvent = new NpgsqlCommand(
+            await using var updateEvent = CreateCommand(
                 """
                 UPDATE workflow.event_inbox
                 SET status = 'WaitUpdated', updated_at = @updated_at, last_error = NULL
@@ -1107,8 +1158,9 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
     {
         const string sql = EventInboxSelect
             + " WHERE instance_id = @instance_id ORDER BY received_at ASC, id ASC";
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = instanceId });
         var rows = new List<WorkflowInboxEventRecord>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -1142,13 +1194,39 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
 
     private const string EventInboxSelect = "SELECT " + EventInboxColumns + " FROM workflow.event_inbox";
 
+    private async Task<WorkflowConnectionLease> OpenConnectionLeaseAsync(CancellationToken cancellationToken)
+    {
+        var ambient = _ambientTransaction.Value;
+        if (ambient is not null)
+            return new WorkflowConnectionLease(ambient.Connection, ownsConnection: false);
+
+        var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        return new WorkflowConnectionLease(connection, ownsConnection: true);
+    }
+
+    private NpgsqlCommand CreateCommand(string commandText, NpgsqlConnection connection)
+    {
+        var ambient = _ambientTransaction.Value;
+        var transaction = ambient is not null && ReferenceEquals(ambient.Connection, connection)
+            ? ambient.Transaction
+            : null;
+        return new NpgsqlCommand(commandText, connection, transaction);
+    }
+
+    private static NpgsqlCommand CreateCommand(
+        string commandText,
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction) =>
+        new(commandText, connection, transaction);
+
     private async Task<bool> ExecuteConditionalAsync(
         string sql,
         Action<NpgsqlCommand> configure,
         CancellationToken cancellationToken)
     {
-        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var command = CreateCommand(sql, connection);
         configure(command);
         var affected = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         return affected == 1;
