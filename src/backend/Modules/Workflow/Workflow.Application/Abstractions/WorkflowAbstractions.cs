@@ -143,9 +143,24 @@ public interface IWorkflowStore
         DateTimeOffset claimedAt,
         CancellationToken cancellationToken = default);
 
+    Task<bool> TryClaimHumanTaskAsync(
+        Guid taskId,
+        Guid principalId,
+        int expectedVersion,
+        DateTimeOffset claimedAt,
+        CancellationToken cancellationToken = default);
+
     Task<bool> TryCompleteHumanTaskAsync(
         Guid taskId,
         Guid principalId,
+        JsonElement? result,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> TryCompleteHumanTaskAsync(
+        Guid taskId,
+        Guid principalId,
+        int expectedVersion,
         JsonElement? result,
         DateTimeOffset completedAt,
         CancellationToken cancellationToken = default);
@@ -157,9 +172,24 @@ public interface IWorkflowStore
         DateTimeOffset completedAt,
         CancellationToken cancellationToken = default);
 
+    Task<bool> TryRejectHumanTaskAsync(
+        Guid taskId,
+        Guid principalId,
+        int expectedVersion,
+        JsonElement? result,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default);
+
     Task<bool> TryTransferHumanTaskAsync(
         Guid taskId,
         Guid toPrincipalId,
+        DateTimeOffset claimedAt,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> TryTransferHumanTaskAsync(
+        Guid taskId,
+        Guid toPrincipalId,
+        int expectedVersion,
         DateTimeOffset claimedAt,
         CancellationToken cancellationToken = default);
 
