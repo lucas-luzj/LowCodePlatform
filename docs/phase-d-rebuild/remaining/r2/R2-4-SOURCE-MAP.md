@@ -161,6 +161,11 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - 新增组件绑定与适配器测试，以及 RuntimePageHost 端到端组件提交测试；**本轮没有执行测试**，全部进入 R2-5 集中回归。
 - `RuntimePageHost` 的 `hasActiveDataView` 与 ListRenderer/FormRenderer/DetailView 旧分支仍未删除；因此这批工作只完成正式组件与首个适配器基础，不代表 D5 View Adapter 全闭环或唯一 RenderPlan 路径完成。
 
+### 5.14 Runtime binding refresh race guard（2027-01-01）
+
+- `RuntimePageHost.loadBindings` 为每轮绑定加载分配 generation token；页面 load/refresh 会使旧 generation 失效。旧页面或旧分页请求即使在新页面数据完成后返回，也不能覆盖当前 `bindingStates`。
+- 新增宿主集成测试：第一次 BQM 请求延迟，触发页面 refresh 后第二次请求先返回；随后释放第一次旧响应，断言新记录仍显示、旧记录不出现。测试未执行，进入 R2-5。
+
 ### 5.12 RuntimePageHost 唯一 RenderPlan 渲染链与业务列表分页（2027-01-01）
 
 - `RuntimePageHost.vue` 已删除 `adaptedDataViews` / ListRenderer / FormRenderer / DetailView 的生产模板分支；页面内容现在只由 `RenderPlanRenderer` 渲染。旧 `data-view-adapters.ts` 保留为迁移/测试工具，不再被 RuntimePageHost 调用。
