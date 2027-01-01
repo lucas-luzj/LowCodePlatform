@@ -248,7 +248,7 @@ public sealed class BepRuntime : IBepRuntime
         {
             throw new OperationException(
                 BepErrorCodes.InvalidDefinition,
-                exception.Message,
+                "Published BEP definition failed validation.",
                 422,
                 exception.Diagnostics,
                 exception);
@@ -586,7 +586,7 @@ public sealed class BepRuntime : IBepRuntime
                     NodeOutcomeKind.Failed,
                     null,
                     BepRuntimeErrorCodes.NodeFailed,
-                    exception.Message,
+                    "Node execution failed due to an internal error.",
                     Retryable: true);
             }
 
@@ -839,7 +839,9 @@ public sealed class BepRuntime : IBepRuntime
                 string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
                     ? OperationErrorCodes.FieldForbidden
                     : BepRuntimeErrorCodes.NodeConfigInvalid,
-                exception.Message,
+                string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
+                    ? "Field access is forbidden."
+                    : "Read node configuration is invalid.",
                 Retryable: false);
         }
 
@@ -920,7 +922,7 @@ public sealed class BepRuntime : IBepRuntime
                 NodeOutcomeKind.Failed,
                 null,
                 BepRuntimeErrorCodes.ReadFailed,
-                $"Read node '{node.NodeId}' failed: {exception.Code}: {exception.Message}",
+                "Read node failed due to a BusinessData error.",
                 Retryable: exception.HttpStatusCode >= 500);
         }
         catch (Exception exception)
@@ -929,7 +931,7 @@ public sealed class BepRuntime : IBepRuntime
                 NodeOutcomeKind.Failed,
                 null,
                 BepRuntimeErrorCodes.ReadFailed,
-                $"Read node '{node.NodeId}' failed: {exception.Message}",
+                "Read node failed due to an internal error.",
                 Retryable: true);
         }
     }
@@ -991,7 +993,9 @@ public sealed class BepRuntime : IBepRuntime
                 string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
                     ? OperationErrorCodes.FieldForbidden
                     : BepRuntimeErrorCodes.ComputeFailed,
-                $"Compute node '{node.NodeId}' failed: {exception.Message}",
+                string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
+                    ? "Field access is forbidden."
+                    : "Compute node evaluation failed.",
                 Retryable: false);
         }
     }
@@ -1029,7 +1033,9 @@ public sealed class BepRuntime : IBepRuntime
                 string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
                     ? OperationErrorCodes.FieldForbidden
                     : BepRuntimeErrorCodes.DecisionFailed,
-                $"Decision node '{node.NodeId}' failed: {exception.Message}",
+                string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
+                    ? "Field access is forbidden."
+                    : "Decision node evaluation failed.",
                 Retryable: false);
         }
 
@@ -1110,7 +1116,9 @@ public sealed class BepRuntime : IBepRuntime
                 string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
                     ? OperationErrorCodes.FieldForbidden
                     : BepRuntimeErrorCodes.NodeConfigInvalid,
-                $"Operation node '{node.NodeId}' input_mapping failed: {exception.Message}",
+                string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
+                    ? "Field access is forbidden."
+                    : "Operation node input mapping is invalid.",
                 Retryable: false);
         }
 
@@ -1165,7 +1173,7 @@ public sealed class BepRuntime : IBepRuntime
                 NodeOutcomeKind.Failed,
                 null,
                 exception.Code,
-                exception.Message,
+                $"Operation node failed with code '{exception.Code}'.",
                 retryable);
         }
         catch (Exception exception)
@@ -1174,7 +1182,7 @@ public sealed class BepRuntime : IBepRuntime
                 NodeOutcomeKind.Failed,
                 null,
                 OperationErrorCodes.Failed,
-                exception.Message,
+                "Operation node failed due to an internal error.",
                 Retryable: true);
         }
 
@@ -1384,7 +1392,9 @@ public sealed class BepRuntime : IBepRuntime
                 string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
                     ? OperationErrorCodes.FieldForbidden
                     : BepErrorCodes.OutputMappingInvalid,
-                $"End node '{node.NodeId}' output_mapping failed: {exception.Message}",
+                string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
+                    ? "Field access is forbidden."
+                    : "End node output mapping is invalid.",
                 Retryable: false);
         }
     }
