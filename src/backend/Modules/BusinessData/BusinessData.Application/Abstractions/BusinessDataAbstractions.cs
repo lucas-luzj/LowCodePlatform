@@ -107,6 +107,12 @@ public interface IStorageMappingCompiler
 
 public interface IStorageMappingRepository
 {
+    Task AcquireProvisioningLockAsync(
+        Guid applicationId,
+        Guid entityId,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken = default);
+
     Task<StorageMapping?> GetByEntityAndDefinitionVersionAsync(
         Guid applicationId,
         Guid entityId,
