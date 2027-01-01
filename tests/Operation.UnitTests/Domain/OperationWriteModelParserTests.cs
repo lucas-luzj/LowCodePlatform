@@ -164,6 +164,129 @@ public sealed class OperationWriteModelParserTests
         Assert.Contains(exception.Diagnostics, d => d.Path == "$.child_collections[2].relationship_id");
     }
 
+    [Fact]
+    public void Parse_AcceptsFrozenWorkflowStartAndTaskActionDefinitions()
+    {
+        var start = BaseDefinition(null);
+        start["operation_kind"] = OperationContractConstants.OperationKindWorkflowStart;
+        start["schema_version"] = OperationContractConstants.SchemaVersion;
+        start["capabilities"] = new JsonArray("workflow_actions");
+        start["workflow_binding"] = new JsonObject
+        {
+            ["workflow_id"] = "sales_approval",
+            ["workflow_version"] = 2
+        };
+        start["idempotency_policy"]!["required"] = true;
+        start["effects"] = new JsonArray();
+
+        var taskAction = BaseDefinition(null);
+        taskAction["operation_kind"] = OperationContractConstants.OperationKindWorkflowTaskAction;
+        taskAction["schema_version"] = OperationContractConstants.SchemaVersion;
+        taskAction["capabilities"] = new JsonArray("workflow_actions");
+        taskAction["workflow_binding"] = new JsonObject
+        {
+            ["workflow_id"] = "sales_approval",
+            ["workflow_version"] = 2,
+            ["action"] = "complete"
+        };
+        taskAction["idempotency_policy"]!["required"] = true;
+        taskAction["effects"] = new JsonArray();
+
+        var parsedStart = OperationDefinitionParser.Parse(start.ToJsonString());
+        var parsedTaskAction = OperationDefinitionParser.Parse(taskAction.ToJsonString());
+
+        Assert.Equal(OperationContractConstants.OperationKindWorkflowStart, parsedStart.OperationKind);
+        Assert.Equal(2, parsedStart.WorkflowBinding!.WorkflowVersion);
+        Assert.Equal(OperationContractConstants.OperationKindWorkflowTaskAction, parsedTaskAction.OperationKind);
+        Assert.Equal("complete", parsedTaskAction.WorkflowBinding!.Action);
+    }
+
+    [Fact]
+    public void Parse_AcceptsBusinessActionWithFixedBepVersion()
+    {
+        var node = BaseDefinition(null);
+        node["operation_kind"] = OperationContractConstants.OperationKindBusinessAction;
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["capabilities"] = new JsonArray("business_action");
+        node["business_action"] = new JsonObject
+        {
+            ["action_binding"] = new JsonObject
+            {
+                ["type"] = "bep",
+                ["bep_id"] = "approve_order",
+                ["bep_version"] = 3
+            },
+            ["failure_policy"] = "fail"
+        };
+        node["idempotency_policy"]!["required"] = true;
+        node["effects"] = new JsonArray();
+
+        var parsed = OperationDefinitionParser.Parse(node.ToJsonString());
+
+        Assert.Equal(OperationContractConstants.OperationKindBusinessAction, parsed.OperationKind);
+        Assert.Equal("bep", parsed.BusinessAction!.ActionBinding.Type);
+        Assert.Equal(3, parsed.BusinessAction.ActionBinding.BepVersion);
+    }
+
+    [Theory]
+    [InlineData("workflow_start", "workflow_actions", false)]
+    [InlineData("workflow_task_action", "workflow_actions", false)]
+    [InlineData("business_action", "business_action", false)]
+    public void Parse_RejectsActionKindsWithoutRequiredIdempotency(
+        string operationKind,
+        string capability,
+        bool required)
+    {
+        var node = BaseDefinition(null);
+        node["operation_kind"] = operationKind;
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["capabilities"] = new JsonArray(capability);
+        node["idempotency_policy"]!["required"] = required;
+        node["effects"] = new JsonArray();
+        if (operationKind == "business_action")
+        {
+            node["business_action"] = new JsonObject
+            {
+                ["action_binding"] = new JsonObject
+                {
+                    ["type"] = "operation_sequence",
+                    ["steps"] = new JsonArray
+                    {
+                        new JsonObject { ["operation_id"] = "approve_order", ["version"] = 1 }
+                    }
+                }
+            };
+        }
+        else
+        {
+            node["workflow_binding"] = new JsonObject
+            {
+                ["workflow_id"] = "sales_approval",
+                ["workflow_version"] = 1,
+                ["action"] = operationKind == "workflow_task_action" ? "complete" : null
+            };
+        }
+
+        var exception = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(node.ToJsonString()));
+
+        Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
+        Assert.Contains(exception.Diagnostics, diagnostic =>
+            diagnostic.Path == "$.idempotency_policy.required");
+    }
+
+    [Fact]
+    public void Parse_RejectsActionBindingsOnCrudKinds()
+    {
+        var node = BaseDefinition(null);
+        node["workflow_binding"] = new JsonObject { ["workflow_id"] = "sales_approval" };
+
+        var exception = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(node.ToJsonString()));
+
+        Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
+    }
+
     private static JsonObject BaseDefinition(string? operationKind)
     {
         var isDelete = string.Equals(operationKind, OperationContractConstants.OperationKindDelete, StringComparison.Ordinal);
