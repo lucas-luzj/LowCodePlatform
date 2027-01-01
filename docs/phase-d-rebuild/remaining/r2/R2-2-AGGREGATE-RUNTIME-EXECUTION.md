@@ -93,7 +93,7 @@ No Operation code may write `business.business_record` directly. BusinessData re
 
 - 已复用父记录锁、父 PDP、父 expected_version、关系解析、子实体 PDP、子记录锁、父子归属检查和子 expected_version。
 - 已调用 `IBusinessDataWritePort.DeleteInTransactionAsync`，删除策略由 BusinessData 执行，不在 Operation 复制 restrict/cascade/soft_delete 逻辑。
-- `delete_mode` 若声明，当前要求与已发布 relationship 的 DeletePolicy 一致；不一致拒绝，不在 Operation 私自实现 cascade。
+- `delete_mode` 的 restrict/cascade override 当前 fail-closed；仅接受默认 BusinessData soft-delete 路径。BusinessData 对被删子实体自身的已发布 outgoing relationships 执行权威删除策略；Operation 不自实现 cascade。
 - 输出使用最小 `{record_id, deleted:true}` 子记录回执；ReplayOutputProjector 仅接受严格的回执属性集合，不泄露删除前未授权字段。
 - 子删除事件携带删除前 child snapshot，由子实体 FieldPolicy 投影后返回；持久 Outbox、audit、execution/idempotency 与删除在同事务。
 - Replay 重新评估 parent/child A3，检查删除行仍为 deleted 状态并按 owner scope 授权；子事件通过 deleted-row identity 匹配授权实体。
