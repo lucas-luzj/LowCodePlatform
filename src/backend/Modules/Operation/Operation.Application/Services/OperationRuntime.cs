@@ -805,28 +805,23 @@ public sealed class OperationRuntime : IOperationRuntime
                 ConvertDiagnostics(validation.Diagnostics));
         }
 
-        var finalData = MergePatch(snapshot.Data, normalizedPatch);
-
-        // 11. Update business record inside the same transaction.
-        var completedAt = _timeProvider.GetUtcNow();
-        var updated = await tx.UpdateRecordAsync(
-            snapshot.Id,
-            applicationId,
-            entity.EntityDbId,
-            snapshot.Version,
-            finalData,
-            principal.PrincipalId,
-            completedAt,
+        // 11. Delegate normalization, reference validation, mapping binding and the physical
+        // update to BusinessData while reusing this exact Operation transaction.
+        var businessContext = BuildBusinessContext(executionId, principal, correlationId);
+        var updated = await _businessDataWritePort.UpdateInTransactionAsync(
+            entity,
+            new UpdateRecordCommand(
+                applicationCode,
+                entity.EntityCode,
+                snapshot.Id,
+                snapshot.Version,
+                normalizedPatch,
+                businessContext),
+            tx,
             cancellationToken).ConfigureAwait(false);
-        if (!updated)
-        {
-            throw new OperationException(
-                OperationErrorCodes.ConcurrencyConflict,
-                "The target record was modified concurrently.",
-                409);
-        }
-
-        var newVersion = snapshot.Version + 1;
+        var finalData = updated.Data;
+        var newVersion = updated.Version;
+        var completedAt = _timeProvider.GetUtcNow();
 
         // Build and validate output.
         var outputObject = new JsonObject
