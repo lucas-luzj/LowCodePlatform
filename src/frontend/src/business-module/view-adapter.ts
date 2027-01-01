@@ -45,6 +45,7 @@ export interface BusinessModuleViewAdapterContext {
   entityDefinitionVersion: number;
   publishedEntityFields: ReadonlySet<string>;
   publishedEntityFieldTypes: ReadonlyMap<string, FieldType>;
+  publishedEntityRequiredFields: ReadonlySet<string>;
   publishedOperations: ReadonlySet<string>;
   publishedQueries: ReadonlySet<string>;
   publishedOperationKinds: ReadonlyMap<string, 'create' | 'update' | 'delete'>;
@@ -122,6 +123,7 @@ export function toBusinessModuleUiDefinition(
     || typeof context.routePath !== 'string'
     || !(context.publishedEntityFields && typeof context.publishedEntityFields.has === 'function')
     || !(context.publishedEntityFieldTypes && typeof context.publishedEntityFieldTypes.get === 'function')
+    || !(context.publishedEntityRequiredFields && typeof context.publishedEntityRequiredFields.has === 'function')
     || !(context.publishedOperations && typeof context.publishedOperations.has === 'function')
     || !(context.publishedQueries && typeof context.publishedQueries.has === 'function')
     || !(context.publishedOperationKinds && typeof context.publishedOperationKinds.get === 'function')
@@ -364,6 +366,7 @@ export function toBusinessModuleUiDefinition(
         label: field.label ?? field.field_id,
         visible: true,
         readonly: field.readonly ?? false,
+        required: field.readonly !== true && context.publishedEntityRequiredFields.has(field.field_id),
       })),
       submit_label: submitAction.label ?? '提交',
     });
