@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { clearRegistry, registerBuiltinComponents } from '../src/ui-runtime/component-registry';
+import { compileRuntimePlan } from '../src/ui-runtime/page-host/compile';
 import { toBusinessModuleUiDefinition } from '../src/business-module/view-adapter';
 import type {
   BusinessModuleViewAdapterContext,
@@ -40,6 +42,11 @@ function view(overrides: Partial<BusinessModuleViewDefinition> = {}): BusinessMo
 }
 
 describe('BusinessModule View Definition adapter', () => {
+  beforeEach(() => {
+    clearRegistry();
+    registerBuiltinComponents();
+  });
+
   it('maps list view to one standard UiDefinition, exact BQM binding and declared row action', () => {
     const result = toBusinessModuleUiDefinition(view(), context);
     expect(result.ok).toBe(true);
@@ -69,6 +76,32 @@ describe('BusinessModule View Definition adapter', () => {
       trigger: { type: 'row_action', source_node_id: 'view_sales_order_list', event_key: 'open_order' },
       action: { type: 'command', command: { operation_id: 'open_order', operation_version: 1 } },
     });
+  });
+
+  it('emits list and create-form definitions accepted by the one shared Runtime Compiler', () => {
+    const list = toBusinessModuleUiDefinition(view(), context);
+    expect(list.ok).toBe(true);
+    if (!list.ok) return;
+    const listPlan = compileRuntimePlan(list.definition, { revision: 4 });
+    expect(listPlan.ok).toBe(true);
+
+    const form = toBusinessModuleUiDefinition(view({
+      view_id: 'sales_order_form',
+      view_type: 'form',
+      query: undefined,
+      form: { submit_action_id: 'create_order' },
+      actions: [{
+        action_id: 'create_order',
+        operation_id: 'create_order',
+        operation_version: 2,
+        label: '保存',
+        trigger: 'submit',
+      }],
+    }), context);
+    expect(form.ok).toBe(true);
+    if (!form.ok) return;
+    const formPlan = compileRuntimePlan(form.definition, { revision: 4 });
+    expect(formPlan.ok).toBe(true);
   });
 
   it('maps a form submit only when it resolves to an exact published Operation version', () => {
