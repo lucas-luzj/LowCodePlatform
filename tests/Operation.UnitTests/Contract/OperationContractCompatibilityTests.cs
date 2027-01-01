@@ -82,6 +82,14 @@ public sealed class OperationContractCompatibilityTests
         }
     }
 
+    [Fact]
+    public void FrozenWorkflowActionCodes_ShouldRemainStable()
+    {
+        Assert.Equal("OPERATION_WORKFLOW_ACCEPTED", OperationContractConstants.WorkflowAcceptedResultCode);
+        Assert.Equal(409, OperationErrorCodes.GetDefaultHttpStatusCode(OperationErrorCodes.WorkflowTaskConflict));
+        Assert.Equal(500, OperationErrorCodes.GetDefaultHttpStatusCode(OperationErrorCodes.ActionFailed));
+    }
+
     [Theory]
     [InlineData("definitions/schemas/bep/samples/valid-order-bep.json")]
     [InlineData("definitions/schemas/bep/samples/valid-parallel-join-bep.json")]
