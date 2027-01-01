@@ -393,173 +393,46 @@ describe('BqmQueryAdapter 请求构造与响应解析', () => {
 });
 
 describe('RecordApiAdapter 记录 API、ETag/If-Match 与错误映射', () => {
-  it('create 发送 { data, children } 到 A-2 records 端点', async () => {
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
-      mockResponse({
-        status: 201,
-        body: {
-          id: ROW_ID,
-          application_id: 'app-1',
-          entity_id: 'entity-1',
-          entity_code: 'SalesOrder',
-          version: 1,
-          data: { order_no: 'SO-001' },
-          system: {
-            created_by: 'u1',
-            created_at: '2026-01-01T00:00:00Z',
-            modified_by: 'u1',
-            modified_at: '2026-01-01T00:00:00Z',
-            definition_version: 1,
-            mapping_version: 1,
-          },
-          children: {
-            sales_order_item: [
-              {
-                id: ROW_ID_2,
-                application_id: 'app-1',
-                entity_id: 'entity-2',
-                entity_code: 'SalesOrderItem',
-                version: 1,
-                data: { quantity: 2 },
-                system: {
-                  created_by: 'u1',
-                  created_at: '2026-01-01T00:00:00Z',
-                  modified_by: 'u1',
-                  modified_at: '2026-01-01T00:00:00Z',
-                  definition_version: 1,
-                  mapping_version: 1,
-                },
-              },
-            ],
-          },
-        },
+  it('create 校验 payload 后 fail-closed，不发送旧 records POST', async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    const adapter = makeRecordAdapter(fetchImpl);
+    const error = await captureDataError(
+      adapter.create('SalesOrder', {
+        data: { order_no: 'SO-001' },
+        children: { sales_order_item: [{ quantity: 2 }] },
       }),
     );
-    const adapter = makeRecordAdapter(fetchImpl);
-    const payload = {
-      data: { order_no: 'SO-001' },
-      children: { sales_order_item: [{ quantity: 2 }] },
-    };
-    const result = await adapter.create('SalesOrder', payload);
-    expect(result.id).toBe(ROW_ID);
-    expect(result.children?.sales_order_item?.[0]?.data.quantity).toBe(2);
-    const [url, init] = fetchImpl.mock.calls[0] ?? [];
-    expect(url).toBe('https://api.form9.local/api/v1/runtime/applications/sales_demo/entities/SalesOrder/records');
-    expect(init?.method).toBe('POST');
-    expect(JSON.parse(String(init?.body))).toEqual(payload);
+    expect(error.kind).toBe('forbidden');
+    expect(error.code).toBe('LEGACY_WRITE_DISABLED');
+    expect(error.status).toBe(403);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it('update/delete 携带 If-Match；缺少版本按 A-2 契约拒绝且不发起请求', async () => {
-    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
-      mockResponse({
-        body: {
-          id: ROW_ID,
-          application_id: 'app-1',
-          entity_id: 'entity-1',
-          entity_code: 'SalesOrder',
-          version: 3,
-          data: { order_no: 'SO-003' },
-          system: {
-            created_by: 'u1',
-            created_at: '2026-01-01T00:00:00Z',
-            modified_by: 'u1',
-            modified_at: '2026-01-02T00:00:00Z',
-            definition_version: 1,
-            mapping_version: 1,
-          },
-        },
-      }),
-    );
+  it('update/delete fail-closed；缺少 expectedVersion 仍在本地拒绝', async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
     const adapter = makeRecordAdapter(fetchImpl);
 
-    const updated = await adapter.update('SalesOrder', ROW_ID, { order_no: 'SO-003' }, { expectedVersion: 2 });
-    expect(updated.version).toBe(3);
-    const [url, init] = fetchImpl.mock.calls[0] ?? [];
-    expect(url).toBe(
-      `https://api.form9.local/api/v1/runtime/applications/sales_demo/entities/SalesOrder/records/${ROW_ID}`,
+    const update = await captureDataError(
+      adapter.update('SalesOrder', ROW_ID, { order_no: 'SO-003' }, { expectedVersion: 2 }),
     );
-    expect(init?.method).toBe('PATCH');
-    const headers = init?.headers as Record<string, string>;
-    expect(headers['If-Match']).toBe('"2"');
-    expect(JSON.parse(String(init?.body))).toEqual({ data: { order_no: 'SO-003' } });
+    expect(update.kind).toBe('forbidden');
+    expect(update.code).toBe('LEGACY_WRITE_DISABLED');
+    expect(update.status).toBe(403);
 
-    fetchImpl.mockClear();
     const missingVersion = await captureDataError(
       adapter.update('SalesOrder', ROW_ID, { order_no: 'SO-004' }),
     );
     expect(missingVersion.kind).toBe('precondition_required');
     expect(missingVersion.code).toBe('PRECONDITION_REQUIRED');
     expect(missingVersion.status).toBe(428);
+
+    const deletion = await captureDataError(
+      adapter.delete('SalesOrder', ROW_ID, { expectedVersion: 3 }),
+    );
+    expect(deletion.kind).toBe('forbidden');
+    expect(deletion.code).toBe('LEGACY_WRITE_DISABLED');
+    expect(deletion.status).toBe(403);
     expect(fetchImpl).not.toHaveBeenCalled();
-
-    fetchImpl.mockResolvedValueOnce(mockResponse({ status: 204 }));
-    await adapter.delete('SalesOrder', ROW_ID, { expectedVersion: 3 });
-    const deleteCall = fetchImpl.mock.calls[0];
-    expect(deleteCall?.[1]?.method).toBe('DELETE');
-    const deleteHeaders = deleteCall?.[1]?.headers as Record<string, string>;
-    expect(deleteHeaders['If-Match']).toBe('"3"');
-  });
-
-  it('409 冲突、428 缺少 If-Match、422 字段诊断均映射为类型化错误', async () => {
-    const fetchImpl = vi.fn<typeof fetch>();
-    const adapter = makeRecordAdapter(fetchImpl);
-
-    fetchImpl.mockResolvedValueOnce(
-      mockResponse({
-        status: 409,
-        body: { code: 'RECORD_VERSION_CONFLICT', message: '版本冲突', correlation_id: 'corr-409' },
-      }),
-    );
-    const conflict = await captureDataError(
-      adapter.update('SalesOrder', ROW_ID, { order_no: 'SO-005' }, { expectedVersion: 2 }),
-    );
-    expect(conflict.kind).toBe('conflict');
-    expect(conflict.code).toBe('RECORD_VERSION_CONFLICT');
-    expect(conflict.status).toBe(409);
-
-    fetchImpl.mockResolvedValueOnce(
-      mockResponse({
-        status: 428,
-        body: { code: 'PRECONDITION_REQUIRED', message: '缺少 If-Match', correlation_id: 'corr-428' },
-      }),
-    );
-    const precondition = await captureDataError(
-      adapter.update('SalesOrder', ROW_ID, { order_no: 'SO-006' }, { expectedVersion: 2 }),
-    );
-    expect(precondition.kind).toBe('precondition_required');
-    expect(precondition.status).toBe(428);
-
-    fetchImpl.mockResolvedValueOnce(
-      mockResponse({
-        status: 422,
-        body: {
-          code: 'VALIDATION_FAILED',
-          message: '字段校验失败',
-          correlation_id: 'corr-422',
-          diagnostics: [
-            { severity: 'error', code: 'FIELD_REQUIRED', message: '订单号必填', path: 'data.order_no' },
-            {
-              severity: 'error',
-              code: 'FIELD_TYPE_MISMATCH',
-              message: '数量必须为整数',
-              path: 'children.sales_order_item[0].data.quantity',
-            },
-          ],
-        },
-      }),
-    );
-    const unprocessable = await captureDataError(
-      adapter.create('SalesOrder', {
-        data: { order_no: '' },
-        children: { sales_order_item: [{ quantity: 'x' }] },
-      }),
-    );
-    expect(unprocessable.kind).toBe('unprocessable');
-    expect(unprocessable.diagnostics).toHaveLength(2);
-    expect(unprocessable.diagnostics[1]).toMatchObject({
-      code: 'FIELD_TYPE_MISMATCH',
-      path: 'children.sales_order_item[0].data.quantity',
-    });
   });
 
   it('ETag 格式化与解析', () => {

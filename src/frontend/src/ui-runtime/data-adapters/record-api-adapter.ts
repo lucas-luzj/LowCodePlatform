@@ -3,6 +3,7 @@ import type { RecordSystemMetadata } from './record-types';
 import type { CreateRecordPayload } from './data-sources';
 import { isPlainRecord } from './entity-types';
 import {
+  DataAdapterError,
   createClientValidationError,
   createInvalidResponseError,
   createPreconditionRequiredError,
@@ -162,8 +163,8 @@ function parseRecordResult(raw: unknown, label: string): BusinessRecordResult {
 }
 
 /**
- * 运行时记录 API 适配器：调用 A-2 的 records POST/GET/PATCH/DELETE，
- * 使用 If-Match 携带版本前置条件，映射 409/428/422 为类型化错误。
+ * 运行时记录读取适配器。业务写入必须经显式绑定的 Operation；
+ * 旧 records POST/PATCH/DELETE 只保留 fail-closed 兼容方法，绝不发出 HTTP 写请求。
  */
 export class RecordApiAdapter {
   private readonly client: ApiClient;
@@ -191,12 +192,12 @@ export class RecordApiAdapter {
   async create(
     entityCode: string,
     payload: CreateRecordPayload,
-    options: RecordCallOptions = {},
+    _options: RecordCallOptions = {},
   ): Promise<BusinessRecordResult> {
+    assertEntityCode(entityCode);
     if (!isPlainRecord(payload) || !isPlainRecord(payload.data)) {
       throw createClientValidationError('INVALID_RECORD_PAYLOAD', '创建记录必须提供 data 对象');
     }
-    const body: Record<string, unknown> = { data: payload.data };
     if (payload.children !== undefined) {
       if (!isPlainRecord(payload.children)) {
         throw createClientValidationError('INVALID_RECORD_PAYLOAD', 'children 必须为按关系编码分组的对象');
@@ -206,18 +207,8 @@ export class RecordApiAdapter {
           throw createClientValidationError('INVALID_RECORD_PAYLOAD', `children.${relationshipCode} 必须为对象数组`);
         }
       }
-      body['children'] = payload.children;
     }
-    try {
-      const raw = await this.client.post<unknown>(this.collectionPath(entityCode), body, {
-        signal: options.signal,
-        timeoutMs: options.timeoutMs ?? this.defaultTimeoutMs,
-        correlationId: options.correlationId,
-      });
-      return parseRecordResult(raw, '创建记录');
-    } catch (error) {
-      throw mapApiError(error);
-    }
+    throw this.legacyWriteDisabled();
   }
 
   async get(entityCode: string, recordId: string, options: RecordCallOptions = {}): Promise<BusinessRecordResult> {
@@ -239,38 +230,28 @@ export class RecordApiAdapter {
     data: Record<string, unknown>,
     options: RecordWriteOptions = {},
   ): Promise<BusinessRecordResult> {
-    const expectedVersion = requireExpectedVersion(options.expectedVersion);
+    assertEntityCode(entityCode);
+    assertRecordId(recordId);
+    requireExpectedVersion(options.expectedVersion);
     if (!isPlainRecord(data)) {
       throw createClientValidationError('INVALID_RECORD_PAYLOAD', '更新记录必须提供 data 对象');
     }
-    try {
-      const raw = await this.client.patch<unknown>(
-        this.itemPath(entityCode, recordId),
-        { data },
-        {
-          signal: options.signal,
-          timeoutMs: options.timeoutMs ?? this.defaultTimeoutMs,
-          correlationId: options.correlationId,
-          headers: { 'If-Match': formatEtag(expectedVersion) },
-        },
-      );
-      return parseRecordResult(raw, '更新记录');
-    } catch (error) {
-      throw mapApiError(error);
-    }
+    throw this.legacyWriteDisabled();
   }
 
   async delete(entityCode: string, recordId: string, options: RecordWriteOptions = {}): Promise<void> {
-    const expectedVersion = requireExpectedVersion(options.expectedVersion);
-    try {
-      await this.client.delete<unknown>(this.itemPath(entityCode, recordId), {
-        signal: options.signal,
-        timeoutMs: options.timeoutMs ?? this.defaultTimeoutMs,
-        correlationId: options.correlationId,
-        headers: { 'If-Match': formatEtag(expectedVersion) },
-      });
-    } catch (error) {
-      throw mapApiError(error);
-    }
+    assertEntityCode(entityCode);
+    assertRecordId(recordId);
+    requireExpectedVersion(options.expectedVersion);
+    throw this.legacyWriteDisabled();
+  }
+
+  private legacyWriteDisabled(): DataAdapterError {
+    return new DataAdapterError({
+      kind: 'forbidden',
+      code: 'LEGACY_WRITE_DISABLED',
+      message: '禁止通过 RecordApiAdapter 直接写入业务记录；表单必须绑定已发布的 Operation。',
+      status: 403,
+    });
   }
 }
