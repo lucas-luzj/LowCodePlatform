@@ -14,7 +14,7 @@
 | GAP-02 | 无模块版本快照与精确跨域版本绑定 | 阻断 | 是 | D2 + 上游 Definition/Operation/Query/UI |
 | GAP-03 | 平台定义类型不足（无 ComputedField/Query/Permission/UI 类型） | 阻断 | 是 | Definition + 上游各域 |
 | GAP-04 | Query 无定义存储/版本/发布，无法绑定进模块快照 | 阻断 | 是 | Query / BQM |
-| GAP-05 | UiDefinition 无版本历史/发布/不可变；预览为 Mock | 阻断 | 是（D5） | C 层 / Platform.Infrastructure.Ui |
+| GAP-05 | UiDefinition 无版本历史/发布/不可变；Preview 仅做验证，不生成 RenderPlan | 阻断 | 是（D5） | C 层 / Platform.Infrastructure.Ui |
 | GAP-06 | Permission Definition 无版本/发布/不可变 | 高 | 是（安全前提） | Authorization / A3 |
 | GAP-07 | 无模块级发布状态机与持久化 job/租约/代次/收据 | 阻断 | 是 | D2 / 发布编排 |
 | GAP-08 | 无模块级不可变产物、聚合产物哈希与发布记录 | 阻断 | 是 | D2 |
@@ -66,9 +66,9 @@
 - **责任层/工程**：Query/BQM（新增 QueryDefinition 平台契约或模块快照内嵌不可变查询产物并绑定实体精确版本）。
 - **是否阻塞 Phase D**：是（D5 UI 列表/搜索/导出依赖）。
 
-## GAP-05 UiDefinition 无版本历史/发布/不可变；预览为 Mock
+## GAP-05 UiDefinition 无版本历史/发布/不可变；Preview 仅做验证，不生成 RenderPlan
 
-- **描述**：`ui.ui_definition` 每 `(application_id, page_id)` 仅一行，`revision` 仅用于乐观并发，更新原地覆盖 `content`；`status` 永远 `'draft'`，无发布端点/状态迁移/历史表/不可变触发器；`CompilePreview` 返回 `Mock:false` 仅回显校验结果，不走 C 层权威编译器。
+- **描述**：`ui.ui_definition` 每 `(application_id, page_id)` 仅一行，`revision` 仅用于乐观并发，更新原地覆盖 `content`；`status` 永远 `'draft'`，无发布端点/状态迁移/历史表/不可变触发器；`CompilePreview` 返回 `Preview:false/Mock:false` 与 `UI_PREVIEW_NOT_COMPILED` warning；仅回显校验结果，不走 C 层权威编译器。
 - **证据**：`007_ui_definition.sql:9-31`；`UiDefinitionStore.cs:88-204,208-233`；`UiDefinitionEndpoints.cs:38-86`；`UiDefinitionModels.cs:78-90`；`UiDefinitionApiTests.cs:247-286`（断言 `mock` 预览，无发布测试）。
 - **影响**：模块发布无法绑定不可变 UI 工件；发布后继续编辑草稿会改变已发布页面；无法回滚/读取历史 UI；预览不能证明与生产渲染一致（C 层一致性测试独立于后端存储）。
 - **责任层/工程**：C 层 / Platform.Infrastructure.Ui（新增不可变版本/发布模型）；D5 适配器。
