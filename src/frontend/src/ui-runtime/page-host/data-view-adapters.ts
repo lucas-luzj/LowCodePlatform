@@ -165,7 +165,9 @@ function detectViewKind(view: ViewDefinition): DataViewKind | null {
   const nodes = componentNodes(view);
   // New business semantic components belong exclusively to the RenderPlan path.
   // Never infer a legacy data-view renderer from a matching view_id or private parameters.
-  if (nodes.some((node) => node.component.component_id === 'data.business_list')) {
+  if (nodes.some((node) =>
+    ['data.business_list', 'form.form', 'detail.detail'].includes(node.component.component_id),
+  )) {
     return null;
   }
   const params = literalParameters(view);
