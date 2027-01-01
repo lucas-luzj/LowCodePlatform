@@ -3,11 +3,20 @@ using LowCodePlatform.Authorization.Contracts;
 namespace LowCodePlatform.Authorization.Application.Abstractions;
 
 /// <summary>
+/// Published dependency field set scoped to one owning entity. Definition constructs these targets
+/// from the immutable published snapshot, including relationship-path resolution. A target with
+/// RequiresAggregate=true must have its record scope applied before reading or aggregating rows.
+/// </summary>
+public sealed record ComputedFieldDependencyAuthorizationTarget(
+    string EntityCode,
+    IReadOnlyCollection<string> FieldIds,
+    bool RequiresAggregate = false);
+
+/// <summary>
 /// Request to authorize a published computed field against its complete, transitive dependency
-/// closure. The caller must obtain these identifiers from an immutable Definition dependency
-/// graph, not from client input. The root field is checked for read; dependencies require both
-/// read and compute. Aggregate callers must set <see cref="RequiresAggregate"/> from the published
-/// expression and apply the returned record scope before evaluating any aggregate.
+/// closure. The root field is checked for read in EntityCode; each dependency is checked for both
+/// read and compute under its own owning entity's PDP. Relationship path resolution is performed
+/// by Definition against the immutable published snapshot, never by the Engine or the client.
 /// </summary>
 public sealed record ComputedFieldAuthorizationRequest(
     PrincipalContext Principal,
@@ -18,31 +27,43 @@ public sealed record ComputedFieldAuthorizationRequest(
     long DefinitionVersion,
     int ExpressionVersion,
     string EngineSemanticVersion,
-    IReadOnlyCollection<string> DependencyClosureFieldIds,
-    bool RequiresAggregate = false,
+    IReadOnlyCollection<ComputedFieldDependencyAuthorizationTarget> DependencyTargets,
     string? CorrelationId = null);
 
 /// <summary>
+/// Record-scope requirement for one entity in the authorized dependency closure.
+/// Consumers must enforce every scope before reading the entity's fields; for aggregate targets
+/// this must happen before the aggregation is computed.
+/// </summary>
+public sealed record ComputedFieldEntityRecordScope(
+    string EntityCode,
+    RecordScopeAst RecordScope,
+    bool RequiresAggregate);
+
+/// <summary>
 /// Sanitized A3 result. It deliberately contains no denied field identifiers or field values.
-/// A permit also carries the PDP record scope that must be enforced before aggregate execution.
+/// Scopes are returned per entity to prevent a root entity's record policy from being reused for
+/// relationship or aggregate dependencies owned by a different entity.
 /// </summary>
 public sealed record ComputedFieldAuthorizationDecision(
     bool Allowed,
     string? ErrorCode,
     long PolicyRevision,
-    RecordScopeAst RecordScope)
+    IReadOnlyList<ComputedFieldEntityRecordScope> EntityRecordScopes)
 {
-    public static ComputedFieldAuthorizationDecision Permit(long revision, RecordScopeAst scope) =>
-        new(true, null, revision, scope ?? RecordScopeAst.None());
+    public static ComputedFieldAuthorizationDecision Permit(
+        long revision,
+        IReadOnlyList<ComputedFieldEntityRecordScope> entityRecordScopes) =>
+        new(true, null, revision, entityRecordScopes ?? []);
 
     public static ComputedFieldAuthorizationDecision Deny(string code, long revision = 0) =>
-        new(false, code, revision, RecordScopeAst.None());
+        new(false, code, revision, []);
 }
 
 /// <summary>
 /// Authoritative A3 entry point for computed-field dependency closure authorization (REM-CF-008/011).
-/// Implementations reuse IAuthorizationPdp and IFieldAccessEvaluator; they must not implement a
-/// parallel policy model or return denied field identifiers to the caller.
+/// Implementations reuse IApplicationAccessEvaluator, IAuthorizationPdp and IFieldAccessEvaluator;
+/// they must not implement a parallel policy model or return denied field identifiers to the caller.
 /// </summary>
 public interface IComputedFieldAuthorizationEvaluator
 {
@@ -67,7 +88,6 @@ public readonly record struct ComputedFieldAuthorizationCacheKey(
     int ExpressionVersion,
     string EngineSemanticVersion,
     string DependencyClosureHash,
-    bool RequiresAggregate,
     long PolicyRevision);
 
 public interface IComputedFieldAuthorizationCache
