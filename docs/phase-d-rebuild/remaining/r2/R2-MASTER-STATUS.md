@@ -16,7 +16,7 @@
 |---|---|---|---|---|
 | R2-0 基线 | `IMPLEMENTED / NOT_VERIFIED` | 旧记录/关系写入口固定拒绝；Operation/BDM 事务端口；基线文档 | main 全量构建、测试、真实 PG 与 HTTP 基线尚未集中执行 | 否，等 R2-5 |
 | R2-1 表达式 | `PARTIAL` | 独立 Contracts/Engine；V1 迁移；V2 AST/Registry/类型/依赖算法部分实现 | A3 依赖闭包授权生产接线；Definition 发布快照；BQM display 消费；PCR-CF-13 | 否 |
-| R2-2 Operation | `PARTIAL / CRITICAL / CHILD_UPDATE_DELETE_CODED_NOT_VERIFIED` | CRUD；BusinessData ambient transaction；主从创建；Outbox 路由；Workflow store 内部事务修复；child_update/child_delete Runtime 首切片已提交 | replace Runtime；child_update/child_delete 测试/编译验证；Workflow Start/Task Action Operation 受理；Business Action 消费执行链；完整目标授权/审计事件回归 | 否 |
+| R2-2 Operation | `PARTIAL / CRITICAL / AGGREGATE_AND_WORKFLOW_ACCEPTANCE_CODED_NOT_VERIFIED` | CRUD；BusinessData ambient transaction；主从创建；Outbox 路由；Workflow store 内部事务修复；child_update/child_delete Runtime 首切片已提交 | replace Runtime；child_update/child_delete 测试/编译验证；Workflow Start/Task Action 受理链的验证/输入字段授权闭环；Business Action 消费执行链；完整目标授权/审计事件回归 | 否 |
 | R2-3 BusinessModule | `PARTIAL / PROTOCOL_BLOCKED` | Draft 保存、Schema/引用校验、Compile Preview 元数据 | 逐动作 A3 授权协议；canonical content hash；发布/激活/运行时精确解析协议和生产链 | 否 |
 | R2-4 UI Runtime | `PARTIAL` | 唯一 RenderPlan 生产渲染链；组件 Registry；list/create-form adapter；visible_when 注入求值 | Published 工件接入；Query 精确版本；display_rules；详情定位/表单查询等协议能力；真实 E2E | 否 |
 | R2-5 集中验收 | `NOT_STARTED` | 验收范围已定义 | 后端/PG/API/前端/Playwright/CI/安全复核均需集中执行 | 尚不可开始 |
@@ -81,7 +81,7 @@
 | ID | 功能 | 当前断点 | 必须完成的生产闭环 |
 |---|---|---|---|
 | OP-AGG-01 | 子记录 update/delete/replace collection | `child_update` 与 `child_delete` Runtime 首切片已提交但未验证；`replace_child_collection` 仍 fail-closed | 完成 update/delete 规则上下文/异常边界；核实并实现 replace 差异语义；逐子记录授权/版本、BDM 同事务、审计/Outbox 与安全重放 |
-| OP-WF-01 | Workflow Start/Task Action | Outbox consumer/WorkflowActionPort 已有，但 Operation 没有完整生产受理入口 | Operation 受理记录、principal/action/target 授权、幂等键与 execution ID、audit/outbox 原子提交；consumer 使用 execution ID 幂等消费并形成可恢复 receipt |
+| OP-WF-01 | Workflow Start/Task Action | Operation 受理 Runtime 已提交：精确 Workflow 版本、Task target 解析、A3 entity/record scope、idempotency、execution/audit/outbox 原子提交；Workflow consumer 与 WorkflowActionPort 已有 | workflow_task_action 的 task input schema/field policy 同步验证；consumer 非重试失败与 Operation execution 状态闭环；真实 PG + outbox consumer E2E 验收 |
 | OP-BA-01 | Business Action | Parser/Schema/常量不等于执行器；无完整 production consumer | 固定版本 BEP/Operation sequence resolver、执行预算/失败策略/补偿、A3 授权、受理事务、幂等和审计/事件 |
 | OP-AUTH-01 | REM-OP-009 目标授权 | 任务/关系目标授权仍不完整；不可把 RequireBusinessPrincipalContext 当作应用/资源授权 | A3 唯一 PDP 在实际调用点裁决，目标资源/动作/记录范围均明确 |
 | OP-AUDIT-01 | 子记录/动作事件完整性 | 父记录 CRUD 的 audit/outbox 不能代表子记录或 Workflow/Business Action 完整审计 | 逐对象、逐动作、稳定事件类型与事务原子性；失败不得部分落库 |
@@ -190,3 +190,15 @@
 - 现在停止继续扩展 Parser/Schema。下一轮只按 §4.4 推进 Operation 的生产纵向切片，并将每次进度回写本表。
 - 当前不启动 CI、不等待 CI，符合开发优先、验证后置指令；但本文件不声称任何未执行测试通过。
 
+
+
+### 4.7 2027-01-02 Workflow Operation acceptance 首切片进度（未验证）
+
+- `OperationRuntime` 已注入 Operation-owned `IWorkflowActionPort`；Workflow 模块提供 `WorkflowActionPort` 实现。
+- `workflow_start`：在 Operation 受理前解析已发布 Workflow 精确版本（请求未指定时固定当前 published version），写 `workflow.start.requested` Outbox payload（application/workflow/version/target/input/execution/idempotency/correlation）。
+- `workflow_task_action`：解析 task/instance 目标，校验 application/workflow/version/target entity，验证 task id 与 task expected_version；按 `workflow_binding.action` 生成 `workflow.task.action.requested` payload。
+- 两种动作均在同一 Operation 事务中写 Accepted execution、Completed idempotency record、audit、Outbox；关联业务记录若存在，先做 A3 record-scope precheck，再在事务锁内复核并可选比较顶层 expected_version。Workflow 自身状态仍由既有 Outbox consumer 在独立事务执行，不宣称跨 Runtime 原子提交。
+- 幂等 replay 在重新授权后返回原 Accepted execution，不重新创建 Outbox；task action replay 不用已变化的 task version 误判原请求为新冲突。
+- 已添加 B5 集成测试源码覆盖 workflow_start 固定版本/幂等重放、workflow_task_action claim/任务版本冲突/幂等重放；未执行。
+- 当前明确未闭环：action 定义中非空 preconditions/rules/invariants/custom domain_events 仍 fail-closed；task action 的 Workflow step input schema 尚未在 Operation acceptance 前通过 port 验证，字段用途策略与任务输入字段映射也未冻结；consumer 的 non-retryable failure 尚未回写 Operation execution 状态。上述问题不能标记为完整 REM-OP-004 验收。
+- 代码提交：`9f16569f`（注入 port）、`b9220b9d`（Workflow acceptance/outbox）、`3a38ab36`（nullable audit target）、`d0fb5212`（replay 前目标授权）、`ac8991b7`/`3713eb5e`（输入/版本校验）、`d118dc5f`/`0e16f04a`/`61a8d3db`（B5 测试源码）。
