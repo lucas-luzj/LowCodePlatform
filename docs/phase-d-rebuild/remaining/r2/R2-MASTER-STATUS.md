@@ -1,0 +1,171 @@
+# Gate R2 总控状态表（唯一执行台账）
+
+- 日期：2027-01-02
+- 分支：`main`
+- 状态：`IN_PROGRESS / NOT_READY`
+- 权威范围：R1 冻结协议登记册中的 Batch A；R2-IMPLEMENTATION-PLAN.md
+- 本文件用途：统一记录 R2 各工作包的**生产代码闭环状态**、协议阻塞和集中验收状态。
+- 状态规则：代码/DTO/Schema/Parser/测试源码存在 ≠ Runtime 完成；测试源码存在 ≠ 测试通过；单测通过 ≠ 真实 PostgreSQL/API/E2E 验收通过。
+- 验证策略：遵循负责人 2027-01-01 指令，开发期间不等待 CI；所有未执行检查明确标记 `NOT_RUN`，集中进入 R2-5。
+
+> **当前结论：R2 尚未完成，不得进入 R2-5 集中验收，也不得宣称 Phase D 可交付。** 当前主要阻塞不是缺少更多 DTO/Schema/Parser，而是若干功能尚未形成端到端生产执行链，以及多个协议依赖尚未获批。
+
+## 0. 总体状态
+
+| 工作包 | 状态 | 已有生产能力 | 主要未完成项 | 是否可关闭 |
+|---|---|---|---|---|
+| R2-0 基线 | `IMPLEMENTED / NOT_VERIFIED` | 旧记录/关系写入口固定拒绝；Operation/BDM 事务端口；基线文档 | main 全量构建、测试、真实 PG 与 HTTP 基线尚未集中执行 | 否，等 R2-5 |
+| R2-1 表达式 | `PARTIAL` | 独立 Contracts/Engine；V1 迁移；V2 AST/Registry/类型/依赖算法部分实现 | A3 依赖闭包授权生产接线；Definition 发布快照；BQM display 消费；PCR-CF-13 | 否 |
+| R2-2 Operation | `PARTIAL / CRITICAL` | CRUD；BusinessData ambient transaction；主从创建；Outbox 路由；Workflow store 内部事务修复；聚合更新/删除定义层 | 聚合 update/delete/replace Runtime；Workflow Start/Task Action Operation 受理；Business Action 消费执行链；目标授权、审计/事件完整性 | 否 |
+| R2-3 BusinessModule | `PARTIAL / PROTOCOL_BLOCKED` | Draft 保存、Schema/引用校验、Compile Preview 元数据 | 逐动作 A3 授权协议；canonical content hash；发布/激活/运行时精确解析协议和生产链 | 否 |
+| R2-4 UI Runtime | `PARTIAL` | 唯一 RenderPlan 生产渲染链；组件 Registry；list/create-form adapter；visible_when 注入求值 | Published 工件接入；Query 精确版本；display_rules；详情定位/表单查询等协议能力；真实 E2E | 否 |
+| R2-5 集中验收 | `NOT_STARTED` | 验收范围已定义 | 后端/PG/API/前端/Playwright/CI/安全复核均需集中执行 | 尚不可开始 |
+
+## 1. 防止重复工作的执行规则
+
+以下规则从本次盘点起生效：
+
+1. **先闭环再扩展定义层。** 已有 DTO、Domain、Parser、Schema、vectors 不再作为默认开发目标。只有发现明确且可复现的协议缺陷时才允许修改这些文件。
+2. **每个任务必须指向一个生产调用链缺口。** 任务描述必须列出入口、调用者、服务、端口、持久化/事务、授权点、错误行为和测试证据；不能只写“补充支持某 operation kind”。
+3. **不重复实现已有能力。** 开始任务前先检查本表及对应 SOURCE-MAP；已存在的能力只做接线/复用/修复，不另建第二套实现。
+4. **未冻结协议不推测。** 任何涉及资源/动作授权、版本身份、canonical hash、条件 target/effect、Query 参数绑定等未冻结语义，一律 fail-closed，并登记协议阻塞。
+5. **完成状态必须有证据。** 生产链完成需要实现位置与调用链证据；功能完成需要测试覆盖；验收通过需要真实执行结果。未执行测试统一记 `NOT_RUN`。
+6. **每次提交只解决一个可验收的纵向切片。** 不再以大量零散 Schema/Parser 小提交累计“进度”；一个切片应从 API/consumer 进入，贯穿授权、事务、持久化、审计/事件和测试。
+7. **不得因 R2-5 延后而降低安全要求。** 生产功能实现阶段仍需静态检查和必要的小范围验证；仅将完整回归/CI 延后。
+
+## 2. R2-0 基线
+
+### 已完成（源码层）
+- 旧 records/relations 写入 API 固定拒绝，旧配置开关已移除；前端旧 RecordApiAdapter 写操作本地拒绝。
+- Operation create/update/delete 通过 Operation Runtime；Operation 使用 BusinessData 的事务写端口，BusinessData 负责 mapping、引用校验、规范化、删除策略与持久化。
+- Operation/BDM 使用调用方相同 PostgreSQL connection/transaction 的 ambient transaction scope。
+- Query/E2E fixtures 已迁移到受控播种或 Operation 写入路径。
+
+### 未完成
+- R2-5 统一构建/测试与 HTTP 负向验收。
+- 真实 PostgreSQL 下 Operation + BDM + audit/outbox 故障回滚、取消、并发等路径尚未集中复验。
+
+**关闭条件：** R2-5 的基线构建、旧入口固定拒绝、事务原子性、并发/幂等真实 PG 测试全部通过。
+
+## 3. R2-1 共享表达式内核
+
+### 已有实现
+- `Platform.Expressions.Contracts` 与 `Platform.Expressions.Engine` 独立工程。
+- Operation V1 Parser/TypeChecker/Evaluator 已迁移到共享 Engine；Operation.Domain 保留兼容门面，Workflow 直接消费 Engine。
+- V2 AST、函数 Registry、类型检查、求值、Money/Quantity 内部强类型、依赖图与预算能力已有实现增量。
+- Function Registry 作为嵌入资源加载；min/max null-skip 修复及测试源码已加入。
+
+### 未闭环项
+- R2-1.5：A3 的 read + compute 依赖闭包授权必须由实际 Definition/BQM/Operation 生产消费点调用；不得仅以单字段 Compute evaluator 存在作为完成。
+- R2-1.6：Definition 发布快照必须固定表达式、依赖图、函数版本及引擎语义版本；BQM display 必须在授权后的投影流程中消费。
+- PCR-CF-13：冻结 computation Result Schema 与 Money/Quantity 对象返回语义冲突。批准前禁止对外发布违反 Schema 的 typed Result。
+- V1 历史兼容、V2 类型/精度/预算、真实 A3 权限测试未执行。
+
+### 下一步唯一任务方向
+先画清楚并接通“已发布 Definition snapshot → A3 dependency closure → Engine evaluation → BQM authorized projection”的生产链；遇到 PCR-CF-13 只记录阻塞，不自行改 Schema。
+
+**关闭条件：** V1 兼容回归、V2 vectors/类型矩阵/预算、真实 PG + HTTP A3 read/compute 负向、Definition 快照一致性及 BQM display 集成全部通过。
+
+## 4. R2-2 Operation（当前关键路径）
+
+### 4.1 已有生产能力
+- 单记录 create/update/delete 统一走 Operation Runtime。
+- BusinessData write port 与 Operation 事务 scope 共用事务；mapping、reference、validation、delete policy 和业务记录写入由 BusinessData 执行。
+- 主记录 + 子记录创建的既有 `child_collections` 路径存在；父记录锁定、父实体 PDP/记录范围授权和外键注入已有实现。
+- Operation 幂等、并发、审计、Outbox 基础设施已存在；Outbox event-type router 与 Workflow consumer 已接入。
+- Workflow store 的实例锁回调已使用同一连接/事务；此能力只保证 Workflow 自身事务，不代表 Workflow 动作已经由 Operation 受理。
+- BEP read 的 A3 entity PDP、record scope、field projection/compute 用途限制已有接线；Resume 会重新授权并重读成功 read 节点。
+
+### 4.2 关键未闭环项
+| ID | 功能 | 当前断点 | 必须完成的生产闭环 |
+|---|---|---|---|
+| OP-AGG-01 | 子记录 update/delete/replace collection | 新增的 aggregate DTO/Domain/Parser/Schema 仅是定义层；Runtime 仍对这些 kind fail-closed/501 | Operation 入口 → 父记录锁与授权 → 子记录逐条授权/版本检查 → BusinessData 同事务写入 → 父子原子回滚 → 子记录独立 audit/outbox |
+| OP-WF-01 | Workflow Start/Task Action | Outbox consumer/WorkflowActionPort 已有，但 Operation 没有完整生产受理入口 | Operation 受理记录、principal/action/target 授权、幂等键与 execution ID、audit/outbox 原子提交；consumer 使用 execution ID 幂等消费并形成可恢复 receipt |
+| OP-BA-01 | Business Action | Parser/Schema/常量不等于执行器；无完整 production consumer | 固定版本 BEP/Operation sequence resolver、执行预算/失败策略/补偿、A3 授权、受理事务、幂等和审计/事件 |
+| OP-AUTH-01 | REM-OP-009 目标授权 | 任务/关系目标授权仍不完整；不可把 RequireBusinessPrincipalContext 当作应用/资源授权 | A3 唯一 PDP 在实际调用点裁决，目标资源/动作/记录范围均明确 |
+| OP-AUDIT-01 | 子记录/动作事件完整性 | 父记录 CRUD 的 audit/outbox 不能代表子记录或 Workflow/Business Action 完整审计 | 逐对象、逐动作、稳定事件类型与事务原子性；失败不得部分落库 |
+
+### 4.3 特别澄清：主从创建与聚合变更不能混为一谈
+历史 REM-002 `CURRENT-STATE.md` 明确记录：主记录 + 子记录创建已实现；子记录 update/delete/replace collection 未实现。2027-01-02 R2 实施计划又记录新增 aggregate_mutations DTO/Domain/Parser/Schema，但明确 Runtime 仍 fail-closed。两份记录并不矛盾：**create child collection 是已有窄能力，新的聚合更新/删除/替换集合是尚未实现的另一组能力。** 后续不得再次为已存在的主从创建重复造模型。
+
+### 4.4 R2-2 执行顺序
+1. 先审阅冻结 REM-OP-002、现有 child create、BusinessData transaction port 和新 aggregate contract 的兼容关系；确认缺失语义后才写 Runtime。
+2. 做一个完整聚合 update 垂直切片，再扩展 delete/replace；每个 mutation 都必须真实经过 A3 和 BusinessData，不允许直接写 SQL。
+3. 做 Workflow Start/Task Action acceptance + idempotent consumer；明确 Operation 与 Workflow 的事务边界，不宣称跨模块单事务。
+4. 做 Business Action 固定版本执行链。
+5. 最后补齐目标授权、子记录审计/Outbox 与故障恢复交叉测试。
+6. 不再新增聚合 Parser/Schema/vectors，除非纵向实现暴露出具体、可证明的冻结协议缺陷。
+
+**R2-2 关闭条件：** 三类关键能力均有完整生产调用链；真实 PG/API 验证父子原子性、授权、幂等、并发、故障恢复、审计/Outbox；所有不支持动作仍明确拒绝。
+
+## 5. R2-3 BusinessModule
+
+### 已有实现
+- Contracts、Schema validation、精确引用检查、Draft Compiler/Preview 元数据。
+- PostgreSQL Draft Repository 与 migration 014；revision 乐观并发、创建竞争、发布/归档行不可变性保护的测试源码已存在。
+
+### 协议阻塞（不可由实现者自行决定）
+1. REM-BDM-015 module:create/edit_draft/validate/publish/activate/read_draft/read_history/read_publication 逐动作授权不在当前 A3 ResourceAuthorizationRegistry 中；不能粗暴映射为 application.admin。
+2. content_hash canonical JSON/preimage/排除字段/跨语言向量未冻结；当前 hash 只能作为不可信元数据，不能证明内容完整性。
+3. Published module snapshot、activation pointer、精确版本读取和 Runtime resolution 的协议依赖尚未闭合。
+4. Compile Preview 仅生成确定性草稿绑定/引用元数据，不是可执行应用或正式发布产物。
+
+### 可做与禁止
+- 可继续做不依赖上述阻塞的 Draft 内部一致性、Schema vectors、revision/并发、精确引用诊断。
+- 不得开放普通业务主体管理 API，不得启用 Published/Activation/Runtime resolution，不得以 PlatformAdmin-only 临时接口替代 A3 逐动作授权。
+
+**关闭条件：** 上述协议变更正式批准并实现；真实 PG 授权/并发/不可变性验收；Published 工件可按不可变精确版本解析。
+
+## 6. R2-4 UI Runtime
+
+### 已有实现
+- `RuntimePageHost → compileRuntimePlan → RenderPlanRenderer` 为唯一生产渲染链；Preview 与 Production 共用编译入口。
+- `data.business_list`、`form.form`、`detail.detail` Registry/组件存在；list offset 分页和显式 Interaction submit 已有实现。
+- D5 纯函数 `toBusinessModuleUiDefinition` 仅支持 list 与 create-form，输入要求精确快照。
+- `visible_when` 经统一 evaluateCondition；Preview/Runtime 可注入同一 ConditionRef resolver，缺失/失败 fail-closed。
+- 后端 CompilePreview 已明确为 validation-only，不伪称 RenderPlan 预览。
+
+### 未闭环项
+1. D5 adapter 仍未接入生产页面加载：R2-3 没有已批准 Published module snapshot/activation/精确读取端口，不能从 Draft/latest 拼接生产页面。
+2. Query Definition 的持久化/发布契约属于 Batch B；当前不能证明 query_code@query_version 指向不可变 published artifact，生产数据绑定必须 fail-closed。
+3. `presentation.display_rules` 的 target 语法、effect 冲突优先级和组件 ABI 投影尚未冻结/实现。
+4. Detail record-id 定位、form query/update 参数映射、workspace、完整 filter/sort/selection 语义缺少协议或实现。
+5. 字段权限状态通道及其 Hidden/Masked/Readonly 等 UI 投影未完整闭环。
+6. RenderPlan 深度一致性、真实 API 与 Playwright PC/Mobile 尚未集中执行。
+
+**关闭条件：** 在协议允许范围内完成 Published 工件加载接线；display rules 仅在语义冻结后实现；真实 API + PG + Playwright 验证 Preview/Production 同一 RenderPlan 和授权行为。
+
+## 7. R2-5 集中验收清单（目前全部 NOT_RUN）
+
+| 类别 | 必须执行 | 状态 |
+|---|---|---|
+| Backend | solution build；所有 Unit/Integration tests；无弱化断言 | `NOT_RUN` |
+| PostgreSQL | 使用真实 PostgreSQL 验证事务回滚、并发、幂等、revision、不可变性 | `NOT_RUN` |
+| HTTP/API | 正向/负向授权、旧入口固定拒绝、错误码、版本冲突、取消与恢复 | `NOT_RUN` |
+| Frontend | typecheck、lint、unit tests、production build | `NOT_RUN` |
+| E2E | Playwright PC/Mobile；真实运行时页面、Operation、Workflow、UI 权限 | `NOT_RUN` |
+| CI | GitHub Actions 全量结果 | `NOT_RUN` |
+| Security/Architecture | A3 唯一授权、字段用途、跨层依赖、无第二 Runtime/SQL 写路径 | `NOT_RUN` |
+
+不得提前将源码存在或旧阶段历史测试结果填入本轮验收结果。R2-5 只在 R2-1 至 R2-4 的可实施生产能力达到代码完成、协议阻塞已清楚隔离后启动。
+
+## 8. 权威文档与冲突处理
+
+| 文档 | 作用 | 使用规则 |
+|---|---|---|
+| `R2-IMPLEMENTATION-PLAN.md` | R2 总计划、范围与执行策略 | 作为范围/顺序权威 |
+| `R2-1-SOURCE-MAP.md` | 表达式内核源码映射与子阶段 | 作为 R2-1 技术细节权威 |
+| `R2-3-PROTOCOL-BLOCKERS.md` | BusinessModule 协议阻塞 | 作为 R2-3 阻塞权威 |
+| `R2-4-SOURCE-MAP.md` | UI Adapter/Runtime 源码映射 | 作为 R2-4 技术细节权威 |
+| `REM-002-operation/CURRENT-STATE.md` | Operation 历史基线及主从创建能力 | 需结合 R2-IMPLEMENTATION-PLAN 2027-01-02 增量阅读；历史基线不覆盖后续新增代码 |
+| `R1-PROTOCOL-REGISTER.md` + 已批准 PCR/DEC | 冻结协议权威 | 优先于任何实现注释/临时方案 |
+
+如文档状态冲突，以当前 main 源码和已批准冻结协议为准；先修正台账，不可通过修改文档掩盖代码缺口。
+
+## 9. 本次盘点结论与下一动作
+
+- 已确认之前重复工作的根因：大量增量集中在聚合 DTO/Domain/Parser/Schema/vectors，Runtime 仍 fail-closed；定义层工作被误当作 R2-2 进度，导致提交很多但用户可见能力没有闭环。
+- 已确认一个需要防止重复实现的既有能力：主记录 + 子记录创建已经存在；不能将它与子记录 update/delete/replace 混为一谈。
+- 现在停止继续扩展 Parser/Schema。下一轮只按 §4.4 推进 Operation 的生产纵向切片，并将每次进度回写本表。
+- 当前不启动 CI、不等待 CI，符合开发优先、验证后置指令；但本文件不声称任何未执行测试通过。
+
