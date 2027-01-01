@@ -358,7 +358,7 @@ public static class OperationDefinitionParser
         var domainEvents = ValidateDomainEvents(document.DomainEvents, diagnostics);
         var childCollections = ParseChildCollections(document.ChildCollections, diagnostics);
         var parentBinding = ParseParentBinding(document.ParentBinding, diagnostics);
-        var aggregateMutations = ParseAggregateMutations(document.AggregateMutations, diagnostics);
+        var aggregateMutations = ParseAggregateMutations(document.AggregateMutations, operationKind, diagnostics);
         var parentAuthorization = ParseAuthorizationAction(document.ParentAuthorization, "$.parent_authorization", diagnostics);
         var childAuthorization = ParseChildAuthorization(document.ChildAuthorization, diagnostics);
         var relationshipAuthorization = ParseAuthorizationAction(document.RelationshipAuthorization, "$.relationship_authorization", diagnostics);
@@ -805,6 +805,7 @@ public static class OperationDefinitionParser
 
     private static List<OperationAggregateMutationDefinition> ParseAggregateMutations(
         IReadOnlyList<OperationAggregateMutation>? mutations,
+        string operationKind,
         List<OperationDiagnostic> diagnostics)
     {
         var result = new List<OperationAggregateMutationDefinition>();
@@ -827,12 +828,37 @@ public static class OperationDefinitionParser
 
             if (!IsOneOf(mutation.Operation, "create", "update", "delete"))
                 AddError(diagnostics, path + ".operation", "operation must be create, update or delete.");
+            if (string.Equals(operationKind, OperationContractConstants.OperationKindChildUpdate, StringComparison.Ordinal)
+                && !string.Equals(mutation.Operation, "update", StringComparison.Ordinal))
+            {
+                AddError(diagnostics, path + ".operation", "child_update only permits update mutations.");
+            }
+            if (string.Equals(operationKind, OperationContractConstants.OperationKindChildDelete, StringComparison.Ordinal)
+                && !string.Equals(mutation.Operation, "delete", StringComparison.Ordinal))
+            {
+                AddError(diagnostics, path + ".operation", "child_delete only permits delete mutations.");
+            }
 
             if (mutation.IdField is { } idField && !FieldIdRegex.IsMatch(idField))
                 AddError(diagnostics, path + ".id_field", $"id_field must match {FieldIdPattern}.");
 
             if (mutation.ExpectedVersionField is { } versionField && !FieldIdRegex.IsMatch(versionField))
                 AddError(diagnostics, path + ".expected_version_field", $"expected_version_field must match {FieldIdPattern}.");
+            var requiresExistingChildIdentity = string.Equals(mutation.Operation, "update", StringComparison.Ordinal)
+                || string.Equals(mutation.Operation, "delete", StringComparison.Ordinal);
+            if (requiresExistingChildIdentity && string.IsNullOrWhiteSpace(mutation.IdField))
+            {
+                AddError(diagnostics, path + ".id_field", "update and delete mutations require id_field.");
+            }
+            if (requiresExistingChildIdentity && string.IsNullOrWhiteSpace(mutation.ExpectedVersionField))
+            {
+                AddError(diagnostics, path + ".expected_version_field", "update and delete mutations require expected_version_field.");
+            }
+            if (string.Equals(mutation.Operation, "create", StringComparison.Ordinal)
+                && (mutation.IdField is not null || mutation.ExpectedVersionField is not null))
+            {
+                AddError(diagnostics, path, "create mutations must not declare id_field or expected_version_field.");
+            }
 
             if (mutation.DeleteMode is { } deleteMode
                 && !IsOneOf(deleteMode, "soft_delete", "restrict", "cascade"))
@@ -841,6 +867,11 @@ public static class OperationDefinitionParser
             if (mutation.DeleteMode is not null && !string.Equals(mutation.Operation, "delete", StringComparison.Ordinal))
                 AddError(diagnostics, path + ".delete_mode", "delete_mode is only valid for delete mutations.");
 
+            if (mutation.ParentBinding is not null
+                && !string.Equals(mutation.Operation, "create", StringComparison.Ordinal))
+            {
+                AddError(diagnostics, path + ".parent_binding", "parent_binding is only valid for create mutations.");
+            }
             var parentBinding = mutation.ParentBinding is null
                 ? null
                 : ParseParentBinding(mutation.ParentBinding, diagnostics, path + ".parent_binding");
