@@ -47,6 +47,12 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - **已发现协议冲突**：冻结 computation-protocol.schema.json 的 Result.value 不接受 Money/Quantity 对象，与 REM-CF-001 正向向量及 D-ADR-003 类型语义不一致。PCR-CF-13 获批前只允许内部强类型计算/单元测试，禁止对外发布违反 Schema 的 typed Result；依赖该序列化能力的 BQM display 输出暂时 BLOCKED。
 - 验收必须覆盖 R1 AST/Registry vectors、旧 V1 全量兼容回归、精确类型/币种/单位、依赖环和预算、A3 真实 PG/HTTP 权限负向、历史语义版本；不得用 Mock 证明权限/数据库行为。
 
+#### R2-1 开发进展（2027-01-01，CI 后置）
+
+- V1 共享 Engine 迁移的源码证据与兼容回归责任已补入 `R2-1-SOURCE-MAP.md §2.2`；该状态仅表示实现已迁移，不代表历史行为回归已验收。
+- 修复 V2 Function Registry 的 `min/max` 在 `null_semantics=skip` 后仅剩一个有效参数时错误拒绝的问题。原始调用参数数量仍由 Registry 签名在过滤前校验；所有参数被跳过时按既有规则返回 Null。提交：`11b2949a`。
+- 本次未执行测试或等待 CI；该修复进入 R2-5 集中回归队列。
+
 ### R2-2：Operation 统一写入（REM-002）
 
 - 按冻结 REM-OP-001/002/003/004/005/007/009 落地 create/update/delete、允许的一层主从聚合命令、业务动作及 Workflow 动作受理端口。
