@@ -63,6 +63,41 @@ public sealed class JsonExpressionFunctionRegistryLoaderTests
     }
 
     [Fact]
+    public void Load_ParsesCheckedInVersionedRegistryArtifact()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null
+            && !File.Exists(Path.Combine(
+                directory.FullName,
+                "definitions",
+                "registries",
+                "computation",
+                "function-registry.1.0.0.json")))
+        {
+            directory = directory.Parent;
+        }
+
+        Assert.NotNull(directory);
+        var path = Path.Combine(
+            directory!.FullName,
+            "definitions",
+            "registries",
+            "computation",
+            "function-registry.1.0.0.json");
+
+        var registry = JsonExpressionFunctionRegistryLoader.Load(File.ReadAllText(path));
+
+        Assert.Equal(1, registry.RegistryVersion);
+        Assert.Equal(
+            new[]
+            {
+                "abs", "ceil", "coalesce", "contains", "ends_with", "floor", "len",
+                "lower", "max", "min", "round", "starts_with", "trim", "trunc", "upper"
+            },
+            registry.GetAll().Select(function => function.Name));
+    }
+
+    [Fact]
     public void Load_RejectsMalformedJsonWithoutReturningParserDetails()
     {
         var exception = Assert.Throws<ArgumentException>(() =>
