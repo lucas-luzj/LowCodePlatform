@@ -74,7 +74,7 @@ flowchart TB
 
     subgraph OBS["审计 / Outbox / 事件"]
         OPTAB["operation.execution / idempotency_record<br/>operation.audit_event / outbox_event<br/>同一事务 (OperationRuntime.cs:419-446,819-874,1214-1267,1480-1533)"]
-        DISP["PostgresOutboxDispatcher<br/>默认 NoOpOutboxDeliveryHandler<br/>OutboxAbstractions.cs:90-98"]
+        DISP["PostgresOutboxDispatcher<br/>CompositeOutboxDeliveryHandler 按 event_type 路由<br/>未注册事件仍 NoOp；Workflow/BEP 消费者待实现"]
         WFNO["无业务审计 / 无 Outbox"]
         BDNO["无业务审计 / 无 Outbox"]
         HTTPAUD["AuditMiddleware http.request 审计<br/>AuditMiddleware.cs:15-62"]
@@ -158,7 +158,7 @@ flowchart TB
 - 内部直接调用 `IBusinessDataRuntime` 写方法：仅 `RuntimeRecordEndpoints`、`RuntimeRelationEndpoints`（grep 全仓：`RuntimeRecordEndpoints.cs:91/148/178`、`RuntimeRelationEndpoints.cs:79/126`）；`BepRuntime` 仅调用读方法 `GetAsync`（`BepRuntime.cs:793`）；`OperationRuntime` 不注入 `IBusinessDataRuntime`，而是通过 `IOperationTransaction` 直接写 `business.business_record`（`OperationRuntime.cs:36-74`、`PostgresOperationTransactionRunner.cs:206-305`）。
 
 ### Q8. 审计、Outbox、事件是否覆盖所有写入路径？
-- Operation：同事务 audit + outbox（成功/Rejected）；outbox 默认 `NoOpOutboxDeliveryHandler`（`OperationApplicationServiceCollectionExtensions.cs:26`、`OutboxAbstractions.cs:90-98`），后台分发需 `Operation:Outbox:BackgroundEnabled=true`（`Program.cs:55-62`）；`domain_events` 为空时不产生 outbox。
+- Operation：同事务 audit + outbox（成功/Rejected）；outbox 使用 `CompositeOutboxDeliveryHandler`（`OperationApplicationServiceCollectionExtensions.cs`、`OutboxAbstractions.cs`）按 event_type 唯一路由；未注册事件保留 NoOp 兼容行为，Workflow/BEP 正式消费者和 operation_execution_id 幂等受理记录仍待实现，后台分发需 `Operation:Outbox:BackgroundEnabled=true`（`Program.cs:55-62`）；`domain_events` 为空时不产生 outbox。
 - BEP：无 audit/outbox（实例/节点表仅运行检查点）；operation 节点由 Operation 产生。
 - Workflow：无 audit/outbox；operation 步骤由 Operation 产生；Workflow 上下文记录 `operation_executions`（含 execution/audit/events，`WorkflowContext.cs:119-130`）。
 - 旧 CRUD/关系：无业务 audit/outbox；仅 HTTP `AuditMiddleware`（`AuditMiddleware.cs:15-62`，`http.request`，失败仅日志不阻断）。
@@ -204,6 +204,6 @@ flowchart TB
 - Workflow：`Workflow.Application/Services/WorkflowRuntime.cs:47-135,499-807,1544-1581,2350-2499`、`Workflow.Infrastructure/Persistence/PostgresWorkflowStore.cs:42-90,169-255,345-480`、`Platform.Api/Endpoints/WorkflowEndpoints.cs:109-192,289-424`、`IntegrationWorkflowEndpoints.cs:25,38-57`。
 - BusinessData：`BusinessData.Application/Services/BusinessDataRuntime.cs:55-356,506-679,786-987`；`BusinessData.Application/Abstractions/BusinessDataAbstractions.cs:273-350`。
 - 旧入口：`Platform.Api/Endpoints/LegacyWritePolicy.cs:12-29`、`RuntimeRecordEndpoints.cs:68-188,269-284`、`RuntimeRelationEndpoints.cs:54-136`、`Platform.Api/appsettings.json:13-15`。
-- 审计/Outbox：`Platform.Api/Middleware/AuditMiddleware.cs:15-62`、`Operation.Application/Abstractions/OutboxAbstractions.cs:90-98`、`Operation.Application/DependencyInjection/OperationApplicationServiceCollectionExtensions.cs:26`、`Operation.Infrastructure/Persistence/PostgresOutboxDispatcher.cs:19-80,160-340`、`Platform.Api/Program.cs:55-62`。
+- 审计/Outbox：`Platform.Api/Middleware/AuditMiddleware.cs:15-62`、`Operation.Application/Abstractions/OutboxAbstractions.cs`（Composite Router）、`Operation.Application/DependencyInjection/OperationApplicationServiceCollectionExtensions.cs:26`、`Operation.Infrastructure/Persistence/PostgresOutboxDispatcher.cs:19-80,160-340`、`Platform.Api/Program.cs:55-62`。
 - 测试：`tests/Operation.IntegrationTests/WriteModel/OperationWriteModelTests.cs`（10 项）、`Operation.UnitTests/Domain/OperationWriteModelParserTests.cs`（10 项）、`tests/Workflow.IntegrationTests/Acceptance/*`、`tests/BusinessData.IntegrationTests/Api/*`。
 - 前端/e2e：`src/frontend/src/ui-runtime/data-adapters/record-api-adapter.ts:165-290`、`data-sources.ts:86-111`、`interaction-runtime/operation-adapter.ts:323`、`src/frontend/src/shared/api-client/workflow-task-api.ts:76`、`e2e/scripts/seed.mjs:386,408,429,448`、`e2e/tests/e2e.spec.ts:115,146,243`、`e2e/scripts/run-e2e.mjs:203-211`。
