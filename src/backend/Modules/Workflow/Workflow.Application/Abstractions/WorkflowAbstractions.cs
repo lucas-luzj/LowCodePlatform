@@ -112,6 +112,10 @@ public interface IWorkflowStore
 
     Task<WorkflowInstance?> GetInstanceAsync(Guid instanceId, CancellationToken cancellationToken = default);
 
+    Task<WorkflowInstance?> GetInstanceByOperationExecutionIdAsync(
+        Guid operationExecutionId,
+        CancellationToken cancellationToken = default);
+
     Task UpdateInstanceAsync(WorkflowInstance instance, CancellationToken cancellationToken = default);
 
     Task CreateHumanTaskAsync(HumanTask task, CancellationToken cancellationToken = default);
