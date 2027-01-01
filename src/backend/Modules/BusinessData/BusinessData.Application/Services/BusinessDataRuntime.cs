@@ -78,6 +78,11 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(transaction);
+        if (recordId == Guid.Empty)
+        {
+            throw new ArgumentException("Record ID must not be empty.", nameof(recordId));
+        }
+
         ValidateContext(command.Context);
         EnsureCommandEntity(command.ApplicationCode, command.EntityCode, entity);
 
