@@ -3,8 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue';
 import type { Diagnostic, InteractionDefinition, LayoutNode, RenderPlan, ResolvedBinding, UiDefinition } from '../../shared/contracts';
 import { ApiError, UiDefinitionApiClient } from '../../shared/api-client';
 import type { ApiClient } from '../../shared/api-client';
-import type { BqmQueryRequest, DataAdapterError } from '../data-adapters';
-import { DataAdapterError as DataAdapterErrorClass } from '../data-adapters';
+import type { BqmQueryRequest, DataAdapterError, ListDataSource } from '../data-adapters';
+import { BqmQueryAdapter, DataAdapterError as DataAdapterErrorClass, HttpListDataSource } from '../data-adapters';
 
 
 
@@ -192,6 +192,18 @@ const viewportMode = computed<'pc' | 'mobile'>(() => (viewportInfo.value.isMobil
 const principalUser = computed(() => props.principal?.user ?? null);
 const principalDepartment = computed(() => props.principal?.department ?? null);
 
+const listDataSource = computed<ListDataSource | null>(() => {
+  if (props.dataSources?.list) {
+    return props.dataSources.list;
+  }
+  if (props.apiClient) {
+    return new HttpListDataSource(
+      new BqmQueryAdapter({ client: props.apiClient, applicationCode: props.appCode }),
+    );
+  }
+  return null;
+});
+
 const designerHref = computed(
   () => `#/designer/${encodeURIComponent(props.appCode)}/${encodeURIComponent(props.pageId)}`,
 );
@@ -346,7 +358,8 @@ async function loadBindings(): Promise<void> {
   }
   const bindings = result.plan.bindings;
   const sources = props.dataSources;
-  const hasLoader = typeof sources?.loadBinding === 'function' || Boolean(sources?.list);
+  const listSource = listDataSource.value;
+  const hasLoader = typeof sources?.loadBinding === 'function' || Boolean(listSource);
   if (!hasLoader || bindings.length === 0) {
     bindingStates.value = {};
     return;
@@ -363,12 +376,12 @@ async function loadBindings(): Promise<void> {
         let data: unknown = null;
         if (sources?.loadBinding) {
           data = await sources.loadBinding(binding, context, { page: bindingPages.value[binding.binding_id] ?? 1 });
-        } else if (sources?.list && binding.kind === 'bqm_query') {
+        } else if (listSource && binding.kind === 'bqm_query') {
           const request = resolveListBindingRequest(binding);
           if (!request) {
             throw new Error(`绑定 ${binding.binding_id} 缺少 entity_id 参数，无法通过 ListDataSource 加载`);
           }
-          data = await sources.list.list(request);
+          data = await listSource.list(request);
         }
         const status: BindingLoadState['status'] = isEmptyBindingData(data) ? 'empty' : 'success';
         bindingStates.value = {
