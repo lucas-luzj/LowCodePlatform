@@ -383,11 +383,14 @@ public sealed class PostgresBepStore : IBepDefinitionRepository, IBepExecutionSt
             INSERT INTO operation.bep_instance
                 (id, application_id, bep_id, bep_version, principal_id, active_department_id,
                  status, context, output, error_code, error_message, correlation_id,
-                 created_at, updated_at, completed_at)
+                 created_at, updated_at, completed_at, operation_execution_id)
             VALUES
                 (@id, @application_id, @bep_id, @bep_version, @principal_id, @active_department_id,
                  @status, @context, @output, @error_code, @error_message, @correlation_id,
-                 @created_at, @updated_at, @completed_at)
+                 @created_at, @updated_at, @completed_at, @operation_execution_id)
+            ON CONFLICT (operation_execution_id) WHERE operation_execution_id IS NOT NULL
+            DO NOTHING
+            RETURNING id
             """;
 
         await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
@@ -410,8 +413,17 @@ public sealed class PostgresBepStore : IBepDefinitionRepository, IBepExecutionSt
         {
             Value = record.CompletedAt.HasValue ? record.CompletedAt.Value : DBNull.Value
         });
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        return record;
+        AddNullableUuid(command, "operation_execution_id", record.OperationExecutionId);
+        var insertedId = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        if (insertedId is Guid)
+            return record;
+
+        if (record.OperationExecutionId is not { } operationExecutionId)
+            throw new InvalidOperationException("BEP instance insert did not return an identity.");
+
+        await connection.CloseAsync().ConfigureAwait(false);
+        return await GetInstanceByOperationExecutionIdAsync(operationExecutionId, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("BEP operation execution identity conflicted but no existing instance was found.");
     }
 
     public async Task UpdateInstanceAsync(
@@ -524,7 +536,8 @@ public sealed class PostgresBepStore : IBepDefinitionRepository, IBepExecutionSt
                    b.correlation_id,
                    b.created_at,
                    b.updated_at,
-                   b.completed_at
+                   b.completed_at,
+                   b.operation_execution_id
             FROM operation.bep_instance b
             JOIN definition.application a ON a.id = b.application_id
             WHERE b.id = @id
@@ -556,7 +569,66 @@ public sealed class PostgresBepStore : IBepDefinitionRepository, IBepExecutionSt
             CorrelationId: reader.GetString(12),
             CreatedAt: reader.GetFieldValue<DateTimeOffset>(13),
             UpdatedAt: reader.GetFieldValue<DateTimeOffset>(14),
-            CompletedAt: reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15));
+            CompletedAt: reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15),
+            OperationExecutionId: reader.IsDBNull(16) ? null : reader.GetGuid(16));
+    }
+
+    public async Task<BepInstanceRecord?> GetInstanceByOperationExecutionIdAsync(
+        Guid operationExecutionId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT b.id,
+                   b.application_id,
+                   a.application_code,
+                   b.bep_id,
+                   b.bep_version,
+                   b.principal_id,
+                   b.active_department_id,
+                   b.status,
+                   b.context::text,
+                   b.output::text,
+                   b.error_code,
+                   b.error_message,
+                   b.correlation_id,
+                   b.created_at,
+                   b.updated_at,
+                   b.completed_at,
+                   b.operation_execution_id
+            FROM operation.bep_instance b
+            JOIN definition.application a ON a.id = b.application_id
+            WHERE b.operation_execution_id = @operation_execution_id
+            LIMIT 1
+            """;
+
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("operation_execution_id", NpgsqlDbType.Uuid)
+        {
+            Value = operationExecutionId
+        });
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            return null;
+
+        return new BepInstanceRecord(
+            Id: reader.GetGuid(0),
+            ApplicationId: reader.GetGuid(1),
+            ApplicationCode: reader.GetString(2),
+            BepId: reader.GetString(3),
+            BepVersion: reader.GetInt32(4),
+            PrincipalId: reader.GetGuid(5),
+            ActiveDepartmentId: reader.IsDBNull(6) ? null : reader.GetGuid(6),
+            Status: reader.GetString(7),
+            Context: ParseJson(reader.GetString(8)),
+            Output: reader.IsDBNull(9) ? null : ParseJson(reader.GetString(9)),
+            ErrorCode: reader.IsDBNull(10) ? null : reader.GetString(10),
+            ErrorMessage: reader.IsDBNull(11) ? null : reader.GetString(11),
+            CorrelationId: reader.GetString(12),
+            CreatedAt: reader.GetFieldValue<DateTimeOffset>(13),
+            UpdatedAt: reader.GetFieldValue<DateTimeOffset>(14),
+            CompletedAt: reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15),
+            OperationExecutionId: reader.IsDBNull(16) ? null : reader.GetGuid(16));
     }
 
     public async Task<IReadOnlyList<BepNodeExecutionRecord>> ListNodeExecutionsAsync(
