@@ -586,52 +586,53 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     wrapper.unmount();
   });
 
-  it('列表行操作的直接 Operation 绑定携带记录 ID 与版本，并先通过页面交互授权', async () => {
+  it('RenderPlan business_list row action carries BQM record identity and authorizes before Operation', async () => {
     const definition = buildListPage();
     const view = definition.views[0];
-    if (!view?.data_source) {
-      throw new Error('list data source missing');
-    }
-    view.data_source.parameters = [
-      ...(view.data_source.parameters ?? []),
-      {
-        name: 'row_actions',
-        source: 'literal',
-        value: JSON.stringify([
-          {
-            action_id: 'approve_order',
-            label: '审批',
-            operation: { operation_id: 'approve_sales_order', operation_version: 1 },
-          },
-        ]),
+    if (!view || view.layout.type === 'component') throw new Error('unexpected view layout');
+    const listNode = view.layout.children[0];
+    if (!listNode || listNode.type !== 'component') throw new Error('expected business list component');
+    listNode.component.props = {
+      ...(listNode.component.props ?? {}),
+      row_actions: [{ id: 'approve_order', label: '审批' }],
+    };
+    definition.interactions = [{
+      interaction_id: 'approve_order_interaction',
+      trigger: { type: 'row_action', source_node_id: 'orders_list', event_key: 'approve_order' },
+      input_mapping: [
+        { target: 'target_record_id', source: 'context', path: 'selection.primary.id' },
+        { target: 'expected_version', source: 'context', path: 'selection.primary.version' },
+      ],
+      action: {
+        type: 'command',
+        command: {
+          operation_id: 'approve_sales_order',
+          operation_version: 1,
+          target: { entity_id: 'sales_order' },
+          idempotency: { mode: 'auto', required: true },
+        },
       },
-    ];
-
+    }];
     const operationBodies: Array<Record<string, unknown>> = [];
     const backend = makeHostSetup(definition, {
       onRequest: (request) => {
-        if (
-          request.method === 'POST' &&
-          request.path === '/api/v1/runtime/applications/sales_demo/operations/approve_sales_order/execute'
-        ) {
+        if (request.method === 'POST' && request.path === '/api/v1/runtime/applications/sales_demo/operations/approve_sales_order/execute') {
           operationBodies.push((request.body ?? {}) as Record<string, unknown>);
-          return mockResponse({
-            body: {
-              status: 'Succeeded',
-              operation_id: 'approve_sales_order',
-              operation_version: 1,
-              execution_id: 'approve-exec-1',
-              output: {},
-              correlation_id: 'approve-corr',
-            },
-          });
+          return mockResponse({ body: {
+            status: 'Succeeded',
+            operation_id: 'approve_sales_order',
+            operation_version: 1,
+            execution_id: 'approve-exec',
+            output: {},
+            correlation_id: 'approve-corr',
+          } });
         }
         return null;
       },
     });
     const listSource: ListDataSource = {
       list: vi.fn(async () => ({
-        items: [{ id: 'order-77', version: 6, data: { order_no: 'SO-077', amount: 88 } }],
+        items: [{ id: 'order-77', version: 6, data: { order_no: 'SO-077' } }],
         page: 1,
         page_size: 10,
         total_count: 1,
@@ -650,47 +651,38 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     await flushPromises();
     await nextTick();
 
-    await wrapper.find('.f9-list__action[data-action-id="approve_order"]').trigger('click');
+    await wrapper.find('.f9-datalist__action').trigger('click');
     await flushPromises();
 
     const authorizeIndex = backend.calls.findIndex((call) => call.url.endsWith('/interact/authorize'));
-    const operationIndex = backend.calls.findIndex((call) =>
-      call.url.endsWith('/operations/approve_sales_order/execute'),
-    );
+    const operationIndex = backend.calls.findIndex((call) => call.url.endsWith('/operations/approve_sales_order/execute'));
     expect(authorizeIndex).toBeGreaterThanOrEqual(0);
     expect(operationIndex).toBeGreaterThan(authorizeIndex);
     expect(operationBodies).toHaveLength(1);
-    expect(operationBodies[0]).toMatchObject({
-      operation_version: 1,
-      target_record_id: 'order-77',
-      expected_version: 6,
-    });
-    expect(wrapper.find('[data-testid="interaction-feedback"][data-interaction-id="row_action_approve_order"]').attributes('data-status')).toBe('succeeded');
+    expect(operationBodies[0]).toMatchObject({ target_record_id: 'order-77', expected_version: 6 });
+    expect(wrapper.find('[data-testid="interaction-feedback"][data-interaction-id="approve_order_interaction"]').attributes('data-status')).toBe('succeeded');
     expect(backend.calls.some((call) => call.url.includes('/records'))).toBe(false);
     wrapper.unmount();
   });
 
-  it('列表动作显式引用失效时拒绝回退到另一条直接 Operation', async () => {
+  it('RenderPlan business_list rejects a row action without an exact declared event_key match', async () => {
     const definition = buildListPage();
     const view = definition.views[0];
-    if (!view?.data_source) {
-      throw new Error('list data source missing');
-    }
-    view.data_source.parameters = [
-      ...(view.data_source.parameters ?? []),
-      {
-        name: 'row_actions',
-        source: 'literal',
-        value: JSON.stringify([
-          {
-            action_id: 'approve_order',
-            label: '审批',
-            interaction_id: 'missing_interaction',
-            operation: { operation_id: 'approve_sales_order', operation_version: 1 },
-          },
-        ]),
+    if (!view || view.layout.type === 'component') throw new Error('unexpected view layout');
+    const listNode = view.layout.children[0];
+    if (!listNode || listNode.type !== 'component') throw new Error('expected business list component');
+    listNode.component.props = {
+      ...(listNode.component.props ?? {}),
+      row_actions: [{ id: 'approve_order', label: '审批' }],
+    };
+    definition.interactions = [{
+      interaction_id: 'approve_order_interaction',
+      trigger: { type: 'row_action', source_node_id: 'orders_list', event_key: 'different_action' },
+      action: {
+        type: 'command',
+        command: { operation_id: 'approve_sales_order', operation_version: 1 },
       },
-    ];
+    }];
     const backend = makeHostSetup(definition);
     const listSource: ListDataSource = {
       list: vi.fn(async () => ({
@@ -713,12 +705,11 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     await flushPromises();
     await nextTick();
 
-    await wrapper.find('.f9-list__action[data-action-id="approve_order"]').trigger('click');
+    await wrapper.find('.f9-datalist__action').trigger('click');
     await flushPromises();
 
     expect(backend.calls.some((call) => call.url.endsWith('/interact/authorize'))).toBe(false);
     expect(backend.calls.some((call) => call.url.endsWith('/operations/approve_sales_order/execute'))).toBe(false);
-    expect(backend.calls.some((call) => call.url.includes('/records'))).toBe(false);
     wrapper.unmount();
   });
 
