@@ -1025,6 +1025,51 @@ public sealed class OperationRuntime : IOperationRuntime
         };
     }
 
+    private (string ErrorCode, string Message)? EvaluatePreEffectRules(
+        OperationDefinition definition,
+        PrincipalContext principal,
+        AuthorizationDecision authorizationDecision,
+        string correlationId,
+        Guid? targetRecordId,
+        int? expectedVersion,
+        JsonElement targetData,
+        JsonElement input)
+    {
+        var computeSnapshot = BuildComputeView(targetData, authorizationDecision.FieldPolicies);
+        var ruleContext = BuildRuleContext(
+            principal,
+            correlationId,
+            definition.Target.EntityId,
+            targetRecordId,
+            expectedVersion);
+
+        foreach (var precondition in definition.Preconditions)
+        {
+            EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, precondition.Expression);
+            var evaluation = new RuleEvaluationContext(computeSnapshot, input, ruleContext);
+            if (!RuleEvaluator.EvaluateCondition(precondition.Expression, evaluation))
+            {
+                var message = string.IsNullOrWhiteSpace(precondition.Message)
+                    ? $"Precondition '{precondition.PreconditionId}' failed."
+                    : precondition.Message;
+                return (OperationErrorCodes.PreconditionFailed, message);
+            }
+        }
+
+        foreach (var phase in PreEffectRulePhases)
+        {
+            foreach (var rule in definition.RulesInPhase(phase))
+            {
+                EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, rule.Expression);
+                var evaluation = new RuleEvaluationContext(computeSnapshot, input, ruleContext);
+                if (!RuleEvaluator.EvaluateCondition(rule.Expression, evaluation))
+                    return (OperationErrorCodes.RuleEvaluationFailed, $"Rule '{rule.RuleId}' failed.");
+            }
+        }
+
+        return null;
+    }
+
     private (string ErrorCode, string Message)? EvaluateActionRules(
         OperationDefinition definition,
         PrincipalContext principal,
