@@ -90,6 +90,13 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 
 当前源码映射与阻塞项见 [R2-4-SOURCE-MAP.md](R2-4-SOURCE-MAP.md)。已修复后端 `CompilePreview` 将 Schema/Semantic Validation 冒充真实预览的问题：无效定义返回 `preview=false/mock=false`，有效定义仅报告验证成功并给出 `UI_PREVIEW_NOT_COMPILED`，不再伪称生成 RenderPlan。真实服务端 RenderPlan 编译、View Adapter、业务语义组件、预览/生产共享编译器，以及 RuntimePageHost 的双渲染路径收敛仍未完成。
 
+#### R2-4 开发增量（2027-01-01）
+
+- 已新增 `data.business_list` 内置 Manifest，复用现有 `DataList.vue` 与相同 props ABI，并加入 Registry 白名单解析测试。
+- 该组件增量不代表 REM-UI-003 完成；`form.form`、`detail.detail`、纯函数 View Adapter、RenderPlan 绑定投影与 RuntimePageHost 双渲染路径迁移仍待实现。
+- PreviewPanel 和 RuntimePageHost 已确认复用 `compileRuntimePlan`；后端 Preview API 现为 validation-only，不再伪称生成 RenderPlan。
+- 本次前端测试未执行，进入 R2-5 集中回归。
+
 ### R2-5：集成、安全及出口验收
 
 接入真实 Platform.Api；用真实 PostgreSQL/HTTP/前端/Playwright 做正负向纵向验收。至少覆盖未认证、bootstrap/inactive principal、归档应用、application.access 撤销、实体拒绝、记录越权、Hidden/WriteOnly/Masked、compute/read 混淆、版本漂移、发布并发/故障、重复幂等、旧写接口固定 403。输出逐协议实现矩阵、实施报告、测试报告及残余风险清单；高风险改动须保留独立 QA 复核证据。
