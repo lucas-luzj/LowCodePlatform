@@ -1177,6 +1177,7 @@ public sealed class OperationRuntime : IOperationRuntime
         if (bepDefinition is null
             || bepDefinition.Document is null
             || bepDefinition.Version < 1
+            || !string.Equals(bepDefinition.BepId, binding.BepId, StringComparison.Ordinal)
             || bepDefinition.ApplicationDbId != applicationId)
         {
             throw new OperationException(
