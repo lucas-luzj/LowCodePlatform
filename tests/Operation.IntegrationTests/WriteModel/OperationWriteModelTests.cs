@@ -577,6 +577,24 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         Assert.Equal(2, await Database.CountIdempotencyAsync());
         Assert.Equal(2, await Database.CountAuditAsync());
         Assert.Equal(3, await Database.CountOutboxAsync());
+
+        // A replay must re-evaluate parent/child A3 policy and project child output/events
+        // using the current child field policy; it must not execute the updates again.
+        using var replay = await ExecuteForAppAsync(
+            WriteApplication,
+            "update_w_parent_children",
+            request.ToJsonString());
+        Assert.Equal(200, (int)replay.StatusCode);
+        var replayJson = await ReadJsonAsync(replay);
+        Assert.True(replayJson.GetProperty("idempotency_replayed").GetBoolean());
+        Assert.Equal(
+            "after-1",
+            replayJson.GetProperty("output").GetProperty("children").GetProperty("w_parent_children")[0]
+                .GetProperty("data").GetProperty("label").GetString());
+        Assert.Equal(2, await Database.CountExecutionAsync());
+        Assert.Equal(2, await Database.CountIdempotencyAsync());
+        Assert.Equal(2, await Database.CountAuditAsync());
+        Assert.Equal(3, await Database.CountOutboxAsync());
     }
 
     [PostgresFact]
