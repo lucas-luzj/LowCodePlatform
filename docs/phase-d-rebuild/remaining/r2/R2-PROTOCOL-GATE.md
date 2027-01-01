@@ -1,0 +1,43 @@
+# Gate R2 协议决策总表
+
+- 日期：2027-01-02
+- 状态：`OPEN / IMPLEMENTATION_MUST_REMAIN_FAIL_CLOSED`
+- 目的：汇总 R2 当前无法仅靠代码实现闭环的冻结协议缺口，避免不同工作包各自猜测并形成不兼容实现。
+- 规则：本文件是决策索引，不是协议变更批准。只有项目负责人批准对应 PCR/DEC 后，才可修改冻结 Schema/协议或启用受阻生产能力。
+
+## 1. 必须解决的协议门禁
+
+| 工作包 | 缺口 | 当前影响 | 决策文档 |
+|---|---|---|---|
+| R2-1 Computed Field | PCR-CF-13：Result Schema 对 Money/Quantity 类型化结果的表示冲突 | 不得输出违反冻结 Schema 的 typed result | `R2-1-SOURCE-MAP.md` §相关 PCR-CF-13 |
+| R2-1 Definition Snapshot | computed definition、dependency graph、function registry version、engine semantic version 的发布快照生命周期尚未冻结/闭环 | BQM/Operation 不得从 Draft/latest 拼装计算定义 | `R2-1-SOURCE-MAP.md` §3–8；PCR-DEF-03 |
+| R2-2 Aggregate Replace | replace collection 的删除模式、差异规则、缺失子项、并发版本和父子授权语义仍有协议缺口 | `replace_child_collection` 继续 501 fail-closed | `R2-2-AGGREGATE-RUNTIME-EXECUTION.md` |
+| R2-2 Business Action Sequence | 每步 input/output/target/version mapping、step receipt、失败和补偿语义缺失 | `operation_sequence` 继续 501 fail-closed | `R2-2-BUSINESS-ACTION-SEQUENCE-BLOCKERS.md` |
+| R2-3 BusinessModule Authorization | REM-BDM-015 module actions 不在 A3 Registry 的 resource/action allowlist | 不开放普通业务主体的管理 API；不得粗略映射为 application.admin | `R2-3-PROTOCOL-BLOCKERS.md` §2 |
+| R2-3 content_hash | canonical JSON、hash preimage、排除字段、跨语言向量未冻结 | content_hash 只作为不可信元数据，不可用于完整性证明或生产发布 | `R2-3-PROTOCOL-BLOCKERS.md` §3 |
+| R2-3 Published Lifecycle | published snapshot、activation pointer、精确版本 Runtime resolution 的生命周期未闭环 | 不启用 Published/Activation/Runtime resolution | `R2-3-PROTOCOL-BLOCKERS.md` §4 |
+| R2-4 Query Binding | Query Definition 发布/精确版本契约属于 Batch B | 不得用 latest 或私有 parameters fallback | `R2-4-SOURCE-MAP.md` §2.3 |
+| R2-4 Display Rules | target selector、effect priority、组件 ABI 属性映射未冻结 | 不实现 show/hide/enable/disable/require/readonly 的私有语义 | `R2-4-SOURCE-MAP.md` §2.6 |
+| R2-4 Detail/Form | detail record locator、form query/update 参数协议缺失 | adapter 只支持已冻结的 list/create-form 子集 | `R2-4-SOURCE-MAP.md` §2.1–2.2 |
+
+## 2. 建议的最小决策顺序
+
+1. **先解决安全和内容完整性门禁**：R2-3 的 A3 module resource/action、BusinessModule canonical hash；没有这两项不能发布可管理/可信模块工件。
+2. **再解决执行确定性门禁**：R2-2 Operation sequence input/output mapping 与 replace collection 差异/删除语义；没有这些不能安全实现多步骤/集合替换写入。
+3. **再解决计算字段发布门禁**：R2-1 Result Schema 冲突和 Definition snapshot 生命周期；没有不可变快照就不能接入 BQM/Operation 生产消费链。
+4. **最后解决 UI 绑定门禁**：R2-4 Query exact version、display_rules 与 detail/form record locator；不应由 UI Runtime 自行发明后端业务语义。
+
+## 3. 当前可继续实现的范围
+
+- Operation CRUD、child_update/delete、Workflow action、pinned BEP Business Action 的既有 Runtime 生产链继续做静态审计和实现修复。
+- Workflow/Business Action 的 A3-filtered preconditions/rules/invariants、Operation execution finalization、idempotent replay 已有源码实现，等待 R2-5 验收。
+- BusinessModule Draft/Schema/精确引用校验与 Compile Preview 元数据可继续做内部一致性修复。
+- UI 的单 RenderPlan Runtime、list/create-form adapter、已冻结组件 ABI 可继续做不改变协议的缺陷修复。
+- 所有新增能力仍必须 fail-closed；不得因为协议门禁而绕过 A3 或改用前端权限提示。
+
+## 4. R2 关闭原则
+
+- 代码可以在协议批准前完成的部分应继续完成。
+- 受阻能力不得标记完成，不得用 mock、最新版本 fallback、admin bypass 或私有 JSON 参数绕过。
+- R2-5 集中验收只能证明已实现且协议允许的范围；测试通过不能替代协议批准。
+- Gate R2 最终状态应区分：`IMPLEMENTED_AND_VERIFIED`、`IMPLEMENTED_NOT_VERIFIED`、`PROTOCOL_BLOCKED`，不能将后两者合并为“完成”。
