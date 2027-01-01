@@ -386,7 +386,7 @@ public static class OperationDefinitionParser
         {
             AddError(diagnostics, "$.aggregate_mutations", "Aggregate child operations require at least one aggregate_mutation.");
         }
-        if (!aggregateKind && aggregateMutations.Count > 0)
+        if (!aggregateKind && document.AggregateMutations is not null)
         {
             AddError(diagnostics, "$.aggregate_mutations", "aggregate_mutations is only supported for child_update, child_delete and replace_child_collection.");
         }
