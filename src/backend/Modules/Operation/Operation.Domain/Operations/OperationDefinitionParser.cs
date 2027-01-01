@@ -352,6 +352,26 @@ public static class OperationDefinitionParser
         var domainEvents = ValidateDomainEvents(document.DomainEvents, diagnostics);
         var childCollections = ParseChildCollections(document.ChildCollections, diagnostics);
         var parentBinding = ParseParentBinding(document.ParentBinding, diagnostics);
+        var aggregateMutations = ParseAggregateMutations(document.AggregateMutations, diagnostics);
+
+        var aggregateKind = IsOneOf(
+            operationKind,
+            "child_update",
+            "child_delete",
+            "replace_child_collection");
+        if (aggregateKind && !capabilities.Contains("aggregate_mutations", StringComparer.Ordinal))
+        {
+            AddError(diagnostics, "$.capabilities", "Aggregate child operations require the aggregate_mutations capability.");
+        }
+        if (aggregateKind && aggregateMutations.Count == 0)
+        {
+            AddError(diagnostics, "$.aggregate_mutations", "Aggregate child operations require at least one aggregate_mutation.");
+        }
+        if (!aggregateKind && aggregateMutations.Count > 0)
+        {
+            AddError(diagnostics, "$.aggregate_mutations", "aggregate_mutations is only supported for child_update, child_delete and replace_child_collection.");
+        }
+
 
         if (string.Equals(operationKind, OperationContractConstants.OperationKindCreate, StringComparison.Ordinal))
         {
@@ -422,6 +442,7 @@ public static class OperationDefinitionParser
             BusinessAction = document.BusinessAction,
             WorkflowBinding = document.WorkflowBinding,
             ChildCollections = childCollections,
+            AggregateMutations = aggregateMutations,
             ParentBinding = parentBinding,
             Version = document.Version,
             Name = document.Name,
@@ -690,6 +711,61 @@ public static class OperationDefinitionParser
 
             var value = ParseExpression(effect.Value, path + ".value");
             result.Add(new OperationEffectDefinition(effect.Type, effect.FieldId, value));
+            index++;
+        }
+
+        return result;
+    }
+
+    private static List<OperationAggregateMutationDefinition> ParseAggregateMutations(
+        IReadOnlyList<OperationAggregateMutation>? mutations,
+        List<OperationDiagnostic> diagnostics)
+    {
+        var result = new List<OperationAggregateMutationDefinition>();
+        var seenRelationships = new HashSet<string>(StringComparer.Ordinal);
+        var index = 0;
+        foreach (var mutation in mutations ?? [])
+        {
+            var path = $"$.aggregate_mutations[{index}]";
+            if (string.IsNullOrEmpty(mutation.RelationshipId) || !RelationshipIdRegex.IsMatch(mutation.RelationshipId))
+            {
+                AddError(diagnostics, path + ".relationship_id", $"relationship_id must match {RelationshipIdPattern}.");
+            }
+            else if (!seenRelationships.Add(mutation.RelationshipId))
+            {
+                AddError(diagnostics, path + ".relationship_id", $"Duplicate aggregate relationship_id '{mutation.RelationshipId}'.");
+            }
+
+            if (string.IsNullOrEmpty(mutation.InputField) || !FieldIdRegex.IsMatch(mutation.InputField))
+                AddError(diagnostics, path + ".input_field", $"input_field must match {FieldIdPattern}.");
+
+            if (!IsOneOf(mutation.Operation, "create", "update", "delete"))
+                AddError(diagnostics, path + ".operation", "operation must be create, update or delete.");
+
+            if (mutation.IdField is { } idField && !FieldIdRegex.IsMatch(idField))
+                AddError(diagnostics, path + ".id_field", $"id_field must match {FieldIdPattern}.");
+
+            if (mutation.ExpectedVersionField is { } versionField && !FieldIdRegex.IsMatch(versionField))
+                AddError(diagnostics, path + ".expected_version_field", $"expected_version_field must match {FieldIdPattern}.");
+
+            if (mutation.DeleteMode is { } deleteMode
+                && !IsOneOf(deleteMode, "soft_delete", "restrict", "cascade"))
+                AddError(diagnostics, path + ".delete_mode", "delete_mode must be soft_delete, restrict or cascade.");
+
+            if (mutation.DeleteMode is not null && !string.Equals(mutation.Operation, "delete", StringComparison.Ordinal))
+                AddError(diagnostics, path + ".delete_mode", "delete_mode is only valid for delete mutations.");
+
+            var parentBinding = mutation.ParentBinding is null
+                ? null
+                : ParseParentBinding(mutation.ParentBinding, diagnostics);
+            result.Add(new OperationAggregateMutationDefinition(
+                mutation.RelationshipId,
+                mutation.InputField,
+                mutation.Operation,
+                mutation.IdField,
+                mutation.ExpectedVersionField,
+                parentBinding,
+                mutation.DeleteMode));
             index++;
         }
 
