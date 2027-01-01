@@ -26,7 +26,8 @@ public static class ExpressionAggregateReferenceKey
         else
         {
             AppendPart(builder, "filter");
-            AppendNode(builder, aggregate.Filter, depth: 1, ref UnsafeCounter.Zero);
+            var count = 0;
+            AppendNode(builder, aggregate.Filter, depth: 1, ref count);
         }
 
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()));
@@ -123,9 +124,4 @@ public static class ExpressionAggregateReferenceKey
         builder.Append(value);
     }
 
-    private static class UnsafeCounter
-    {
-        // Used only to ensure a fresh counter for the top-level filter traversal.
-        public static int Zero => 0;
-    }
 }
