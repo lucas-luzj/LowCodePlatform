@@ -16,6 +16,13 @@ public sealed record OperationChildCollectionDefinition(string RelationshipId, s
 
 public sealed record OperationParentBindingDefinition(string RelationshipId, string InputField);
 
+public sealed record OperationAuthorizationActionDefinition(string Action);
+
+public sealed record OperationChildAuthorizationDefinition(
+    string CreateAction,
+    string UpdateAction,
+    string DeleteAction);
+
 public sealed record OperationAggregateMutationDefinition(
     string RelationshipId,
     string InputField,
@@ -46,6 +53,12 @@ public sealed record OperationDefinition
     public IReadOnlyList<OperationChildCollectionDefinition> ChildCollections { get; init; } = [];
 
     public IReadOnlyList<OperationAggregateMutationDefinition> AggregateMutations { get; init; } = [];
+
+    public OperationAuthorizationActionDefinition? ParentAuthorization { get; init; }
+
+    public OperationChildAuthorizationDefinition? ChildAuthorization { get; init; }
+
+    public OperationAuthorizationActionDefinition? RelationshipAuthorization { get; init; }
 
     public OperationParentBindingDefinition? ParentBinding { get; init; }
 
