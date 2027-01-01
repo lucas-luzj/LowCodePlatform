@@ -80,6 +80,25 @@ describe('RenderPlan component row-action dispatch', () => {
     expect(result?.context.selection?.primary).toMatchObject({ id: 'order-8' });
   });
 
+  it('fails closed when an action key ambiguously matches multiple interactions', () => {
+    const payload: ComponentEventPayload = {
+      event: 'row-action',
+      component_id: 'data.data_list',
+      node_id: 'orders_list',
+      payload: { action: 'open_order', row: { id: 'order-9' }, index: 0 },
+    };
+    const first = rowActionInteraction({
+      interaction_id: 'open_order_a',
+      trigger: { type: 'row_action', event_key: 'open_order' },
+    });
+    const second = rowActionInteraction({
+      interaction_id: 'open_order_b',
+      trigger: { type: 'row_action', event_key: 'open_order' },
+    });
+
+    expect(resolveRowActionDispatch(payload, [first, second], {})).toBeNull();
+  });
+
   it('fails closed when the row has no stable record id', () => {
     const payload: ComponentEventPayload = {
       event: 'row-action',
