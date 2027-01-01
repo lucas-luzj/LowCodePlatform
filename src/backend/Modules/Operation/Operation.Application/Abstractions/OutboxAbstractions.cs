@@ -110,9 +110,9 @@ public interface IOutboxEventTypeHandler
 }
 
 /// <summary>
-/// Routes an outbox event to exactly one owning module handler. Unclaimed event types remain
-/// retryable so they cannot be acknowledged and lost before their owning module is registered;
-/// duplicate registrations are non-retryable configuration failures and go to dead letter.
+/// Routes an outbox event to exactly one owning module handler. Unclaimed required workflow and
+/// business-action events remain retryable; unclaimed legacy event types preserve the historical
+/// no-op behavior. Duplicate registrations are non-retryable configuration failures and go to dead letter.
 /// </summary>
 public sealed class CompositeOutboxDeliveryHandler : IOutboxDeliveryHandler
 {
