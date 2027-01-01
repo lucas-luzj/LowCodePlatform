@@ -236,7 +236,8 @@ public abstract record ExpressionValue
 public sealed record ExpressionEvaluationContext(
     IReadOnlyDictionary<string, ExpressionValue> Fields,
     IReadOnlyDictionary<string, ExpressionValue> Inputs,
-    string? ExplicitTimeZoneId = null);
+    string? ExplicitTimeZoneId = null,
+    IReadOnlyDictionary<string, ExpressionValue>? LegacyContext = null);
 
 /// <summary>Common parser contract shared by Operation legacy adapters and ComputedFieldV2 consumers.</summary>
 public interface IExpressionParser
