@@ -63,6 +63,12 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - 关系 link/unlink 若超出冻结 REM-OP 范围必须继续拒绝，不得私自引入 Batch B 的 REM-OP-006。
 - 验收：真实 PostgreSQL + HTTP 覆盖 CRUD、一层主从原子性、行/字段范围、跨应用、幂等、并发、故障回滚、审计/Outbox 和 Workflow 受理。
 
+#### R2-3 开发增量（2027-01-01，CI 后置）
+
+- `BusinessModuleDraftCompiler` 不再把 Reference Resolver 的任意异常吞成“引用不存在”。现在仅对明确的 null/版本/哈希不匹配生成验证诊断；基础设施异常和取消信号传播给调用方，避免把依赖故障伪装成用户定义错误。
+- 新增单元测试覆盖 resolver 基础设施故障传播，并确认失败发生在 Draft Repository 写入之前。
+- 该增量尚未执行测试；进入 R2-5 集中回归队列。内容哈希 preimage 与逐动作 A3 授权阻塞仍未解决，不开放管理 API 或 Published。
+
 ### R2-3：BusinessModule 定义与发布底座（REM-003）
 
 实现草稿/修订/Schema 校验/依赖检查/编译产物/发布 job/租约/代次/收据/激活指针/历史纯读；管理端逐动作调用 A3 并审计；发布使用精确版本与 artifact_hash；失败不得半激活；重试按 publication_id/generation 幂等。按 DEC-05：Batch B 的 Query/UI/Permission 独立版本协议尚未冻结时，只允许模块草稿/验证/编译预览；缺上游精确版本必须 fail-closed，不得宣称完整 Published 生产快照就绪。REM-BDM-010/011/012/016 不得提前实现。
