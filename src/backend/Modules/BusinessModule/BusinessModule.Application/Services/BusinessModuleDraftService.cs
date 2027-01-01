@@ -1,0 +1,83 @@
+using System.Text.Json;
+using LowCodePlatform.BusinessModule.Contracts;
+
+namespace LowCodePlatform.BusinessModule.Application.Services;
+
+/// <summary>
+/// Validates the frozen BusinessModuleDefinition contract and exact upstream references before
+/// persisting a draft. It intentionally exposes no publish, activate or runtime operation.
+/// </summary>
+public sealed class BusinessModuleDraftService
+{
+    private readonly IBusinessModuleDraftRepository _repository;
+    private readonly BusinessModuleDraftCompiler _compiler;
+
+    public BusinessModuleDraftService(
+        IBusinessModuleDraftRepository repository,
+        BusinessModuleDraftCompiler compiler)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(compiler);
+        _repository = repository;
+        _compiler = compiler;
+    }
+
+    public async Task<BusinessModuleDraftSaveResult> SaveDraftAsync(
+        BusinessModuleDraftWriteRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (request.ExpectedDraftRevision < 0 || request.ExpectedDraftRevision >= int.MaxValue)
+        {
+            return Invalid("Expected draft revision is outside the supported range.");
+        }
+
+        var validation = await _compiler.ValidateDraftAsync(request.Content, cancellationToken)
+            .ConfigureAwait(false);
+        if (!validation.IsValid)
+        {
+            return new BusinessModuleDraftSaveResult(false, null, validation.Diagnostics);
+        }
+
+        BusinessModuleDefinition? definition;
+        try
+        {
+            definition = request.Content.Deserialize<BusinessModuleDefinition>();
+        }
+        catch (JsonException)
+        {
+            definition = null;
+        }
+
+        if (definition is null
+            || !string.Equals(definition.ApplicationCode, request.ApplicationCode, StringComparison.Ordinal)
+            || !string.Equals(definition.ModuleCode, request.ModuleCode, StringComparison.Ordinal)
+            || definition.ModuleVersion != request.ModuleVersion
+            || !string.Equals(definition.Status, BusinessModuleContractConstants.StatusDraft, StringComparison.Ordinal)
+            || definition.DraftRevision != request.ExpectedDraftRevision + 1
+            || !string.Equals(definition.ContentHash, request.ContentHash, StringComparison.Ordinal))
+        {
+            return Invalid("Draft metadata, expected revision or content hash does not match the save request.");
+        }
+
+        var draft = await _repository.SaveDraftAsync(request, cancellationToken).ConfigureAwait(false);
+        return new BusinessModuleDraftSaveResult(true, draft, []);
+    }
+
+    public Task<BusinessModuleDraftRecord?> GetDraftAsync(
+        string applicationCode,
+        string moduleCode,
+        int moduleVersion,
+        CancellationToken cancellationToken = default) =>
+        _repository.GetDraftAsync(applicationCode, moduleCode, moduleVersion, cancellationToken);
+
+    private static BusinessModuleDraftSaveResult Invalid(string message) =>
+        new(
+            false,
+            null,
+            [new BusinessModuleDiagnostic(
+                BusinessModuleContractConstants.InvalidDefinition,
+                message)]);
+}
