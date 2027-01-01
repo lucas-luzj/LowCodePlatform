@@ -365,7 +365,7 @@ public sealed class UiDefinitionStore
                 Valid: false,
                 Diagnostics: validation.Diagnostics,
                 Preview: false,
-                Mock: true,
+                Mock: false,
                 PageId: pageId,
                 Revision: revision,
                 PlanVersion: "1.0",
@@ -374,9 +374,15 @@ public sealed class UiDefinitionStore
 
         return new UiPreviewResult(
             Valid: true,
-            Diagnostics: validation.Diagnostics,
-            Preview: true,
-            Mock: true,
+            Diagnostics: validation.Diagnostics
+                .Append(new UiDiagnostic(
+                    Severity: "warning",
+                    Code: UiDiagnosticCodes.PreviewNotCompiled,
+                    Path: "$",
+                    Message: "Definition validation succeeded, but this endpoint does not generate a RenderPlan." ))
+                .ToArray(),
+            Preview: false,
+            Mock: false,
             PageId: pageId,
             Revision: revision,
             PlanVersion: "1.0",
