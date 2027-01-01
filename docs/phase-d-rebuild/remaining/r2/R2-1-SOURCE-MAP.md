@@ -189,7 +189,7 @@ R2 必须在 A3 建立一个供 BQM/Operation 调用的计算依赖授权服务�
 | R2-1.2 V1 兼容迁移 | **主要代码已存在**：Operation Rule parser/type-checker/evaluator 为共享 Engine 兼容门面；Workflow 直接调用 Engine V1 parser/evaluator；BEP 经 Operation 兼容门面消费 | 需以全部 Operation/BEP/Workflow 历史回归测试证明 1.0.0 行为不变 |
 | R2-1.3 V2 AST/Registry | **代码已存在并补齐生产加载**：严格 V2 parser、Registry 元数据、类型检查、求值器；Registry artifact loader 支持从 Engine 程序集加载嵌入的 1.0.0 固定 artifact；Operation Application DI 以 `TryAddSingleton<IExpressionFunctionRegistry>` 注册该固定版本 | 需执行冻结 Schema/向量对照、加载器测试和函数实现一致性测试；V2 evaluator/TypeChecker 的生产消费链尚未接入 |
 | R2-1.4 类型/依赖图/预算 | **主要代码已存在**：内部 Money/Quantity 类型、类型检查、依赖图构建、循环/深度/节点/扇出预算 | 需补齐完整类型矩阵、算术精度/舍入测试和所有边界负向测试；外部 Money/Quantity Result 受 PCR-CF-13 阻塞 |
-| R2-1.5 A3 依赖闭包授权 | **代码已存在**：A3 evaluator 按依赖字段所属实体分别调用 PDP，检查 root read + dependency read/compute，逐实体返回 record scope，并绑定策略版本/缓存身份 | 新增单测与真实 PostgreSQL 集成测试正在 CI 验证；调用方必须逐实体在读取/聚合前执行返回的 record scope |
+| R2-1.5 A3 依赖闭包授权 | **A3 evaluator 实现已存在，但调用接线未完成**：evaluator 按依赖字段所属实体分别调用 PDP，检查 root read + dependency read/compute，逐实体返回 record scope，并绑定策略版本/缓存身份；当前仓库搜索未发现 BQM/Operation/Definition 的 `IComputedFieldAuthorizationEvaluator` 调用点 | 需要把 Definition 发布快照依赖闭包接入 BQM/Operation 的真实计算执行链；调用方必须逐实体在读取/聚合前执行返回的 record scope。PCR-CF-13/Definition snapshot 依赖未解决前保持 fail-closed，不得宣称 R2-1.5 完成 |
 | R2-1.6 Definition/BQM display | **未完成** | 尚未把发布定义中的计算字段/依赖图快照接入 Definition，也尚未在 BQM 授权投影后执行 display 计算；query/stored 继续拒绝 |
 
 ### 2.5 R2-1.4 内部强类型算术回归增量（2027-01-01）
