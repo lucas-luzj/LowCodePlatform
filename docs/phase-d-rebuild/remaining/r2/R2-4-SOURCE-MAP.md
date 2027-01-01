@@ -146,7 +146,7 @@ REM-UI-002 要求 visible_when 与 display_rules 共用 condition resolver，预
 ### 5.10 业务列表组件首个增量（2027-01-01）
 
 - 新增 `data.business_list` 内置 Manifest，props_schema/capabilities/permissions 复用既有 `data.data_list` 合同；组件注册表将其绑定到已实现的 `DataList.vue`，不创建空壳组件或第二套列表实现。
-- RenderPlan binding projection 已覆盖 `data.business_list`；PreviewPanel 测试数据注入也覆盖该组件。新业务列表在 `adaptPageDataViews` 中明确绕过旧 `view_id/view_kind/private parameters` 推断，不会被分流到 ListRenderer。
+- RenderPlan binding projection 已覆盖 `data.business_list`；PreviewPanel 测试数据注入也覆盖该组件。新业务列表在 `adaptPageDataViews` 中明确绕过旧 `view_id/view_kind/private parameters` 推断，不会被分流到 ListRenderer。 响应式解析在移动端自动降级为 cards，设计器质量检查也应用与 `data.data_list` 相同的表格横向滚动提示。
 - row_action dispatch 允许且仅允许两个内置列表组件 `data.data_list` / `data.business_list` 发起；仍须匹配唯一声明式 Interaction，并在宿主授权后调用 Operation。新增 dispatch 与 RuntimePageHost 绑定路径测试。
 - 注册表测试已增加白名单解析断言；组件行为仍由既有 DataList 组件测试覆盖。
 - 这只是 REM-UI-003 的列表组件基础，不代表 View Adapter、`form.form`、`detail.detail` 或双渲染路径迁移完成；本次未执行测试，进入 R2-5 集中回归。
