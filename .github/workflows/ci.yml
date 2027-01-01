@@ -10,9 +10,11 @@ on:
 permissions:
   contents: read
 
+# Keep one independent CI run per commit. During the single-main development phase,
+# newer commits must not cancel backend/E2E evidence for earlier commits.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   backend:
