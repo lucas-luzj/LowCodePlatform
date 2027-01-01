@@ -17,5 +17,7 @@
     <ProjectReference Include="..\..\Definition\Definition.Application\Definition.Application.csproj" />
     <ProjectReference Include="..\Operation.Contracts\Operation.Contracts.csproj" />
     <ProjectReference Include="..\Operation.Domain\Operation.Domain.csproj" />
+    <ProjectReference Include="..\..\..\Platform.Expressions\Platform.Expressions.Contracts\Platform.Expressions.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Platform.Expressions\Platform.Expressions.Engine\Platform.Expressions.Engine.csproj" />
   </ItemGroup>
 </Project>
