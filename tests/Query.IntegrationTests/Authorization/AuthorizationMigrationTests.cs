@@ -71,6 +71,7 @@ public sealed class AuthorizationMigrationTests : IAsyncLifetime
         Assert.True(File.Exists(Path.Combine(directory, "005_principal_department.sql")));
         Assert.True(File.Exists(Path.Combine(directory, "011_a3_resource_authorization.sql")));
         Assert.True(File.Exists(Path.Combine(directory, "012_auth_principal_department_trigger_no_reactivate.sql")));
+        Assert.True(File.Exists(Path.Combine(directory, "013_auth_access_policy_revision_trigger.sql")));
     }
 
     [PostgresFact]
