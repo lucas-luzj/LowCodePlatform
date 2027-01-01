@@ -383,6 +383,55 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     wrapper.unmount();
   });
 
+  it('RenderPlan business_list consumes its BQM binding without the legacy data-view renderer', async () => {
+    const definition = buildListPage();
+    const view = definition.views[0];
+    if (!view || view.layout.type === 'component') {
+      throw new Error('unexpected view layout');
+    }
+    view.view_id = 'orders_page_view';
+    const listNode = view.layout.children[0];
+    if (!listNode || listNode.type !== 'component') {
+      throw new Error('expected a list component');
+    }
+    listNode.component.component_id = 'data.business_list';
+    const pageSlot = definition.layout.children[0];
+    if (pageSlot?.type === 'component') {
+      pageSlot.component.props = { ...(pageSlot.component.props ?? {}), view_id: 'orders_page_view' };
+    }
+
+    const backend = makeHostSetup(definition);
+    const listSource: ListDataSource = {
+      list: vi.fn(async () => ({
+        items: [{ id: 'business-row-1', version: 3, data: { order_no: 'SO-BIZ-001' } }],
+        page: 1,
+        page_size: 10,
+        total_count: 1,
+        has_more: false,
+      })),
+    };
+    const wrapper = mount(RuntimePageHost, {
+      props: {
+        appCode: 'sales_demo',
+        pageId: 'orders_page',
+        apiClient: backend.apiClient,
+        uiDefinitionApiClient: backend.uiClient,
+        dataSources: { list: listSource },
+      },
+    });
+
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.attributes('data-state')).toBe('ready');
+    expect(wrapper.find('.f9-datalist').exists()).toBe(true);
+    expect(wrapper.find('[data-view-kind="list"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('SO-BIZ-001');
+    expect(listSource.list).toHaveBeenCalledTimes(1);
+    expect(backend.calls.some((call) => call.url.includes('/records'))).toBe(false);
+    wrapper.unmount();
+  });
+
   it('默认 HttpListDataSource 走服务端 BQM 分页：翻页请求携带 page=2', async () => {
     const definition = buildListPage();
     const queryBodies: Array<Record<string, unknown>> = [];
