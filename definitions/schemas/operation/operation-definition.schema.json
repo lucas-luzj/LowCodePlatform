@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.lowcode-platform.local/operation/definition/1.0.0",
   "title": "OperationDefinition",
-  "description": "业务操作定义契约（Contract operation-contract/1.0.0，含向后兼容 amendment：operation_kind / child_collections / parent_binding）。定义文档与运行执行记录严格分离。",
+  "description": "业务操作定义契约（Contract operation-contract/1.0.0，含向后兼容 amendment：operation_kind / child_collections / parent_binding / aggregate_mutations / parent_authorization / child_authorization）。定义文档与运行执行记录严格分离。",
   "type": "object",
   "additionalProperties": false,
   "required": [
