@@ -71,6 +71,62 @@ public sealed class ComputedFieldV2TypeCheckerTests
     }
 
     [Fact]
+    public void Check_InfersCoalesceResultTypeAndRejectsIncompatibleFallbacks()
+    {
+        var environment = new TestEnvironment();
+        environment.Fields["amount"] = new ExpressionTypeDescriptor(
+            ExpressionValueKind.Decimal, Precision: 18, Scale: 2);
+        var registry = CreateRegistry(
+            new ExpressionFunctionDefinition(
+                Name: "coalesce",
+                Version: 1,
+                Parameters:
+                [
+                    new ExpressionFunctionParameter("value", ExpressionTypeDescriptor.Any),
+                    new ExpressionFunctionParameter("fallback", ExpressionTypeDescriptor.Any, Optional: true)
+                ],
+                ReturnType: ExpressionTypeDescriptor.Any,
+                Deterministic: true,
+                NullSemantics: ExpressionNullSemantics.Coalesce,
+                ModeAllowlist: new HashSet<ComputedFieldMode>
+                {
+                    ComputedFieldMode.Display,
+                    ComputedFieldMode.Business
+                },
+                IntroducedIn: "2.0.0"));
+
+        var checker = new ComputedFieldV2TypeChecker();
+        var valid = checker.Check(
+            new FunctionCallExpressionNode(
+                "coalesce",
+                new ExpressionNode[]
+                {
+                    new FieldReferenceExpressionNode("amount"),
+                    Literal("null")
+                }),
+            environment,
+            registry,
+            DisplayOptions);
+        var invalid = checker.Check(
+            new FunctionCallExpressionNode(
+                "coalesce",
+                new ExpressionNode[]
+                {
+                    new FieldReferenceExpressionNode("amount"),
+                    Literal(""" "text" """)
+                }),
+            environment,
+            registry,
+            DisplayOptions);
+
+        Assert.True(valid.IsValid);
+        Assert.Equal(ExpressionValueKind.Decimal, valid.ResultType.Kind);
+        Assert.False(invalid.IsValid);
+        Assert.Contains(invalid.Diagnostics, diagnostic =>
+            diagnostic.Code == ExpressionTypeCheckDiagnosticCodes.TypeMismatch);
+    }
+
+    [Fact]
     public void Check_RejectsMoneyCurrencyAndQuantityUnitMismatches()
     {
         var environment = new TestEnvironment();
