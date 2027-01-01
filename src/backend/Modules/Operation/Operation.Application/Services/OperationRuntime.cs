@@ -1343,7 +1343,7 @@ public sealed class OperationRuntime : IOperationRuntime
 
                 if (decision.IsReplay)
                 {
-                    return await LoadWorkflowActionReplayAsync(
+                    return await LoadAsyncActionReplayAsync(
                         existing,
                         definition,
                         principal,
@@ -1626,7 +1626,7 @@ public sealed class OperationRuntime : IOperationRuntime
             if (decision.Kind == IdempotencyDecisionKind.InProgress)
                 return BuildInProgressResult(existing.ExecutionId, definition, correlationId);
 
-            return await LoadWorkflowActionReplayAsync(
+            return await LoadAsyncActionReplayAsync(
                 existing,
                 definition,
                 principal,
@@ -1890,7 +1890,7 @@ public sealed class OperationRuntime : IOperationRuntime
 
                 if (decision.IsReplay)
                 {
-                    return await LoadWorkflowActionReplayAsync(
+                    return await LoadAsyncActionReplayAsync(
                         existing,
                         definition,
                         principal,
@@ -2184,7 +2184,7 @@ public sealed class OperationRuntime : IOperationRuntime
             if (decision.Kind == IdempotencyDecisionKind.InProgress)
                 return BuildInProgressResult(existing.ExecutionId, definition, correlationId);
 
-            return await LoadWorkflowActionReplayAsync(
+            return await LoadAsyncActionReplayAsync(
                 existing,
                 definition,
                 principal,
@@ -2196,7 +2196,7 @@ public sealed class OperationRuntime : IOperationRuntime
         }
     }
 
-    private async Task<OperationExecutionResult> LoadWorkflowActionReplayAsync(
+    private async Task<OperationExecutionResult> LoadAsyncActionReplayAsync(
         OperationIdempotencyRecord idempotency,
         OperationDefinition definition,
         PrincipalContext principal,
@@ -2212,7 +2212,7 @@ public sealed class OperationRuntime : IOperationRuntime
                 var execution = await tx.GetExecutionAsync(idempotency.ExecutionId, token).ConfigureAwait(false)
                     ?? throw new OperationException(
                         OperationErrorCodes.Failed,
-                        "The accepted Workflow execution record was not found.",
+                        "The accepted asynchronous Operation execution record was not found.",
                         500);
                 var accepted = string.Equals(
                     execution.Status,
