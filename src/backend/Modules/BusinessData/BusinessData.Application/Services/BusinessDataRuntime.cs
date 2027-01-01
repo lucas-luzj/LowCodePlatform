@@ -13,7 +13,7 @@ namespace LowCodePlatform.BusinessData.Application.Services;
 /// (parent + one child level) transactional writes. All system metadata is derived from the
 /// server-built <see cref="IBusinessExecutionContext"/>.
 /// </summary>
-public sealed class BusinessDataRuntime : IBusinessDataRuntime
+public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWritePort
 {
     private const string ManyToMany = "many_to_many";
     private const string OneToMany = "one_to_many";
@@ -58,69 +58,82 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime
     {
         ArgumentNullException.ThrowIfNull(command);
         ValidateContext(command.Context);
-        var context = command.Context;
+        var entity = await _identityResolver
+            .ResolvePublishedEntityAsync(command.ApplicationCode, command.EntityCode, version: null, cancellationToken)
+            .ConfigureAwait(false);
+        var recordId = Guid.NewGuid();
 
-        var (entity, mapping) = await ResolveEntityWithMappingAsync(
-            command.ApplicationCode,
-            command.EntityCode,
-            context,
+        return await _transactionManager.ExecuteAsync(
+            (transaction, token) => CreateInTransactionAsync(entity, command, recordId, transaction, token),
             cancellationToken).ConfigureAwait(false);
+    }
 
-        var validation = _valueValidator.Validate(entity.EntityRecord, command.Data, BusinessValidationMode.Create, out var normalizedData);
+    public async Task<BusinessRecordResult> CreateInTransactionAsync(
+        ResolvedEntityDefinition entity,
+        CreateRecordCommand command,
+        Guid recordId,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(transaction);
+        ValidateContext(command.Context);
+        EnsureCommandEntity(command.ApplicationCode, command.EntityCode, entity);
+
+        var mapping = await _mappingResolver
+            .ResolveOrCompileAsync(entity, command.Context, cancellationToken, transaction)
+            .ConfigureAwait(false);
+        var validation = _valueValidator.Validate(
+            entity.EntityRecord,
+            command.Data,
+            BusinessValidationMode.Create,
+            out var normalizedData);
         if (!validation.Valid)
         {
             throw ValidationFailed(validation.Diagnostics);
         }
 
         normalizedData = NormalizeReferenceValues(entity.EntityRecord, normalizedData);
-        await ValidateReferencesAsync(entity, normalizedData, transaction: null, prevalidated: null, cancellationToken)
+        await ValidateReferencesAsync(entity, normalizedData, transaction, prevalidated: null, cancellationToken)
             .ConfigureAwait(false);
 
-        var recordId = Guid.NewGuid();
         var now = _timeProvider.GetUtcNow();
-        var childGroups = await PlanChildrenAsync(command, entity, context, recordId, now, cancellationToken)
-            .ConfigureAwait(false);
-
+        var childGroups = await PlanChildrenAsync(
+            command, entity, command.Context, recordId, now, transaction, cancellationToken).ConfigureAwait(false);
         var mainRecord = new BusinessRecordEntity(
             Id: recordId,
             ApplicationId: entity.ApplicationDbId,
             EntityId: entity.EntityDbId,
             DefinitionVersion: entity.DefinitionVersion,
             MappingVersion: mapping.MappingVersion,
-            OwnerDepartmentId: context.CurrentDepartmentId,
-            OwnerUserId: context.PrincipalId,
-            CreatedBy: context.PrincipalId,
+            OwnerDepartmentId: command.Context.CurrentDepartmentId,
+            OwnerUserId: command.Context.PrincipalId,
+            CreatedBy: command.Context.PrincipalId,
             CreatedAt: now,
-            ModifiedBy: context.PrincipalId,
+            ModifiedBy: command.Context.PrincipalId,
             ModifiedAt: now,
             DeletedAt: null,
             DeletedBy: null,
             Version: 1,
             Data: normalizedData);
 
-        var childrenResults = await _transactionManager.ExecuteAsync(
-            async (transaction, token) =>
+        await _recordRepository.InsertAsync(mainRecord, transaction, cancellationToken).ConfigureAwait(false);
+        var childrenResults = new Dictionary<string, IReadOnlyList<BusinessRecordResult>>(StringComparer.Ordinal);
+        foreach (var group in childGroups)
+        {
+            var groupResults = new List<BusinessRecordResult>(group.Records.Count);
+            foreach (var child in group.Records)
             {
-                await _recordRepository.InsertAsync(mainRecord, transaction, token).ConfigureAwait(false);
-                var results = new Dictionary<string, IReadOnlyList<BusinessRecordResult>>(StringComparer.Ordinal);
-                foreach (var group in childGroups)
-                {
-                    var groupResults = new List<BusinessRecordResult>(group.Records.Count);
-                    foreach (var child in group.Records)
-                    {
-                        await _recordRepository.InsertAsync(child, transaction, token).ConfigureAwait(false);
-                        groupResults.Add(ToResult(group.EntityCode, child));
-                    }
+                await _recordRepository.InsertAsync(child, transaction, cancellationToken).ConfigureAwait(false);
+                groupResults.Add(ToResult(group.EntityCode, child));
+            }
 
-                    if (groupResults.Count > 0)
-                    {
-                        results[group.RelationshipCode] = groupResults;
-                    }
-                }
-
-                return results;
-            },
-            cancellationToken).ConfigureAwait(false);
+            if (groupResults.Count > 0)
+            {
+                childrenResults[group.RelationshipCode] = groupResults;
+            }
+        }
 
         return ToResult(entity.EntityCode, mainRecord, childrenResults.Count == 0 ? null : childrenResults);
     }
