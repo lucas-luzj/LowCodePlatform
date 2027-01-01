@@ -63,7 +63,13 @@ export function applyBindingDataToPlan(
         const componentId = node.component.component_id;
         const state = states[bindingId];
         if (['data.data_list', 'data.business_list'].includes(componentId)) {
-          if (state.status === 'loading') {
+          const binding = plan.bindings.find((item) => item.binding_id === bindingId);
+          if (binding?.pagination && binding.pagination.mode !== 'offset') {
+            props['loading'] = false;
+            props['error'] = 'LIST_PAGINATION_MODE_UNSUPPORTED';
+            props['rows'] = [];
+            props['has_more'] = false;
+          } else if (state.status === 'loading') {
             props['loading'] = true;
             props['error'] = null;
           } else if (state.status === 'error' || state.status === 'forbidden') {
@@ -83,8 +89,11 @@ export function applyBindingDataToPlan(
             if (Number.isInteger(metadata['total_count']) && (metadata['total_count'] as number) >= 0) {
               props['total_count'] = metadata['total_count'];
             }
-            if (typeof metadata['has_more'] === 'boolean') {
+            if (binding?.pagination?.mode === 'offset' && typeof metadata['has_more'] === 'boolean') {
               props['has_more'] = metadata['has_more'];
+            } else {
+              props['has_more'] = false;
+              props['page'] = 1;
             }
           }
           node.component.props = props;
