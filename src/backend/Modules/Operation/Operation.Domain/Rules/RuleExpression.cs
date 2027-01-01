@@ -146,6 +146,68 @@ public static class RuleExpressionParser
                 $"Shared Engine returned an unsupported node for OperationV1: {expression.GetType().Name}.")
         };
 
+    internal static ExpressionNode ToExpressionNode(RuleExpression expression) =>
+        expression switch
+        {
+            LiteralExpression literal => new LiteralExpressionNode(ToLiteralJson(literal.Value)),
+            FieldRefExpression field => new FieldReferenceExpressionNode(field.FieldId),
+            InputRefExpression input => new InputReferenceExpressionNode(input.Path),
+            ContextRefExpression context => new LegacyContextReferenceExpressionNode(context.Name),
+            UnaryExpression unary => new UnaryExpressionNode(unary.Operator, ToExpressionNode(unary.Operand)),
+            BinaryExpression binary => new BinaryExpressionNode(
+                binary.Operator,
+                ToExpressionNode(binary.Left),
+                ToExpressionNode(binary.Right)),
+            ConditionalExpression conditional => new ConditionalExpressionNode(
+                ToExpressionNode(conditional.Condition),
+                ToExpressionNode(conditional.Then),
+                ToExpressionNode(conditional.Else)),
+            FunctionCallExpression call => new FunctionCallExpressionNode(
+                call.Function,
+                call.Arguments.Select(ToExpressionNode).ToArray()),
+            _ => throw OperationException.RuleInvalid("Unsupported OperationV1 expression node.")
+        };
+
+    private static JsonElement ToLiteralJson(object? value)
+    {
+        if (ContainsFloatingPoint(value))
+        {
+            throw OperationException.RuleInvalid(
+                "Binary floating-point literals are not allowed; rule arithmetic uses decimal only.");
+        }
+
+        return JsonSerializer.SerializeToElement(NormalizeLiteral(value));
+    }
+
+    private static object? NormalizeLiteral(object? value) => value switch
+    {
+        RuleValue ruleValue => NormalizeRuleValue(ruleValue),
+        IEnumerable<RuleValue> values => values.Select(NormalizeRuleValue).ToArray(),
+        IEnumerable<object?> values => values.Select(NormalizeLiteral).ToArray(),
+        _ => value
+    };
+
+    private static object? NormalizeRuleValue(RuleValue value) => value.Kind switch
+    {
+        RuleValueKind.Missing => new Dictionary<string, object?> { ["$missing"] = true },
+        RuleValueKind.Null => null,
+        RuleValueKind.Bool => value.BoolValue,
+        RuleValueKind.Number => value.NumberValue,
+        RuleValueKind.String => value.StringValue,
+        RuleValueKind.List => value.ListValue.Select(NormalizeRuleValue).ToArray(),
+        RuleValueKind.Unknown => new Dictionary<string, object?> { ["$unknown"] = true },
+        _ => null
+    };
+
+    private static bool ContainsFloatingPoint(object? value) => value switch
+    {
+        double or float => true,
+        RuleValue { Kind: RuleValueKind.List } ruleValue => ruleValue.ListValue.Any(item => ContainsFloatingPoint(item)),
+        IEnumerable<RuleValue> rules => rules.Any(item => ContainsFloatingPoint(item)),
+        IEnumerable<object?> sequence => sequence.Any(ContainsFloatingPoint),
+        _ => false
+    };
+
     private static object? ConvertLiteral(JsonElement value) =>
         value.ValueKind switch
         {

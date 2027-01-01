@@ -1,6 +1,7 @@
 using System.Text.Json;
 using LowCodePlatform.Expressions.Contracts;
 using LowCodePlatform.Expressions.Engine.Parsing;
+using LowCodePlatform.Operation.Domain.Rules;
 using LowCodePlatform.Expressions.Engine.Functions;
 using LowCodePlatform.Expressions.Engine;
 using Xunit;
@@ -304,5 +305,39 @@ public sealed class LegacyOperationV1ExpressionParserTests
         var error = Assert.Throws<ExpressionParseException>(
             () => new LegacyOperationV1ExpressionParser().Parse(document.RootElement, maxDepth: 32));
         Assert.Equal(ExpressionParseDiagnosticCodes.InvalidExpression, error.Code);
+    }
+}
+
+
+public sealed class OperationRuleEvaluatorFacadeTests
+{
+    [Fact]
+    public void ExistingRuleEvaluatorApi_PreservesDecimalAndNestedInputBehavior()
+    {
+        var expression = RuleExpressionParser.Parse(
+            """{"kind":"binary","op":"add","left":{"kind":"input_ref","path":"order.quantity"},"right":{"kind":"literal","value":1.25}}""");
+        using var input = System.Text.Json.JsonDocument.Parse("""{"order":{"quantity":2.75}}""");
+        var result = RuleEvaluator.Evaluate(
+            expression,
+            new RuleEvaluationContext(input: input.RootElement));
+
+        Assert.Equal(RuleValueKind.Number, result.Kind);
+        Assert.Equal(4m, result.NumberValue);
+    }
+
+    [Fact]
+    public void ExistingRuleEvaluatorApi_PreservesThreeValuedLogicAndBudgetErrorCode()
+    {
+        var expression = RuleExpressionParser.Parse(
+            """{"kind":"binary","op":"and","left":{"kind":"literal","value":false},"right":{"kind":"context_ref","name":"principal_id"}}""");
+        var result = RuleEvaluator.Evaluate(expression);
+        Assert.Equal(RuleValueKind.Bool, result.Kind);
+        Assert.False(result.BoolValue);
+
+        var budgetException = Assert.Throws<OperationException>(() =>
+            RuleEvaluator.Evaluate(
+                RuleExpressionParser.Parse("""{"kind":"literal","value":1}"""),
+                budget: new RuleEvaluationBudget { MaxSteps = 0 }));
+        Assert.Equal(OperationErrorCodes.RuleBudgetExceeded, budgetException.Code);
     }
 }

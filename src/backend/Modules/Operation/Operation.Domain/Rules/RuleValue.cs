@@ -1,5 +1,6 @@
 using System.Text.Json;
 using LowCodePlatform.Operation.Contracts;
+using LowCodePlatform.Expressions.Contracts;
 
 namespace LowCodePlatform.Operation.Domain.Rules;
 
@@ -78,6 +79,30 @@ public sealed record RuleValue
         IEnumerable<object?> sequence => FromList(sequence.Select(FromLiteral).ToArray()),
         double or float => throw OperationException.RuleInvalid(
             "Binary floating-point literals are not allowed; rule arithmetic uses decimal only."),
+        _ => Unknown
+    };
+
+    internal ExpressionValue ToExpressionValue() => Kind switch
+    {
+        RuleValueKind.Missing => new ExpressionValue.MissingValue(),
+        RuleValueKind.Null => new ExpressionValue.NullValue(),
+        RuleValueKind.Bool => new ExpressionValue.BooleanValue(BoolValue),
+        RuleValueKind.Number => new ExpressionValue.DecimalValue(NumberValue),
+        RuleValueKind.String => new ExpressionValue.StringValue(StringValue ?? string.Empty),
+        RuleValueKind.List => new ExpressionValue.ListValue(ListValue.Select(item => item.ToExpressionValue()).ToArray()),
+        _ => new ExpressionValue.UnknownValue()
+    };
+
+    internal static RuleValue FromExpressionValue(ExpressionValue value) => value switch
+    {
+        ExpressionValue.MissingValue => Missing,
+        ExpressionValue.NullValue => Null,
+        ExpressionValue.BooleanValue boolean => FromBool(boolean.Value),
+        ExpressionValue.IntegerValue integer => FromNumber(integer.Value),
+        ExpressionValue.DecimalValue number => FromNumber(number.Value),
+        ExpressionValue.StringValue text => FromString(text.Value),
+        ExpressionValue.ListValue list => FromList(list.Items.Select(FromExpressionValue).ToArray()),
+        ExpressionValue.UnknownValue => Unknown,
         _ => Unknown
     };
 
