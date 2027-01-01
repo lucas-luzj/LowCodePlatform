@@ -435,11 +435,13 @@ public sealed class BepRuntime : IBepRuntime
 
             var now = _timeProvider.GetUtcNow();
             var elapsed = now - instance.CreatedAt;
-            if (elapsed.TotalSeconds > budget.MaxDurationSeconds || executedNodeCount >= budget.MaxNodes)
+            var nodeBudgetExceeded = !executedNodeIds.Contains(nodeId)
+                && executedNodeCount >= budget.MaxNodes;
+            if (elapsed.TotalSeconds > budget.MaxDurationSeconds || nodeBudgetExceeded)
             {
                 state.Status = OperationContractConstants.BepNodeStatusFailed;
                 state.ErrorCode = BepRuntimeErrorCodes.BudgetExceeded;
-                state.ErrorMessage = executedNodeCount >= budget.MaxNodes
+                state.ErrorMessage = nodeBudgetExceeded
                     ? $"BEP instance exceeded max_nodes budget ({budget.MaxNodes})."
                     : $"BEP instance exceeded max_duration_seconds budget ({budget.MaxDurationSeconds}).";
                 state.CompletedAt = now;
