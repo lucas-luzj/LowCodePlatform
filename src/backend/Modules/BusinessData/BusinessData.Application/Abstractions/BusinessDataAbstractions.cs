@@ -325,6 +325,46 @@ public sealed record ListRelationsQuery(
     Guid SourceRecordId,
     IBusinessExecutionContext Context);
 
+/// <summary>
+/// Transaction-enlistment port for trusted application runtimes such as Operation.
+/// BusinessData remains the sole owner of validation, reference normalization, storage mapping,
+/// relationship/delete policy and physical record persistence. The caller owns the supplied
+/// transaction and is the only layer allowed to commit or roll it back.
+/// </summary>
+public interface IBusinessDataWritePort
+{
+    Task<BusinessRecordResult> CreateInTransactionAsync(
+        ResolvedEntityDefinition entity,
+        CreateRecordCommand command,
+        Guid recordId,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken = default);
+
+    Task<BusinessRecordResult> UpdateInTransactionAsync(
+        ResolvedEntityDefinition entity,
+        UpdateRecordCommand command,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken = default);
+
+    Task DeleteInTransactionAsync(
+        ResolvedEntityDefinition entity,
+        DeleteRecordCommand command,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken = default);
+
+    Task<RecordRelationResult> CreateRelationInTransactionAsync(
+        ResolvedRelationshipDefinition relationship,
+        CreateRelationCommand command,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken = default);
+
+    Task DeleteRelationInTransactionAsync(
+        ResolvedRelationshipDefinition relationship,
+        DeleteRelationCommand command,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken = default);
+}
+
 public interface IBusinessDataRuntime
 {
     Task<BusinessRecordResult> CreateAsync(
