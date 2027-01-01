@@ -174,10 +174,9 @@ public sealed class OperationRuntime : IOperationRuntime
                 422);
         var definition = OperationDefinitionParser.Parse(document);
 
-        // Workflow action kinds use the durable asynchronous acceptance path below and must
-        // never fall through the synchronous CRUD pipeline. Aggregate child update/delete use
-        // dedicated transaction handlers; Business Action and collection replacement remain
-        // fail-closed until their complete execution pipelines are registered.
+        // Workflow actions and the pinned BEP Business Action binding use dedicated durable
+        // asynchronous acceptance paths; they must never fall through synchronous CRUD. The
+        // operation_sequence Business Action binding and collection replacement remain fail-closed.
         if (definition.OperationKind is not (
             OperationContractConstants.OperationKindUpdate
             or OperationContractConstants.OperationKindCreate
