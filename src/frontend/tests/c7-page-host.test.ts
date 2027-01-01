@@ -787,7 +787,7 @@ describe('C7 RuntimePageHost 加载、状态与渲染', () => {
     await nextTick();
 
     expect(wrapper.find('.f9-form').exists()).toBe(true);
-    await wrapper.find('.f9-form__submit').trigger('click');
+    await wrapper.find('form.f9-form').trigger('submit');
     await flushPromises();
 
     const interactCalls = calls.filter((call) => call.url.endsWith('/interact/authorize'));
@@ -850,7 +850,7 @@ describe('C7 RuntimePageHost 加载、状态与渲染', () => {
     await flushPromises();
     await nextTick();
 
-    await wrapper.find('.f9-form__submit').trigger('click');
+    await wrapper.find('form.f9-form').trigger('submit');
     await flushPromises();
 
     const interactIndex = calls.findIndex((call) => call.url.endsWith('/interact/authorize'));
