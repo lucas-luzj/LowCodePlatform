@@ -17,7 +17,7 @@ public sealed class ComputedFieldAuthorizationCacheTests
         var clock = new MutableTimeProvider(DateTimeOffset.Parse("2027-01-01T00:00:00Z"));
         var cache = new ComputedFieldAuthorizationCache(clock);
         var key = CreateKey();
-        var decision = ComputedFieldAuthorizationDecision.Permit(1, RecordScopeAst.All());
+        var decision = ComputedFieldAuthorizationDecision.Permit(1, [new ComputedFieldEntityRecordScope("sales_order", RecordScopeAst.All(), false)]);
 
         cache.Set(key, decision);
         Assert.True(cache.TryGet(key, out var hit));
@@ -44,7 +44,7 @@ public sealed class ComputedFieldAuthorizationCacheTests
     public void InvalidateApplicationAndPrincipal_RemoveOnlyMatchingEntries()
     {
         var cache = new ComputedFieldAuthorizationCache();
-        var decision = ComputedFieldAuthorizationDecision.Permit(1, RecordScopeAst.All());
+        var decision = ComputedFieldAuthorizationDecision.Permit(1, [new ComputedFieldEntityRecordScope("sales_order", RecordScopeAst.All(), false)]);
         var principalKey = CreateKey();
         var otherApplicationKey = CreateKey(applicationId: OtherApplicationId);
         var otherPrincipalKey = CreateKey(principalId: Guid.NewGuid());
