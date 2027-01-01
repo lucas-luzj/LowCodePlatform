@@ -34,7 +34,7 @@
     "mode": "none"
   },
   "idempotency_policy": {
-    "required": false
+    "required": true
   },
   "effects": [
     {
