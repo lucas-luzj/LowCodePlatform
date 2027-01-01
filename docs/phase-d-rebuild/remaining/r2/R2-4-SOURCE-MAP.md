@@ -46,7 +46,7 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 
 ### 2.6 条件求值需同源 fail-closed
 
-REM-UI-002 要求 visible_when 与 display_rules 共用 condition resolver，预览/生产语义一致。当前 interaction condition parser 不能自动视为 display_rules/visible_when 的完整统一实现；需要补齐统一解析/求值与失败诊断，并验证未知表达式 fail-closed。
+`visible_when` 已在 `LayoutNodeRenderer` 中通过统一 `evaluateCondition` 求值；`RuntimePageHost` 与 `PreviewPanel` 均可注入 `conditionResolver`，缺失 resolver/求值失败 fail-closed，已有 renderer 与 Preview/Production 一致性测试。当前缺口是 `presentation.display_rules` 尚无运行时消费者，且 C2 Form/List 的私有 `visible_when` 规则尚未统一到 ConditionRef/同一 resolver。需要冻结 target 定位、effect 优先级与属性映射后，才能安全实现 show/hide/enable/disable/require/readonly。
 
 ## 3. 建议实施顺序
 
