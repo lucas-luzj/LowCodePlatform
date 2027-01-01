@@ -13,7 +13,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     private const string WriteApplication = "write_app";
 
     [PostgresFact]
-    public async Task ActionKinds_FailClosedBeforeTheCrudExecutionPipeline()
+    public async Task NonCrudOperationKinds_FailClosedBeforeTheCrudExecutionPipeline()
     {
         await SavePolicyAsync(SalesDemoApplication, "customer", SalesOperatorRole, RecordScopeAst.All());
 
