@@ -73,6 +73,19 @@ export function applyBindingDataToPlan(
             props['loading'] = false;
             props['error'] = null;
             props['rows'] = normalizeBindingRows(state.data);
+            const metadata = isRecord(state.data) ? state.data : {};
+            if (Number.isInteger(metadata['page']) && (metadata['page'] as number) >= 1) {
+              props['page'] = metadata['page'];
+            }
+            if (Number.isInteger(metadata['page_size']) && (metadata['page_size'] as number) >= 1) {
+              props['page_size'] = metadata['page_size'];
+            }
+            if (Number.isInteger(metadata['total_count']) && (metadata['total_count'] as number) >= 0) {
+              props['total_count'] = metadata['total_count'];
+            }
+            if (typeof metadata['has_more'] === 'boolean') {
+              props['has_more'] = metadata['has_more'];
+            }
           }
           node.component.props = props;
         } else if (componentId === 'form.form' || componentId === 'detail.detail') {
