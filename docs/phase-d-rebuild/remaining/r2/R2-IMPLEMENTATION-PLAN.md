@@ -95,7 +95,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - Workflow 与 Operation 节点仍是两个独立事务；此修复只保证 Workflow 自身实例锁回调原子性，不宣称跨 Workflow/Operation 原子提交。BEP store 的跨方法事务缺口仍待修复。
 #### R2-2 action-kind runtime safety increment（2027-01-01）
 
-- Operation parser/schema 已具备 `business_action`、`workflow_start`、`workflow_task_action` 的定义形状，但 Runtime 尚无完整的异步 acceptance + idempotent module consumer pipeline。为避免这些定义误入同步 CRUD 路径，`OperationRuntime.ExecuteAsync` 在解析后、输入处理/幂等读取/业务写入前对非 CRUD kind 返回 `OPERATION_UNSUPPORTED`（501）。
+- Operation parser/schema 已具备 `business_action`、`workflow_start`、`workflow_task_action` 的定义形状，但 Runtime 尚无完整的异步 acceptance + idempotent module consumer pipeline。为避免这些 action kinds 误入同步 CRUD 路径，`OperationRuntime.ExecuteAsync` 在解析后、输入处理/幂等读取/业务写入前对 Workflow/Business Action kind 返回 `OPERATION_UNSUPPORTED`（501）。2027-01-02 已将 `child_update` 作为唯一聚合 kind 接入首个同步事务切片；`child_delete` 与 `replace_child_collection` 仍固定拒绝。
 - Parser 进一步拒绝 action kind 声明直接业务字段 effects/state transitions；Business Action 选择 `failure_policy=compensate` 时必须声明非 none compensation policy。
 - 补充 workflow start/task action、BEP fixed-version Business Action 的 parser 正向/负向测试；新增真实 PostgreSQL API 测试覆盖 workflow_start、workflow_task_action、business_action 三类 action kind，确保均不进入 CRUD，也不写 execution/idempotency/audit/outbox。测试未执行。
 - 补齐冻结错误码 `OPERATION_WORKFLOW_TASK_CONFLICT` / `OPERATION_ACTION_FAILED` 与结果码 `OPERATION_WORKFLOW_ACCEPTED`。这些常量不代表 action executor 或 Outbox consumer 已完成。
