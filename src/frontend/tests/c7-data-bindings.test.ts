@@ -448,6 +448,90 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     wrapper.unmount();
   });
 
+  it('列表行操作的直接 Operation 绑定携带记录 ID 与版本，并先通过页面交互授权', async () => {
+    const definition = buildListPage();
+    const view = definition.views[0];
+    if (!view?.data_source) {
+      throw new Error('list data source missing');
+    }
+    view.data_source.parameters = [
+      ...(view.data_source.parameters ?? []),
+      {
+        name: 'row_actions',
+        source: 'literal',
+        value: JSON.stringify([
+          {
+            action_id: 'approve_order',
+            label: '审批',
+            operation: { operation_id: 'approve_sales_order', operation_version: 1 },
+          },
+        ]),
+      },
+    ];
+
+    const operationBodies: Array<Record<string, unknown>> = [];
+    const backend = makeHostSetup(definition, {
+      onRequest: (request) => {
+        if (
+          request.method === 'POST' &&
+          request.path === '/api/v1/runtime/applications/sales_demo/operations/approve_sales_order/execute'
+        ) {
+          operationBodies.push((request.body ?? {}) as Record<string, unknown>);
+          return mockResponse({
+            body: {
+              status: 'Succeeded',
+              operation_id: 'approve_sales_order',
+              operation_version: 1,
+              execution_id: 'approve-exec-1',
+              output: {},
+              correlation_id: 'approve-corr',
+            },
+          });
+        }
+        return null;
+      },
+    });
+    const listSource: ListDataSource = {
+      list: vi.fn(async () => ({
+        items: [{ id: 'order-77', version: 6, data: { order_no: 'SO-077', amount: 88 } }],
+        page: 1,
+        page_size: 10,
+        total_count: 1,
+        has_more: false,
+      })),
+    };
+    const wrapper = mount(RuntimePageHost, {
+      props: {
+        appCode: 'sales_demo',
+        pageId: 'order_list',
+        apiClient: backend.apiClient,
+        uiDefinitionApiClient: backend.uiClient,
+        dataSources: { list: listSource },
+      },
+    });
+    await flushPromises();
+    await nextTick();
+
+    await wrapper.find('.f9-list__action[data-action-id="approve_order"]').trigger('click');
+    await flushPromises();
+
+    const authorizeIndex = backend.calls.findIndex((call) => call.url.endsWith('/interact/authorize'));
+    const operationIndex = backend.calls.findIndex((call) =>
+      call.url.endsWith('/operations/approve_sales_order/execute'),
+    );
+    expect(authorizeIndex).toBeGreaterThanOrEqual(0);
+    expect(operationIndex).toBeGreaterThan(authorizeIndex);
+    expect(operationBodies).toHaveLength(1);
+    expect(operationBodies[0]).toMatchObject({
+      operation_version: 1,
+      target_record_id: 'order-77',
+      expected_version: 6,
+    });
+    expect(wrapper.find('[data-testid="interaction-feedback"][data-interaction-id="row_action_approve_order"]').attributes('data-status')).toBe('succeeded');
+    expect(backend.calls.some((call) => call.url.includes('/records'))).toBe(false);
+    wrapper.unmount();
+  });
+
   it('表单视图挂载 FormRenderer：字段校验通过后通过 onSubmit 调用正式 Operation，不写 A2 records', async () => {
     const definition = buildFormPage();
     const operationBodies: Array<Record<string, unknown>> = [];
