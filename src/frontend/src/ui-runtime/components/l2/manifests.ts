@@ -75,6 +75,14 @@ const DATA_LIST_MANIFEST = createBuiltinManifest({
   },
 });
 
+const BUSINESS_LIST_MANIFEST = createBuiltinManifest({
+  component_id: 'data.business_list',
+  description: '业务模块列表语义组件（使用受控 BQM 绑定与标准列表呈现）',
+  permissions: DATA_LIST_MANIFEST.permissions,
+  capabilities: DATA_LIST_MANIFEST.capabilities,
+  props_schema: DATA_LIST_MANIFEST.props_schema,
+});
+
 const PAGINATION_MANIFEST = createBuiltinManifest({
   component_id: 'data.pagination',
   description: '分页组件',
@@ -141,6 +149,7 @@ const ERROR_STATE_MANIFEST = createBuiltinManifest({
 export const L2_MANIFESTS: ComponentManifest[] = [
   FIELD_DISPLAY_MANIFEST,
   DATA_LIST_MANIFEST,
+  BUSINESS_LIST_MANIFEST,
   PAGINATION_MANIFEST,
   EMPTY_STATE_MANIFEST,
   LOADING_STATE_MANIFEST,
