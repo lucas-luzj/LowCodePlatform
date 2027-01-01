@@ -356,6 +356,14 @@ public static class OperationDefinitionParser
         var childCollections = ParseChildCollections(document.ChildCollections, diagnostics);
         var parentBinding = ParseParentBinding(document.ParentBinding, diagnostics);
         var aggregateMutations = ParseAggregateMutations(document.AggregateMutations, diagnostics);
+        var parentAuthorization = ParseAuthorizationAction(document.ParentAuthorization, "$.parent_authorization", diagnostics);
+        var childAuthorization = ParseChildAuthorization(document.ChildAuthorization, diagnostics);
+        var relationshipAuthorization = ParseAuthorizationAction(document.RelationshipAuthorization, "$.relationship_authorization", diagnostics);
+
+        if (aggregateMutations.Count > 0 && (parentAuthorization is null || childAuthorization is null))
+        {
+            AddError(diagnostics, "$.parent_authorization", "Aggregate child mutations require explicit parent_authorization and child_authorization actions.");
+        }
 
         var aggregateKind = IsOneOf(
             operationKind,
@@ -446,6 +454,9 @@ public static class OperationDefinitionParser
             WorkflowBinding = document.WorkflowBinding,
             ChildCollections = childCollections,
             AggregateMutations = aggregateMutations,
+            ParentAuthorization = parentAuthorization,
+            ChildAuthorization = childAuthorization,
+            RelationshipAuthorization = relationshipAuthorization,
             ParentBinding = parentBinding,
             Version = document.Version,
             Name = document.Name,
@@ -718,6 +729,54 @@ public static class OperationDefinitionParser
         }
 
         return result;
+    }
+
+    private static OperationAuthorizationActionDefinition? ParseAuthorizationAction(
+        OperationAuthorizationAction? authorization,
+        string path,
+        List<OperationDiagnostic> diagnostics)
+    {
+        if (authorization is null)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(authorization.Action) || authorization.Action.Length > 150)
+        {
+            AddError(diagnostics, path + ".action", "action must contain 1 to 150 non-whitespace characters.");
+        }
+
+        return new OperationAuthorizationActionDefinition(authorization.Action);
+    }
+
+    private static OperationChildAuthorizationDefinition? ParseChildAuthorization(
+        OperationChildAuthorization? authorization,
+        List<OperationDiagnostic> diagnostics)
+    {
+        if (authorization is null)
+        {
+            return null;
+        }
+
+        ValidateAuthorizationAction(authorization.CreateAction, "$.child_authorization.create_action", diagnostics);
+        ValidateAuthorizationAction(authorization.UpdateAction, "$.child_authorization.update_action", diagnostics);
+        ValidateAuthorizationAction(authorization.DeleteAction, "$.child_authorization.delete_action", diagnostics);
+
+        return new OperationChildAuthorizationDefinition(
+            authorization.CreateAction,
+            authorization.UpdateAction,
+            authorization.DeleteAction);
+    }
+
+    private static void ValidateAuthorizationAction(
+        string action,
+        string path,
+        List<OperationDiagnostic> diagnostics)
+    {
+        if (string.IsNullOrWhiteSpace(action) || action.Length > 150)
+        {
+            AddError(diagnostics, path, "action must contain 1 to 150 non-whitespace characters.");
+        }
     }
 
     private static List<OperationAggregateMutationDefinition> ParseAggregateMutations(
