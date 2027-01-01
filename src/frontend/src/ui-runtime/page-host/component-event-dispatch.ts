@@ -28,10 +28,12 @@ export function resolveRowActionDispatch(
     return null;
   }
   const rowData = isRecord(row['data']) ? row['data'] : row;
-  const recordId = typeof row['id'] === 'string' || typeof row['id'] === 'number'
+  // BQM record identifiers are strings. Numeric values are not a valid
+  // target_record_id and must not be coerced into a business operation target.
+  const recordId = typeof row['id'] === 'string' && row['id'].length > 0
     ? row['id']
     : undefined;
-  if (recordId === undefined || (typeof recordId === 'string' && recordId.length === 0)) {
+  if (recordId === undefined) {
     return null;
   }
   const recordVersion = typeof row['version'] === 'number' && Number.isInteger(row['version']) && row['version'] >= 1
