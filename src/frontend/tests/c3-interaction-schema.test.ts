@@ -207,7 +207,15 @@ describe('C3 Interaction Schema 与样例', () => {
 });
 
 describe('parseInteractionDefinition 校验与拒绝', () => {
-  it('拒绝重复或父子重叠的 input_mapping target', () => {
+  it('拒绝重复、父子重叠或危险属性段的 input_mapping target', () => {
+    const forbidden = validRawInteraction();
+    forbidden['input_mapping'] = [
+      { target: 'record.constructor', source: 'literal', value: 'unsafe' },
+    ];
+    const forbiddenResult = parseInteractionDefinition(forbidden);
+    expect(forbiddenResult.ok).toBe(false);
+    expect(forbiddenResult.diagnostics.map((item) => item.code)).toContain('FORBIDDEN_INPUT_TARGET');
+
     for (const mapping of [
       [
         { target: 'order_id', source: 'literal', value: 'one' },
