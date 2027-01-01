@@ -446,6 +446,8 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(receipt);
+        var ambient = _ambientTransaction.Value
+            ?? throw new InvalidOperationException("Workflow Operation action receipts must be written inside an instance-lock transaction.");
         if (receipt.OperationExecutionId == Guid.Empty
             || receipt.ApplicationId == Guid.Empty
             || receipt.TaskId == Guid.Empty
@@ -457,6 +459,21 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             throw new ArgumentException("Workflow Operation action receipt identity is invalid.", nameof(receipt));
         }
 
+        const string taskScopeSql = """
+            SELECT EXISTS (
+                SELECT 1 FROM workflow.human_task
+                WHERE id = @task_id AND instance_id = @instance_id
+            )
+            """;
+        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
+        await using (var scopeCommand = CreateCommand(taskScopeSql, lease.Connection))
+        {
+            scopeCommand.Parameters.Add(new NpgsqlParameter("task_id", NpgsqlDbType.Uuid) { Value = receipt.TaskId });
+            scopeCommand.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = ambient.InstanceId });
+            if (!Convert.ToBoolean(await scopeCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)))
+                throw new InvalidOperationException("Workflow Operation action receipt task is outside the ambient instance lock.");
+        }
+
         const string sql = """
             INSERT INTO workflow.operation_action_receipt
                 (operation_execution_id, application_id, task_id, action, request_fingerprint,
@@ -466,7 +483,6 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
                  'Pending', NULL, NULL, @created_at, @updated_at, NULL)
             ON CONFLICT (operation_execution_id) DO NOTHING
             """;
-        await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
         await using var command = CreateCommand(sql, lease.Connection);
         command.Parameters.Add(new NpgsqlParameter("operation_execution_id", NpgsqlDbType.Uuid) { Value = receipt.OperationExecutionId });
         command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = receipt.ApplicationId });
@@ -484,21 +500,29 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         DateTimeOffset completedAt,
         CancellationToken cancellationToken = default)
     {
+        var ambient = _ambientTransaction.Value
+            ?? throw new InvalidOperationException("Workflow Operation action receipts must be completed inside an instance-lock transaction.");
         const string sql = """
-            UPDATE workflow.operation_action_receipt
+            UPDATE workflow.operation_action_receipt AS receipt
             SET status = 'Completed',
                 result = @result,
                 error_code = NULL,
                 updated_at = @completed_at,
                 completed_at = @completed_at
-            WHERE operation_execution_id = @operation_execution_id
-              AND status = 'Pending'
+            WHERE receipt.operation_execution_id = @operation_execution_id
+              AND receipt.status = 'Pending'
+              AND EXISTS (
+                  SELECT 1 FROM workflow.human_task AS task
+                  WHERE task.id = receipt.task_id
+                    AND task.instance_id = @instance_id
+              )
             """;
         await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
         await using var command = CreateCommand(sql, lease.Connection);
         AddNullableJson(command, "result", result);
         command.Parameters.Add(new NpgsqlParameter("completed_at", NpgsqlDbType.TimestampTz) { Value = completedAt });
         command.Parameters.Add(new NpgsqlParameter("operation_execution_id", NpgsqlDbType.Uuid) { Value = operationExecutionId });
+        command.Parameters.Add(new NpgsqlParameter("instance_id", NpgsqlDbType.Uuid) { Value = ambient.InstanceId });
         if (await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
             throw new InvalidOperationException("Workflow Operation action receipt was not pending when completion was recorded.");
     }
