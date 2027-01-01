@@ -74,6 +74,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 #### R2-3 开发增量（2027-01-01，CI 后置）
 
 - `BusinessModuleDraftCompiler` 不再把 Reference Resolver 的任意异常吞成“引用不存在”。现在仅对明确的 null/版本/哈希不匹配生成验证诊断；基础设施异常和取消信号传播给调用方，避免把依赖故障伪装成用户定义错误。
+- `PostgresBusinessModuleDraftRepository.GetDraftAsync` 增加 `status='Draft'` 过滤，避免内部 Draft 读取端口在未来状态迁移后误返回 Published/Archived 版本。
 - 新增单元测试覆盖 resolver 基础设施故障传播，并确认失败发生在 Draft Repository 写入之前。
 - 该增量尚未执行测试；进入 R2-5 集中回归队列。内容哈希 preimage 与逐动作 A3 授权阻塞仍未解决，不开放管理 API 或 Published。
 
