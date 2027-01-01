@@ -3,6 +3,7 @@ using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Workflow.Application.Abstractions;
 using LowCodePlatform.Workflow.Contracts;
 using LowCodePlatform.Workflow.IntegrationTests.Support;
+using LowCodePlatform.Workflow.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
@@ -12,6 +13,37 @@ namespace LowCodePlatform.Workflow.IntegrationTests.Acceptance;
 
 public sealed class WorkflowEventInboxRecoveryTests : WorkflowIntegrationTestBase
 {
+    [PostgresFact]
+    public async Task ExecuteWithInstanceLock_RollsBackEveryStoreMutationWhenCallbackFails()
+    {
+        var started = await StartWorkflowAsync("wf_store_atomicity");
+        var store = new PostgresWorkflowStore(Database.ConnectionString);
+        var original = await store.GetInstanceAsync(started.Instance.Id);
+        Assert.NotNull(original);
+        var changed = original! with
+        {
+            CurrentStepId = "transaction_probe",
+            Status = WorkflowContractConstants.InstanceStatusCompleted,
+            UpdatedAt = DateTimeOffset.UtcNow,
+            CompletedAt = DateTimeOffset.UtcNow
+        };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.ExecuteWithInstanceLockAsync(
+                started.Instance.Id,
+                async token =>
+                {
+                    await store.UpdateInstanceAsync(changed, token);
+                    throw new InvalidOperationException("Injected failure after the first persisted mutation.");
+                }));
+
+        var after = await store.GetInstanceAsync(started.Instance.Id);
+        Assert.NotNull(after);
+        Assert.Equal(original.CurrentStepId, after!.CurrentStepId);
+        Assert.Equal(original.Status, after.Status);
+        Assert.Equal(original.UpdatedAt, after.UpdatedAt);
+    }
+
     [PostgresFact]
     public async Task CrashAfterReceipt_ReusesOriginalDurablePayload()
     {
