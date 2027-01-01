@@ -6,6 +6,7 @@ using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Authorization.Infrastructure.Security;
 using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
+using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.IntegrationTests.Support;
 using Npgsql;
 using Microsoft.Extensions.DependencyInjection;
@@ -211,6 +212,76 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         var outboxEvent = Assert.Single(outbox);
         Assert.Equal("workflow.task.action.requested", outboxEvent.EventType);
         Assert.Equal("workflow", outboxEvent.AggregateType);
+        var audit = Assert.Single((await Database.ListAuditsAsync()).Where(row => row.ExecutionId == executionId));
+        Assert.Equal("Accepted", audit.Result);
+    }
+
+    [PostgresFact]
+    public async Task BusinessActionBep_AcceptsPinnedVersionAndDispatchesIdempotently()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-BA-OP-01", "name": "Business Action", "contact_phone": "13800138011", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-BA-OP-01", customerId, RepId);
+
+        const string bepId = "bep_business_action_idempotent";
+        await RegisterAndPublishBepAsync(bepId, BuildSimpleBusinessActionBepDefinition(bepId));
+
+        const string operationId = "start_business_action_bep";
+        await RegisterAndPublishOperationAsync(
+            operationId,
+            BuildBusinessActionOperationDefinition(operationId, bepId));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = orderId.ToString("D"),
+            ["idempotency_key"] = "business-action-bep-acceptance",
+            ["input"] = new JsonObject
+            {
+                ["business_key"] = "SO-BA-OP-01",
+                ["requested_by"] = "sales"
+            }
+        };
+
+        Guid executionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var result = await ReadJsonAsync(response);
+            Assert.Equal("Accepted", result.GetProperty("status").GetString());
+            Assert.False(result.GetProperty("idempotency_replayed").GetBoolean());
+            executionId = result.GetProperty("execution_id").GetGuid();
+            Assert.Equal(
+                "business_action.execute.requested",
+                result.GetProperty("events")[0].GetProperty("event_type").GetString());
+        }
+
+        using (var replay = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)replay.StatusCode);
+            var result = await ReadJsonAsync(replay);
+            Assert.Equal("Accepted", result.GetProperty("status").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
+        }
+
+        using var scope = _factory!.Services.CreateScope();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
+        var dispatch = await dispatcher.DispatchAsync(10, "b5-business-action-consumer");
+        Assert.Equal(1, dispatch.Succeeded);
+
+        var bepStore = scope.ServiceProvider.GetRequiredService<IBepExecutionStore>();
+        var instance = await bepStore.GetInstanceByOperationExecutionIdAsync(executionId);
+        Assert.NotNull(instance);
+        Assert.Equal(bepId, instance!.BepId);
+        Assert.Equal(1, instance.BepVersion);
+        Assert.Equal("Succeeded", instance.Status);
+
+        var outbox = (await Database.ListOutboxAsync()).Where(row => row.ExecutionId == executionId).ToArray();
+        Assert.Single(outbox);
         var audit = Assert.Single((await Database.ListAuditsAsync()).Where(row => row.ExecutionId == executionId));
         Assert.Equal("Accepted", audit.Result);
     }
@@ -966,6 +1037,81 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
 
         return node.ToJsonString();
     }
+
+    private static string BuildSimpleBusinessActionBepDefinition(string bepId) =>
+        $"""
+        {
+          "bep_id": "{{bepId}}",
+          "version": 1,
+          "name": "Business Action idempotency",
+          "nodes": [
+            {
+              "node_id": "n_compute",
+              "type": "compute",
+              "config": {
+                "assignments": [
+                  { "name": "result", "expression": { "kind": "literal", "value": 7 } }
+                ]
+              }
+            },
+            { "node_id": "n_end", "type": "end" }
+          ],
+          "edges": [ { "from": "n_compute", "to": "n_end" } ]
+        }
+        """;
+
+    private static JsonObject BuildBusinessActionOperationDefinition(string operationId, string bepId) =>
+        new()
+        {
+            ["operation_id"] = operationId,
+            ["operation_kind"] = "business_action",
+            ["schema_version"] = "1.0.0",
+            ["capabilities"] = new JsonArray("business_action"),
+            ["version"] = 1,
+            ["name"] = "启动业务动作 BEP",
+            ["description"] = "通过 Operation 接受并异步执行固定版本 BEP",
+            ["target"] = new JsonObject { ["entity_id"] = "sales_order" },
+            ["input_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["properties"] = new JsonObject
+                {
+                    ["business_key"] = new JsonObject { ["type"] = "string" },
+                    ["requested_by"] = new JsonObject { ["type"] = "string" }
+                }
+            },
+            ["output_schema"] = new JsonObject { ["type"] = "object" },
+            ["preconditions"] = new JsonArray(),
+            ["authorization"] = new JsonObject { ["action"] = "sales_order.submit" },
+            ["business_action"] = new JsonObject
+            {
+                ["action_binding"] = new JsonObject
+                {
+                    ["type"] = "bep",
+                    ["bep_id"] = bepId,
+                    ["bep_version"] = 1
+                },
+                ["failure_policy"] = "fail"
+            },
+            ["invariants"] = new JsonArray(),
+            ["rules"] = new JsonArray(),
+            ["state_transitions"] = new JsonArray(),
+            ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
+            ["concurrency_policy"] = new JsonObject { ["mode"] = "none" },
+            ["idempotency_policy"] = new JsonObject { ["required"] = true, ["retention_seconds"] = 86400 },
+            ["effects"] = new JsonArray(),
+            ["domain_events"] = new JsonArray(),
+            ["audit_policy"] = new JsonObject { ["strong"] = true, ["sensitive_fields"] = new JsonArray() },
+            ["failure_policy"] = new JsonObject
+            {
+                ["business_rejection"] = "Rejected",
+                ["technical_failure"] = "Failed",
+                ["outcome_unknown"] = "OutcomeUnknown",
+                ["retry_on_unknown"] = false
+            },
+            ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
+        };
 
     private static JsonObject BuildWorkflowStartOperationDefinition(string operationId) =>
         new()
