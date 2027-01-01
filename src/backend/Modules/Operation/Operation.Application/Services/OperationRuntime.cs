@@ -2746,7 +2746,7 @@ public sealed class OperationRuntime : IOperationRuntime
         }
         catch (BusinessDataException exception)
         {
-            throw MapBusinessDataException(exception);
+            throw BusinessDataOperationExceptionMapper.Map(exception);
         }
     }
 
@@ -2764,7 +2764,7 @@ public sealed class OperationRuntime : IOperationRuntime
         }
         catch (BusinessDataException exception)
         {
-            throw MapBusinessDataException(exception);
+            throw BusinessDataOperationExceptionMapper.Map(exception);
         }
     }
 
