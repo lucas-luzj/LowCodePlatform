@@ -329,27 +329,46 @@ public sealed class BepRuntime : IBepRuntime
                 {
                     instanceOutput = state.Output;
                 }
-                else if (string.Equals(node.Type, OperationContractConstants.BepNodeTypeRead, StringComparison.Ordinal)
-                    && !string.IsNullOrWhiteSpace(node.Config?.EntityId)
-                    && scope.FieldAccess.GetReadPolicies(nodeId) is null)
+                else if (string.Equals(node.Type, OperationContractConstants.BepNodeTypeRead, StringComparison.Ordinal))
                 {
-                    // Resume path: re-establish the read node's A3 field policies so downstream
-                    // expressions remain restricted to compute-permitted fields.
-                    var resumedDecision = await EvaluateReadDecisionAsync(
+                    // Resume must re-run the read through the current A3 entity, record and field
+                    // policies. Reusing a previously successful node output would retain data
+                    // authorized under an earlier policy or ownership state.
+                    var refreshedRead = await ExecuteReadAsync(
                         instance,
-                        node.Config.EntityId,
+                        node,
+                        state,
+                        runtimeContext,
                         principal,
+                        scope,
                         cancellationToken).ConfigureAwait(false);
-                    if (resumedDecision is null)
+                    if (refreshedRead.Kind == NodeOutcomeKind.Succeeded)
                     {
-                        instanceStatus = OperationContractConstants.BepStatusFailed;
-                        errorCode = BepRuntimeErrorCodes.Forbidden;
-                        errorMessage = $"The principal is not authorized to read entity '{node.Config.EntityId}'.";
-                        stopped = true;
-                        continue;
+                        state.Output = refreshedRead.Output is { } refreshedOutput
+                            ? NodeToElement(refreshedOutput.DeepClone())
+                            : null;
+                        state.ErrorCode = null;
+                        state.ErrorMessage = null;
+                        state.CompletedAt = _timeProvider.GetUtcNow();
+                        runtimeContext[nodeId] = refreshedRead.Output?.DeepClone();
+                        await PersistNodeAsync(instance.Id, state, cancellationToken).ConfigureAwait(false);
+                        await PersistCheckpointAsync(instance.Id, runtimeContext, cancellationToken).ConfigureAwait(false);
                     }
-
-                    scope.FieldAccess.RegisterReadNode(nodeId, resumedDecision.FieldPolicies);
+                    else
+                    {
+                        state.Status = OperationContractConstants.BepNodeStatusFailed;
+                        state.Output = null;
+                        state.ErrorCode = refreshedRead.ErrorCode ?? BepRuntimeErrorCodes.ReadFailed;
+                        state.ErrorMessage = refreshedRead.ErrorMessage ?? "Read node could not be reauthorized.";
+                        state.CompletedAt = _timeProvider.GetUtcNow();
+                        runtimeContext.Remove(nodeId);
+                        await PersistNodeAsync(instance.Id, state, cancellationToken).ConfigureAwait(false);
+                        await PersistCheckpointAsync(instance.Id, runtimeContext, cancellationToken).ConfigureAwait(false);
+                        instanceStatus = OperationContractConstants.BepStatusFailed;
+                        errorCode = state.ErrorCode;
+                        errorMessage = state.ErrorMessage;
+                        stopped = true;
+                    }
                 }
 
                 continue;
