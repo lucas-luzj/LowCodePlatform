@@ -359,6 +359,7 @@ public static class OperationDefinitionParser
         var childCollections = ParseChildCollections(document.ChildCollections, diagnostics);
         var parentBinding = ParseParentBinding(document.ParentBinding, diagnostics);
         var aggregateMutations = ParseAggregateMutations(document.AggregateMutations, operationKind, diagnostics);
+        ValidateAggregateInputSchema(document.InputSchema, aggregateMutations, diagnostics);
         var parentAuthorization = ParseAuthorizationAction(document.ParentAuthorization, "$.parent_authorization", diagnostics);
         var childAuthorization = ParseChildAuthorization(document.ChildAuthorization, diagnostics);
         var relationshipAuthorization = ParseAuthorizationAction(document.RelationshipAuthorization, "$.relationship_authorization", diagnostics);
@@ -800,6 +801,118 @@ public static class OperationDefinitionParser
         if (string.IsNullOrWhiteSpace(action) || action.Length > 150)
         {
             AddError(diagnostics, path, "action must contain 1 to 150 non-whitespace characters.");
+        }
+    }
+
+    private static void ValidateAggregateInputSchema(
+        JsonElement inputSchema,
+        IReadOnlyList<OperationAggregateMutationDefinition> mutations,
+        List<OperationDiagnostic> diagnostics)
+    {
+        if (mutations.Count == 0)
+        {
+            return;
+        }
+
+        if (inputSchema.ValueKind != JsonValueKind.Object
+            || !inputSchema.TryGetProperty("properties", out var inputProperties)
+            || inputProperties.ValueKind != JsonValueKind.Object)
+        {
+            AddError(diagnostics, "$.input_schema.properties", "Aggregate mutations require an object input_schema with properties.");
+            return;
+        }
+
+        foreach (var mutation in mutations)
+        {
+            var fieldPath = "$.input_schema.properties." + mutation.InputField;
+            if (!inputProperties.TryGetProperty(mutation.InputField, out var collectionSchema)
+                || collectionSchema.ValueKind != JsonValueKind.Object)
+            {
+                AddError(diagnostics, fieldPath, $"Aggregate input field '{mutation.InputField}' must be declared in input_schema.properties.");
+                continue;
+            }
+
+            if (!HasRequiredInputField(inputSchema, mutation.InputField))
+            {
+                AddError(diagnostics, "$.input_schema.required", $"Aggregate input field '{mutation.InputField}' must be required.");
+            }
+
+            if (!HasSchemaType(collectionSchema, "array")
+                || !collectionSchema.TryGetProperty("items", out var itemSchema)
+                || itemSchema.ValueKind != JsonValueKind.Object
+                || !HasSchemaType(itemSchema, "object"))
+            {
+                AddError(diagnostics, fieldPath, $"Aggregate input field '{mutation.InputField}' must be an array of objects.");
+                continue;
+            }
+
+            if (mutation.IdField is not null)
+            {
+                ValidateAggregateItemField(itemSchema, mutation.IdField, "string", mutation.InputField, diagnostics);
+            }
+            if (mutation.ExpectedVersionField is not null)
+            {
+                ValidateAggregateItemField(itemSchema, mutation.ExpectedVersionField, "integer", mutation.InputField, diagnostics);
+            }
+
+            if (mutation.IdField is not null
+                && mutation.ExpectedVersionField is not null
+                && string.Equals(mutation.IdField, mutation.ExpectedVersionField, StringComparison.Ordinal))
+            {
+                AddError(diagnostics, fieldPath, "id_field and expected_version_field must be different fields.");
+            }
+
+            if (mutation.ParentBinding is { } binding)
+            {
+                var parentPath = "$.input_schema.properties." + binding.InputField;
+                if (!inputProperties.TryGetProperty(binding.InputField, out var parentSchema)
+                    || parentSchema.ValueKind != JsonValueKind.Object
+                    || !HasSchemaType(parentSchema, "string")
+                    || !HasRequiredInputField(inputSchema, binding.InputField))
+                {
+                    AddError(diagnostics, parentPath, "Aggregate parent_binding.input_field must reference a required string property in input_schema.");
+                }
+            }
+        }
+    }
+
+    private static bool HasSchemaType(JsonElement schema, string expectedType) =>
+        schema.TryGetProperty("type", out var type)
+        && type.ValueKind == JsonValueKind.String
+        && string.Equals(type.GetString(), expectedType, StringComparison.Ordinal);
+
+    private static bool HasRequiredInputField(JsonElement inputSchema, string fieldId) =>
+        inputSchema.TryGetProperty("required", out var required)
+        && required.ValueKind == JsonValueKind.Array
+        && required.EnumerateArray().Any(item =>
+            item.ValueKind == JsonValueKind.String
+            && string.Equals(item.GetString(), fieldId, StringComparison.Ordinal));
+
+    private static void ValidateAggregateItemField(
+        JsonElement itemSchema,
+        string fieldId,
+        string expectedType,
+        string inputField,
+        List<OperationDiagnostic> diagnostics)
+    {
+        var path = "$.input_schema.properties." + inputField + ".items.properties." + fieldId;
+        if (!itemSchema.TryGetProperty("properties", out var properties)
+            || properties.ValueKind != JsonValueKind.Object
+            || !properties.TryGetProperty(fieldId, out var fieldSchema)
+            || fieldSchema.ValueKind != JsonValueKind.Object
+            || !HasSchemaType(fieldSchema, expectedType))
+        {
+            AddError(diagnostics, path, $"Aggregate item field '{fieldId}' must be declared as type '{expectedType}'.");
+            return;
+        }
+
+        if (!itemSchema.TryGetProperty("required", out var required)
+            || required.ValueKind != JsonValueKind.Array
+            || !required.EnumerateArray().Any(item =>
+                item.ValueKind == JsonValueKind.String
+                && string.Equals(item.GetString(), fieldId, StringComparison.Ordinal)))
+        {
+            AddError(diagnostics, "$.input_schema.properties." + inputField + ".items.required", $"Aggregate item field '{fieldId}' must be required.");
         }
     }
 
