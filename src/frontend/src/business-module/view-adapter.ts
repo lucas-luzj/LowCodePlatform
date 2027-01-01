@@ -309,7 +309,7 @@ export function toBusinessModuleUiDefinition(
     const requiredInputFields = context.publishedOperationRequiredInputFields.get(
       operationKey(submitAction.operation_id, submitAction.operation_version),
     );
-    if (!requiredInputFields || typeof requiredInputFields[Symbol.iterator] !== 'function') {
+    if (!requiredInputFields || typeof requiredInputFields.has !== 'function' || typeof requiredInputFields[Symbol.iterator] !== 'function') {
       return fail('ADAPTER_OPERATION_INPUT_SCHEMA_UNAVAILABLE', '$.form.submit_action_id', '已发布 Operation 快照缺少精确版本的 required input 字段集合。');
     }
     const editableFormFields = readFields.filter((field) => field.readonly !== true);
