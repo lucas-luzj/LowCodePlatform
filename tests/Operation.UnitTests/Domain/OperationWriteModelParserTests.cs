@@ -433,6 +433,43 @@ public sealed class OperationWriteModelParserTests
     }
 
     [Fact]
+    public void Parse_RejectsAggregateParentBindingForDifferentRelationship()
+    {
+        var node = BaseDefinition(null);
+        node["operation_kind"] = "replace_child_collection";
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["capabilities"] = new JsonArray("aggregate_mutations");
+        node["idempotency_policy"]!["required"] = true;
+        node["effects"] = new JsonArray();
+        node["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
+        node["child_authorization"] = new JsonObject
+        {
+            ["create_action"] = "line.create",
+            ["update_action"] = "line.update",
+            ["delete_action"] = "line.delete"
+        };
+        node["aggregate_mutations"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["relationship_id"] = "order_lines",
+                ["input_field"] = "lines",
+                ["operation"] = "create",
+                ["parent_binding"] = new JsonObject
+                {
+                    ["relationship_id"] = "other_relationship",
+                    ["input_field"] = "parent_id"
+                }
+            }
+        };
+
+        var exception = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(node.ToJsonString()));
+
+        Assert.Contains(exception.Diagnostics, d => d.Path == "$.aggregate_mutations[0].parent_binding.relationship_id");
+    }
+
+    [Fact]
     public void Parse_RejectsAggregateKindMismatchAndMissingChildVersionIdentity()
     {
         var wrongKind = BaseDefinition(null);
