@@ -390,6 +390,10 @@ public static class OperationDefinitionParser
         {
             AddError(diagnostics, "$.aggregate_mutations", "aggregate_mutations is only supported for child_update, child_delete and replace_child_collection.");
         }
+        if (!aggregateKind && capabilities.Contains("aggregate_mutations", StringComparer.Ordinal))
+        {
+            AddError(diagnostics, "$.capabilities", "The aggregate_mutations capability is only supported for child_update, child_delete and replace_child_collection.");
+        }
         if (!aggregateKind && document.ParentAuthorization is not null)
         {
             AddError(diagnostics, "$.parent_authorization", "parent_authorization is only supported for aggregate child operations.");
