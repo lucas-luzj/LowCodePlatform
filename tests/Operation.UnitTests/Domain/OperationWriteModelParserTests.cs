@@ -330,6 +330,7 @@ public sealed class OperationWriteModelParserTests
     {
         var node = BaseDefinition(null);
         node["capabilities"] = new JsonArray("aggregate_mutations");
+        ConfigureAggregateInputSchema(node);
         node["aggregate_mutations"] = new JsonArray();
 
         var exception = Assert.Throws<OperationException>(
@@ -623,6 +624,34 @@ public sealed class OperationWriteModelParserTests
         Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
         Assert.Contains(exception.Diagnostics, d => d.Path == "$.capabilities");
         Assert.Contains(exception.Diagnostics, d => d.Path == "$.idempotency_policy.required");
+    }
+
+    private static void ConfigureAggregateInputSchema(JsonObject node)
+    {
+        var inputSchema = (JsonObject)node["input_schema"]!;
+        var properties = (JsonObject)inputSchema["properties"]!;
+        properties["items"] = new JsonObject
+        {
+            ["type"] = "array",
+            ["items"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("item_id", "item_version"),
+                ["properties"] = new JsonObject
+                {
+                    ["item_id"] = new JsonObject { ["type"] = "string" },
+                    ["item_version"] = new JsonObject { ["type"] = "integer" },
+                    ["name"] = new JsonObject { ["type"] = "string" }
+                }
+            }
+        };
+
+        var required = (JsonArray)inputSchema["required"]!;
+        if (!required.Any(item => item?.GetValue<string>() == "items"))
+        {
+            required.Add("items");
+        }
     }
 
     private static JsonObject BaseDefinition(string? operationKind)
