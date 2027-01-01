@@ -592,9 +592,11 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                 .GetProperty("data").GetProperty("label").GetString());
         var replayEvents = replayJson.GetProperty("events");
         Assert.Equal(2, replayEvents.GetArrayLength());
-        Assert.Equal(
-            firstChildId,
-            replayEvents[0].GetProperty("payload").GetProperty("record_id").GetGuid());
+        var replayEventRecordIds = replayEvents.EnumerateArray()
+            .Select(static item => item.GetProperty("payload").GetProperty("record_id").GetGuid())
+            .ToHashSet();
+        Assert.Contains(firstChildId, replayEventRecordIds);
+        Assert.Contains(secondChildId, replayEventRecordIds);
         Assert.Equal(2, await Database.CountExecutionAsync());
         Assert.Equal(2, await Database.CountIdempotencyAsync());
         Assert.Equal(2, await Database.CountAuditAsync());
