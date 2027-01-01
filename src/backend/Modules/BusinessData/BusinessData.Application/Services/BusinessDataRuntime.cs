@@ -707,7 +707,7 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
         ResolvedEntityDefinition entity,
         ResolvedRelationshipDefinition relationship,
         Guid recordId,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken)
     {
         var isSource = string.Equals(relationship.SourceEntityCode, entity.EntityCode, StringComparison.Ordinal);
@@ -765,21 +765,6 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
 
         throw DeleteRestricted(
             $"Record '{recordId}' cannot be deleted because relationship '{relationship.RelationshipCode}' still has {relations.Count} many-to-many relation(s).");
-    }
-
-    private async Task<(ResolvedEntityDefinition Entity, StorageMapping Mapping)> ResolveEntityWithMappingAsync(
-        string applicationCode,
-        string entityCode,
-        IBusinessExecutionContext context,
-        CancellationToken cancellationToken)
-    {
-        var entity = await _identityResolver
-            .ResolvePublishedEntityAsync(applicationCode, entityCode, version: null, cancellationToken)
-            .ConfigureAwait(false);
-        var mapping = await _mappingResolver
-            .ResolveOrCompileAsync(entity, context, cancellationToken)
-            .ConfigureAwait(false);
-        return (entity, mapping);
     }
 
     private async Task<ResolvedRelationshipDefinition> ResolveManyToManyRelationshipAsync(
