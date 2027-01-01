@@ -55,7 +55,7 @@ public sealed class ExpressionNodeReferenceVisitorTests
             """{"kind":"binary","op":"add","left":{"kind":"field_ref","field":"left_field"},"right":{"kind":"call","function":"coalesce","args":[{"kind":"field_ref","field":"shared_field"},{"kind":"field_ref","field":"left_field"},{"kind":"input_ref","path":"right.input"},{"kind":"input_ref","path":"right.input"}]}}""");
 
         Assert.Equal(
-            new[] { "shared_field", "left_field" },
+            new[] { "left_field", "shared_field" },
             RuleExpressionFields.CollectFieldReferences(expression));
         Assert.Equal(
             new[] { "right.input" },
