@@ -1,6 +1,6 @@
 # REM-002 依赖与接口面（DEPENDENCY-MAP）
 
-- 状态：`PLAN_SUBMITTED`
+- 状态：`PLAN_SUBMITTED`；其中 REM-OP-003（BusinessData transaction write port）已在 R1 冻结并于 2027-01-01 完成首轮实现，REM-002 其余扩展仍按各自冻结状态推进。
 - 依据：实际 `.csproj` `ProjectReference`（`src/backend/Modules/*/*.csproj`）、`D0-DEPENDENCY-MATRIX.md`、代码注入点与测试夹具；不以 README 示意为准。
 
 ---
@@ -39,12 +39,13 @@
 
 - **现有接口面**：
   - 读/解析：`IRecordIdentityResolver.ResolvePublishedEntityAsync/ResolvePublishedRelationshipAsync`（`OperationRuntime.cs:196-198,1801-1804,1823-1825`）；`IStorageMappingResolver.ResolveOrCompileAsync`（`:1111-1113,1601-1603`）；`IBusinessValueValidator.Validate`（`:729-733,1093-1097,1636-1640`）。
-  - 写方法（`IBusinessDataRuntime`）：`CreateAsync/UpdateAsync/DeleteAsync/CreateRelationAsync/DeleteRelationAsync`（`BusinessDataAbstractions.cs:321-350`）；当前仅 `RuntimeRecordEndpoints`/`RuntimeRelationEndpoints` 调用（`RuntimeRecordEndpoints.cs:91/148/178`、`RuntimeRelationEndpoints.cs:79/126`），`BepRuntime` 仅用 `GetAsync`（`BepRuntime.cs:793`）。
-  - BusinessData 内部语义：引用校验 `ValidateReferencesAsync`（`BusinessDataRuntime.cs:786`）、引用值规范化 `NormalizeReferenceValues`（`:989`）、删除策略 `ApplyDeletePoliciesAsync`（`:506-679`，含 restrict/cascade/soft_delete/set_null/many-to-many）、主从创建事务（`:101-123`）。
-- **缺口/需求**：
-  - Operation 现通过 `PostgresOperationTransactionRunner` 直接 SQL 写 `business.business_record`（`PostgresOperationTransactionRunner.cs:206-305`），未复用引用校验/规范化/删除策略（GAP-02/03/12）。
-  - 需要 BDM 提供**正式事务协作端口**（PCR-003 建议）：在 Operation 的 `IOperationTransaction` 内执行引用校验、删除策略、记录读写/关系写入，避免 D 私有 SQL；`IStorageMappingResolver` 元数据写入与事务边界对齐。
-  - 关系写入需 BDM 端口支持 many-to-many link 的 Operation 化（GAP-06）。
+  - 写方法（`IBusinessDataRuntime`）：`CreateAsync/UpdateAsync/DeleteAsync/CreateRelationAsync/DeleteRelationAsync`；公开 RuntimeRecord/Relation endpoints 仍由 BusinessData Runtime 自有事务调用。
+  - 冻结事务端口（REM-OP-003）：`IBusinessDataWritePort` + `IBusinessDataTransactionScope`；`BusinessDataRuntime` 实现 create/update/delete/relation link/unlink 的 ambient-transaction 入口，Operation 只传入自己持有的事务 scope，不提交/释放该 scope。
+  - Operation 的 create/update/delete 与一层子记录写入已调用 `IBusinessDataWritePort`；Operation.Infrastructure 不再包含 `INSERT/UPDATE/DELETE business.business_record` 写 SQL。BusinessData 负责引用校验、引用值规范化、delete policies、mapping resolve/compile/save；StorageMappingRepository 使用同一连接/事务，事务内按 entity 获取 advisory xact lock 防止 mapping 首次创建竞态。
+  - Operation 事务仍负责 execution/idempotency/audit/outbox；Operation 侧保留记录读取/锁定用于 A3 授权和 expected_version 检查，写入语义不再由 Operation SQL 实现。
+- **剩余缺口/需求**：
+  - 需要通过真实 PostgreSQL 故障注入验证 mapping metadata、business record、Operation execution、idempotency、audit、outbox 在同一事务内原子回滚（进入 R2-5）。
+  - BusinessData port 已提供 relation link/unlink ambient-transaction 方法；但冻结 REM-OP-006 不在当前 Operation 写入范围，Operation API 不得擅自新增关系动作，旧 relation endpoints 继续固定 403（GAP-06）。
 - **依赖边界**：Operation 不引用 `BusinessData.Infrastructure`（`ArchitectureBoundaryTests.cs:29-59`）；不得在 Operation 复制 BDM 语义。
 
 ### 2.3 BEP
@@ -80,7 +81,7 @@
 - **对 D3 的接口面（REM-002 交付）**：
   - 公开 Operation 定义/执行契约：所有写动作（Create/Update/Delete/聚合/关系/Business Action/Workflow Start/Task 动作）只能通过 `IOperationRuntime`（或 D3 宿主适配的 Operation execute 端点）调用；D3 禁止直接调用 `IBusinessDataRuntime` 写方法、`IWorkflowStore`、`IBepExecutionStore` 或私有 SQL（`D0-DEPENDENCY-MATRIX.md:72`）。
   - D3 需要 Operation 提供：固定版本解析、输入/输出 Schema、错误码、幂等键/expected_version 语义、审计/Outbox 查询、异步受理状态查询与恢复入口。
-  - 与 D3 的阻塞：PCR-003 未批准前 D3 写能力不得开发或启用（`D0-OPEN-ISSUES.md:9`）；`BLOCKED: CONTRACT_UNDEFINED` 解除后方可进入 D3 写集成。
+  - 与 D3 的阻塞：REM-OP-003 事务端口已冻结并实现；D3 写能力仍须等待 REM-002 完整动作/授权/版本合同及 R2-5 真实 PG 验收，不能仅凭端口存在就启用。
 
 ---
 
@@ -99,8 +100,8 @@
 
 ## 4. 依赖风险与顺序
 
-1. **契约阻塞优先**：PCR-003/REM-002 PCR 未批准前，S1–S6 均不得编码（`BLOCKED: CONTRACT_UNDEFINED`、`BLOCKED: PROTOCOL_CHANGE_REQUIRED`）。
+1. **契约阻塞优先**：REM-OP-003 已冻结并实现；其他 REM-002 动作/授权扩展若仍处于 `BLOCKED: CONTRACT_UNDEFINED` 或 `BLOCKED: PROTOCOL_CHANGE_REQUIRED`，对应子能力不得编码。
 2. **A3 关系级/任务级授权**是父/子/Workflow 动作统一写模型的前置；未批准前不得以“只查父存在”或角色判断替代。
-3. **BDM 事务协作端口**决定 Operation 是否能消除私有 SQL 与语义漂移；若端口未就绪，只能保留现状基线债务，不得扩大直接 SQL。
+3. **BDM 事务协作端口**已落地；R2-5 必须验证 Operation 传入的事务 scope 与 BDM mapping/record repository 使用同一 PostgreSQL transaction，任何失败均整体回滚。
 4. **Workflow 幂等启动唯一约束/store 事务修复**是 Start Workflow 经 Operation 后“重复消费不重复启动、失败可恢复”的前提；否则异步受理只能做到“至多一次提交、可能重复实例”的不完整语义。
 5. **D3 依赖**：D3 写能力必须等待 REM-002 契约与端口冻结，且只依赖公开契约，不引用上游实现类。
