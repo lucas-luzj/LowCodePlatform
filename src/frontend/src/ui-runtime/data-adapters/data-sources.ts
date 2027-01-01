@@ -27,16 +27,11 @@ export interface ListDataSource {
   list(request: BqmQueryRequest, options?: BqmCallOptions): Promise<ListPageResult>;
 }
 
+/**
+ * 表单数据源只负责读取已有记录。业务写入必须通过绑定的 Operation 执行。
+ */
 export interface FormDataSource {
   load?(entityCode: string, recordId: string, options?: RecordCallOptions): Promise<BusinessRecordResult>;
-  create?(entityCode: string, payload: CreateRecordPayload, options?: RecordCallOptions): Promise<BusinessRecordResult>;
-  update?(
-    entityCode: string,
-    recordId: string,
-    data: Record<string, unknown>,
-    expectedVersion: number,
-    options?: RecordCallOptions,
-  ): Promise<BusinessRecordResult>;
 }
 
 export function toListRecord(row: BqmQueryResultRow): ListRecord {
@@ -83,7 +78,7 @@ export class HttpListDataSource implements ListDataSource {
 }
 
 /**
- * 通过 RecordApiAdapter 实现表单记录读写的数据源。
+ * 通过 RecordApiAdapter 读取表单记录。该数据源不暴露任何业务写入方法。
  */
 export class RecordFormDataSource implements FormDataSource {
   private readonly adapter: RecordApiAdapter;
@@ -94,19 +89,5 @@ export class RecordFormDataSource implements FormDataSource {
 
   load(entityCode: string, recordId: string, options: RecordCallOptions = {}): Promise<BusinessRecordResult> {
     return this.adapter.get(entityCode, recordId, options);
-  }
-
-  create(entityCode: string, payload: CreateRecordPayload, options: RecordCallOptions = {}): Promise<BusinessRecordResult> {
-    return this.adapter.create(entityCode, payload, options);
-  }
-
-  update(
-    entityCode: string,
-    recordId: string,
-    data: Record<string, unknown>,
-    expectedVersion: number,
-    options: RecordCallOptions = {},
-  ): Promise<BusinessRecordResult> {
-    return this.adapter.update(entityCode, recordId, data, { ...options, expectedVersion });
   }
 }
