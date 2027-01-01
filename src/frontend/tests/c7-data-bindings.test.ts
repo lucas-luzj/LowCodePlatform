@@ -823,7 +823,9 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     };
 
     const allowedBackend = makeHostSetup(definition, { onRequest: operationHandler });
-    const resolver = vi.fn((_condition: ConditionRef, _context: InteractionContext) => true);
+    const resolver = vi.fn<(condition: ConditionRef, context: InteractionContext) => boolean>(
+      (_condition, _context) => true,
+    );
     const allowedWrapper = mount(RuntimePageHost, {
       props: {
         appCode: 'sales_demo',
