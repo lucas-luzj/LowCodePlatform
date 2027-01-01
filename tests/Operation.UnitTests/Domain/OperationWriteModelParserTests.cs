@@ -369,7 +369,7 @@ public sealed class OperationWriteModelParserTests
             }
         };
 
-        var parsed = OperationDefinitionParser.Parse(node.ToJsonString());
+        var parsed = Validator.ValidateDocument(JsonSerializer.SerializeToElement(node)).Definition;
 
         Assert.Equal("child_update", parsed.OperationKind);
         var mutation = Assert.Single(parsed.AggregateMutations);
