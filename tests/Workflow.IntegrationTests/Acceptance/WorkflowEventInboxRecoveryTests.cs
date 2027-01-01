@@ -44,7 +44,7 @@ public sealed class WorkflowEventInboxRecoveryTests : WorkflowIntegrationTestBas
         };
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            store.ExecuteWithInstanceLockAsync(
+            store.ExecuteWithInstanceLockAsync<bool>(
                 started.Instance.Id,
                 async token =>
                 {
