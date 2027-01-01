@@ -10,6 +10,18 @@ public sealed class InMemoryAuthorizationPolicyStore : IAuthorizationPolicyStore
 {
     private readonly object _sync = new();
     private readonly Dictionary<Guid, EntityAccessPolicy> _policies = new();
+    private readonly Dictionary<Guid, long> _revisions = new();
+
+    public Task<long> GetPolicyRevisionAsync(
+        Guid applicationId,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_sync)
+        {
+            return Task.FromResult(_revisions.TryGetValue(applicationId, out var revision) ? revision : 0L);
+        }
+    }
 
     public Task<IReadOnlyList<EntityAccessPolicy>> ListPoliciesAsync(
         Guid applicationId,
@@ -49,6 +61,9 @@ public sealed class InMemoryAuthorizationPolicyStore : IAuthorizationPolicyStore
         lock (_sync)
         {
             _policies[policy.Id] = policy;
+            _revisions[policy.ApplicationId] = _revisions.TryGetValue(policy.ApplicationId, out var revision)
+                ? checked(revision + 1)
+                : 1L;
         }
 
         return Task.CompletedTask;
