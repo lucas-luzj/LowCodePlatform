@@ -21,4 +21,8 @@ public static class ExpressionEvaluationErrorCodes
     public const string RuleInvalid = "OPERATION_RULE_INVALID";
     public const string BudgetExceeded = "OPERATION_RULE_BUDGET_EXCEEDED";
     public const string EvaluationFailed = "OPERATION_RULE_EVALUATION_FAILED";
+
+    public const string ComputedFieldTypeMismatch = "COMPUTED_FIELD_TYPE_MISMATCH";
+    public const string ComputedFieldBudgetExceeded = "COMPUTED_FIELD_BUDGET_EXCEEDED";
+    public const string ComputedFieldEvaluationFailed = "COMPUTED_FIELD_EVALUATION_FAILED";
 }
