@@ -200,5 +200,5 @@
 - 两种动作均在同一 Operation 事务中写 Accepted execution、Completed idempotency record、audit、Outbox；关联业务记录若存在，先做 A3 record-scope precheck，再在事务锁内复核并可选比较顶层 expected_version。Workflow 自身状态仍由既有 Outbox consumer 在独立事务执行，不宣称跨 Runtime 原子提交。
 - 幂等 replay 在重新授权后返回原 Accepted execution，不重新创建 Outbox；task action replay 不用已变化的 task version 误判原请求为新冲突。
 - 已添加 B5 集成测试源码覆盖 workflow_start 固定版本/幂等重放、workflow_task_action claim/任务版本冲突/幂等重放；未执行。
-- 当前明确未闭环：action 定义中非空 preconditions/rules/invariants/custom domain_events 仍 fail-closed；task action 的 Workflow step input schema 尚未在 Operation acceptance 前通过 port 验证，字段用途策略与任务输入字段映射也未冻结；consumer 的 non-retryable failure 尚未回写 Operation execution 状态。上述问题不能标记为完整 REM-OP-004 验收。
+- 当前明确未闭环：action 定义中非空 preconditions/rules/invariants/custom domain_events 仍 fail-closed；complete 的 task input 已按 task 实例携带的 pinned InputSchema 验证，但 A3 字段用途策略与任务输入字段映射仍未冻结；consumer 的 non-retryable failure 尚未回写 Operation execution 状态。上述问题不能标记为完整 REM-OP-004 验收。
 - 代码提交：`9f16569f`（注入 port）、`b9220b9d`（Workflow acceptance/outbox）、`3a38ab36`（nullable audit target）、`d0fb5212`（replay 前目标授权）、`ac8991b7`/`3713eb5e`（输入/版本校验）、`d118dc5f`/`0e16f04a`/`61a8d3db`（B5 测试源码）。
