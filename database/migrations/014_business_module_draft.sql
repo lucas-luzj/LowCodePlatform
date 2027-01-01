@@ -8,7 +8,7 @@ CREATE SCHEMA IF NOT EXISTS business_module;
 
 CREATE TABLE IF NOT EXISTS business_module.module (
     id UUID PRIMARY KEY,
-    application_code VARCHAR(150) NOT NULL,
+    application_code VARCHAR(150) NOT NULL REFERENCES definition.application(application_code) ON DELETE RESTRICT,
     module_code VARCHAR(150) NOT NULL,
     current_version INTEGER NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
