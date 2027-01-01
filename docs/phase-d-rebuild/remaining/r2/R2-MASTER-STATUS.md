@@ -201,4 +201,4 @@
 - 幂等 replay 在重新授权后返回原 Accepted execution，不重新创建 Outbox；task action replay 不用已变化的 task version 误判原请求为新冲突。
 - 已添加 B5 集成测试源码覆盖 workflow_start 固定版本/幂等重放、workflow_task_action claim/任务版本冲突/幂等重放；未执行。
 - 当前明确未闭环：action 定义中非空 preconditions/rules/invariants/custom domain_events 仍 fail-closed；complete 的 task input 已按 task 实例携带的 pinned InputSchema 验证，但 A3 字段用途策略与任务输入字段映射仍未冻结；consumer 的 non-retryable failure 尚未回写 Operation execution 状态。上述问题不能标记为完整 REM-OP-004 验收。
-- 代码提交：`9f16569f`（注入 port）、`b9220b9d`（Workflow acceptance/outbox）、`3a38ab36`（nullable audit target）、`d0fb5212`（replay 前目标授权）、`ac8991b7`/`3713eb5e`（输入/版本校验）、`d118dc5f`/`0e16f04a`/`61a8d3db`（B5 测试源码）。
+- 代码提交：`9f16569f`（注入 port）、`b9220b9d`（Workflow acceptance/outbox）、`3a38ab36`（nullable audit target）、`d0fb5212`（replay 前目标授权）、`ac8991b7`/`3713eb5e`（输入/版本校验）、`d118dc5f`/`0e16f04a`/`61a8d3db`/`73dfe2b9`/`085998f7`（B5/构造注入测试源码）、`75a17d61`/`29522276`/`4d9dba9f`（pinned task input schema 接线与校验）、`be114186`（unsupported compensation fail-closed）。
