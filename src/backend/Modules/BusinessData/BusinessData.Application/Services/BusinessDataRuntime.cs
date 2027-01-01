@@ -284,14 +284,34 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
     {
         ArgumentNullException.ThrowIfNull(command);
         ValidateContext(command.Context);
-        var context = command.Context;
-
         var entity = await _identityResolver
             .ResolvePublishedEntityAsync(command.ApplicationCode, command.EntityCode, version: null, cancellationToken)
             .ConfigureAwait(false);
+
+        await _transactionManager.ExecuteAsync(
+            async (transaction, token) =>
+            {
+                await DeleteInTransactionAsync(entity, command, transaction, token).ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task DeleteInTransactionAsync(
+        ResolvedEntityDefinition entity,
+        DeleteRecordCommand command,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(transaction);
+        ValidateContext(command.Context);
+        EnsureCommandEntity(command.ApplicationCode, command.EntityCode, entity);
+
         var identity = new RecordIdentity(entity.ApplicationDbId, entity.EntityDbId, command.RecordId);
         var existing = await _recordRepository
-            .GetAsync(identity, includeDeleted: false, transaction: null, cancellationToken: cancellationToken)
+            .GetAsync(identity, includeDeleted: false, transaction: transaction, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         if (existing is null || existing.DeletedAt is not null)
         {
@@ -304,34 +324,29 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
         }
 
         var now = _timeProvider.GetUtcNow();
-        await _transactionManager.ExecuteAsync(
-            async (transaction, token) =>
-            {
-                await ApplyDeletePoliciesAsync(entity, command.RecordId, context, now, transaction, token)
-                    .ConfigureAwait(false);
-                var deleted = await _recordRepository.SoftDeleteAsync(
-                    identity,
-                    command.ExpectedVersion,
-                    context.PrincipalId,
-                    now,
-                    transaction,
-                    token).ConfigureAwait(false);
-                if (!deleted)
-                {
-                    var current = await _recordRepository
-                        .GetAsync(identity, includeDeleted: true, transaction: transaction, cancellationToken: token)
-                        .ConfigureAwait(false);
-                    if (current is null || current.DeletedAt is not null)
-                    {
-                        throw RecordNotFound(entity.EntityCode, command.RecordId);
-                    }
-
-                    throw VersionConflict(command.RecordId, current.Version, command.ExpectedVersion);
-                }
-
-                return true;
-            },
+        await ApplyDeletePoliciesAsync(entity, command.RecordId, command.Context, now, transaction, cancellationToken)
+            .ConfigureAwait(false);
+        var deleted = await _recordRepository.SoftDeleteAsync(
+            identity,
+            command.ExpectedVersion,
+            command.Context.PrincipalId,
+            now,
+            transaction,
             cancellationToken).ConfigureAwait(false);
+        if (deleted)
+        {
+            return;
+        }
+
+        var current = await _recordRepository
+            .GetAsync(identity, includeDeleted: true, transaction: transaction, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+        if (current is null || current.DeletedAt is not null)
+        {
+            throw RecordNotFound(entity.EntityCode, command.RecordId);
+        }
+
+        throw VersionConflict(command.RecordId, current.Version, command.ExpectedVersion);
     }
 
     public async Task<RecordRelationResult> CreateRelationAsync(
