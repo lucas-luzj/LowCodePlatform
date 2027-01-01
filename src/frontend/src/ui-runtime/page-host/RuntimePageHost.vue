@@ -6,13 +6,6 @@ import type { ApiClient } from '../../shared/api-client';
 import type { BqmQueryRequest, DataAdapterError, ListDataSource } from '../data-adapters';
 import { BqmQueryAdapter, DataAdapterError as DataAdapterErrorClass, HttpListDataSource } from '../data-adapters';
 
-
-
-
-
-
-
-
 import { evaluateCondition } from '../interaction-runtime/condition';
 import { OperationApiAdapter } from '../interaction-runtime/operation-adapter';
 import { InteractionRuntime } from '../interaction-runtime/runtime';
@@ -24,14 +17,12 @@ import type {
   ResolvedNavigationRequest,
 } from '../interaction-runtime/types';
 
-
 import type { ComponentEventPayload } from '../renderer';
 import RenderPlanRenderer from '../renderer/RenderPlanRenderer.vue';
 import { resolveResponsivePlanDetailed, resolveViewportInfo } from '../responsive';
 import { applyBindingDataToPlan } from './bindings';
 import { resolveRowActionDispatch } from './component-event-dispatch';
 import { compileRuntimePlan } from './compile';
-
 
 import type {
   BindingLoadState,
@@ -270,7 +261,6 @@ function evaluateNodeCondition(condition: ConditionRef): boolean {
     ...(props.conditionResolver ? { conditionResolver: props.conditionResolver } : {}),
   });
 }
-
 
 async function authorizePageInteract(): Promise<void> {
   const uiClient = resolveUiClient();
