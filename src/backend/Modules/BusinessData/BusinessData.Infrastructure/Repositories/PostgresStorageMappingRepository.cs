@@ -74,8 +74,8 @@ public sealed class PostgresStorageMappingRepository : IStorageMappingRepository
             LIMIT 1
             """;
 
-        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var session = await PostgresBusinessSession.OpenAsync(_connections, transaction, cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, session.Connection, session.Transaction);
         command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = applicationId });
         command.Parameters.Add(new NpgsqlParameter("entity_id", NpgsqlDbType.Uuid) { Value = entityId });
 
@@ -147,7 +147,7 @@ public sealed class PostgresStorageMappingRepository : IStorageMappingRepository
         }
     }
 
-    public async Task DeprecateAsync(Guid mappingId, CancellationToken cancellationToken = default)
+    public async Task DeprecateAsync(Guid mappingId, CancellationToken cancellationToken = default, IBusinessDataTransactionScope? transaction = null)
     {
         const string sql = """
             UPDATE business.storage_mapping
@@ -155,10 +155,10 @@ public sealed class PostgresStorageMappingRepository : IStorageMappingRepository
             WHERE id = @id
             """;
 
-        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var session = await PostgresBusinessSession.OpenAsync(_connections, transaction, cancellationToken).ConfigureAwait(false);
         try
         {
-            await using var command = new NpgsqlCommand(sql, connection);
+            await using var command = new NpgsqlCommand(sql, session.Connection, session.Transaction);
             command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = mappingId });
             var affected = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             if (affected == 0)
