@@ -119,6 +119,7 @@ describe('RenderPlan business form/detail components', () => {
   it('projects BQM pagination metadata without inferring missing values', () => {
     const plan = applyBindingDataToPlan(planWith('data.business_list'), {
       business_binding: {
+        binding_id: 'business_binding',
         status: 'success',
         data: {
           items: [{ id: 'row-1', data: { name: 'Alice' } }],
@@ -209,7 +210,7 @@ describe('RenderPlan business form/detail components', () => {
     });
 
     const failed = applyBindingDataToPlan(planWith('detail.detail'), {
-      business_binding: { status: 'forbidden', error: 'forbidden' },
+      business_binding: { binding_id: 'business_binding', status: 'forbidden', data: null, error: 'forbidden' },
     });
     if (failed.root_layout.type !== 'component') throw new Error('expected component root');
     expect(failed.root_layout.component.props).toMatchObject({
