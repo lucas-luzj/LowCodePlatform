@@ -238,6 +238,8 @@ describe('BusinessModule View Definition adapter', () => {
       .toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_CONTEXT_INVALID' }] });
     expect(toBusinessModuleUiDefinition(view(), { ...context, routePath: '/sales/../admin' }))
       .toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_CONTEXT_INVALID' }] });
+    expect(toBusinessModuleUiDefinition(view(), { ...context, routePath: '/sales/\norders' }))
+      .toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_CONTEXT_INVALID' }] });
 
     expect(toBusinessModuleUiDefinition(view({ module_code: 'other_module' }), context))
       .toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_MODULE_REFERENCE_MISMATCH' }] });
