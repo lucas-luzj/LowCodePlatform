@@ -237,6 +237,63 @@ public sealed class ComputedFieldV2TypeCheckerTests
     }
 
     [Fact]
+    public void Check_AlignsNullPropagationWithRuntimeWithoutSkippingOtherOperandTypeChecks()
+    {
+        var environment = new TestEnvironment();
+        environment.Fields["amount"] = new ExpressionTypeDescriptor(
+            ExpressionValueKind.Decimal, Precision: 18, Scale: 2);
+        environment.Fields["money"] = new ExpressionTypeDescriptor(
+            ExpressionValueKind.Money, Currency: "CNY", Precision: 18, Scale: 2);
+        environment.Fields["quantity"] = new ExpressionTypeDescriptor(
+            ExpressionValueKind.Quantity, Unit: "piece", Precision: 18, Scale: 3);
+        environment.Fields["text"] = ExpressionTypeDescriptor.String;
+        var checker = new ComputedFieldV2TypeChecker();
+        var registry = CreateRegistry(RoundFunction());
+
+        var numeric = checker.Check(
+            new BinaryExpressionNode("add", Literal("null"), new FieldReferenceExpressionNode("amount")),
+            environment, registry, DisplayOptions);
+        var money = checker.Check(
+            new BinaryExpressionNode("add", new FieldReferenceExpressionNode("money"), Literal("null")),
+            environment, registry, DisplayOptions);
+        var quantity = checker.Check(
+            new BinaryExpressionNode("mul", Literal("null"), new FieldReferenceExpressionNode("quantity")),
+            environment, registry, DisplayOptions);
+        var boolean = checker.Check(
+            new BinaryExpressionNode("and", Literal("null"), Literal("true")),
+            environment, registry, DisplayOptions);
+        var conditional = checker.Check(
+            new ConditionalExpressionNode(Literal("null"), Literal("1"), Literal("2")),
+            environment, registry, DisplayOptions);
+        var membership = checker.Check(
+            new BinaryExpressionNode("in", Literal("null"), Literal("[1,2]")),
+            environment, registry, DisplayOptions);
+        var invalidLogical = checker.Check(
+            new BinaryExpressionNode("and", Literal("null"), Literal("\"not_boolean\"")),
+            environment, registry, DisplayOptions);
+        var invalidMembership = checker.Check(
+            new BinaryExpressionNode("in", Literal("null"), Literal("\"not_a_list\"")),
+            environment, registry, DisplayOptions);
+
+        Assert.True(numeric.IsValid);
+        Assert.Equal(ExpressionValueKind.Decimal, numeric.ResultType.Kind);
+        Assert.True(money.IsValid);
+        Assert.Equal(ExpressionValueKind.Money, money.ResultType.Kind);
+        Assert.Equal("CNY", money.ResultType.Currency);
+        Assert.True(quantity.IsValid);
+        Assert.Equal(ExpressionValueKind.Quantity, quantity.ResultType.Kind);
+        Assert.Equal("piece", quantity.ResultType.Unit);
+        Assert.True(boolean.IsValid);
+        Assert.Equal(ExpressionValueKind.Boolean, boolean.ResultType.Kind);
+        Assert.True(conditional.IsValid);
+        Assert.Equal(ExpressionValueKind.Integer, conditional.ResultType.Kind);
+        Assert.True(membership.IsValid);
+        Assert.Equal(ExpressionValueKind.Boolean, membership.ResultType.Kind);
+        Assert.False(invalidLogical.IsValid);
+        Assert.False(invalidMembership.IsValid);
+    }
+
+    [Fact]
     public void Check_AllowsNullOrderingComparisonForThreeValuedRuntimeSemantics()
     {
         var environment = new TestEnvironment();
