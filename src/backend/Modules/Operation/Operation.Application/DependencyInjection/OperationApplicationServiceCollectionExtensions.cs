@@ -12,8 +12,8 @@ namespace LowCodePlatform.Operation.Application.DependencyInjection;
 public static class OperationApplicationServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers the Operation application services: definition validator, runtime and the
-    /// default no-op fault injector. Persistence abstractions are supplied by
+    /// Registers the Operation application services: definition validator, runtime, the
+    /// default no-op fault injector and the mandatory event-type outbox router. Persistence abstractions are supplied by
     /// <c>AddOperationInfrastructure()</c>; authorization/BusinessData services come from their
     /// own modules.
     /// </summary>
