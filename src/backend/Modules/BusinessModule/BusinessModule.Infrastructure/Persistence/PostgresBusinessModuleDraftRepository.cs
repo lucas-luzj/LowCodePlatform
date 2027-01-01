@@ -214,9 +214,7 @@ public sealed class PostgresBusinessModuleDraftRepository : IBusinessModuleDraft
         command.Parameters.AddWithValue("module_version", moduleVersion);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) return null;
-        return new BusinessModuleDraftRecord(
-            reader.GetGuid(0), string.Empty, string.Empty, moduleVersion,
-            reader.GetString(1), reader.GetInt64(2), default, string.Empty, default, default);
+        return (reader.GetString(1), reader.GetInt32(2));
     }
 
     private static BusinessModuleDraftRecord Map(NpgsqlDataReader reader)
