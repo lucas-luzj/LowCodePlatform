@@ -45,10 +45,11 @@ export function resolveRowActionDispatch(
     if (interaction.trigger.source_node_id && interaction.trigger.source_node_id !== payload.node_id) {
       return false;
     }
-    if (interaction.trigger.event_key && interaction.trigger.event_key !== actionId) {
-      return false;
-    }
-    return interaction.interaction_id === actionId;
+    // event_key is the component-facing action identifier; it is intentionally
+    // independent from interaction_id, which is the runtime's internal identity.
+    return interaction.trigger.event_key
+      ? interaction.trigger.event_key === actionId
+      : interaction.interaction_id === actionId;
   });
   if (matched.length === 0) {
     return null;
