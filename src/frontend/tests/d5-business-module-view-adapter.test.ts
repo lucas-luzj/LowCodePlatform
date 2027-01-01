@@ -235,6 +235,11 @@ describe('BusinessModule View Definition adapter', () => {
     const result = toBusinessModuleUiDefinition(view({
       view_id: 'sales_order_form',
       view_type: 'form',
+      fields: [
+        { field_id: 'order_no', label: '订单号' },
+        { field_id: 'status', label: '状态', readonly: true },
+        { field_id: 'amount', label: '金额', visible: false },
+      ],
       query: undefined,
       form: { submit_action_id: 'create_order' },
       actions: [{
