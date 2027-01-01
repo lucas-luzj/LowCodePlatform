@@ -163,7 +163,10 @@ function buildRenderPlanBusinessFormPage(): UiDefinition {
   view.layout.children = [
     createComponentNode('form.form', '1.0.0', {
       title: '创建订单',
-      fields: [{ field_id: 'order_no', label: '订单号', required: true }],
+      fields: [
+        { field_id: 'order_no', label: '订单号', required: true },
+        { field_id: 'unmapped_note', label: '未映射备注' },
+      ],
       submit_label: '保存',
     }, { id: 'business_form' }),
   ];
@@ -624,6 +627,7 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     expect(operationBodies).toHaveLength(0);
 
     await wrapper.find('input[name="order_no"]').setValue('SO-100');
+    await wrapper.find('input[name="unmapped_note"]').setValue('must not be sent');
     await wrapper.find('form.f9-business-form').trigger('submit');
     await flushPromises();
     await nextTick();
