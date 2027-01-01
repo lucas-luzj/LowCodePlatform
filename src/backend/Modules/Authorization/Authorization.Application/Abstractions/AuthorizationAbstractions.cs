@@ -55,6 +55,14 @@ public sealed record AuditEventRecord(
 /// </summary>
 public interface IAuthorizationPolicyStore
 {
+    /// <summary>
+    /// Monotonic application policy revision shared by entity and resource policies.
+    /// All entity policy mutations are covered by the database revision trigger.
+    /// </summary>
+    Task<long> GetPolicyRevisionAsync(
+        Guid applicationId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<EntityAccessPolicy>> ListPoliciesAsync(
         Guid applicationId,
         string entityCode,
