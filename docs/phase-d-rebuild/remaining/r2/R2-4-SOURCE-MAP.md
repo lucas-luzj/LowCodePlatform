@@ -106,3 +106,11 @@ REM-UI-002 要求 visible_when 与 display_rules 共用 condition resolver，预
 - 仅生成 UiDefinition 而生产仍走旧 C2 分支，不算统一渲染。
 - 仅让组件事件触发 Operation、却绕过 page.interact 检查，不算动作接入。
 - 仅把查询版本号写入 UiDefinition，不证明其指向不可变已发布查询工件。
+
+### 5.6 2027-01-01 条件解析器注入增量
+
+- `RuntimePageHost` 已新增可选 `conditionResolver(condition, context)` 注入端口，并将其传入 `InteractionRuntime`。
+- 已新增真实宿主测试覆盖三种结果：解析为 true 时执行精确版本 Operation；解析为 false 时返回 skipped 且不请求 Operation；未注入 resolver 时返回 `CONDITION_UNRESOLVED` 且不请求 Operation。
+- 该改动只补齐 C 层依赖注入边界，**不代表 D 层表达式注册/解析服务已经接入生产宿主**。当前仓库尚无可供 `RuntimePageHost` 使用的权威生产 resolver provider；调用方未提供时仍严格 fail-closed。
+- 节点/组件 `visible_when` 与 `presentation.display_rules` 仍没有 RenderPlan 消费实现；不能把本次交互级 ConditionRef 接线描述为 REM-UI-002 完成。
+- 后续必须由同一 resolver 同时服务交互条件、节点条件和预览；表达式版本缺失/不匹配、未知目标或求值异常均需产生诊断并 fail-closed。条件显示仅影响展示，不构成授权。
