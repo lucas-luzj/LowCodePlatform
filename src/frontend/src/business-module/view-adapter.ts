@@ -72,6 +72,7 @@ function isSafeRoutePath(value: unknown): value is string {
     && value.startsWith('/')
     && !value.startsWith('//')
     && !value.includes('..')
+    && !/[\\u0000-\\u0020\\u007f]/.test(value)
     && !value.includes('\\')
     && !value.includes('%')
     && !value.includes('?')
