@@ -38,6 +38,24 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
 
             if (kind is "child_update" or "child_delete" or "replace_child_collection")
             {
+                var inputSchema = (JsonObject)definition["input_schema"]!;
+                var inputProperties = (JsonObject)inputSchema["properties"]!;
+                inputProperties["items"] = new JsonObject
+                {
+                    ["type"] = "array",
+                    ["items"] = new JsonObject
+                    {
+                        ["type"] = "object",
+                        ["additionalProperties"] = false,
+                        ["required"] = new JsonArray("item_id", "item_version"),
+                        ["properties"] = new JsonObject
+                        {
+                            ["item_id"] = new JsonObject { ["type"] = "string" },
+                            ["item_version"] = new JsonObject { ["type"] = "integer" }
+                        }
+                    }
+                };
+                ((JsonArray)inputSchema["required"]!).Add("items");
                 definition["capabilities"] = new JsonArray("aggregate_mutations");
                 definition["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
                 definition["child_authorization"] = new JsonObject
