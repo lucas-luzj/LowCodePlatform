@@ -276,6 +276,44 @@ public sealed class OperationWriteModelParserTests
     }
 
     [Fact]
+    public void Parse_RejectsDirectEffectsAndMissingCompensationPolicyOnActionDefinitions()
+    {
+        var workflow = BaseDefinition(null);
+        workflow["operation_kind"] = OperationContractConstants.OperationKindWorkflowStart;
+        workflow["schema_version"] = OperationContractConstants.SchemaVersion;
+        workflow["capabilities"] = new JsonArray("workflow_actions");
+        workflow["workflow_binding"] = new JsonObject { ["workflow_id"] = "sales_approval" };
+        workflow["idempotency_policy"]!["required"] = true;
+
+        var workflowException = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(workflow.ToJsonString()));
+        Assert.Contains(workflowException.Diagnostics, diagnostic => diagnostic.Path == "$.effects");
+
+        var businessAction = BaseDefinition(null);
+        businessAction["operation_kind"] = OperationContractConstants.OperationKindBusinessAction;
+        businessAction["schema_version"] = OperationContractConstants.SchemaVersion;
+        businessAction["capabilities"] = new JsonArray("business_action");
+        businessAction["business_action"] = new JsonObject
+        {
+            ["action_binding"] = new JsonObject
+            {
+                ["type"] = "operation_sequence",
+                ["steps"] = new JsonArray
+                {
+                    new JsonObject { ["operation_id"] = "approve_order", ["version"] = 1 }
+                }
+            },
+            ["failure_policy"] = "compensate"
+        };
+        businessAction["idempotency_policy"]!["required"] = true;
+
+        var businessException = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(businessAction.ToJsonString()));
+        Assert.Contains(businessException.Diagnostics, diagnostic => diagnostic.Path == "$.effects");
+        Assert.Contains(businessException.Diagnostics, diagnostic => diagnostic.Path == "$.compensation_policy.mode");
+    }
+
+    [Fact]
     public void Parse_RejectsActionBindingsOnCrudKinds()
     {
         var node = BaseDefinition(null);
