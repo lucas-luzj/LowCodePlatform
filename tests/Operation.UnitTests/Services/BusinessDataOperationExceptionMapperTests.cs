@@ -1,0 +1,57 @@
+using LowCodePlatform.BusinessData.Contracts;
+using LowCodePlatform.Definition.Contracts;
+using LowCodePlatform.Operation.Application.Services;
+using LowCodePlatform.Operation.Contracts;
+using Xunit;
+
+namespace LowCodePlatform.Operation.UnitTests.Services;
+
+public sealed class BusinessDataOperationExceptionMapperTests
+{
+    [Theory]
+    [InlineData(BusinessDataErrorCodes.ReferenceInvalid, OperationErrorCodes.ReferenceInvalid, 422)]
+    [InlineData(BusinessDataErrorCodes.ReferenceTargetNotFound, OperationErrorCodes.ReferenceInvalid, 422)]
+    [InlineData(BusinessDataErrorCodes.RecordDeleteRestricted, OperationErrorCodes.DeleteRestricted, 409)]
+    [InlineData(BusinessDataErrorCodes.RecordVersionConflict, OperationErrorCodes.ConcurrencyConflict, 409)]
+    [InlineData(BusinessDataErrorCodes.RecordNotFound, OperationErrorCodes.TargetNotFound, 404)]
+    [InlineData(BusinessDataErrorCodes.FieldReadOnly, OperationErrorCodes.FieldForbidden, 403)]
+    [InlineData(BusinessDataErrorCodes.TransactionRollbackFailed, OperationErrorCodes.OutcomeUnknown, 500)]
+    [InlineData(BusinessDataErrorCodes.RequestSizeExceeded, OperationErrorCodes.InputInvalid, 413)]
+    public void Map_UsesFrozenOperationCodeAndStatus(string businessDataCode, string expectedCode, int expectedStatus)
+    {
+        var exception = new BusinessDataException(businessDataCode, "unsafe detail", expectedStatus);
+
+        var mapped = BusinessDataOperationExceptionMapper.Map(exception);
+
+        Assert.Equal(expectedCode, mapped.Code);
+        Assert.Equal(expectedStatus, mapped.HttpStatusCode);
+        Assert.DoesNotContain("unsafe detail", mapped.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Map_PreservesStructuredDiagnosticsWithoutCopyingRawExceptionMessage()
+    {
+        var diagnostics = new[]
+        {
+            new Diagnostic(
+                "FIELD_REQUIRED",
+                DiagnosticSeverity.Error,
+                "sales_order",
+                "data.order_no",
+                "Field 'order_no' is required.")
+        };
+        var exception = new BusinessDataException(
+            BusinessDataErrorCodes.FieldRequired,
+            "raw database or value detail must not leak",
+            422,
+            diagnostics);
+
+        var mapped = BusinessDataOperationExceptionMapper.Map(exception);
+
+        var diagnostic = Assert.Single(mapped.Diagnostics);
+        Assert.Equal("FIELD_REQUIRED", diagnostic.Code);
+        Assert.Equal("data.order_no", diagnostic.Path);
+        Assert.Equal(OperationDiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.DoesNotContain("raw database or value detail", mapped.Message, StringComparison.Ordinal);
+    }
+}
