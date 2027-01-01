@@ -767,9 +767,9 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
       expect(content, `${relative} 不应直接访问 A2 records 写入路径`).not.toMatch(/\/records\b/);
       if (relative.endsWith('RuntimePageHost.vue')) {
         expect(content).toContain('<RenderPlanRenderer');
-        expect(content).not.toMatch(/import\\s+ListRenderer/);
-        expect(content).not.toMatch(/import\\s+FormRenderer/);
-        expect(content).not.toMatch(/import\\s+DetailView/);
+        expect(content).not.toMatch(/import\s+ListRenderer/);
+        expect(content).not.toMatch(/import\s+FormRenderer/);
+        expect(content).not.toMatch(/import\s+DetailView/);
         expect(content).not.toContain('hasActiveDataView');
         expect(content).not.toContain('adaptPageDataViews');
       }
