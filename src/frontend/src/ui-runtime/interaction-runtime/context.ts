@@ -97,7 +97,7 @@ export function isAllowedContextPath(path: unknown): boolean {
 
 export function resolveContextPath(path: string, context: InteractionContext): unknown {
   const { root, segments } = parseContextPath(path);
-  if (!isPlainRecord(context) && typeof context !== 'object') {
+  if (!isPlainRecord(context)) {
     return undefined;
   }
   const rootObject = context as unknown as Record<string, unknown>;
