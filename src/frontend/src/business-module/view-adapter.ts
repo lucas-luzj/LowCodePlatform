@@ -166,6 +166,9 @@ export function toBusinessModuleUiDefinition(
     if (field.label !== undefined && (typeof field.label !== 'string' || field.label.length > 200)) {
       return fail('ADAPTER_FIELD_LABEL_INVALID', `$.fields[${index}].label`, '字段标签不能超过 200 个字符。');
     }
+    if (!context.publishedEntityFields.has(field.field_id)) {
+      return fail('ADAPTER_FIELD_NOT_IN_PUBLISHED_ENTITY', `$.fields[${index}].field_id`, '字段不属于已发布实体定义。');
+    }
     if (seenFieldIds.has(field.field_id)) {
       return fail('ADAPTER_FIELD_DUPLICATE', `$.fields[${index}].field_id`, '视图字段不能重复声明。');
     }
