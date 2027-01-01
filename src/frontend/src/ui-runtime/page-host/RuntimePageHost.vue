@@ -17,6 +17,7 @@ import { HttpDetailDataSource } from '../detail';
 import type { DetailDataSource } from '../detail';
 import FormRenderer from '../form/FormRenderer.vue';
 import type { FormSubmitPayload, FormSubmitResult } from '../form';
+import { evaluateCondition } from '../interaction-runtime/condition';
 import { OperationApiAdapter } from '../interaction-runtime/operation-adapter';
 import { InteractionRuntime } from '../interaction-runtime/runtime';
 import type {
@@ -323,6 +324,13 @@ function currentContext(): InteractionContext {
   }
   return context;
 }
+
+function evaluateNodeCondition(condition: ConditionRef): boolean {
+  return evaluateCondition(condition, currentContext(), {
+    ...(props.conditionResolver ? { conditionResolver: props.conditionResolver } : {}),
+  });
+}
+
 
 async function authorizePageInteract(): Promise<void> {
   const uiClient = resolveUiClient();
@@ -1074,6 +1082,7 @@ defineExpose({
           :route_params="props.routeParams"
           :user="principalUser"
           :department="principalDepartment"
+          :condition-evaluator="evaluateNodeCondition"
           @component-event="onComponentEvent"
           @diagnostic="onRenderDiagnostic"
           @error="onRenderError"
