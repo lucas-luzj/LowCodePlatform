@@ -114,6 +114,28 @@ describe('BusinessModule View Definition adapter', () => {
     });
   });
 
+  it('rejects duplicate field and action identifiers before building a RenderPlan', () => {
+    expect(toBusinessModuleUiDefinition(view({
+      fields: [
+        { field_id: 'order_no', label: '订单号' },
+        { field_id: 'order_no', label: '重复订单号' },
+      ],
+    }), context)).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_FIELD_DUPLICATE' }],
+    });
+
+    expect(toBusinessModuleUiDefinition(view({
+      actions: [
+        { action_id: 'open_order', operation_id: 'open_order', operation_version: 1, label: '查看', trigger: 'row_action' },
+        { action_id: 'open_order', operation_id: 'open_order', operation_version: 1, label: '再次查看', trigger: 'row_action' },
+      ],
+    }), context)).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_ACTION_DUPLICATE' }],
+    });
+  });
+
   it('rejects a view whose fields are all hidden', () => {
     const result = toBusinessModuleUiDefinition(view({
       fields: [
