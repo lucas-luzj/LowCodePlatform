@@ -2792,6 +2792,63 @@ public sealed class OperationRuntime : IOperationRuntime
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
+    private static OperationException MapBusinessDataException(BusinessDataException exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        var (code, status, message) = exception.Code switch
+        {
+            BusinessDataErrorCodes.RecordNotFound
+                or BusinessDataErrorCodes.RecordAlreadyDeleted
+                or BusinessDataErrorCodes.ApplicationNotFound
+                or BusinessDataErrorCodes.EntityDefinitionNotFound
+                or BusinessDataErrorCodes.EntityDefinitionNotPublished
+                or BusinessDataErrorCodes.RelationshipNotFound
+                => (OperationErrorCodes.TargetNotFound, 404, "The target business record or definition was not found."),
+            BusinessDataErrorCodes.RecordVersionConflict
+                => (OperationErrorCodes.ConcurrencyConflict, 409, "The target business record was modified concurrently."),
+            BusinessDataErrorCodes.RecordDeleteRestricted
+                => (OperationErrorCodes.DeleteRestricted, 409, "The target business record cannot be deleted because related data restricts deletion."),
+            BusinessDataErrorCodes.ReferenceInvalid
+                or BusinessDataErrorCodes.ReferenceTargetNotFound
+                or BusinessDataErrorCodes.ReferenceTargetEntityMismatch
+                or BusinessDataErrorCodes.ReferenceTargetApplicationMismatch
+                => (OperationErrorCodes.ReferenceInvalid, 422, "A referenced business record is invalid or unavailable."),
+            BusinessDataErrorCodes.FieldReadOnly
+                or BusinessDataErrorCodes.SystemFieldWriteForbidden
+                => (OperationErrorCodes.FieldForbidden, 403, "The operation attempted to write a protected field."),
+            BusinessDataErrorCodes.Unauthorized
+                => (OperationErrorCodes.Forbidden, 403, "The operation is not authorized."),
+            BusinessDataErrorCodes.PreconditionRequired
+                => (OperationErrorCodes.PreconditionFailed, 409, "The operation precondition is not satisfied."),
+            _ when exception.HttpStatusCode == 403
+                => (OperationErrorCodes.Forbidden, 403, "The operation is not authorized."),
+            _ when exception.HttpStatusCode == 404
+                => (OperationErrorCodes.TargetNotFound, 404, "The target business record or definition was not found."),
+            _ when exception.HttpStatusCode == 409
+                => (OperationErrorCodes.InvariantViolated, 409, "The business data operation conflicts with the current state."),
+            _ when exception.HttpStatusCode == 422
+                => (OperationErrorCodes.InvariantViolated, 422, "Business data validation failed."),
+            _ when exception.HttpStatusCode == 428
+                => (OperationErrorCodes.PreconditionFailed, 409, "The operation precondition is not satisfied."),
+            _ when exception.HttpStatusCode == 413
+                => (OperationErrorCodes.InputInvalid, 413, "The operation input exceeds the permitted size."),
+            _ when exception.HttpStatusCode >= 500
+                => (OperationErrorCodes.Failed, exception.HttpStatusCode, "The BusinessData write failed."),
+            _ => (OperationErrorCodes.Failed, 500, "The BusinessData write failed.")
+        };
+
+        var diagnostics = exception.Diagnostics
+            .Select(diagnostic => new OperationDiagnostic(
+                diagnostic.Code,
+                OperationDiagnosticSeverity.Error,
+                diagnostic.Path,
+                diagnostic.Message))
+            .ToArray();
+
+        return new OperationException(code, message, status, diagnostics, exception);
+    }
+
     private static OperationException BuildRecordAuthorizationException(RecordAuthorizationResult result)
     {
         var fieldDenied = result.DeniedFields.Count > 0
