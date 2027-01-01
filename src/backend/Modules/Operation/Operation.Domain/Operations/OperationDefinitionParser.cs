@@ -255,6 +255,9 @@ public static class OperationDefinitionParser
 
             if ((operationKind is OperationContractConstants.OperationKindCreate
                 or OperationContractConstants.OperationKindDelete
+                or "child_update"
+                or "child_delete"
+                or "replace_child_collection"
                 or OperationContractConstants.OperationKindBusinessAction
                 or OperationContractConstants.OperationKindWorkflowStart
                 or OperationContractConstants.OperationKindWorkflowTaskAction)
