@@ -97,8 +97,8 @@ public sealed class PostgresBusinessModuleDraftRepository : IBusinessModuleDraft
             return created;
         }
 
-        if (existing is null || !string.Equals(existing.Value.Status, "Draft", StringComparison.Ordinal))
-            throw new BusinessModuleDraftConcurrencyException(request.ExpectedDraftRevision, existing?.Revision);
+        if (!string.Equals(existing.Value.Status, "Draft", StringComparison.Ordinal))
+            throw new BusinessModuleDraftConcurrencyException(request.ExpectedDraftRevision, existing.Value.Revision);
 
         if (existing.Value.Revision != request.ExpectedDraftRevision)
             throw new BusinessModuleDraftConcurrencyException(request.ExpectedDraftRevision, existing.Value.Revision);
