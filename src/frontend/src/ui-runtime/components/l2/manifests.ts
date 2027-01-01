@@ -124,8 +124,8 @@ const BUSINESS_FORM_MANIFEST = createBuiltinManifest({
 const BUSINESS_DETAIL_MANIFEST = createBuiltinManifest({
   component_id: 'detail.detail',
   description: '通过只读 BQM 绑定展示的业务详情组件',
-  permissions: ['render'],
-  capabilities: ['data_display'],
+  permissions: ['render', 'input', 'focus'],
+  capabilities: ['data_display', 'input'],
   props_schema: {
     type: 'object',
     properties: {
