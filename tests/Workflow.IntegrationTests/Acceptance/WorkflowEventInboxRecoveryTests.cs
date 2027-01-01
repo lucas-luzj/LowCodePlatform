@@ -421,11 +421,15 @@ public sealed class WorkflowEventInboxRecoveryTests : WorkflowIntegrationTestBas
     public async Task ForwardMigration_IsIdempotent()
     {
         var migrations = Path.Combine(FindRepositoryRoot(), "database", "migrations");
-        var sql = await File.ReadAllTextAsync(
+        var inboxSql = await File.ReadAllTextAsync(
             Path.Combine(migrations, "010_bc_fix_workflow_event_inbox.sql"));
+        var operationActionSql = await File.ReadAllTextAsync(
+            Path.Combine(migrations, "013_workflow_operation_action_idempotency.sql"));
 
-        await Database.ExecuteSqlAsync(sql);
-        await Database.ExecuteSqlAsync(sql);
+        await Database.ExecuteSqlAsync(inboxSql);
+        await Database.ExecuteSqlAsync(inboxSql);
+        await Database.ExecuteSqlAsync(operationActionSql);
+        await Database.ExecuteSqlAsync(operationActionSql);
     }
 
     private async Task<WorkflowInstanceDetail> StartEventWorkflowAsync(string workflowId)
