@@ -103,6 +103,30 @@ describe('BusinessModule View Definition adapter', () => {
     }
   });
 
+  it('maps detail grouping into the standard detail component', () => {
+    const result = toBusinessModuleUiDefinition(view({
+      view_id: 'sales_order_detail',
+      view_type: 'detail',
+      actions: [],
+      detail: {
+        groups: [{ group_id: 'basic', label: '基本信息', fields: ['order_no', 'status'] }],
+      },
+    }), context);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const component = result.definition.layout.type === 'stack'
+      ? result.definition.layout.children[0]
+      : undefined;
+    expect(component?.type).toBe('component');
+    if (component?.type === 'component') {
+      expect(component.component.component_id).toBe('detail.detail');
+      expect(component.component.props?.['fields']).toEqual([
+        { field_id: 'order_no', label: '订单号', group: 'basic', group_label: '基本信息' },
+        { field_id: 'status', label: '状态', group: 'basic', group_label: '基本信息' },
+      ]);
+    }
+  });
+
   it('fails closed for missing field snapshots, mismatched entity versions and unapproved UI capabilities', () => {
     expect(toBusinessModuleUiDefinition(view(), {
       ...context,
