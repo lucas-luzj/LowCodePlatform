@@ -513,6 +513,118 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             },
             cancellationToken);
 
+    public Task<bool> TryClaimHumanTaskAsync(
+        Guid taskId,
+        Guid principalId,
+        int expectedVersion,
+        DateTimeOffset claimedAt,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            UPDATE workflow.human_task
+            SET status = 'Claimed',
+                version = version + 1,
+                assignee_principal_id = @principal_id,
+                claimed_by = @principal_id,
+                claimed_at = @claimed_at
+            WHERE id = @id
+              AND version = @expected_version
+              AND status = 'Pending'
+            """,
+            command =>
+            {
+                command.Parameters.Add(new NpgsqlParameter("principal_id", NpgsqlDbType.Uuid) { Value = principalId });
+                command.Parameters.Add(new NpgsqlParameter("claimed_at", NpgsqlDbType.TimestampTz) { Value = claimedAt });
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = taskId });
+                command.Parameters.Add(new NpgsqlParameter("expected_version", NpgsqlDbType.Integer) { Value = expectedVersion });
+            },
+            cancellationToken);
+
+    public Task<bool> TryCompleteHumanTaskAsync(
+        Guid taskId,
+        Guid principalId,
+        int expectedVersion,
+        JsonElement? result,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            UPDATE workflow.human_task
+            SET status = 'Completed',
+                version = version + 1,
+                result = @result,
+                completed_at = @completed_at,
+                completed_by = @principal_id
+            WHERE id = @id
+              AND version = @expected_version
+              AND status = 'Claimed'
+            """,
+            command =>
+            {
+                AddNullableJson(command, "result", result);
+                command.Parameters.Add(new NpgsqlParameter("completed_at", NpgsqlDbType.TimestampTz) { Value = completedAt });
+                command.Parameters.Add(new NpgsqlParameter("principal_id", NpgsqlDbType.Uuid) { Value = principalId });
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = taskId });
+                command.Parameters.Add(new NpgsqlParameter("expected_version", NpgsqlDbType.Integer) { Value = expectedVersion });
+            },
+            cancellationToken);
+
+    public Task<bool> TryRejectHumanTaskAsync(
+        Guid taskId,
+        Guid principalId,
+        int expectedVersion,
+        JsonElement? result,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            UPDATE workflow.human_task
+            SET status = 'Rejected',
+                version = version + 1,
+                result = @result,
+                completed_at = @completed_at,
+                completed_by = @principal_id
+            WHERE id = @id
+              AND version = @expected_version
+              AND status IN ('Pending', 'Claimed')
+            """,
+            command =>
+            {
+                AddNullableJson(command, "result", result);
+                command.Parameters.Add(new NpgsqlParameter("completed_at", NpgsqlDbType.TimestampTz) { Value = completedAt });
+                command.Parameters.Add(new NpgsqlParameter("principal_id", NpgsqlDbType.Uuid) { Value = principalId });
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = taskId });
+                command.Parameters.Add(new NpgsqlParameter("expected_version", NpgsqlDbType.Integer) { Value = expectedVersion });
+            },
+            cancellationToken);
+
+    public Task<bool> TryTransferHumanTaskAsync(
+        Guid taskId,
+        Guid toPrincipalId,
+        int expectedVersion,
+        DateTimeOffset claimedAt,
+        CancellationToken cancellationToken = default) =>
+        ExecuteConditionalAsync(
+            """
+            UPDATE workflow.human_task
+            SET status = 'Claimed',
+                version = version + 1,
+                assignee_principal_id = @to_principal_id,
+                claimed_by = @to_principal_id,
+                claimed_at = @claimed_at
+            WHERE id = @id
+              AND version = @expected_version
+              AND status IN ('Pending', 'Claimed')
+            """,
+            command =>
+            {
+                command.Parameters.Add(new NpgsqlParameter("to_principal_id", NpgsqlDbType.Uuid) { Value = toPrincipalId });
+                command.Parameters.Add(new NpgsqlParameter("claimed_at", NpgsqlDbType.TimestampTz) { Value = claimedAt });
+                command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = taskId });
+                command.Parameters.Add(new NpgsqlParameter("expected_version", NpgsqlDbType.Integer) { Value = expectedVersion });
+            },
+            cancellationToken);
+
     public Task<bool> TryExpireHumanTaskAsync(
         Guid taskId,
         DateTimeOffset now,
