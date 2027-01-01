@@ -1,19 +1,29 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Json.Schema;
+using LowCodePlatform.Expressions.Contracts;
+using LowCodePlatform.Expressions.Engine.Evaluation;
+using LowCodePlatform.Expressions.Engine.Parsing;
 using LowCodePlatform.Operation.Contracts;
-using LowCodePlatform.Operation.Domain.Rules;
 using LowCodePlatform.Workflow.Contracts;
 
 namespace LowCodePlatform.Workflow.Application.Services;
 
 /// <summary>
-/// Pure helpers for evaluating workflow input mappings and transition conditions using the
-/// restricted Operation rule expression AST. No IO, reflection or dynamic code is involved.
+/// Pure helpers for workflow input mappings and transition conditions. OperationV1 parsing and
+/// evaluation are consumed from the shared Expressions Engine; this module only adapts trusted
+/// workflow context/input JSON to the Engine contracts and maps diagnostics to Workflow errors.
 /// </summary>
 public static class WorkflowExpressionEvaluator
 {
     private static readonly JsonElement EmptyObjectElement = CreateEmptyObject();
+    private static readonly LegacyOperationV1ExpressionParser Parser = new();
+    private static readonly LegacyOperationV1Evaluator Evaluator = new();
+    private static readonly ExpressionEvaluationBudget EvaluationBudget = new(
+        OperationContractConstants.MaxExpressionSteps,
+        TimeSpan.FromMilliseconds(OperationContractConstants.DefaultExpressionTimeoutMilliseconds),
+        OperationContractConstants.MaxExpressionDepth,
+        OperationContractConstants.MaxExpressionNodes);
 
     /// <summary>
     /// Builds operation input from <c>input_mapping</c>. Without a mapping the fallback input
@@ -33,17 +43,16 @@ public static class WorkflowExpressionEvaluator
                 : EmptyObjectElement.Clone();
         }
 
-        var ruleContext = BuildRuleContext(context);
+        var evaluationContext = CreateEvaluationContext(
+            context,
+            fallbackInput ?? context,
+            BuildLegacyContext(context));
         var result = new JsonObject();
         foreach (var (key, expressionElement) in mapping.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
-            var expression = RuleExpressionParser.Parse(expressionElement);
-            var evaluation = new RuleEvaluationContext(
-                fields: context,
-                input: fallbackInput ?? context,
-                context: ruleContext);
-            var value = RuleEvaluator.Evaluate(expression, evaluation);
-            result[key] = RuleValueToNode(value);
+            var expression = ParseExpression(expressionElement);
+            var value = EvaluateExpression(expression, evaluationContext);
+            result[key] = ExpressionValueToNode(value);
         }
 
         return ToElement(result);
@@ -61,7 +70,7 @@ public static class WorkflowExpressionEvaluator
     {
         ArgumentNullException.ThrowIfNull(step);
 
-        var ruleContext = BuildRuleContext(context);
+        var evaluationContext = CreateEvaluationContext(context, result, BuildLegacyContext(context));
         foreach (var transition in step.Transitions ?? [])
         {
             var hasCondition = transition.When is { } when
@@ -76,12 +85,8 @@ public static class WorkflowExpressionEvaluator
                 continue;
             }
 
-            var expression = RuleExpressionParser.Parse(transition.When!.Value);
-            var evaluation = new RuleEvaluationContext(
-                fields: context,
-                input: result,
-                context: ruleContext);
-            if (RuleEvaluator.EvaluateCondition(expression, evaluation))
+            var expression = ParseExpression(transition.When!.Value);
+            if (EvaluateCondition(expression, evaluationContext))
             {
                 return transition;
             }
@@ -90,45 +95,184 @@ public static class WorkflowExpressionEvaluator
         return null;
     }
 
-    public static IReadOnlyDictionary<string, RuleValue> BuildRuleContext(JsonElement context)
+    private static ExpressionNode ParseExpression(JsonElement expression)
     {
-        var values = new Dictionary<string, RuleValue>(StringComparer.Ordinal);
+        try
+        {
+            return Parser.Parse(expression, OperationContractConstants.MaxExpressionDepth);
+        }
+        catch (ExpressionParseException exception)
+        {
+            const string message = "Workflow expression is invalid.";
+            var diagnostic = new WorkflowDiagnostic(
+                WorkflowErrorCodes.ExpressionInvalid,
+                WorkflowDiagnosticSeverity.Error,
+                exception.Path,
+                message);
+            throw WorkflowException.WithDiagnostics(
+                WorkflowErrorCodes.ExpressionInvalid,
+                message,
+                [diagnostic],
+                422,
+                exception);
+        }
+    }
+
+    private static ExpressionValue EvaluateExpression(
+        ExpressionNode expression,
+        ExpressionEvaluationContext context)
+    {
+        try
+        {
+            return Evaluator.Evaluate(expression, context, EvaluationBudget);
+        }
+        catch (ExpressionEvaluationException exception)
+        {
+            throw MapEvaluationException(exception);
+        }
+    }
+
+    private static bool EvaluateCondition(
+        ExpressionNode expression,
+        ExpressionEvaluationContext context)
+    {
+        try
+        {
+            return Evaluator.EvaluateCondition(expression, context, EvaluationBudget);
+        }
+        catch (ExpressionEvaluationException exception)
+        {
+            throw MapEvaluationException(exception);
+        }
+    }
+
+    private static WorkflowException MapEvaluationException(ExpressionEvaluationException exception)
+    {
+        var invalid = string.Equals(
+            exception.Code,
+            ExpressionEvaluationErrorCodes.RuleInvalid,
+            StringComparison.Ordinal);
+        var code = invalid ? WorkflowErrorCodes.ExpressionInvalid : WorkflowErrorCodes.Failed;
+        var statusCode = invalid ? 422 : 500;
+        var message = invalid
+            ? "Workflow expression is invalid."
+            : "Workflow expression evaluation failed.";
+        var diagnostic = new WorkflowDiagnostic(
+            code,
+            WorkflowDiagnosticSeverity.Error,
+            "$",
+            message);
+        return WorkflowException.WithDiagnostics(
+            code,
+            message,
+            [diagnostic],
+            statusCode,
+            exception);
+    }
+
+    private static ExpressionEvaluationContext CreateEvaluationContext(
+        JsonElement fields,
+        JsonElement? input,
+        IReadOnlyDictionary<string, ExpressionValue> legacyContext)
+    {
+        var fieldValues = new Dictionary<string, ExpressionValue>(StringComparer.Ordinal);
+        if (fields.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in fields.EnumerateObject())
+            {
+                fieldValues[property.Name] = ConvertJsonValue(property.Value);
+            }
+        }
+
+        var inputValues = new Dictionary<string, ExpressionValue>(StringComparer.Ordinal);
+        if (input is { ValueKind: JsonValueKind.Object } inputObject)
+        {
+            foreach (var property in inputObject.EnumerateObject())
+            {
+                FlattenInput(property.Value, property.Name, inputValues);
+            }
+        }
+
+        return new ExpressionEvaluationContext(
+            fieldValues,
+            inputValues,
+            LegacyContext: legacyContext);
+    }
+
+    private static void FlattenInput(
+        JsonElement element,
+        string path,
+        IDictionary<string, ExpressionValue> values)
+    {
+        values[path] = ConvertJsonValue(element);
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        foreach (var property in element.EnumerateObject())
+        {
+            var childPath = string.IsNullOrEmpty(path) ? property.Name : path + "." + property.Name;
+            FlattenInput(property.Value, childPath, values);
+        }
+    }
+
+    private static ExpressionValue ConvertJsonValue(JsonElement element) =>
+        element.ValueKind switch
+        {
+            JsonValueKind.Undefined => new ExpressionValue.MissingValue(),
+            JsonValueKind.Null => new ExpressionValue.NullValue(),
+            JsonValueKind.True => new ExpressionValue.BooleanValue(true),
+            JsonValueKind.False => new ExpressionValue.BooleanValue(false),
+            JsonValueKind.Number when element.TryGetDecimal(out var number) => new ExpressionValue.DecimalValue(number),
+            JsonValueKind.Number => new ExpressionValue.UnknownValue(),
+            JsonValueKind.String => new ExpressionValue.StringValue(element.GetString() ?? string.Empty),
+            JsonValueKind.Array => new ExpressionValue.ListValue(
+                element.EnumerateArray().Select(ConvertJsonValue).ToArray()),
+            JsonValueKind.Object => new ExpressionValue.UnknownValue(),
+            _ => new ExpressionValue.UnknownValue()
+        };
+
+    private static IReadOnlyDictionary<string, ExpressionValue> BuildLegacyContext(JsonElement context)
+    {
+        var values = new Dictionary<string, ExpressionValue>(StringComparer.Ordinal);
         if (context.ValueKind == JsonValueKind.Object
             && context.TryGetProperty(WorkflowContext.MetadataKey, out var metadata)
             && metadata.ValueKind == JsonValueKind.Object)
         {
-            values[RuleContextFields.PrincipalId] = ReadString(metadata, "principal_id");
-            values[RuleContextFields.ActiveDepartmentId] = ReadString(metadata, "active_department_id");
-            values[RuleContextFields.CorrelationId] = ReadString(metadata, "correlation_id");
-            values[RuleContextFields.TargetEntityId] = ReadString(metadata, "target_entity_id");
-            values[RuleContextFields.TargetRecordId] = ReadString(metadata, "target_record_id");
+            values[LegacyOperationV1Catalog.PrincipalId] = ReadString(metadata, "principal_id");
+            values[LegacyOperationV1Catalog.ActiveDepartmentId] = ReadString(metadata, "active_department_id");
+            values[LegacyOperationV1Catalog.CorrelationId] = ReadString(metadata, "correlation_id");
+            values[LegacyOperationV1Catalog.TargetEntityId] = ReadString(metadata, "target_entity_id");
+            values[LegacyOperationV1Catalog.TargetRecordId] = ReadString(metadata, "target_record_id");
         }
 
-        values[RuleContextFields.Source] = RuleValue.FromString("workflow");
+        values[LegacyOperationV1Catalog.Source] = new ExpressionValue.StringValue("workflow");
         return values;
     }
 
-    private static RuleValue ReadString(JsonElement metadata, string name)
+    private static ExpressionValue ReadString(JsonElement metadata, string name)
     {
         if (metadata.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String)
         {
             var text = value.GetString();
             if (!string.IsNullOrEmpty(text))
             {
-                return RuleValue.FromString(text);
+                return new ExpressionValue.StringValue(text);
             }
         }
 
-        return RuleValue.Null;
+        return new ExpressionValue.NullValue();
     }
 
-    private static JsonNode? RuleValueToNode(RuleValue value) => value.Kind switch
+    private static JsonNode? ExpressionValueToNode(ExpressionValue value) => value switch
     {
-        RuleValueKind.Null or RuleValueKind.Missing or RuleValueKind.Unknown => null,
-        RuleValueKind.Bool => JsonValue.Create(value.BoolValue),
-        RuleValueKind.Number => JsonValue.Create(value.NumberValue),
-        RuleValueKind.String => JsonValue.Create(value.StringValue ?? string.Empty),
-        RuleValueKind.List => new JsonArray(value.ListValue.Select(RuleValueToNode).ToArray()),
+        ExpressionValue.NullValue or ExpressionValue.MissingValue or ExpressionValue.UnknownValue => null,
+        ExpressionValue.BooleanValue boolean => JsonValue.Create(boolean.Value),
+        ExpressionValue.IntegerValue integer => JsonValue.Create(integer.Value),
+        ExpressionValue.DecimalValue number => JsonValue.Create(number.Value),
+        ExpressionValue.StringValue text => JsonValue.Create(text.Value),
+        ExpressionValue.ListValue list => new JsonArray(list.Items.Select(ExpressionValueToNode).ToArray()),
         _ => null
     };
 
