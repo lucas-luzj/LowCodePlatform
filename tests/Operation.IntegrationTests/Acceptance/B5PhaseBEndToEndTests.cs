@@ -391,10 +391,29 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         Assert.Equal(1, instance.BepVersion);
         Assert.Equal("Succeeded", instance.Status);
 
+        var operationTransactions = scope.ServiceProvider.GetRequiredService<IOperationTransactionRunner>();
+        var completed = await operationTransactions.ExecuteAsync(
+            (transaction, token) => transaction.GetExecutionAsync(executionId, token));
+        Assert.NotNull(completed);
+        Assert.Equal("Succeeded", completed!.Status);
+        Assert.Equal("OPERATION_BUSINESS_ACTION_STARTED", completed.ResultCode);
+        Assert.Equal(instance.Id, completed.Output!.Value.GetProperty("bep_instance_id").GetGuid());
+
+        using (var completedReplay = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)completedReplay.StatusCode);
+            var result = await ReadJsonAsync(completedReplay);
+            Assert.Equal("Succeeded", result.GetProperty("status").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
+        }
+
         var outbox = (await Database.ListOutboxAsync()).Where(row => row.ExecutionId == executionId).ToArray();
         Assert.Single(outbox);
-        var audit = Assert.Single((await Database.ListAuditsAsync()).Where(row => row.ExecutionId == executionId));
-        Assert.Equal("Accepted", audit.Result);
+        var audits = (await Database.ListAuditsAsync()).Where(row => row.ExecutionId == executionId).ToArray();
+        Assert.Equal(2, audits.Length);
+        Assert.Contains(audits, row => row.Result == "Accepted");
+        Assert.Contains(audits, row => row.Action == "business_action.bep.started" && row.Result == "Succeeded");
     }
 
     [PostgresFact]
