@@ -194,6 +194,9 @@ describe('C8 预览与生产统一编译链一致性', () => {
       generateCorrelationId: () => 'corr-consistency',
     });
 
+    const conditionResolver = (condition: { expression_id: string }) =>
+      condition.expression_id === 'expr_show_heading';
+    const conditionContext = { page: { id: 'consistency_page', revision: 1 } };
     const hostWrapper = mount(RuntimePageHost, {
       props: {
         appCode: 'sales_demo',
@@ -201,10 +204,16 @@ describe('C8 预览与生产统一编译链一致性', () => {
         apiClient,
         uiDefinitionApiClient: new UiDefinitionApiClient(apiClient),
         viewport: 'pc',
+        conditionResolver,
       },
     });
     const previewWrapper = mount(PreviewPanel, {
-      props: { document: doc, initialViewport: 'pc' },
+      props: {
+        document: doc,
+        initialViewport: 'pc',
+        conditionResolver,
+        conditionContext,
+      },
     });
     await flushPromises();
     await nextTick();
@@ -223,6 +232,10 @@ describe('C8 预览与生产统一编译链一致性', () => {
     const previewPcPlan = previewVm.getPlan();
     expect(hostPcPlan).not.toBeNull();
     expect(previewPcPlan).toEqual(hostPcPlan);
+    expect(hostWrapper.text()).toContain('订单列表标题');
+    expect(previewWrapper.text()).toContain('订单列表标题');
+    expect(hostWrapper.text()).not.toContain('条件显示说明');
+    expect(previewWrapper.text()).not.toContain('条件显示说明');
 
     await hostWrapper.setProps({ viewport: 'mobile' });
     previewVm.setViewport('mobile');
