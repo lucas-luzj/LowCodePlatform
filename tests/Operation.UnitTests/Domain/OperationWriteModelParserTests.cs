@@ -325,6 +325,64 @@ public sealed class OperationWriteModelParserTests
         Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
     }
 
+    [Fact]
+    public void Parse_AcceptsFrozenAggregateChildUpdateDefinition()
+    {
+        var node = BaseDefinition(null);
+        node["operation_kind"] = "child_update";
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["capabilities"] = new JsonArray("aggregate_mutations");
+        node["idempotency_policy"]!["required"] = true;
+        node["effects"] = new JsonArray();
+        node["aggregate_mutations"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["relationship_id"] = "order_items",
+                ["input_field"] = "items",
+                ["operation"] = "update",
+                ["id_field"] = "item_id",
+                ["expected_version_field"] = "item_version"
+            }
+        };
+
+        var parsed = OperationDefinitionParser.Parse(node.ToJsonString());
+
+        Assert.Equal("child_update", parsed.OperationKind);
+        var mutation = Assert.Single(parsed.AggregateMutations);
+        Assert.Equal("order_items", mutation.RelationshipId);
+        Assert.Equal("items", mutation.InputField);
+        Assert.Equal("update", mutation.Operation);
+        Assert.Equal("item_id", mutation.IdField);
+        Assert.Equal("item_version", mutation.ExpectedVersionField);
+    }
+
+    [Fact]
+    public void Parse_RejectsAggregateChildUpdateWithoutCapabilityOrIdempotency()
+    {
+        var node = BaseDefinition(null);
+        node["operation_kind"] = "child_update";
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["aggregate_mutations"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["relationship_id"] = "order_items",
+                ["input_field"] = "items",
+                ["operation"] = "update"
+            }
+        };
+        node["idempotency_policy"]!["required"] = false;
+        node["effects"] = new JsonArray();
+
+        var exception = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(node.ToJsonString()));
+
+        Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
+        Assert.Contains(exception.Diagnostics, d => d.Path == "$.capabilities");
+        Assert.Contains(exception.Diagnostics, d => d.Path == "$.idempotency_policy.required");
+    }
+
     private static JsonObject BaseDefinition(string? operationKind)
     {
         var isDelete = string.Equals(operationKind, OperationContractConstants.OperationKindDelete, StringComparison.Ordinal);
