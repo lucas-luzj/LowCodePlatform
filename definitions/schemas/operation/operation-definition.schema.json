@@ -457,7 +457,7 @@
         "required": ["operation_kind"]
       },
       "then": {
-        "required": ["schema_version", "capabilities", "aggregate_mutations", "parent_authorization", "child_authorization", "idempotency_policy"],
+        "required": ["schema_version", "capabilities", "aggregate_mutations", "parent_authorization", "child_authorization", "idempotency_policy", "input_schema"],
         "properties": {
           "capabilities": { "contains": { "const": "aggregate_mutations" } },
           "idempotency_policy": { "properties": { "required": { "const": true } } }
