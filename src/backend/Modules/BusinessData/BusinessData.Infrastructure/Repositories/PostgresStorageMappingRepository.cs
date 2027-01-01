@@ -32,6 +32,25 @@ public sealed class PostgresStorageMappingRepository : IStorageMappingRepository
         _connections = new PostgresBusinessConnectionProvider(connectionString);
     }
 
+    public async Task AcquireProvisioningLockAsync(
+        Guid applicationId,
+        Guid entityId,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        await using var session = await PostgresBusinessSession.OpenAsync(_connections, transaction, cancellationToken)
+            .ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            "SELECT pg_advisory_xact_lock(hashtextextended(@lock_key, 0))",
+            session.Connection,
+            session.Transaction);
+        command.Parameters.AddWithValue(
+            "lock_key",
+            $"{applicationId:N}:{entityId:N}");
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<StorageMapping?> GetByEntityAndDefinitionVersionAsync(
         Guid applicationId,
         Guid entityId,
