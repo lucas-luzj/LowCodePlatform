@@ -70,7 +70,8 @@ public sealed class BepAcceptanceTests : OperationApiTestBase
         string? contextJson = null,
         int? maxDurationSeconds = null,
         int? maxNodes = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid? operationExecutionId = null)
     {
         var runtime = services.GetRequiredService<IBepRuntime>();
         var command = new BepStartCommand(
@@ -83,7 +84,8 @@ public sealed class BepAcceptanceTests : OperationApiTestBase
             Guid.NewGuid().ToString("N"),
             null,
             maxDurationSeconds,
-            maxNodes);
+            maxNodes,
+            operationExecutionId);
         return await runtime.StartAsync(command, cancellationToken);
     }
 
@@ -156,6 +158,60 @@ public sealed class BepAcceptanceTests : OperationApiTestBase
           ]
         }
         """;
+
+    [PostgresFact]
+    public async Task Bep_StartWithOperationExecutionId_IsIdempotentAcrossRepeatedDelivery()
+    {
+        const string bepId = "bep_operation_execution_idempotent";
+        const string definition = """
+            {
+              "bep_id": "bep_operation_execution_idempotent",
+              "version": 1,
+              "name": "operation execution idempotency",
+              "nodes": [
+                {
+                  "node_id": "n_compute",
+                  "type": "compute",
+                  "config": {
+                    "assignments": [
+                      { "name": "result", "expression": { "kind": "literal", "value": 7 } }
+                    ]
+                  }
+                },
+                { "node_id": "n_end", "type": "end" }
+              ],
+              "edges": [ { "from": "n_compute", "to": "n_end" } ]
+            }
+            """;
+
+        await WithBepServicesAsync(async services =>
+        {
+            await RegisterAndPublishBepAsync(services, bepId, definition);
+            var operationExecutionId = Guid.NewGuid();
+
+            var first = await StartBepAsync(
+                services,
+                bepId,
+                operationExecutionId: operationExecutionId);
+            var second = await StartBepAsync(
+                services,
+                bepId,
+                operationExecutionId: operationExecutionId);
+
+            Assert.Equal(first.InstanceId, second.InstanceId);
+            Assert.Equal(first.BepVersion, second.BepVersion);
+            var count = await QueryScalarAsync<int>(
+                "SELECT COUNT(*) FROM operation.bep_instance WHERE operation_execution_id = @operation_execution_id",
+                ("operation_execution_id", operationExecutionId));
+            Assert.Equal(1, count);
+
+            var store = services.GetRequiredService<IBepExecutionStore>();
+            var stored = await store.GetInstanceByOperationExecutionIdAsync(operationExecutionId);
+            Assert.NotNull(stored);
+            Assert.Equal(first.InstanceId, stored!.Id);
+            return true;
+        });
+    }
 
     [PostgresFact]
     public async Task Bep_Definition_RegisterPublishGet_AndDuplicatePublishConflict()
