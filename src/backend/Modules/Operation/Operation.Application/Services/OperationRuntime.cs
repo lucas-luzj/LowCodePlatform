@@ -2223,9 +2223,9 @@ public sealed class OperationRuntime : IOperationRuntime
                     execution.Status,
                     OperationContractConstants.ExecutionStatusRejected,
                     StringComparison.Ordinal)
-                    && execution.ResultCode is OperationErrorCodes.PreconditionFailed
+                    && (execution.ResultCode is OperationErrorCodes.PreconditionFailed
                         or OperationErrorCodes.RuleEvaluationFailed
-                        or OperationErrorCodes.InvariantViolated;
+                        or OperationErrorCodes.InvariantViolated);
                 var isWorkflowAction = string.Equals(
                     acceptedResultCode,
                     OperationContractConstants.WorkflowAcceptedResultCode,
