@@ -32,6 +32,7 @@ public static class UiDiagnosticCodes
     public const string UnreferencedView = "UI_VIEW_NOT_REFERENCED";
     public const string UnreferencedInteraction = "UI_INTERACTION_NOT_REFERENCED";
     public const string DefinitionValid = "UI_DEFINITION_VALID";
+    public const string PreviewNotCompiled = "UI_PREVIEW_NOT_COMPILED";
 }
 
 public sealed record UiDiagnostic(
