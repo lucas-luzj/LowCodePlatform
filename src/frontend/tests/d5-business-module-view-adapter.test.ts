@@ -158,6 +158,37 @@ describe('BusinessModule View Definition adapter', () => {
     expect(formPlan.ok).toBe(true);
   });
 
+  it('requires exact published Operation input fields for every editable form field', () => {
+    const formView = view({
+      view_id: 'sales_order_form',
+      view_type: 'form',
+      fields: [
+        { field_id: 'order_no', label: '订单号' },
+        { field_id: 'status', label: '状态' },
+      ],
+      query: undefined,
+      form: { submit_action_id: 'create_order' },
+      actions: [{
+        action_id: 'create_order',
+        operation_id: 'create_order',
+        operation_version: 2,
+        trigger: 'submit',
+      }],
+    });
+
+    expect(toBusinessModuleUiDefinition(formView, {
+      ...context,
+      publishedOperationInputFields: new Map(),
+    })).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_OPERATION_INPUT_SCHEMA_UNAVAILABLE' }],
+    });
+    expect(toBusinessModuleUiDefinition(formView, context)).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_FORM_INPUT_FIELD_UNSUPPORTED' }],
+    });
+  });
+
   it('maps a form submit only when it resolves to an exact published Operation version', () => {
     const result = toBusinessModuleUiDefinition(view({
       view_id: 'sales_order_form',
