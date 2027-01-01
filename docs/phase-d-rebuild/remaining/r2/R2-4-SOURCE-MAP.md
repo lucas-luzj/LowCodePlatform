@@ -156,7 +156,7 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - 新增 `form.form` 与 `detail.detail` 两个内置 L2 Manifest/组件，并通过内置白名单 Registry 注册；组件不自行访问 API。
 - RenderPlan binding projection 已覆盖 `form.form` 的 `initial_values` 与 `detail.detail` 的只读 `record`，并统一投影 loading/error/empty 状态。
 - `form.form` 的 submit 事件由 ComponentHost 传至 RuntimePageHost；宿主必须唯一匹配 `source_node_id` 精确一致的声明式 submit Interaction，注入 form values 与已加载记录 ID/version；Operation input 仅按定义中的显式 `input_mapping` 投影，不自动猜字段或目标记录，再经过 `authorizePageInteract()` 才能调用固定版本 Operation。必填字段在组件端作交互校验，服务端 Operation 仍为最终校验/授权入口。
-- 新增 `src/frontend/src/business-module/view-adapter.ts`，按 REM-UI-001 View Definition 1.0.0 的强类型字段生成标准 UiDefinition；适配器校验实体定义版本、字段快照、Operation 精确版本、query 精确版本，并输出 `data.business_list` / `form.form` / `detail.detail` 标准组件节点。没有可验证的引用或能力时返回结构化诊断，不产出半成品。
+- 新增 `src/frontend/src/business-module/view-adapter.ts`，按 REM-UI-001 View Definition 1.0.0 的强类型字段生成标准 UiDefinition；适配器校验实体定义版本、字段快照、Operation 精确版本、query 精确版本，并输出 `data.business_list` / create-only `form.form` 标准组件节点；`detail.detail` 已有内置组件/绑定投影，但 D5 不会在缺少 record-id 查询参数映射时产出它。没有可验证的引用或能力时返回结构化诊断，不产出半成品。
 - 适配器对当前冻结协议缺口保持 fail-closed：表单仅允许已确认的 create Operation；不接受表单 query（缺少记录定位参数映射），详情暂不产出（缺少 record_id → BQM Query 参数绑定）；workspace、字段权限状态通道也保持拒绝。详情组件可被标准 UiDefinition + 已授权 binding 独立使用，但 D5 当前不能凭空推断记录定位。
 - 新增组件绑定与适配器测试，以及 RuntimePageHost 端到端组件提交测试；**本轮没有执行测试**，全部进入 R2-5 集中回归。
 - `RuntimePageHost` 的 `hasActiveDataView` 与 ListRenderer/FormRenderer/DetailView 旧分支仍未删除；因此这批工作只完成正式组件与首个适配器基础，不代表 D5 View Adapter 全闭环或唯一 RenderPlan 路径完成。
