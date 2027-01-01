@@ -276,3 +276,33 @@ public sealed class ExpressionFunctionRegistryTests
         Assert.Throws<ArgumentException>(() => new InMemoryExpressionFunctionRegistry(1, [optionalBeforeRequired]));
     }
 }
+
+
+public sealed class LegacyOperationV1ExpressionParserTests
+{
+    [Fact]
+    public void LegacyParser_PreservesOperationV1NodesAndContextReferences()
+    {
+        using var document = JsonDocument.Parse(
+            """{"kind":"binary","op":"coalesce","left":{"kind":"context_ref","name":"principal_id"},"right":{"kind":"literal","value":1}}""");
+
+        var expression = new LegacyOperationV1ExpressionParser().Parse(document.RootElement, maxDepth: 32);
+
+        var binary = Assert.IsType<BinaryExpressionNode>(expression);
+        Assert.Equal("coalesce", binary.Operator);
+        Assert.IsType<LegacyContextReferenceExpressionNode>(binary.Left);
+        Assert.IsType<LiteralExpressionNode>(binary.Right);
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"context_ref","name":"not_allowed"}""")]
+    [InlineData("""{"kind":"call","function":"http_get","args":[{"kind":"literal","value":"x"}]}""")]
+    [InlineData("""{"kind":"binary","op":"exec","left":{"kind":"literal","value":1},"right":{"kind":"literal","value":2}}""")]
+    public void LegacyParser_RejectsNamesOutsideOperationV1Whitelist(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var error = Assert.Throws<ExpressionParseException>(
+            () => new LegacyOperationV1ExpressionParser().Parse(document.RootElement, maxDepth: 32));
+        Assert.Equal(ExpressionParseDiagnosticCodes.InvalidExpression, error.Code);
+    }
+}

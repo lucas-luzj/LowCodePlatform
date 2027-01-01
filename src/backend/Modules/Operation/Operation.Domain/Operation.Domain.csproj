@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Operation.Contracts\Operation.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Platform.Expressions\Platform.Expressions.Engine\Platform.Expressions.Engine.csproj" />
   </ItemGroup>
 </Project>
