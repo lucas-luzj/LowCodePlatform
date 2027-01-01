@@ -39,7 +39,8 @@ public sealed record BepStartCommand(
     string CorrelationId,
     string? BusinessKey = null,
     int? MaxDurationSeconds = null,
-    int? MaxNodes = null);
+    int? MaxNodes = null,
+    Guid? OperationExecutionId = null);
 
 /// <summary>Persistence model for <c>operation.bep_definition</c>.</summary>
 public sealed record BepDefinitionRecord(
@@ -73,7 +74,8 @@ public sealed record BepInstanceRecord(
     string CorrelationId,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    DateTimeOffset? CompletedAt);
+    DateTimeOffset? CompletedAt,
+    Guid? OperationExecutionId = null);
 
 /// <summary>Persistence model for <c>operation.bep_node_execution</c>.</summary>
 public sealed record BepNodeExecutionRecord(
@@ -223,6 +225,10 @@ public interface IBepExecutionStore
 
     Task<BepInstanceRecord?> GetInstanceAsync(
         Guid instanceId,
+        CancellationToken cancellationToken = default);
+
+    Task<BepInstanceRecord?> GetInstanceByOperationExecutionIdAsync(
+        Guid operationExecutionId,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<BepNodeExecutionRecord>> ListNodeExecutionsAsync(
