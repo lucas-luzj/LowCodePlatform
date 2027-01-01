@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type {
   BusinessRecordResult,
   FieldDefinition,
-  FormDataSource,
 } from '../src/ui-runtime/data-adapters';
 import { DataAdapterError as DataAdapterErrorClass } from '../src/ui-runtime/data-adapters';
 import type { FormDefinition, FormSubmitContext, FormSubmitPayload } from '../src/ui-runtime/form';
