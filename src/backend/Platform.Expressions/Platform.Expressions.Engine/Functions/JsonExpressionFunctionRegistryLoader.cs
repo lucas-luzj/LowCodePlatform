@@ -12,6 +12,22 @@ public static class JsonExpressionFunctionRegistryLoader
 {
     private const string SchemaVersion = "1.0.0";
 
+    private const string EmbeddedDefaultResource =
+        "LowCodePlatform.Expressions.Engine.function-registry.1.0.0.json";
+
+    /// <summary>
+    /// Loads the repository-pinned registry artifact embedded in this assembly.
+    /// Production callers must use this fixed artifact rather than request-supplied JSON.
+    /// </summary>
+    public static InMemoryExpressionFunctionRegistry LoadEmbeddedDefault()
+    {
+        using var stream = typeof(JsonExpressionFunctionRegistryLoader).Assembly
+            .GetManifestResourceStream(EmbeddedDefaultResource)
+            ?? throw new InvalidOperationException("The pinned expression function registry resource is missing.");
+        using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return Load(reader.ReadToEnd());
+    }
+
     public static InMemoryExpressionFunctionRegistry Load(string json)
     {
         if (string.IsNullOrWhiteSpace(json))
