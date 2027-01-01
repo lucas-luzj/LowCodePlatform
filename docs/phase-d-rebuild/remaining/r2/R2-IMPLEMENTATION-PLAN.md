@@ -62,6 +62,10 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - Operation/BusinessData/Query 测试夹具已采用数据库直接播种或只读授权准备，不再通过打开旧写入开关恢复 API 直写；Query 集成夹具已改为通过 `IRecordIdentityResolver` 与 `IStorageMappingResolver` 获取实际发布定义版本和映射版本，不再硬编码 `1/1`。E2E seed 通过 `create_customer` Operation 创建客户；订单金额对象暂由隔离测试数据库播种，原因是当前 Operation effects 不支持对象值写入；订单夹具现从已发布 Definition 与 Storage Mapping 元数据解析实际 `definition_version/mapping_version`，缺少映射时按供给端的 next-version 规则计算，不再固定写入 `1/1`。E2E 对旧入口保留专门的固定拒绝负向断言。
 - `scripts/check-legacy-runtime-writes.ps1` 已加入仓库防回归检查，覆盖配置开关、服务端固定拒绝、前端适配器与 E2E 旧写调用。
 - 以上是源码状态，不代表本轮集成回归已通过；尚未执行测试。关系 link/unlink 因冻结范围没有对应 Operation 写入类型，继续固定拒绝，不扩展 REM-OP-006。
+- REM-OP-003 冻结事务端口已完成首轮实现：新增 `IBusinessDataTransactionScope`（ADO.NET provider-neutral connection/transaction handle）与 `IBusinessDataWritePort`；BusinessData Runtime 将 create/update/delete/关系 link/unlink 的 ambient-transaction 入口集中在同一实现中。
+- Operation 的 create/update/delete 与子记录写入现通过 BDM port 执行；`IOperationTransaction` 暴露同一事务 scope，Operation.Infrastructure 已移除 business record INSERT/UPDATE/DELETE SQL；BusinessData mapping lookup/compile/save、reference validation、normalization、delete policies 和 record persistence 全部使用调用方事务。Mapping 首次创建在事务内取得 entity advisory xact lock，避免并发首建产生事务中断后的重试查询。
+- 新增 BusinessData 单测断言 StorageMapping provisioning 与 record insert 收到同一个 transaction scope。真实 PostgreSQL 下 Operation+BDM+audit/outbox 故障回滚仍待 R2-5；本次未执行测试。
+
 
 ### R2-2：Operation 统一写入（REM-002）
 
