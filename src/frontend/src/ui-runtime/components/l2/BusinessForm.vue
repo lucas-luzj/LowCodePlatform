@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, watch } from 'vue';
+import { reactive, ref, watch } from 'vue';
 
 interface FormField {
   field_id: string;
@@ -34,6 +34,7 @@ const emit = defineEmits<{
 }>();
 
 const values = reactive<Record<string, unknown>>({ ...props.initial_values });
+const requiredError = ref('');
 
 watch(() => props.initial_values, (next) => {
   for (const key of Object.keys(values)) delete values[key];
@@ -42,6 +43,7 @@ watch(() => props.initial_values, (next) => {
 
 function setValue(fieldId: string, value: string): void {
   values[fieldId] = value;
+  if (String(value).trim().length > 0) requiredError.value = '';
   emit('change', { values: { ...values } });
 }
 
@@ -53,6 +55,12 @@ function onInput(fieldId: string, event: Event): void {
 
 function submit(): void {
   if (props.loading || props.disabled) return;
+  const missing = props.fields.find((field) => field.visible !== false && field.required && !String(values[field.field_id] ?? '').trim());
+  if (missing) {
+    requiredError.value = `请填写${missing.label || missing.field_id}`;
+    return;
+  }
+  requiredError.value = '';
   const submittedValues: Record<string, unknown> = {};
   for (const field of props.fields) {
     if (field.visible !== false) submittedValues[field.field_id] = values[field.field_id];
@@ -68,6 +76,7 @@ function submit(): void {
   <form class="f9-business-form" :data-binding-id="binding_id" @submit.prevent="submit">
     <header v-if="title" class="f9-business-form__header"><h2>{{ title }}</h2></header>
     <p v-if="error" class="f9-business-form__error" role="alert">{{ error }}</p>
+    <p v-if="requiredError" class="f9-business-form__error" role="alert">{{ requiredError }}</p>
     <label
       v-for="field in fields.filter((item) => item.visible !== false)"
       :key="field.field_id"
