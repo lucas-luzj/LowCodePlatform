@@ -224,7 +224,8 @@ internal sealed class InMemoryStorageMappingRepository : IStorageMappingReposito
     public Task<StorageMapping?> GetActiveByEntityAsync(
         Guid applicationId,
         Guid entityId,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null) =>
         Task.FromResult(_mappings
             .Where(mapping => mapping.ApplicationId == applicationId
                 && mapping.EntityId == entityId
