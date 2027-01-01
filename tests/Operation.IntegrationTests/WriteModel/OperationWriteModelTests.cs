@@ -676,6 +676,43 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         Assert.Equal(1, await Database.CountIdempotencyAsync());
         Assert.Equal(1, await Database.CountAuditAsync());
         Assert.Equal(1, await Database.CountOutboxAsync());
+
+        // A3 field policy is evaluated against the actual child patch, not only the parent.
+        await SavePolicyAsync(
+            WriteApplication,
+            "w_child",
+            SalesOperatorRole,
+            RecordScopeAst.All(),
+            new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["label"] = new(LowCodePlatform.Authorization.Contracts.FieldPermissionLevel.Hidden)
+            });
+        var deniedRequest = new JsonObject
+        {
+            ["target_record_id"] = parentId.ToString("D"),
+            ["expected_version"] = 1,
+            ["idempotency_key"] = "child-update-field-denied",
+            ["input"] = new JsonObject
+            {
+                ["order_id"] = parentId.ToString("D"),
+                ["lines"] = new JsonArray
+                {
+                    new JsonObject { ["id"] = firstChildId.ToString("D"), ["version"] = 1, ["label"] = "denied" }
+                }
+            }
+        };
+        using (var fieldDenied = await ExecuteForAppAsync(
+                   WriteApplication,
+                   "update_w_parent_children_rollback",
+                   deniedRequest.ToJsonString()))
+        {
+            await AssertErrorAsync(fieldDenied, 403, "OPERATION_CHILD_FIELD_FORBIDDEN");
+        }
+
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
     }
 
     [PostgresFact]
