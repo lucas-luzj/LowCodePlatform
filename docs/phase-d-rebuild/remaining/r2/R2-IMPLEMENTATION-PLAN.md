@@ -98,6 +98,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - RenderPlan binding projection、PreviewPanel 测试数据注入、唯一 Interaction row_action dispatch 已支持 `data.business_list`；该组件显式绕过旧 DataView 推断，RuntimePageHost 测试覆盖新组件走 RenderPlan 而非 ListRenderer。 移动端 cards 降级与设计器表格风险提示也已同步覆盖。
 - 该组件增量不代表 REM-UI-003 完成；`form.form`、`detail.detail`、纯函数 View Adapter、RenderPlan 绑定投影与 RuntimePageHost 双渲染路径迁移仍待实现。
 - PreviewPanel 和 RuntimePageHost 已确认复用 `compileRuntimePlan`；后端 Preview API 现为 validation-only，不再伪称生成 RenderPlan。
+- `visible_when` 已由 LayoutNodeRenderer/PreviewPanel 使用同一 `evaluateCondition` 求值，RuntimePageHost 与 PreviewPanel 可注入 `conditionResolver`，缺失/失败 fail-closed；`presentation.display_rules` 与 C2 Form/List 私有可见性规则尚未统一，需明确 target/effect 语义后实施。
 - 本次前端测试未执行，进入 R2-5 集中回归。
 
 ### R2-5：集成、安全及出口验收
