@@ -241,9 +241,10 @@ public static class JsonExpressionFunctionRegistryLoader
         }
 
         var names = new HashSet<string>(allowed, StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var property in element.EnumerateObject())
         {
-            if (!names.Contains(property.Name))
+            if (!names.Contains(property.Name) || !seen.Add(property.Name))
             {
                 throw InvalidRegistry();
             }
