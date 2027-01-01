@@ -169,6 +169,9 @@ export function toBusinessModuleUiDefinition(
   }
 
   const visibleFields = view.fields.filter((field) => field.visible !== false);
+  if (visibleFields.length === 0) {
+    return fail('ADAPTER_NO_VISIBLE_FIELDS', '$.fields', '视图至少需要一个可见字段，避免生成不可用的空视图。');
+  }
   const readFields = visibleFields;
   const queryBinding = view.query ? {
     binding_id: bindingId(view.view_id),
