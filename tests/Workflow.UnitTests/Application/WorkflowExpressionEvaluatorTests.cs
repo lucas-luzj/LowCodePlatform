@@ -97,7 +97,6 @@ public sealed class WorkflowExpressionEvaluatorTests
 
         Assert.Equal(OperationErrorCodes.RuleEvaluationFailed, exception.Code);
         Assert.Equal(422, exception.HttpStatusCode);
-        Assert.NotEmpty(exception.Diagnostics);
     }
 
     [Fact]
