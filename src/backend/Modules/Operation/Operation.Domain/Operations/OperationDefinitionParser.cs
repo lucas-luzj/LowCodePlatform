@@ -914,6 +914,20 @@ public static class OperationDefinitionParser
         {
             AddError(diagnostics, "$.input_schema.properties." + inputField + ".items.required", $"Aggregate item field '{fieldId}' must be required.");
         }
+        if (string.Equals(expectedType, "string", StringComparison.Ordinal)
+            && (!fieldSchema.TryGetProperty("minLength", out var minLength)
+                || !minLength.TryGetInt32(out var minimumLength)
+                || minimumLength < 1))
+        {
+            AddError(diagnostics, path, $"Aggregate item identifier '{fieldId}' must reject empty strings (minLength >= 1).");
+        }
+        if (string.Equals(expectedType, "integer", StringComparison.Ordinal)
+            && (!fieldSchema.TryGetProperty("minimum", out var minimum)
+                || !minimum.TryGetInt32(out var minimumValue)
+                || minimumValue < 1))
+        {
+            AddError(diagnostics, path, $"Aggregate item version '{fieldId}' must be a positive integer (minimum >= 1).");
+        }
     }
 
     private static List<OperationAggregateMutationDefinition> ParseAggregateMutations(
