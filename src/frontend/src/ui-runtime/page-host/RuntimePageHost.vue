@@ -623,7 +623,7 @@ function matchSubmitInteraction(payload: ComponentEventPayload): InteractionDefi
   const candidates = currentInteractions.value.filter((interaction) =>
     interaction.trigger?.type === 'submit'
     && interaction.trigger.source_node_id === payload.node_id);
-  return candidates.length === 1 ? candidates[0] : null;
+  return candidates.length === 1 ? (candidates[0] ?? null) : null;
 }
 
 async function invokeInteraction(
