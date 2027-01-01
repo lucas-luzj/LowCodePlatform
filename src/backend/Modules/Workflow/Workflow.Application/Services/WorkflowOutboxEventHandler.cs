@@ -49,8 +49,8 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         try
         {
             var payload = evt.Payload;
-            if (TryGetGuid(payload, "operation_execution_id", out var payloadExecutionId)
-                && payloadExecutionId != executionId)
+            if (!TryGetGuid(payload, "operation_execution_id", out var payloadExecutionId)
+                || payloadExecutionId != executionId)
             {
                 return OutboxDeliveryResult.NonRetryable("Workflow action execution identity does not match its outbox record.");
             }
@@ -64,7 +64,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                 OperationContractConstants.WorkflowStartRequestedEvent,
                 StringComparison.Ordinal)
                 ? await HandleStartAsync(evt, payload, executionId, principal, cancellationToken).ConfigureAwait(false)
-                : await HandleTaskActionAsync(evt, payload, executionId, principal, cancellationToken).ConfigureAwait(false);
+                : await HandleTaskActionAsync(evt, payload, principal, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -124,12 +124,13 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
     private async Task<OutboxDeliveryResult> HandleTaskActionAsync(
         OutboxEvent evt,
         JsonElement payload,
-        Guid executionId,
         PrincipalContext principal,
         CancellationToken cancellationToken)
     {
         var taskId = ReadRequiredGuid(payload, "task_id");
         var expectedVersion = ReadRequiredInt32(payload, "expected_version");
+        if (expectedVersion < 1)
+            return OutboxDeliveryResult.NonRetryable("Workflow task action requires a positive expected_version.");
         var action = ReadRequiredString(payload, "action");
         var target = await _actionPort.ResolveTaskTargetAsync(
             evt.ApplicationId,
@@ -181,7 +182,6 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                 return OutboxDeliveryResult.NonRetryable("Workflow task action is not supported.");
         }
 
-        _ = executionId; // Outbox execution identity is validated and the task transition is state-idempotent.
         return OutboxDeliveryResult.Success();
     }
 
@@ -204,7 +204,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
     }
 
     private static string ReadRequiredString(JsonElement payload, string name) =>
-        ReadOptionalString(payload, name)
+        (ReadOptionalString(payload, name) is { Length: > 0 } value ? value : null)
         ?? throw new WorkflowException(WorkflowErrorCodes.InvalidRequest, $"Workflow action field '{name}' is required.", 422);
 
     private static string? ReadOptionalString(JsonElement payload, string name)
