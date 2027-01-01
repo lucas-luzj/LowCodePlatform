@@ -56,6 +56,11 @@ describe('RenderPlan component row-action dispatch', () => {
       {},
     )).toBeNull();
     expect(resolveRowActionDispatch({ ...payload, event: 'click' }, [rowActionInteraction()], {})).toBeNull();
+    expect(resolveRowActionDispatch(
+      { ...payload, component_id: 'core.button' },
+      [rowActionInteraction()],
+      {},
+    )).toBeNull();
   });
 
   it('fails closed when the row has no stable record id', () => {
