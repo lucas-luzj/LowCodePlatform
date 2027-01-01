@@ -91,7 +91,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                 OperationContractConstants.WorkflowStartRequestedEvent,
                 StringComparison.Ordinal)
                 ? await HandleStartAsync(evt, payload, executionId, principal, cancellationToken).ConfigureAwait(false)
-                : await HandleTaskActionAsync(evt, payload, principal, cancellationToken).ConfigureAwait(false);
+                : await HandleTaskActionAsync(evt, payload, executionId, principal, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
