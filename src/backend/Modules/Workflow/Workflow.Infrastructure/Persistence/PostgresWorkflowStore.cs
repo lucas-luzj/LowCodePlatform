@@ -331,11 +331,11 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             INSERT INTO workflow.human_task
                 (id, instance_id, step_id, title, description, assignee_principal_id,
                  candidate_roles, candidate_departments, status, input_schema, input, result,
-                 due_at, priority, created_at, claimed_at, claimed_by, completed_at, completed_by)
+                 due_at, priority, created_at, claimed_at, claimed_by, completed_at, completed_by, version)
             VALUES
                 (@id, @instance_id, @step_id, @title, @description, @assignee_principal_id,
                  @candidate_roles, @candidate_departments, @status, @input_schema, @input, @result,
-                 @due_at, @priority, @created_at, @claimed_at, @claimed_by, @completed_at, @completed_by)
+                 @due_at, @priority, @created_at, @claimed_at, @claimed_by, @completed_at, @completed_by, @version)
             """;
         await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(sql, connection);
@@ -358,6 +358,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         AddNullableUuid(command, "claimed_by", task.ClaimedBy);
         AddNullableTimestamp(command, "completed_at", task.CompletedAt);
         AddNullableUuid(command, "completed_by", task.CompletedBy);
+        command.Parameters.Add(new NpgsqlParameter("version", NpgsqlDbType.Integer) { Value = task.Version });
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -1104,7 +1105,8 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         ClaimedAt = reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15),
         ClaimedBy = reader.IsDBNull(16) ? null : reader.GetGuid(16),
         CompletedAt = reader.IsDBNull(17) ? null : reader.GetFieldValue<DateTimeOffset>(17),
-        CompletedBy = reader.IsDBNull(18) ? null : reader.GetGuid(18)
+        CompletedBy = reader.IsDBNull(18) ? null : reader.GetGuid(18),
+        Version = reader.GetInt32(19)
     };
 
     private static WaitState ReadWaitState(NpgsqlDataReader reader) => new()
