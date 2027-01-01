@@ -389,16 +389,11 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     if (!view || view.layout.type === 'component') {
       throw new Error('unexpected view layout');
     }
-    view.view_id = 'orders_page_view';
     const listNode = view.layout.children[0];
     if (!listNode || listNode.type !== 'component') {
       throw new Error('expected a list component');
     }
     listNode.component.component_id = 'data.business_list';
-    const pageSlot = definition.layout.children[0];
-    if (pageSlot?.type === 'component') {
-      pageSlot.component.props = { ...(pageSlot.component.props ?? {}), view_id: 'orders_page_view' };
-    }
 
     const backend = makeHostSetup(definition);
     const listSource: ListDataSource = {
