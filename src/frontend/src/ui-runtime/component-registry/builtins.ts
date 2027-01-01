@@ -39,6 +39,7 @@ const IMPLEMENTATIONS: Record<string, Component> = {
   'core.alert': Alert,
   'data.field_display': FieldDisplay,
   'data.data_list': DataList,
+  'data.business_list': DataList,
   'data.pagination': Pagination,
   'data.empty_state': EmptyState,
   'data.loading_state': LoadingState,
