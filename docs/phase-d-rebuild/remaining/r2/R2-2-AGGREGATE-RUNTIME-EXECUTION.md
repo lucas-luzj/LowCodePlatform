@@ -134,3 +134,29 @@ REM-OP-002 已冻结“集合替换差异语义”。历史 `PROTOCOL-CHANGE-REQ
 - 不将父子写操作拆成多个独立 Operation。
 - 不直接 SQL 写业务记录。
 - 不在 child_update 完成前并行铺开 child_delete/replace，避免把同一处 Runtime 管线做成三套不一致实现。
+
+## 8. 2027-01-02 mainline status correction
+
+本节以当前 `main` 的 `OperationRuntime.cs` 为准，覆盖本文早期“child_delete 仍返回 501”的历史记录。
+
+### 8.1 当前已存在的 Runtime 路径
+
+- `child_update` 与 `child_delete` 均有独立事务内 Runtime 路径，不再仅停留在 DTO/Parser/Schema。
+- 两者都要求 parent `target_record_id + expected_version`，并执行 parent PDP action、parent record-scope 授权和父记录锁版本检查。
+- 每个 mutation 精确解析 published relationship，确认关系源实体与目标 parent 一致；仅允许 `one_to_many` / `one_to_one`。
+- 每个 child 都逐条锁定，校验其外键确实指向当前 parent，逐条校验 child expected_version，并使用 child-specific PDP action。
+- child update 只把显式允许字段交给 BusinessData write port；child delete 通过 BusinessData delete port 执行，不复制业务记录 SQL/删除策略。
+- 子记录事件与 Operation execution/audit/outbox 处于 Operation transaction scope；任一 child 失败应使整批事务回滚。该行为仍需真实 PostgreSQL 集中验收。
+
+### 8.2 当前明确不支持的语义
+
+- `replace_child_collection` 仍不进入 Runtime。
+- child_update/child_delete 定义若包含 parent-side effects、state transitions、preconditions、invariants 或 rules，当前仍 fail-closed。不能假定这些规则只针对 parent 或 child，也不能把 pre-effect 规则与 aggregate post-state invariant 混为一谈。
+- child_delete 的 `delete_mode` 只允许当前明确支持的 `soft_delete`；显式 restrict/cascade override 不支持，BusinessData 继续执行实体已发布的删除策略。
+- 不得把 DTO/Schema 中存在的 delete_mode 或 replace mutation 直接解释成 Runtime 语义。
+
+### 8.3 验收状态
+
+- 上述 Runtime 代码和集成测试源码已存在，但本轮尚未编译或执行。
+- R2-5 必须使用真实 PostgreSQL 验证：parent/child PDP 拒绝、跨 parent child id 不泄漏存在性、parent/child expected_version 冲突、单个 child 失败整批回滚、BusinessData delete policy、审计/outbox 原子性、重复请求幂等重放。
+- 在这些测试通过前，状态为 `IMPLEMENTED_NOT_VERIFIED`，不能标记 aggregate runtime 完成。
