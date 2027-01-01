@@ -160,6 +160,7 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - 适配器对当前冻结协议缺口保持 fail-closed：表单仅允许已确认的 create Operation；不接受表单 query（缺少记录定位参数映射），详情暂不产出（缺少 record_id → BQM Query 参数绑定）；workspace、字段权限状态通道也保持拒绝。详情组件可被标准 UiDefinition + 已授权 binding 独立使用，但 D5 当前不能凭空推断记录定位。
 - Adapter 拒绝所有字段均 hidden 的视图（`ADAPTER_NO_VISIBLE_FIELDS`），避免生成空列表/表单/详情组件；新增负向测试，未执行。
 - 新增组件绑定与适配器测试，以及 RuntimePageHost 端到端组件提交测试；**本轮没有执行测试**，全部进入 R2-5 集中回归。
+- `BusinessForm` 必填校验明确忽略 readonly 字段；补充空值 required readonly 字段不得阻止合法提交的组件测试，未执行。
 - `RuntimePageHost` 的 `hasActiveDataView` 与 ListRenderer/FormRenderer/DetailView 旧分支仍未删除；因此这批工作只完成正式组件与首个适配器基础，不代表 D5 View Adapter 全闭环或唯一 RenderPlan 路径完成。
 
 ### 5.14 Runtime binding refresh race guard（2027-01-01）
