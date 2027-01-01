@@ -173,7 +173,7 @@ function createCustomerDefinition() {
     state_transitions: [],
     transaction_policy: { mode: 'single_transaction' },
     concurrency_policy: { mode: 'none' },
-    idempotency_policy: { required: false, retention_seconds: 86400 },
+    idempotency_policy: { required: true, retention_seconds: 86400 },
     effects: [
       setField('customer_code', 'customer_code'),
       setField('name', 'name'),
