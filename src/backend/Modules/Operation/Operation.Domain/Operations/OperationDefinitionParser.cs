@@ -269,7 +269,7 @@ public static class OperationDefinitionParser
                 AddError(
                     diagnostics,
                     "$.idempotency_policy.required",
-                    "High-risk create, delete and action operations must require an idempotency key.");
+                    "High-risk create, delete, aggregate child and action operations must require an idempotency key.");
             }
 
             if (!string.Equals(document.IdempotencyPolicy.Scope, OperationContractConstants.IdempotencyScopePrincipal, StringComparison.Ordinal))
