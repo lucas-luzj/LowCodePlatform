@@ -602,7 +602,7 @@ describe('提交、服务端诊断映射与乐观并发', () => {
     const definition = parseOk(rawOrderForm());
     const create = vi.fn().mockResolvedValue(makeRecord(1));
     const update = vi.fn().mockResolvedValue(makeRecord(2));
-    const dataSource = { create, update };
+    const dataSource = { load: vi.fn(), create, update };
 
     const createController = createFormController({
       definition,
