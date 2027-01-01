@@ -1121,6 +1121,49 @@ public sealed class OperationRuntime : IOperationRuntime
                     400);
             }
 
+            if (string.Equals(binding.Action, "complete", StringComparison.Ordinal))
+            {
+                JsonElement taskInput;
+                if (input.TryGetProperty("input", out var suppliedTaskInput)
+                    && suppliedTaskInput.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+                {
+                    if (suppliedTaskInput.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new OperationException(
+                            OperationErrorCodes.InputInvalid,
+                            "Workflow task input must be a JSON object.",
+                            400);
+                    }
+
+                    taskInput = suppliedTaskInput.Clone();
+                }
+                else
+                {
+                    taskInput = EmptyObject();
+                }
+
+                if (taskTarget.TaskInputSchema is { } taskInputSchema)
+                {
+                    _validator.ValidateInput(taskInputSchema, taskInput);
+                }
+                else if (taskInput.EnumerateObject().Any())
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.InputInvalid,
+                        "The pinned Workflow task has no input schema for non-empty completion input.",
+                        422);
+                }
+            }
+            else if (input.TryGetProperty("input", out var unexpectedTaskInput)
+                     && unexpectedTaskInput.ValueKind == JsonValueKind.Object
+                     && unexpectedTaskInput.EnumerateObject().Any())
+            {
+                throw new OperationException(
+                    OperationErrorCodes.InputInvalid,
+                    "Only Workflow task complete actions may supply task input.",
+                    400);
+            }
+
             if (input.TryGetProperty("reason", out var taskReason)
                 && taskReason.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
             {
