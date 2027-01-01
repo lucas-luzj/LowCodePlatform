@@ -1,8 +1,13 @@
+using LowCodePlatform.Expressions.Engine.Parsing;
+using LowCodePlatform.Expressions.Engine.Traversal;
+using LowCodePlatform.Operation.Contracts;
+
 namespace LowCodePlatform.Operation.Domain.Rules;
 
 /// <summary>
-/// Static AST traversal helpers that collect field and input references from a parsed
-/// <see cref="RuleExpression"/> without evaluating it.
+/// Operation 1.0.0 compatibility facade for shared Engine AST reference traversal.
+/// The Engine owns traversal; this type only maps the public legacy AST and preserves
+/// the original field/input callback API and deterministic de-duplication order.
 /// </summary>
 public static class RuleExpressionFields
 {
@@ -48,39 +53,22 @@ public static class RuleExpressionFields
             return;
         }
 
-        var stack = new Stack<RuleExpression>();
-        stack.Push(expression);
-        while (stack.Count > 0)
+        try
         {
-            var current = stack.Pop();
-            switch (current)
-            {
-                case FieldRefExpression fieldRef:
-                    onField?.Invoke(fieldRef);
-                    break;
-                case InputRefExpression inputRef:
-                    onInput?.Invoke(inputRef);
-                    break;
-                case UnaryExpression unary:
-                    stack.Push(unary.Operand);
-                    break;
-                case BinaryExpression binary:
-                    stack.Push(binary.Left);
-                    stack.Push(binary.Right);
-                    break;
-                case ConditionalExpression conditional:
-                    stack.Push(conditional.Condition);
-                    stack.Push(conditional.Then);
-                    stack.Push(conditional.Else);
-                    break;
-                case FunctionCallExpression call:
-                    foreach (var argument in call.Arguments)
-                    {
-                        stack.Push(argument);
-                    }
-
-                    break;
-            }
+            ExpressionNodeReferenceVisitor.Visit(
+                RuleExpressionParser.ToExpressionNode(expression),
+                ExpressionNodeTraversalBudget.OperationV1,
+                onField: field => onField?.Invoke(new FieldRefExpression(field.FieldId)),
+                onInput: input => onInput?.Invoke(new InputRefExpression(input.Path)));
+        }
+        catch (ExpressionParseException exception)
+            when (exception.Code == ExpressionParseDiagnosticCodes.BudgetExceeded)
+        {
+            throw OperationException.RuleBudgetExceeded(exception.Message);
+        }
+        catch (ExpressionParseException exception)
+        {
+            throw OperationException.RuleInvalid(exception.Message, exception.Path);
         }
     }
 }
