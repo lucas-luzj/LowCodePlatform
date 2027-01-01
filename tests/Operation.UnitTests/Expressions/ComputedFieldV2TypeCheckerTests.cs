@@ -111,6 +111,48 @@ public sealed class ComputedFieldV2TypeCheckerTests
     }
 
     [Fact]
+    public void Check_AcceptsFrozenQuantityTimesMoneyDisplayVector()
+    {
+        var environment = new TestEnvironment();
+        environment.Fields["quantity"] = new ExpressionTypeDescriptor(
+            ExpressionValueKind.Quantity, Unit: "piece", Precision: 18, Scale: 2);
+        environment.Fields["unit_price"] = new ExpressionTypeDescriptor(
+            ExpressionValueKind.Money, Currency: "CNY", Precision: 18, Scale: 2);
+
+        var result = new ComputedFieldV2TypeChecker().Check(
+            new BinaryExpressionNode(
+                "mul",
+                new FieldReferenceExpressionNode("quantity"),
+                new FieldReferenceExpressionNode("unit_price")),
+            environment,
+            CreateRegistry(RoundFunction()),
+            DisplayOptions);
+
+        Assert.True(result.IsValid);
+        Assert.Equal(ExpressionValueKind.Money, result.ResultType.Kind);
+        Assert.Equal("CNY", result.ResultType.Currency);
+    }
+
+    [Fact]
+    public void Check_AllowsNullOrderingComparisonForThreeValuedRuntimeSemantics()
+    {
+        var environment = new TestEnvironment();
+        environment.Fields["amount"] = new ExpressionTypeDescriptor(ExpressionValueKind.Decimal);
+
+        var result = new ComputedFieldV2TypeChecker().Check(
+            new BinaryExpressionNode(
+                "gt",
+                new FieldReferenceExpressionNode("amount"),
+                Literal("null")),
+            environment,
+            CreateRegistry(RoundFunction()),
+            DisplayOptions);
+
+        Assert.True(result.IsValid);
+        Assert.Equal(ExpressionValueKind.Boolean, result.ResultType.Kind);
+    }
+
+    [Fact]
     public void Check_ResolvesFieldPathAggregateAndChecksAggregateFilter()
     {
         var environment = new TestEnvironment();
