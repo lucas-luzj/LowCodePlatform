@@ -49,19 +49,35 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', 'global.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
       - name: Build backend
         run: dotnet build LowCodePlatform.sln --no-incremental -v q
-      - name: Run backend test projects serially
+      - name: Run backend test projects (max 2 in parallel)
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p TestResults
-          for csproj in tests/*/*.csproj; do
+          mapfile -t projects < <(
+            find tests -mindepth 2 -maxdepth 2 -name '*.csproj' \
+              ! -path 'tests/IntegrationTestSupport/*' -print | sort
+          )
+          printf 'Discovered %s test projects.\n' "${#projects[@]}"
+          printf '%s\0' "${projects[@]}" | xargs -0 -r -n 1 -P 2 bash -c '
+            set -euo pipefail
+            csproj="$1"
             project="$(basename "$csproj" .csproj)"
+            echo "::group::dotnet test $project"
             dotnet test "$csproj" --no-build \
               --logger trx \
               --results-directory "TestResults/$project"
-          done
+            echo "::endgroup::"
+          ' _
       - name: Upload backend test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -112,6 +128,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', 'global.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -121,6 +144,11 @@ jobs:
             e2e/package-lock.json
       - run: npm ci --prefix src/frontend
       - run: npm ci --prefix e2e
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('e2e/package-lock.json') }}
       - run: npx --prefix e2e playwright install --with-deps chromium
       - name: Run real Platform.Api and Playwright E2E
         run: node e2e/scripts/run-e2e.mjs
