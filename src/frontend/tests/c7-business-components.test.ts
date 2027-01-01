@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { mount } from '@vue/test-utils';
 import type { RenderPlan } from '../src/shared/contracts';
 import { clearRegistry, registerBuiltinComponents, resolveComponent } from '../src/ui-runtime/component-registry';
 import { applyBindingDataToPlan } from '../src/ui-runtime/page-host/bindings';
 import { adaptPageDataViews } from '../src/ui-runtime/page-host/data-view-adapters';
 import { createBlankDocument, createComponentNode } from '../src/designer/workbench';
+import BusinessForm from '../src/ui-runtime/components/l2/BusinessForm.vue';
+import BusinessDetail from '../src/ui-runtime/components/l2/BusinessDetail.vue';
 
 function planWith(componentId: string): RenderPlan {
   return {
@@ -28,6 +31,47 @@ function planWith(componentId: string): RenderPlan {
 
 describe('RenderPlan business form/detail components', () => {
   beforeEach(() => clearRegistry());
+
+  it('renders a business form, validates required editable fields, and emits only its values', async () => {
+    const wrapper = mount(BusinessForm, {
+      props: {
+        fields: [
+          { field_id: 'order_no', label: '订单号', required: true },
+          { field_id: 'status', label: '状态', readonly: true },
+        ],
+        initial_values: { status: 'draft' },
+      },
+    });
+
+    expect(wrapper.find('input[name="status"]').attributes('readonly')).toBeDefined();
+    await wrapper.find('form').trigger('submit');
+    expect(wrapper.text()).toContain('请填写订单号');
+    expect(wrapper.emitted('submit')).toBeUndefined();
+
+    await wrapper.find('input[name="order_no"]').setValue('SO-201');
+    await wrapper.find('form').trigger('submit');
+
+    const submitted = wrapper.emitted('submit')?.[0]?.[0] as { values: Record<string, unknown> };
+    expect(submitted.values).toEqual({ order_no: 'SO-201', status: 'draft' });
+    wrapper.unmount();
+  });
+
+  it('renders business detail values as read-only text', () => {
+    const wrapper = mount(BusinessDetail, {
+      props: {
+        fields: [
+          { field_id: 'order_no', label: '订单号' },
+          { field_id: 'status', label: '状态' },
+        ],
+        record: { order_no: 'SO-202', status: 'approved' },
+      },
+    });
+
+    expect(wrapper.text()).toContain('SO-202');
+    expect(wrapper.text()).toContain('approved');
+    expect(wrapper.find('input').exists()).toBe(false);
+    wrapper.unmount();
+  });
 
   it('does not route business form/detail semantic components through legacy data-view adapters', () => {
     for (const [pageId, componentId] of [
