@@ -88,8 +88,11 @@ function isValidIdentifier(value: string): boolean {
   return /^[a-z][a-z0-9_]{0,149}$/.test(value);
 }
 
-function isValidOpaqueId(value: string): boolean {
-  return value.length > 0 && value.length <= 128 && !/[\u0000-\u0020\u007f]/.test(value);
+function isValidOpaqueId(value: unknown): value is string {
+  return typeof value === 'string'
+    && value.length > 0
+    && value.length <= 128
+    && !/[\u0000-\u0020\u007f]/.test(value);
 }
 
 function operationKey(operationId: string, version: number): string {
