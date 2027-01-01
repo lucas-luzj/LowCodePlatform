@@ -289,7 +289,13 @@ public sealed class BepRuntime : IBepRuntime
             principal.ActiveDepartmentId,
             instance.CorrelationId,
             order,
-            new FieldAuthorizationScope(_fieldAccessEvaluator));
+            new FieldAuthorizationScope(
+                _fieldAccessEvaluator,
+                nodes.Where(static node => string.Equals(
+                        node.Type,
+                        OperationContractConstants.BepNodeTypeRead,
+                        StringComparison.Ordinal))
+                    .Select(static node => node.NodeId)));
 
         var executedNodeCount = states.Values.Count(static state => state.Attempt > 0);
         var instanceStatus = OperationContractConstants.BepStatusRunning;
@@ -1534,7 +1540,9 @@ public sealed class BepRuntime : IBepRuntime
         var sanitizedContext = new JsonObject();
         foreach (var (key, value) in runtimeContext)
         {
-            sanitizedContext[key] = scope.FieldAccess.ComputeViewOfNodeOutput(key, value) ?? value?.DeepClone();
+            sanitizedContext[key] = scope.FieldAccess.IsReadNode(key)
+                ? scope.FieldAccess.ComputeViewOfNodeOutput(key, value)
+                : value?.DeepClone();
         }
 
         var fields = new JsonObject();
@@ -2152,13 +2160,17 @@ public sealed class BepRuntime : IBepRuntime
     private sealed class FieldAuthorizationScope
     {
         private readonly IFieldAccessEvaluator _evaluator;
+        private readonly HashSet<string> _readNodeIds;
         private readonly Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>> _readPolicies =
             new(StringComparer.Ordinal);
 
-        public FieldAuthorizationScope(IFieldAccessEvaluator evaluator)
+        public FieldAuthorizationScope(IFieldAccessEvaluator evaluator, IEnumerable<string> readNodeIds)
         {
             _evaluator = evaluator;
+            _readNodeIds = new HashSet<string>(readNodeIds, StringComparer.Ordinal);
         }
+
+        public bool IsReadNode(string nodeId) => _readNodeIds.Contains(nodeId);
 
         public void RegisterReadNode(string nodeId, IReadOnlyDictionary<string, FieldPolicyRule> policies) =>
             _readPolicies[nodeId] = policies;
@@ -2211,7 +2223,9 @@ public sealed class BepRuntime : IBepRuntime
 
         public JsonObject? ComputeViewOfNodeOutput(string nodeId, JsonNode? node)
         {
-            if (!_readPolicies.TryGetValue(nodeId, out var policies) || node is not JsonObject output)
+            if (!_readNodeIds.Contains(nodeId)
+                || !_readPolicies.TryGetValue(nodeId, out var policies)
+                || node is not JsonObject output)
             {
                 return null;
             }
