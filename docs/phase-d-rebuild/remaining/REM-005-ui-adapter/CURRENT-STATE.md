@@ -154,7 +154,7 @@
 ## 7. 后端 UI 定义存储与端点
 
 - 迁移 `database/migrations/007_ui_definition.sql`：表 `ui.ui_definition(id, application_id, page_id, revision, status, schema_version, content JSONB, content_hash, created_by/updated_by, ...)`；唯一约束 `(application_id, page_id)`；status 检查 `draft/published/archived`；**单行原地递增 revision，无历史版本表**。
-- `UiDefinitionStore.cs`：`GetAsync`（33-61）、`ListAsync`（63-93）、`SaveAsync`（95-207，校验→canonical JSON→sha256 content_hash→`FOR UPDATE` 锁→`base_revision` 比对→insert/update，状态固定 `draft`，冲突抛 `UiRevisionConflictException` 409）；`Validate`（209）；`CompilePreview`（218-245，校验通过返回 `Preview=true, Mock=true, PlanVersion="1.0", Definition`，**不生成 RenderPlan**）；`FindComponentReferencesAsync`。
+- `UiDefinitionStore.cs`：`GetAsync`（33-61）、`ListAsync`（63-93）、`SaveAsync`（95-207，校验→canonical JSON→sha256 content_hash→`FOR UPDATE` 锁→`base_revision` 比对→insert/update，状态固定 `draft`，冲突抛 `UiRevisionConflictException` 409）；`Validate`（209）；`CompilePreview`（218-245，校验通过返回 `Preview=false, Mock=false` + `UI_PREVIEW_NOT_COMPILED` warning，**不生成 RenderPlan**）；`FindComponentReferencesAsync`。
 - `UiDefinitionEndpoints.cs`：BasePath `/api/v1/management/applications/{applicationCode}/ui-definitions`（35），组级 `RequireAuthorization(PlatformAdminPolicy.Name)`（40-41）；GET 列表/详情、PUT 保存、POST `/{pageId}/validate`、POST `/{pageId}/preview`；无发布/取消发布/已发布只读/历史版本端点。
 - `UiDefinitionValidator.cs`：JSON Schema Draft 2020-12（离线 `definitions/schemas/ui/ui-definition.schema.json`）+ 禁止字段扫描（script/sql/eval/...，23-45）+ 布局深度≤32/节点≤2000/重复节点/循环 + 引用完整性 + 绑定校验；**仅静态校验，无组件 Registry/ABI/props 校验，无表达式引用解析**（`CommandOperationReferenceMissing` 等为结构检查）。
 - 管理面与运行面未分离：`RuntimePageHost` 通过 `UiDefinitionApiClient` 读取的仍是 `/api/v1/management/...` 路径。
