@@ -24,9 +24,15 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 
 ## 3. 实施顺序
 
-### R2-0：主线基线与 CI 恢复
+### 执行策略覆盖（项目负责人 2027-01-01 明确批准）
 
-确认 clean baseline；串行执行后端所有测试工程；运行前端 typecheck/lint/test/build 与真实 Platform.Api + Playwright E2E。复核 Query 测试播种迁移，确认测试不再通过配置重新启用旧写入口。失败必须修复根因，不得删/弱化断言，不得用 Mock 替代 PostgreSQL。CI 全绿前不得声称 main 是稳定基线。
+采用 **开发优先、验证后置**：开发期间不等待 GitHub Actions 排队或完成，不因 CI 状态阻塞后续功能实现；先完成 R2 Batch A 全部可实施功能，再集中执行后端测试、真实 PostgreSQL 集成测试、前端 typecheck/lint/test/build、Playwright E2E 与 GitHub Actions，并按根因集中修复。开发期间可做必要的代码阅读、静态推理和小范围本地检查，但不得将未执行的检查描述为通过。
+
+该执行策略只调整工作顺序，不豁免协议、安全、事务、并发、幂等、不可变性或 R2 出口验收要求。Batch B/C 依赖及未批准的 PCR 仍必须 fail-closed；受协议阻塞的能力应保留为明确阻塞项，不得擅自实现。
+
+### R2-0：主线基线确认（验证后置）
+
+确认 main 基线、工作树/提交关系和现有实现状态；本阶段不等待或要求 CI 全绿。复核 Query 测试播种迁移与旧写入口固定拒绝约束。完整测试和 CI 统一移至 R2-5 出口验收阶段。失败必须修复根因，不得删/弱化断言，不得用 Mock 替代 PostgreSQL。
 
 ### R2-1：共享表达式内核与基础计算（REM-001）
 
@@ -86,10 +92,11 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 
 ## 6. 首轮执行队列
 
-1. R2-0：核验 main clean baseline 和最近 Actions，修复所有 CI 失败。
-2. R2-2a：迁移旧写入测试夹具并移除旧写开关；旧 API 保持固定拒绝。
-3. R2-1a：调查共享表达式内核并提交源码迁移映射，随后实现最小可编译闭环。
-4. R2-3a：先实现 BusinessModule Draft/Validate/Compile Preview；不启用依赖 Batch B 的 Published 生产路径。
-5. R2-4a：实现冻结范围 View Adapter/RenderPlan 接入；Batch B 绑定/动作依赖保持阻塞。
+1. R2-0：核验 main 基线与现有实现状态，不等待 CI。
+2. R2-2a：完成旧写入测试夹具迁移并移除旧写开关；旧 API 保持固定拒绝。
+3. R2-1：按 R2-1-SOURCE-MAP 顺序完成共享表达式内核 V1 迁移、V2、类型/函数/依赖预算及 A3 授权闭环；Definition 发布快照的未冻结 Schema/存储问题提交 PCR 并保持 fail-closed。
+4. R2-3：完成 Batch A 允许的 BusinessModule Draft/Validate/Compile Preview 与持久化；逐动作授权、内容哈希 preimage 等未批准协议依赖不得臆造。
+5. R2-4：完成 REM-UI-001/002/003/006 冻结范围的 View Adapter/RenderPlan/唯一渲染链；Batch B 绑定/动作能力保持阻塞。
+6. R2-5：所有可实施功能完成后，统一执行完整测试、CI、真实 PostgreSQL/HTTP 与 E2E 验收并集中修复。
 
 任何冻结协议内部冲突都应停止该局部实现并提交 Protocol Change Request，不得由 Agent 自行改写。
