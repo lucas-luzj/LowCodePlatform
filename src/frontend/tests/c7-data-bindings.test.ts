@@ -13,10 +13,8 @@ import {
 import { createBlankDocument, createComponentNode } from '../src/designer/workbench';
 import type {
   BqmQueryRequest,
-  FormDataSource,
   ListDataSource,
 } from '../src/ui-runtime/data-adapters';
-import type { DetailDataSource } from '../src/ui-runtime/detail';
 import RuntimePageHost from '../src/ui-runtime/page-host/RuntimePageHost.vue';
 
 interface MockResponseInit {
@@ -150,130 +148,6 @@ function buildListPage(): UiDefinition {
       },
       { id: 'orders_list' },
     ),
-  ];
-  return doc;
-}
-
-function buildFormPage(): UiDefinition {
-  const doc = createBlankDocument({
-    page_id: 'order_entry',
-    title: '销售订单录入',
-    viewId: 'sales_order_form',
-  });
-  const view = doc.views[0];
-  if (!view || view.layout.type === 'component') {
-    throw new Error('unexpected view layout');
-  }
-  view.title = '订单录入表单';
-  view.data_source = {
-    binding_id: 'order_form_binding',
-    source: { type: 'bqm_query', query_id: 'order_form_query', query_version: 1 },
-    parameters: [
-      { name: 'entity_id', source: 'literal', value: 'sales_order' },
-      { name: 'entity_code', source: 'literal', value: 'SalesOrder' },
-      { name: 'mode', source: 'literal', value: 'create' },
-    ],
-  };
-  view.layout.children = [
-    createComponentNode(
-      'core.input',
-      '1.0.0',
-      { name: 'order_no', label: '订单号', type: 'text', required: true },
-      { id: 'field_order_no' },
-    ),
-    createComponentNode(
-      'core.select',
-      '1.0.0',
-      {
-        name: 'order_type',
-        label: '类型',
-        required: true,
-        options: [
-          { value: 'normal', label: '普通' },
-          { value: 'urgent', label: '加急' },
-        ],
-      },
-      { id: 'field_order_type' },
-    ),
-    createComponentNode(
-      'core.input',
-      '1.0.0',
-      { name: 'amount', label: '金额', type: 'number' },
-      { id: 'field_amount' },
-    ),
-  ];
-  const submitInteraction: InteractionDefinition = {
-    interaction_id: 'submit_order',
-    description: '提交订单',
-    trigger: { type: 'submit' },
-    input_mapping: [
-      { target: 'order_no', source: 'form_value', path: 'form.order_no' },
-      { target: 'order_type', source: 'form_value', path: 'form.order_type' },
-      { target: 'amount', source: 'form_value', path: 'form.amount' },
-    ],
-    action: {
-      type: 'command',
-      command: {
-        operation_id: 'submit_sales_order',
-        operation_version: 1,
-        target: { entity_id: 'sales_order' },
-        idempotency: { mode: 'auto', required: true },
-      },
-    },
-    result_handling: {
-      success: { feedback: { success: { message: '订单已提交', tone: 'success' } } },
-    },
-  };
-  doc.interactions = [submitInteraction];
-  return doc;
-}
-
-const RECORD_ID = '11111111-1111-4111-8111-111111111111';
-
-function buildDetailPage(): UiDefinition {
-  const doc = createBlankDocument({
-    page_id: 'order_detail',
-    title: '销售订单详情',
-    viewId: 'sales_order_detail',
-  });
-  const view = doc.views[0];
-  if (!view || view.layout.type === 'component') {
-    throw new Error('unexpected view layout');
-  }
-  view.title = '订单详情视图';
-  view.data_source = {
-    binding_id: 'order_detail_binding',
-    source: { type: 'bqm_query', query_id: 'sales_order_detail_query', query_version: 1 },
-    parameters: [
-      { name: 'entity_id', source: 'literal', value: 'sales_order' },
-      { name: 'record_id', source: 'literal', value: RECORD_ID },
-      {
-        name: 'field_permissions',
-        source: 'literal',
-        value: JSON.stringify({ secret_note: 'hidden' }),
-      },
-      {
-        name: 'relationships',
-        source: 'literal',
-        value: JSON.stringify([
-          {
-            relationship_id: 'items',
-            alias: 'items',
-            mode: 'project',
-            title: '订单明细',
-            fields: [
-              { field_id: 'product_name', label: '商品' },
-              { field_id: 'quantity', label: '数量' },
-            ],
-          },
-        ]),
-      },
-    ],
-  };
-  view.layout.children = [
-    createComponentNode('data.field_display', '1.0.0', { label: '订单号' }, { id: 'order_no' }),
-    createComponentNode('data.field_display', '1.0.0', { label: '金额', format: 'money' }, { id: 'amount' }),
-    createComponentNode('data.field_display', '1.0.0', { label: '内部备注' }, { id: 'secret_note' }),
   ];
   return doc;
 }
