@@ -1528,12 +1528,14 @@ public sealed class OperationRuntime : IOperationRuntime
             }
 
             if (mutation.DeleteMode is not null
-                && !string.Equals(mutation.DeleteMode, relationship.DeletePolicy, StringComparison.Ordinal))
+                && !string.Equals(mutation.DeleteMode, "soft_delete", StringComparison.Ordinal))
             {
+                // BusinessData applies the published delete policies of the child entity's
+                // outgoing relationships. Operation has no frozen port for overriding them.
                 throw new OperationException(
-                    OperationErrorCodes.ChildCollectionInvalid,
-                    "delete_mode must match the published relationship delete policy; BusinessData remains authoritative.",
-                    422);
+                    OperationErrorCodes.Unsupported,
+                    "Only the BusinessData soft-delete operation is enabled; explicit restrict/cascade overrides are not supported.",
+                    501);
             }
 
             if (input.ValueKind != JsonValueKind.Object
