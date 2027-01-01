@@ -267,7 +267,8 @@ public sealed record WorkflowStartCommand(
     JsonElement? Input,
     JsonElement? Context,
     PrincipalContext Principal,
-    string? CorrelationId);
+    string? CorrelationId,
+    Guid? OperationExecutionId = null);
 
 /// <summary>Workflow instance aggregate with its associated tasks, waits and durable inbox events.</summary>
 public sealed record WorkflowInstanceDetail(
