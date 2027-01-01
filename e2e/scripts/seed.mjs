@@ -434,7 +434,7 @@ async function seedDraftOrders(connection, {
        JOIN definition.definition_version published
          ON published.definition_id = definition.id AND published.status = 'published'
        LEFT JOIN business.storage_mapping mapping
-         ON mapping.application_id = applicationId
+         ON mapping.application_id = $1
         AND mapping.entity_id = definition.id
         AND mapping.definition_version = published.version
        CROSS JOIN LATERAL (
