@@ -1026,6 +1026,7 @@ public sealed class OperationRuntime : IOperationRuntime
             || definition.Invariants.Count > 0
             || definition.Rules.Count > 0
             || definition.DomainEvents.Count > 0
+            || !string.Equals(definition.CompensationPolicy.Mode, OperationContractConstants.CompensationModeNone, StringComparison.Ordinal)
             || definition.AggregateMutations.Count > 0
             || definition.ChildCollections.Count > 0)
         {
