@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onErrorCaptured, onMounted, provide, reactive, ref, watch } from 'vue';
-import type { Diagnostic, RenderPlan } from '../../shared/contracts';
+import type { ConditionRef, Diagnostic, RenderPlan } from '../../shared/contracts';
 import { createRuntimeDiagnostic, RENDERER_DIAGNOSTICS_KEY } from './diagnostics';
 import type { RendererDiagnosticsReporter } from './diagnostics';
 import LayoutNodeRenderer from './LayoutNodeRenderer.vue';
@@ -15,6 +15,7 @@ const props = defineProps<{
   user?: PageContextUser | null;
   department?: PageContextDepartment | null;
   page_context?: PageContext;
+  conditionEvaluator?: (condition: ConditionRef) => boolean;
 }>();
 
 const emit = defineEmits<{
@@ -157,6 +158,7 @@ defineExpose({
       <LayoutNodeRenderer
         v-if="parsed.plan"
         :node="parsed.plan.root_layout"
+        :condition-evaluator="props.conditionEvaluator"
         @component-event="emit('component-event', $event)"
       />
     </template>
