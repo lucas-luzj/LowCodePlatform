@@ -37,7 +37,7 @@ public sealed class CompositeOutboxDeliveryHandlerTests
     [InlineData("business_action.execute.requested")]
     public async Task DeliverAsync_KeepsRequiredModuleEventsRetryableUntilAConsumerIsRegistered(string eventType)
     {
-        var router = new CompositeOutboxDeliveryHandler([]);
+        var router = new CompositeOutboxDeliveryHandler(Array.Empty<IOutboxEventTypeHandler>());
 
         var result = await router.DeliverAsync(CreateEvent(eventType));
 
