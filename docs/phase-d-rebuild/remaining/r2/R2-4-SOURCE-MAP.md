@@ -186,7 +186,7 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 
 ### 5.15 View Adapter identifier validation（2027-01-01）
 
-- Adapter 入口校验 field/action 标识符格式并拒绝重复 ID，避免重复字段映射或同一 action key 产生歧义；新增 field/action 重复 ID 负向测试，未执行。
+- Adapter 入口校验 field/action 标识符格式、校验包括 hidden 在内的全部 field 引用均属于精确发布实体快照，并拒绝重复 ID，避免无效字段和 action key 歧义；新增负向测试，未执行。
 - Route path 校验拒绝 ASCII 控制字符与空白，新增换行路径负向测试，未执行。
 
 ### 5.16 BusinessForm field type compatibility（2027-01-01）
