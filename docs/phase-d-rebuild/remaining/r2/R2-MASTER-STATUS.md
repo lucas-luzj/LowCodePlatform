@@ -185,13 +185,14 @@
 
 如文档状态冲突，以当前 main 源码和已批准冻结协议为准；先修正台账，不可通过修改文档掩盖代码缺口。
 
-## 9. 本次盘点结论与下一动作
+## 9. 当前盘点结论与下一动作
 
-- 已确认之前重复工作的根因：大量增量集中在聚合 DTO/Domain/Parser/Schema/vectors，Runtime 尚未接线；定义层工作被误当作 R2-2 进度，导致提交很多但用户可见能力没有闭环。本轮已开始把定义层接入 Runtime，child_update 仅提交首切片，尚未验证。
-- 已确认一个需要防止重复实现的既有能力：主记录 + 子记录创建已经存在；不能将它与子记录 update/delete/replace 混为一谈。
-- 现在停止继续扩展 Parser/Schema。下一轮只按 §4.4 推进 Operation 的生产纵向切片，并将每次进度回写本表。
-- 当前不启动 CI、不等待 CI，符合开发优先、验证后置指令；但本文件不声称任何未执行测试通过。
-
+- 已确认之前重复工作的根因：大量增量集中在聚合 DTO/Domain/Parser/Schema/vectors，Runtime 尚未接线；定义层工作被误当作 R2-2 进度。本轮停止扩展这些定义层文件，转而完成 Workflow/BEP 的 Operation acceptance、Outbox consumer、幂等和执行终态回写。
+- 本轮新增的 Workflow Start/Task Action、Business Action pinned BEP、A3-filtered action rules、规则拒绝幂等重放、consumer finalization 都有源码与 PostgreSQL 集成测试源码；**尚未编译或执行**。
+- 主记录 + 子记录创建是既有窄能力；child_update/child_delete 已有专用 Runtime 首切片；replace_child_collection 仍协议阻塞。不得重新造主从创建模型。
+- 下一阶段不再重复补 Parser/Schema。先完成对 child_update/delete 纵向链的源码核查，确认每条路径均贯通 A3、BusinessData 同事务、审计/Outbox 与失败回滚；只修具体缺口。
+- 同时只能实现 R2-PROTOCOL-GATE.md 列出的协议无关工作。受阻功能必须保持 fail-closed；需要协议决策时先提交清晰的 PCR/DEC 草案，不自行批准或实现私有语义。
+- R2-5 仍全部 NOT_RUN。按负责人指令，当前不启动 CI、不等待 CI；待可实施代码完成且协议阻塞清楚隔离后，再统一进行构建、真实 PostgreSQL、HTTP、Frontend、Playwright、CI 与安全复核。
 
 
 ### 4.7 2027-01-02 Workflow Operation acceptance 首切片进度（未验证）
