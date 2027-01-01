@@ -161,6 +161,7 @@ public sealed class PostgresBusinessModuleDraftRepository : IBusinessModuleDraft
             WHERE m.application_code = @application_code
               AND m.module_code = @module_code
               AND mv.module_version = @module_version
+              AND mv.status = 'Draft'
             """;
         await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(sql, connection);
