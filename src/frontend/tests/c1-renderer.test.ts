@@ -306,6 +306,75 @@ describe('RenderPlanRenderer 从固定 JSON Render Plan 渲染页面', () => {
     wrapper.unmount();
   });
 
+
+  it('RenderPlan 节点 visible_when 由宿主条件解析器求值，false 时不挂载节点', async () => {
+    const plan = createPlan(
+      {
+        type: 'stack',
+        id: 'visibility_root',
+        children: [
+          {
+            type: 'component',
+            id: 'conditional_text',
+            visible_when: {
+              expression_id: 'show_sensitive_panel',
+              expression_version: 2,
+              arguments: {},
+            },
+            component: {
+              component_id: 'core.text',
+              version: '1.0.0',
+              props: { text: '条件面板内容' },
+            },
+          },
+        ],
+      },
+      [resolvedRef('core.text')],
+    );
+
+    const hidden = mount(RenderPlanRenderer, {
+      props: { plan, conditionEvaluator: () => false },
+    });
+    await nextTick();
+    expect(hidden.text()).not.toContain('条件面板内容');
+    hidden.unmount();
+
+    const shown = mount(RenderPlanRenderer, {
+      props: { plan, conditionEvaluator: () => true },
+    });
+    await nextTick();
+    expect(shown.text()).toContain('条件面板内容');
+    shown.unmount();
+  });
+
+  it('RenderPlan visible_when 缺少解析器时 fail-closed 并报告诊断', async () => {
+    const plan = createPlan(
+      {
+        type: 'component',
+        id: 'unresolved_visibility',
+        visible_when: {
+          expression_id: 'unregistered_expression',
+          expression_version: 1,
+          arguments: {},
+        },
+        component: {
+          component_id: 'core.text',
+          version: '1.0.0',
+          props: { text: '不得显示' },
+        },
+      },
+      [resolvedRef('core.text')],
+    );
+
+    const wrapper = mount(RenderPlanRenderer, { props: { plan } });
+    await nextTick();
+
+    expect(wrapper.text()).not.toContain('不得显示');
+    const diagnostics = (wrapper.emitted('diagnostic') ?? []).map((args) => args[0] as Diagnostic);
+    expect(diagnostics.some((diagnostic) => diagnostic.code === 'CONDITION_UNRESOLVED')).toBe(true);
+    wrapper.unmount();
+  });
+
   it('createPageContext 支持可选 route params/user/department 并冻结上下文', () => {
     const minimal = createPageContext({ page_id: 'page_a', revision: 2 });
     expect(minimal.page_id).toBe('page_a');
