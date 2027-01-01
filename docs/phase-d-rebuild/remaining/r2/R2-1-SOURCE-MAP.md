@@ -206,3 +206,9 @@ R2-1.6 Definition 发布快照接入的具体协议缺口见 [R2-1.6-PROTOCOL-BL
 - Function Registry artifact 是版本化静态输入，运行时必须按精确版本加载，不能从客户端请求接收 Registry。
 - A3 不解析表达式、不读取记录、不执行计算；Definition 负责提供发布快照依赖闭包，BQM/Operation 负责先执行 A3 授权并应用每个实体的记录范围。
 - PCR-CF-13 仍未获批：Money/Quantity 只允许内部强类型运算与测试，不得对外序列化为违反冻结 Result Schema 的对象。
+
+### 2.4 R2-1.3 Registry 函数覆盖增量（2027-01-01）
+
+- 新增 `ComputedFieldV2EvaluatorTests.Evaluate_ImplementsEveryFunctionInThePinnedProductionRegistry`，直接加载嵌入的固定 Registry，并对 15 个生产白名单函数逐一执行代表性参数用例，防止 Registry 声明与 evaluator 实现分叉。
+- 覆盖 abs/ceil/coalesce/contains/ends_with/floor/len/lower/max/min/round/starts_with/trim/trunc/upper；仅测试用例已写入，未执行。
+- 该测试不替代 type checker 对签名/参数类型/模式 allowlist 的验证，也不解决 PCR-CF-13 的 Money/Quantity Result 序列化冲突。
