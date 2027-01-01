@@ -49,6 +49,7 @@ public sealed class OperationRuntime : IOperationRuntime
     private readonly IFieldAccessEvaluator _fieldAccessEvaluator;
     private readonly IRecordIdentityResolver _identityResolver;
     private readonly IStorageMappingResolver _storageMappingResolver;
+    private readonly IBusinessDataWritePort _businessDataWritePort;
     private readonly IBusinessValueValidator _valueValidator;
     private readonly OperationDefinitionValidator _validator;
     private readonly OperationReplayOutputProjector _replayOutputProjector;
@@ -65,6 +66,7 @@ public sealed class OperationRuntime : IOperationRuntime
         IFieldAccessEvaluator fieldAccessEvaluator,
         IRecordIdentityResolver identityResolver,
         IStorageMappingResolver storageMappingResolver,
+        IBusinessDataWritePort businessDataWritePort,
         IBusinessValueValidator valueValidator,
         OperationDefinitionValidator validator,
         OperationReplayOutputProjector replayOutputProjector,
@@ -84,6 +86,8 @@ public sealed class OperationRuntime : IOperationRuntime
         _identityResolver = identityResolver ?? throw new ArgumentNullException(nameof(identityResolver));
         _storageMappingResolver = storageMappingResolver
             ?? throw new ArgumentNullException(nameof(storageMappingResolver));
+        _businessDataWritePort = businessDataWritePort
+            ?? throw new ArgumentNullException(nameof(businessDataWritePort));
         _valueValidator = valueValidator ?? throw new ArgumentNullException(nameof(valueValidator));
         _validator = validator ?? throw new ArgumentNullException(nameof(validator));
         _replayOutputProjector = replayOutputProjector
