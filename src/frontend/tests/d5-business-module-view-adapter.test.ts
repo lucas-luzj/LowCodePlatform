@@ -23,7 +23,7 @@ const context: BusinessModuleViewAdapterContext = {
   publishedOperationKinds: new Map<string, 'create' | 'update' | 'delete'>([['create_order@2', 'create'], ['open_order@1', 'update']]),
   publishedOperationInputFields: new Map([['create_order@2', new Set(['order_no'])]]),
   publishedOperationInputFieldTypes: new Map([['create_order@2', new Map([['order_no', 'string']])]]),
-  publishedOperationRequiredInputFields: new Map([['create_order@2', new Set(['order_no'])]]),
+  publishedOperationRequiredInputFields: new Map([['create_order@2', new Set<string>()]]),
 };
 
 function view(overrides: Partial<BusinessModuleViewDefinition> = {}): BusinessModuleViewDefinition {
@@ -184,6 +184,30 @@ describe('BusinessModule View Definition adapter', () => {
     expect(formLayoutJson).toContain('"field_id":"order_no","label":"订单号","visible":true,"readonly":false,"required":true');
     const formPlan = compileRuntimePlan(form.definition, { revision: 4 });
     expect(formPlan.ok).toBe(true);
+  });
+
+  it('marks Operation-required inputs as required even when the entity field is optional', () => {
+    const result = toBusinessModuleUiDefinition(view({
+      view_id: 'sales_order_form',
+      view_type: 'form',
+      fields: [{ field_id: 'order_no', label: '订单号' }],
+      query: undefined,
+      form: { submit_action_id: 'create_order' },
+      actions: [{
+        action_id: 'create_order',
+        operation_id: 'create_order',
+        operation_version: 2,
+        trigger: 'submit',
+      }],
+    }), {
+      ...context,
+      publishedEntityRequiredFields: new Set(),
+      publishedOperationRequiredInputFields: new Map([['create_order@2', new Set(['order_no'])]]),
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(JSON.stringify(result.definition.layout)).toContain('"required":true');
   });
 
   it('rejects create-form readonly fields when no initial-value binding exists', () => {
