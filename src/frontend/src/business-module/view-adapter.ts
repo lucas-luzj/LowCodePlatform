@@ -150,18 +150,20 @@ export function toBusinessModuleUiDefinition(
     if (!field || typeof field !== 'object' || !isValidIdentifier(field.field_id)) {
       return fail('ADAPTER_FIELD_INVALID', `$.fields[${index}]`, '字段引用无效。');
     }
-    if (!seenFieldIds.add(field.field_id)) {
+    if (seenFieldIds.has(field.field_id)) {
       return fail('ADAPTER_FIELD_DUPLICATE', `$.fields[${index}].field_id`, '视图字段不能重复声明。');
     }
+    seenFieldIds.add(field.field_id);
   }
   const seenActionIds = new Set<string>();
   for (const [index, action] of view.actions.entries()) {
     if (!action || typeof action !== 'object' || !isValidIdentifier(action.action_id)) {
       return fail('ADAPTER_ACTION_INVALID', `$.actions[${index}]`, '视图动作引用无效。');
     }
-    if (!seenActionIds.add(action.action_id)) {
+    if (seenActionIds.has(action.action_id)) {
       return fail('ADAPTER_ACTION_DUPLICATE', `$.actions[${index}].action_id`, '视图动作 ID 不能重复。');
     }
+    seenActionIds.add(action.action_id);
   }
   const seenFields = new Set<string>();
   for (const [index, field] of view.fields.entries()) {
