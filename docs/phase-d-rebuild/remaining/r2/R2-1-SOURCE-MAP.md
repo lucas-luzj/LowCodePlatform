@@ -77,6 +77,12 @@ Contracts 不引用任何业务模块；Engine 只依赖 Contracts 和基础运�
 - 确认 BEP validator/runtime 的所有 V1 解析/执行入口均经过兼容 facade；禁止出现新建的本地 AST switch。
 - 检查所有 csproj 依赖图，确认除 Operation 兼容门面外没有业务模块反向引用 Operation.Domain。
 
+### 2.3 R2-1.3 V2 null-skip 回归增量（2027-01-01）
+
+- `ComputedFieldV2Evaluator` 对 Registry `null_semantics=skip` 的 `min/max` 在过滤后只剩一个有效参数时已返回该值；原始调用参数数量仍在过滤前按 Registry 签名校验，全部被跳过时返回 Null。
+- 新增 evaluator 单元用例覆盖 min/max 各自的“一个有效值 + 一个 Null”以及“全部 Null”路径。
+- 本次只增加回归用例，尚未执行测试；进入 R2-5 集中回归队列。
+
 ## 3. R1 冻结计算字段契约到实现的对应关系
 
 | 冻结协议 | Schema / 核心契约 | R2 实现责任 |
