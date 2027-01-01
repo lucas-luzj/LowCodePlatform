@@ -80,8 +80,11 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                 execution.OperationId,
                 execution.OperationVersion,
                 cancellationToken).ConfigureAwait(false);
-            if (operationDefinitionRecord?.Document is not { } operationDocument)
+            if (operationDefinitionRecord?.Document is not { } operationDocument
+                || operationDefinitionRecord.ApplicationDbId != evt.ApplicationId)
+            {
                 return OutboxDeliveryResult.NonRetryable("The accepted Business Action Operation definition is unavailable.");
+            }
 
             var operationDefinition = OperationDefinitionParser.Parse(operationDocument);
             var binding = operationDefinition.BusinessAction?.ActionBinding;
@@ -103,6 +106,29 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
             }
 
             var context = ReadOptionalElement(payload, "context");
+            if (context is { } contextElement
+                && contextElement.ValueKind == JsonValueKind.Object)
+            {
+                if (!contextElement.TryGetProperty("target_entity_id", out var contextEntity)
+                    || contextEntity.ValueKind != JsonValueKind.String
+                    || !string.Equals(contextEntity.GetString(), execution.TargetEntityId, StringComparison.Ordinal))
+                {
+                    return OutboxDeliveryResult.NonRetryable("Business Action target entity context does not match its accepted execution.");
+                }
+
+                var contextRecordId = ReadOptionalGuid(contextElement, "target_record_id");
+                if (contextRecordId != execution.TargetRecordId
+                    || !TryGetGuid(contextElement, "operation_execution_id", out var contextExecutionId)
+                    || contextExecutionId != executionId)
+                {
+                    return OutboxDeliveryResult.NonRetryable("Business Action target record context does not match its accepted execution.");
+                }
+            }
+            else
+            {
+                return OutboxDeliveryResult.NonRetryable("Business Action runtime context is missing.");
+            }
+
             var principal = await _principalDirectory.GetByIdAsync(
                 execution.PrincipalId,
                 execution.ActiveDepartmentId,
@@ -197,6 +223,9 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
         && property.ValueKind == JsonValueKind.String
             ? property.GetString()
             : null;
+
+    private static Guid? ReadOptionalGuid(JsonElement element, string propertyName) =>
+        TryGetGuid(element, propertyName, out var value) ? value : null;
 
     private static JsonElement? ReadOptionalElement(JsonElement element, string propertyName) =>
         element.ValueKind == JsonValueKind.Object
