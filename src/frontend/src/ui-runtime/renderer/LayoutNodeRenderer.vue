@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import type { CSSProperties } from 'vue';
 import type { ConditionRef, LayoutNode } from '../../shared/contracts';
 import ComponentHost from './ComponentHost.vue';
@@ -13,39 +13,57 @@ const props = defineProps<{
 const emit = defineEmits<{ 'component-event': [payload: ComponentEventPayload] }>();
 
 const diagnostics = injectDiagnosticsReporter();
-const visible = computed(() => {
+const reportedConditionDiagnostics = new Set<string>();
+const visibility = computed(() => {
   const condition = props.node.visible_when;
   if (!condition) {
-    return true;
+    return { visible: true as const };
   }
   if (!props.conditionEvaluator) {
-    diagnostics?.report(
-      createRuntimeDiagnostic(
+    return {
+      visible: false as const,
+      diagnostic: createRuntimeDiagnostic(
         'CONDITION_UNRESOLVED',
         '节点可见性条件没有注册解析器，节点已隐藏',
         props.node.id ? `/root_layout/${props.node.id}/visible_when` : '/root_layout/visible_when',
       ),
-    );
-    return false;
+    };
   }
   try {
-    return props.conditionEvaluator(condition);
+    return { visible: props.conditionEvaluator(condition) };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const code =
       typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
         ? error.code
         : 'CONDITION_EVALUATION_FAILED';
-    diagnostics?.report(
-      createRuntimeDiagnostic(
+    return {
+      visible: false as const,
+      diagnostic: createRuntimeDiagnostic(
         code,
         `节点可见性条件求值失败，节点已隐藏：${message}`,
         props.node.id ? `/root_layout/${props.node.id}/visible_when` : '/root_layout/visible_when',
       ),
-    );
-    return false;
+    };
   }
 });
+watch(
+  visibility,
+  (result) => {
+    const diagnostic = 'diagnostic' in result ? result.diagnostic : undefined;
+    if (!diagnostic) {
+      return;
+    }
+    const key = `${diagnostic.code}|${diagnostic.path ?? ''}|${diagnostic.message}`;
+    if (reportedConditionDiagnostics.has(key)) {
+      return;
+    }
+    reportedConditionDiagnostics.add(key);
+    diagnostics?.report(diagnostic);
+  },
+  { immediate: true },
+);
+const visible = computed(() => visibility.value.visible);
 
 const ALIGN_MAP: Record<string, string> = {
   start: 'flex-start',
