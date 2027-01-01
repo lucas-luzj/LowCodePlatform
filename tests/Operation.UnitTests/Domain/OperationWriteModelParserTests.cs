@@ -326,6 +326,19 @@ public sealed class OperationWriteModelParserTests
     }
 
     [Fact]
+    public void Parse_RejectsEmptyAggregateMutationsOnCrudKinds()
+    {
+        var node = BaseDefinition(null);
+        node["aggregate_mutations"] = new JsonArray();
+
+        var exception = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(node.ToJsonString()));
+
+        Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
+        Assert.Contains(exception.Diagnostics, d => d.Path == "$.aggregate_mutations");
+    }
+
+    [Fact]
     public void Parse_RejectsAggregateAuthorizationDeclarationsOutsideSupportedKinds()
     {
         var parentAuthorization = BaseDefinition(null);
