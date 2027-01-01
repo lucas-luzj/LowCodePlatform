@@ -55,6 +55,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         if (evt.ExecutionId is not { } executionId || evt.Payload.ValueKind != JsonValueKind.Object)
             return OutboxDeliveryResult.NonRetryable("Workflow action event envelope is invalid.");
 
+        OperationExecutionRecord? acceptedExecution = null;
         try
         {
             var payload = evt.Payload;
@@ -71,14 +72,31 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                 cancellationToken).ConfigureAwait(false);
             if (execution is null
                 || execution.Id != executionId
-                || execution.ApplicationId != evt.ApplicationId
-                || !(string.Equals(execution.Status, OperationContractConstants.ExecutionStatusAccepted, StringComparison.Ordinal)
-                    || (string.Equals(execution.Status, OperationContractConstants.ExecutionStatusInProgress, StringComparison.Ordinal)
-                        && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowAcceptedResultCode, StringComparison.Ordinal))))
+                || execution.ApplicationId != evt.ApplicationId)
             {
                 return OutboxDeliveryResult.NonRetryable("Workflow action has no matching accepted Operation execution.");
             }
 
+            if (string.Equals(execution.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal)
+                && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowActionSucceededResultCode, StringComparison.Ordinal))
+            {
+                return OutboxDeliveryResult.Success();
+            }
+
+            if (string.Equals(execution.Status, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal)
+                && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowActionFailedResultCode, StringComparison.Ordinal))
+            {
+                return OutboxDeliveryResult.NonRetryable("Workflow action previously completed with a non-retryable failure.");
+            }
+
+            if (!(string.Equals(execution.Status, OperationContractConstants.ExecutionStatusAccepted, StringComparison.Ordinal)
+                || (string.Equals(execution.Status, OperationContractConstants.ExecutionStatusInProgress, StringComparison.Ordinal)
+                    && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowAcceptedResultCode, StringComparison.Ordinal))))
+            {
+                return OutboxDeliveryResult.NonRetryable("Workflow action has no matching accepted Operation execution.");
+            }
+
+            acceptedExecution = execution;
             var principal = await _principalDirectory.GetByIdAsync(
                 execution.PrincipalId,
                 execution.ActiveDepartmentId,
@@ -86,12 +104,19 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
             if (principal is null || !principal.IsActive || principal.IsBootstrapCredential)
                 return OutboxDeliveryResult.NonRetryable("Workflow action principal is no longer active.");
 
-            return string.Equals(
+            var delivery = string.Equals(
                 evt.EventType,
                 OperationContractConstants.WorkflowStartRequestedEvent,
                 StringComparison.Ordinal)
                 ? await HandleStartAsync(evt, payload, executionId, principal, cancellationToken).ConfigureAwait(false)
                 : await HandleTaskActionAsync(evt, payload, executionId, principal, cancellationToken).ConfigureAwait(false);
+
+            if (delivery.Outcome != OutboxDeliveryOutcome.RetryableFailure)
+            {
+                await FinalizeOperationExecutionAsync(acceptedExecution, evt, delivery, cancellationToken).ConfigureAwait(false);
+            }
+
+            return delivery;
         }
         catch (OperationCanceledException)
         {
@@ -99,21 +124,113 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         }
         catch (WorkflowException exception)
         {
-            return exception.HttpStatusCode is >= 400 and < 500
+            var delivery = exception.HttpStatusCode is >= 400 and < 500
                 ? OutboxDeliveryResult.NonRetryable($"Workflow action rejected ({exception.Code}).")
                 : OutboxDeliveryResult.Retryable($"Workflow action processing failed ({exception.Code}).");
+            if (acceptedExecution is not null && delivery.Outcome != OutboxDeliveryOutcome.RetryableFailure)
+                await FinalizeOperationExecutionAsync(acceptedExecution, evt, delivery, cancellationToken).ConfigureAwait(false);
+            return delivery;
         }
         catch (AuthorizationException exception)
         {
-            return exception.HttpStatusCode is >= 400 and < 500
+            var delivery = exception.HttpStatusCode is >= 400 and < 500
                 ? OutboxDeliveryResult.NonRetryable($"Workflow action principal rejected ({exception.Code}).")
                 : OutboxDeliveryResult.Retryable($"Workflow action authorization unavailable ({exception.Code}).");
+            if (acceptedExecution is not null && delivery.Outcome != OutboxDeliveryOutcome.RetryableFailure)
+                await FinalizeOperationExecutionAsync(acceptedExecution, evt, delivery, cancellationToken).ConfigureAwait(false);
+            return delivery;
         }
         catch (Exception)
         {
             // Do not persist raw exception messages: they may contain submitted values or SQL details.
             return OutboxDeliveryResult.Retryable("Workflow action processing failed.");
         }
+    }
+
+    private async Task FinalizeOperationExecutionAsync(
+        OperationExecutionRecord acceptedExecution,
+        OutboxEvent evt,
+        OutboxDeliveryResult delivery,
+        CancellationToken cancellationToken)
+    {
+        var succeeded = delivery.IsSuccess;
+        var completedAt = DateTimeOffset.UtcNow;
+        var status = succeeded
+            ? OperationContractConstants.ExecutionStatusSucceeded
+            : OperationContractConstants.ExecutionStatusFailed;
+        var resultCode = succeeded
+            ? OperationContractConstants.WorkflowActionSucceededResultCode
+            : OperationContractConstants.WorkflowActionFailedResultCode;
+        var resultMessage = succeeded
+            ? "Workflow action completed."
+            : "Workflow action failed and will not be retried.";
+        var output = JsonSerializer.SerializeToElement(new
+        {
+            event_type = evt.EventType,
+            operation_execution_id = acceptedExecution.Id,
+            delivery_status = succeeded ? "succeeded" : "non_retryable_failure"
+        });
+        var auditPayload = JsonSerializer.SerializeToElement(new
+        {
+            event_type = evt.EventType,
+            result_code = resultCode,
+            delivery_status = succeeded ? "succeeded" : "non_retryable_failure"
+        });
+
+        await _operationTransactions.ExecuteAsync(
+            async (transaction, token) =>
+            {
+                var current = await transaction.GetExecutionAsync(acceptedExecution.Id, token).ConfigureAwait(false);
+                if (current is null
+                    || current.ApplicationId != evt.ApplicationId
+                    || current.PrincipalId != acceptedExecution.PrincipalId)
+                {
+                    return true;
+                }
+
+                if (string.Equals(current.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal)
+                    || string.Equals(current.Status, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                if (!(string.Equals(current.Status, OperationContractConstants.ExecutionStatusAccepted, StringComparison.Ordinal)
+                    || (string.Equals(current.Status, OperationContractConstants.ExecutionStatusInProgress, StringComparison.Ordinal)
+                        && string.Equals(current.ResultCode, OperationContractConstants.WorkflowAcceptedResultCode, StringComparison.Ordinal))))
+                {
+                    return true;
+                }
+
+                await transaction.UpdateExecutionAsync(
+                    current.Id,
+                    status,
+                    resultCode,
+                    resultMessage,
+                    output,
+                    completedAt,
+                    token).ConfigureAwait(false);
+                await transaction.InsertAuditAsync(
+                    new OperationAuditRecord(
+                        Guid.NewGuid(),
+                        completedAt,
+                        current.Id,
+                        current.ApplicationId,
+                        current.OperationId,
+                        current.OperationVersion,
+                        current.PrincipalId,
+                        current.ActiveDepartmentId,
+                        current.TargetEntityId,
+                        current.TargetRecordId,
+                        succeeded ? "workflow.action.completed" : "workflow.action.failed",
+                        status,
+                        current.CorrelationId,
+                        current.InputHash,
+                        current.RuleVersions,
+                        auditPayload),
+                    token).ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<OutboxDeliveryResult> HandleStartAsync(
