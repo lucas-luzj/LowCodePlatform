@@ -61,6 +61,13 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
             return ComputedFieldAuthorizationDecision.Deny(InvalidRequest);
         }
 
+        // Take an immutable snapshot so the dependency set used for validation, cache identity
+        // and field checks cannot drift if a caller supplied a mutable collection.
+        request = request with
+        {
+            DependencyClosureFieldIds = Array.AsReadOnly(request.DependencyClosureFieldIds.ToArray())
+        };
+
         var principal = request.Principal;
         if (!principal.IsActive
             || principal.IsBootstrapCredential
@@ -241,13 +248,15 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
 
     private static bool IsValidRequest(ComputedFieldAuthorizationRequest request)
     {
-        if (request.ApplicationId == Guid.Empty
+        if (request.Principal is null
+            || request.ApplicationId == Guid.Empty
             || request.DefinitionVersion < 1
             || request.ExpressionVersion < 2
             || !IdentifierPattern.IsMatch(request.ApplicationCode ?? string.Empty)
             || !IdentifierPattern.IsMatch(request.EntityCode ?? string.Empty)
             || !IdentifierPattern.IsMatch(request.ComputedFieldId ?? string.Empty)
             || !SemanticVersionPattern.IsMatch(request.EngineSemanticVersion ?? string.Empty)
+            || string.IsNullOrWhiteSpace(request.CorrelationId)
             || request.DependencyClosureFieldIds is null
             || request.DependencyClosureFieldIds.Count > MaximumDependencies)
         {
