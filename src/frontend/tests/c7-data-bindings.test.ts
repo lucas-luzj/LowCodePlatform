@@ -364,6 +364,58 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     wrapper.unmount();
   });
 
+  it('忽略页面刷新前尚未完成的旧 binding 响应', async () => {
+    const definition = buildListPage();
+    const backend = makeHostSetup(definition);
+    let releaseFirst!: (value: Awaited<ReturnType<ListDataSource['list']>>) => void;
+    const firstPending = new Promise<Awaited<ReturnType<ListDataSource['list']>>>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let calls = 0;
+    const listSource: ListDataSource = {
+      list: vi.fn(async () => {
+        calls++;
+        if (calls === 1) return firstPending;
+        return {
+          items: [{ id: 'new-row', version: 2, data: { order_no: 'SO-NEW' } }],
+          page: 1,
+          page_size: 10,
+          total_count: 1,
+          has_more: false,
+        };
+      }),
+    };
+    const wrapper = mount(RuntimePageHost, {
+      props: {
+        appCode: 'sales_demo',
+        pageId: 'order_list',
+        apiClient: backend.apiClient,
+        uiDefinitionApiClient: backend.uiClient,
+        dataSources: { list: listSource },
+      },
+    });
+    await flushPromises();
+    expect(listSource.list).toHaveBeenCalledTimes(1);
+
+    await (wrapper.vm as unknown as { refresh: () => Promise<void> }).refresh();
+    await flushPromises();
+    expect(wrapper.text()).toContain('SO-NEW');
+
+    releaseFirst({
+      items: [{ id: 'old-row', version: 1, data: { order_no: 'SO-OLD' } }],
+      page: 1,
+      page_size: 10,
+      total_count: 1,
+      has_more: false,
+    });
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.text()).toContain('SO-NEW');
+    expect(wrapper.text()).not.toContain('SO-OLD');
+    wrapper.unmount();
+  });
+
   it('RenderPlan DataList 行动作将选中记录传入 Interaction 并先执行页面授权', async () => {
     const definition = createBlankDocument({
       page_id: 'render_plan_order_list',
