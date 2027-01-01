@@ -12,7 +12,7 @@ const context: BusinessModuleViewAdapterContext = {
   entityDefinitionVersion: 3,
   publishedEntityFields: new Set(['order_no', 'status', 'amount']),
   publishedOperations: new Set(['create_order@2', 'open_order@1']),
-  publishedOperationKinds: new Map([['create_order@2', 'create'], ['open_order@1', 'update']]),
+  publishedOperationKinds: new Map<string, 'create' | 'update' | 'delete'>([['create_order@2', 'create'], ['open_order@1', 'update']]),
 };
 
 function view(overrides: Partial<BusinessModuleViewDefinition> = {}): BusinessModuleViewDefinition {
