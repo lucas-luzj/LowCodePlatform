@@ -685,8 +685,15 @@ function onComponentEvent(payload: ComponentEventPayload): void {
       });
       return;
     }
-    const context = currentContext();
-    void invokeInteraction(interaction, { ...context, form: values }, 'submit');
+    const baseContext = currentContext();
+    const submittedRecord = isRecord(submitPayload['record']) ? submitPayload['record'] : {};
+    const context: InteractionContext = {
+      ...baseContext,
+      form: values,
+      record: { ...(isRecord(baseContext.record) ? baseContext.record : {}), ...submittedRecord },
+    };
+    const interactionWithFormValues = withFormInputMapping(interaction, values, context);
+    void invokeInteraction(interactionWithFormValues, context, 'submit');
     return;
   }
 
@@ -770,9 +777,6 @@ function withFormInputMapping(
   context: InteractionContext,
 ): InteractionDefinition {
   const existing = interaction.input_mapping ?? [];
-  if (existing.length > 0) {
-    return interaction;
-  }
   const mapping = [...existing];
   const targets = new Set(mapping.map((entry) => entry.target));
   for (const key of Object.keys(data)) {
