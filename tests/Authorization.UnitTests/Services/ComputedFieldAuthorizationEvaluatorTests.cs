@@ -207,6 +207,28 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     }
 
     [Fact]
+    public async Task EvaluateAsync_RevokesCacheHitWhenPolicyRevisionChangesBetweenReads()
+    {
+        var store = new FakePolicyStore(7);
+        var pdp = new FakePdp(CreatePermitDecision());
+        var evaluator = CreateEvaluator(store, pdp, new ComputedFieldAuthorizationCache());
+        var request = CreateRequest();
+
+        var warm = await evaluator.EvaluateAsync(request);
+        Assert.True(warm.Allowed);
+        Assert.Equal(1, pdp.CallCount);
+
+        // The next request sees revision 7 before cache lookup and revision 8 immediately after it.
+        store.RevisionProvider = readNumber => readNumber == 3 ? 7 : 8;
+        var staleHit = await evaluator.EvaluateAsync(request);
+
+        Assert.False(staleHit.Allowed);
+        Assert.Equal("COMPUTED_FIELD_DEPENDENCY_FORBIDDEN", staleHit.ErrorCode);
+        Assert.Equal(8, staleHit.PolicyRevision);
+        Assert.Equal(1, pdp.CallCount);
+    }
+
+    [Fact]
     public async Task EvaluateAsync_RejectsMalformedOrUntrustedClosureInputWithoutCallingPdp()
     {
         var fixture = CreateFixture(new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal));
@@ -327,13 +349,16 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     private sealed class FakePolicyStore(long revision) : IAuthorizationPolicyStore
     {
         public long Revision { get; set; } = revision;
+        public int RevisionReadCount { get; private set; }
+        public Func<int, long>? RevisionProvider { get; set; }
 
         public Task<long> GetPolicyRevisionAsync(
             Guid applicationId,
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(Revision);
+            RevisionReadCount++;
+            return Task.FromResult(RevisionProvider?.Invoke(RevisionReadCount) ?? Revision);
         }
 
         public Task<IReadOnlyList<EntityAccessPolicy>> ListPoliciesAsync(
