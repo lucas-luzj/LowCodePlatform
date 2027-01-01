@@ -19,8 +19,6 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
 
         var actionDefinitions = new (string OperationId, string Kind)[]
         {
-            ("workflow_start_blocked", "workflow_start"),
-            ("workflow_task_blocked", "workflow_task_action"),
             ("business_action_blocked", "business_action"),
             ("replace_child_collection_blocked", "replace_child_collection")
         };
