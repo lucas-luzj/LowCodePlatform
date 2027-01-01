@@ -354,6 +354,9 @@ async function loadBindings(): Promise<void> {
     bindingStates.value = {};
     return;
   }
+  if (hasLoader) {
+    runtimeDiagnostics.value = runtimeDiagnostics.value.filter((diagnostic) => diagnostic.code !== 'BINDING_LOADER_MISSING');
+  }
   if (!hasLoader) {
     const message = 'BINDING_LOADER_MISSING: 当前页面存在数据绑定，但未配置可用的数据源加载器。';
     bindingStates.value = Object.fromEntries(bindings.map((binding) => [binding.binding_id, {
