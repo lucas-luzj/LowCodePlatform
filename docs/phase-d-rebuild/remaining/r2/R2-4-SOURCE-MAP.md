@@ -114,3 +114,11 @@ REM-UI-002 要求 visible_when 与 display_rules 共用 condition resolver，预
 - 该改动只补齐 C 层依赖注入边界，**不代表 D 层表达式注册/解析服务已经接入生产宿主**。当前仓库尚无可供 `RuntimePageHost` 使用的权威生产 resolver provider；调用方未提供时仍严格 fail-closed。
 - 节点/组件 `visible_when` 与 `presentation.display_rules` 仍没有 RenderPlan 消费实现；不能把本次交互级 ConditionRef 接线描述为 REM-UI-002 完成。
 - 后续必须由同一 resolver 同时服务交互条件、节点条件和预览；表达式版本缺失/不匹配、未知目标或求值异常均需产生诊断并 fail-closed。条件显示仅影响展示，不构成授权。
+
+### 5.7 RenderPlan 节点 visible_when 消费增量
+
+- `LayoutNodeRenderer` 现对每个布局节点消费 `visible_when`，通过 `RenderPlanRenderer.conditionEvaluator` 接收宿主求值能力。
+- `RuntimePageHost` 使用当前受限 `InteractionContext` 调用统一 `evaluateCondition`；ConditionRef 仍由注入的权威 resolver 解析，未配置 resolver 或求值异常时节点不挂载并发出诊断。
+- 递归的 stack/grid/flex/component children 均传递同一 evaluator。
+- 已增加 renderer 测试覆盖 true/false 显示行为和无 resolver 时 fail-closed。
+- 本增量只完成布局节点 `visible_when`。`presentation.display_rules` 的 target 解析、effect 叠加优先级、enable/disable/require/readonly 组件 ABI 投影仍未实现；不得将 REM-UI-002 标记为完成。
