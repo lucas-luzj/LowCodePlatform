@@ -100,7 +100,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - 补充 workflow start/task action、BEP fixed-version Business Action 的 parser 正向/负向测试；新增真实 PostgreSQL API 测试覆盖 workflow_start、workflow_task_action、business_action 三类 action kind，确保均不进入 CRUD，也不写 execution/idempotency/audit/outbox。测试未执行。
 - 补齐冻结错误码 `OPERATION_WORKFLOW_TASK_CONFLICT` / `OPERATION_ACTION_FAILED` 与结果码 `OPERATION_WORKFLOW_ACCEPTED`。这些常量不代表 action executor 或 Outbox consumer 已完成。
 - **仍未完成**：REM-OP-004 Workflow start/task action acceptance + `operation_execution_id` 幂等消费者；REM-OP-005 BEP/operation-sequence Business Action 执行消费者；REM-OP-002 子记录 update/delete/replace 与独立审计/事件；REM-OP-009 任务/关系目标授权。上述能力未实现前继续 fail-closed。
-#### R2-2 aggregate mutation contract groundwork（2027-01-02，解析层已补齐；Runtime 仍 fail-closed）
+#### R2-2 aggregate mutation contract groundwork（2027-01-02，定义层完成；child_update Runtime 首切片已提交，未验证）
 
 - Operation.Contracts 新增 REM-OP-002 的 `aggregate_mutations` DTO，覆盖 relationship_id/input_field/operation/id_field/expected_version_field/parent_binding/delete_mode；Operation Domain 增加对应不可变定义模型。
 - Operation.Contracts/Domain/Parser 已补齐 `parent_authorization.action` 与 `child_authorization.create_action/update_action/delete_action` 的声明、映射和非空/长度校验；aggregate kind 必须显式声明父/子授权动作。主 operation-definition.schema.json 与 operation-write-extension.schema.json 均已同步聚合 kind 枚举、aggregate_mutations、父/子授权声明及幂等/capability 条件，避免生产 Validator 仍按旧枚举拒绝新 kind，或 Schema 与 Parser 放行边界分叉。
