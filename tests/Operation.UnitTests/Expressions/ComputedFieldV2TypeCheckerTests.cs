@@ -190,6 +190,53 @@ public sealed class ComputedFieldV2TypeCheckerTests
     }
 
     [Fact]
+    public void Check_UsesExactDateAndDateTimeTypesAndPreservesTypedArithmetic()
+    {
+        var environment = new TestEnvironment();
+        environment.Fields["created_at"] = new ExpressionTypeDescriptor(ExpressionValueKind.DateTime);
+        environment.Fields["due_date"] = new ExpressionTypeDescriptor(ExpressionValueKind.Date);
+        environment.Fields["unit_price"] = new ExpressionTypeDescriptor(
+            ExpressionValueKind.Money, Currency: "CNY", Precision: 18, Scale: 2);
+        environment.Fields["quantity"] = new ExpressionTypeDescriptor(
+            ExpressionValueKind.Quantity, Unit: "piece", Precision: 18, Scale: 3);
+        var checker = new ComputedFieldV2TypeChecker();
+        var registry = CreateRegistry(RoundFunction());
+
+        var dateTimeComparison = checker.Check(
+            new BinaryExpressionNode("gte",
+                new FieldReferenceExpressionNode("created_at"),
+                new FieldReferenceExpressionNode("created_at")),
+            environment, registry, DisplayOptions);
+        var crossTemporalComparison = checker.Check(
+            new BinaryExpressionNode("gte",
+                new FieldReferenceExpressionNode("created_at"),
+                new FieldReferenceExpressionNode("due_date")),
+            environment, registry, DisplayOptions);
+        var typedProduct = checker.Check(
+            new BinaryExpressionNode("mul",
+                new FieldReferenceExpressionNode("unit_price"),
+                new FieldReferenceExpressionNode("quantity")),
+            environment, registry, DisplayOptions);
+        var typedDivision = checker.Check(
+            new BinaryExpressionNode("div",
+                new FieldReferenceExpressionNode("unit_price"),
+                Literal("2")),
+            environment, registry, DisplayOptions);
+
+        Assert.True(dateTimeComparison.IsValid);
+        Assert.Equal(ExpressionValueKind.Boolean, dateTimeComparison.ResultType.Kind);
+        Assert.False(crossTemporalComparison.IsValid);
+        Assert.Contains(crossTemporalComparison.Diagnostics,
+            diagnostic => diagnostic.Code == ExpressionTypeCheckDiagnosticCodes.TypeMismatch);
+        Assert.True(typedProduct.IsValid);
+        Assert.Equal(ExpressionValueKind.Money, typedProduct.ResultType.Kind);
+        Assert.Equal("CNY", typedProduct.ResultType.Currency);
+        Assert.True(typedDivision.IsValid);
+        Assert.Equal(ExpressionValueKind.Money, typedDivision.ResultType.Kind);
+        Assert.Equal("CNY", typedDivision.ResultType.Currency);
+    }
+
+    [Fact]
     public void Check_AllowsNullOrderingComparisonForThreeValuedRuntimeSemantics()
     {
         var environment = new TestEnvironment();
