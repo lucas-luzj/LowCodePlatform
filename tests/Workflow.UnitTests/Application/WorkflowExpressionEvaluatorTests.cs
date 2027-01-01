@@ -52,6 +52,54 @@ public sealed class WorkflowExpressionEvaluatorTests
     }
 
     [Fact]
+    public void BuildOperationInput_ShouldResolveNestedInputAndWorkflowMetadataThroughSharedEngine()
+    {
+        var step = new WorkflowStep
+        {
+            StepId = "submit_order",
+            Type = WorkflowContractConstants.StepTypeOperation,
+            OperationId = "submit_sales_order",
+            InputMapping = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+            {
+                ["confirm"] = Parse("""{"kind":"input_ref","path":"details.confirm"}"""),
+                ["principal_id"] = Parse("""{"kind":"context_ref","name":"principal_id"}""")
+            }
+        };
+
+        const string principalId = "22222222-2222-4222-8222-222222222222";
+        var context = Parse($"""{"_workflow":{"principal_id":"{{principalId}}"}}""");
+        var fallback = Parse("""{"details":{"confirm":true}}""");
+
+        var result = WorkflowExpressionEvaluator.BuildOperationInput(step, context, fallback);
+
+        Assert.True(result.GetProperty("confirm").GetBoolean());
+        Assert.Equal(principalId, result.GetProperty("principal_id").GetString());
+    }
+
+    [Fact]
+    public void BuildOperationInput_ShouldMapEngineEvaluationFailuresToWorkflowErrors()
+    {
+        var step = new WorkflowStep
+        {
+            StepId = "submit_order",
+            Type = WorkflowContractConstants.StepTypeOperation,
+            OperationId = "submit_sales_order",
+            InputMapping = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+            {
+                ["amount"] = Parse(
+                    """{"kind":"binary","op":"div","left":{"kind":"literal","value":1},"right":{"kind":"literal","value":0}}""")
+            }
+        };
+
+        var exception = Assert.Throws<WorkflowException>(() =>
+            WorkflowExpressionEvaluator.BuildOperationInput(step, Parse("{}"), Parse("{}")));
+
+        Assert.Equal(WorkflowErrorCodes.Failed, exception.Code);
+        Assert.Equal(500, exception.HttpStatusCode);
+        Assert.NotEmpty(exception.Diagnostics);
+    }
+
+    [Fact]
     public void SelectTransition_ShouldPickFirstMatchingConditionalAndRespectConditionalOnly()
     {
         var step = new WorkflowStep
