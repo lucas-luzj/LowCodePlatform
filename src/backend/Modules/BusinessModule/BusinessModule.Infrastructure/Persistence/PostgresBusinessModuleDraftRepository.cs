@@ -192,7 +192,7 @@ public sealed class PostgresBusinessModuleDraftRepository : IBusinessModuleDraft
             throw new InvalidOperationException("BusinessModule draft insert returned no row.");
         return new BusinessModuleDraftRecord(
             reader.GetGuid(0), request.ApplicationCode, request.ModuleCode, 1, "Draft",
-            reader.GetInt64(1), request.Content.Clone(), request.ContentHash,
+            reader.GetInt32(1), request.Content.Clone(), request.ContentHash,
             reader.GetFieldValue<DateTimeOffset>(2), reader.GetFieldValue<DateTimeOffset>(3));
     }
 
