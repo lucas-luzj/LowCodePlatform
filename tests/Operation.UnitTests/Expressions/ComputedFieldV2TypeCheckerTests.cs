@@ -274,6 +274,12 @@ public sealed class ComputedFieldV2TypeCheckerTests
         var invalidMembership = checker.Check(
             new BinaryExpressionNode("in", Literal("null"), Literal("\"not_a_list\"")),
             environment, registry, DisplayOptions);
+        var concatenation = checker.Check(
+            new BinaryExpressionNode("concat", Literal("null"), Literal("\"text\"")),
+            environment, registry, DisplayOptions);
+        var invalidArithmetic = checker.Check(
+            new BinaryExpressionNode("add", Literal("null"), Literal("\"text\"")),
+            environment, registry, DisplayOptions);
 
         Assert.True(numeric.IsValid);
         Assert.Equal(ExpressionValueKind.Decimal, numeric.ResultType.Kind);
@@ -289,8 +295,11 @@ public sealed class ComputedFieldV2TypeCheckerTests
         Assert.Equal(ExpressionValueKind.Integer, conditional.ResultType.Kind);
         Assert.True(membership.IsValid);
         Assert.Equal(ExpressionValueKind.Boolean, membership.ResultType.Kind);
+        Assert.True(concatenation.IsValid);
+        Assert.Equal(ExpressionValueKind.String, concatenation.ResultType.Kind);
         Assert.False(invalidLogical.IsValid);
         Assert.False(invalidMembership.IsValid);
+        Assert.False(invalidArithmetic.IsValid);
     }
 
     [Fact]
