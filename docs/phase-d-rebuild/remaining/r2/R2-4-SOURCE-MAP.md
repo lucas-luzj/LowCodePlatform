@@ -65,3 +65,44 @@ REM-UI-002 要求 visible_when 与 display_rules 共用 condition resolver，预
 - 不得让后端返回 Mock=true 并将其展示为有效预览。
 - 不得保留旧 ListRenderer/FormRenderer/DetailView 作为第二条生产渲染链。
 - 不得提前实现 REM-UI-004/005 的 Batch B 功能。
+
+## 5. 2027-01-01 主线复核补充（实现前置事实）
+
+本节基于当前 `main` 源码复核，优先级高于本文件前文中尚未逐行验证的概括性描述。
+
+### 5.1 RuntimePageHost 仍存在两条生产渲染路径
+
+`src/frontend/src/ui-runtime/page-host/RuntimePageHost.vue` 当前同时执行：
+
+1. `compileRuntimePlan(definition)` 生成 RenderPlan；
+2. `adaptPageDataViews(definition)` 再次解析 View；
+3. 当 `hasActiveDataView` 为 true 时，模板通过 `v-if="plan && !hasActiveDataView"` 隐藏 `RenderPlanRenderer`；
+4. 同一模板随后通过 `adaptedDataViews` 分支分别挂载 `ListRenderer`、`FormRenderer`、`DetailView`。
+
+因此，**当前生产数据视图实际绕过 RenderPlanRenderer**。仅仅新增 View Adapter 或新增 Registry 组件，不会自动让这些组件进入生产渲染链。
+
+### 5.2 Legacy adapter 仍读取私有 JSON 参数
+
+`src/frontend/src/ui-runtime/page-host/data-view-adapters.ts` 通过 `literalParameters(view)` 读取 `data_source.parameters`，并解析 `view_kind`、`fields`、`columns`、`groups`、`children`、`relationships`、`field_permissions` 等私有约定。该路径只能作为历史兼容迁移对象，不能成为 D5 新适配器输出。
+
+### 5.3 RenderPlan 绑定能力与事件能力存在具体缺口
+
+- `page-host/bindings.ts` 的 `applyBindingDataToPlan` 当前只向 `data.data_list` 投影加载结果；尚未覆盖表单初值、详情记录、关联集合和统一状态投影。
+- `ComponentHost.vue` 已转发 `row-action` 事件，但 `RuntimePageHost.vue` 的 RenderPlan 事件入口 `onComponentEvent` 目前只处理 click；列表旧路径另有 `onListViewRowAction`，因此两条路径的行操作语义不一致。
+- `DataList.vue` 的 row-action 事件包含 action id、row、index；若接入统一 Interaction Runtime，必须由宿主将 row 转为受控的 InteractionContext（selection/record），并调用既有 `invokeInteraction(..., 'row_action')`。组件不得自行调用 Operation。
+
+### 5.4 必须先完成的迁移顺序
+
+1. 先为 RenderPlan 组件路径补齐 row_action 宿主事件分发及真实测试，确保仍通过 page.interact 授权检查后才调用 Operation。
+2. 将数据绑定加载状态统一投影到 RenderPlan 组件 props；不得让组件自行请求 API。
+3. 逐类把 list/form/detail 的数据呈现能力封装为正式 Registry 组件，并为每个组件定义受限 manifest/props_schema/ABI 与组件测试。
+4. 将现有 `adaptPageDataViews` 的合法能力迁移到正式组件/标准 UiDefinition 后，删除 `hasActiveDataView` 分流和 ListRenderer/FormRenderer/DetailView 生产挂载分支。
+5. 新增 D5 `toUiDefinition` 纯适配器；对未冻结 Query 精确发布解析、字段权限状态通道、主从能力必须 fail-closed，不得以私有 parameters 兜底。
+6. 通过 RenderPlan deep-equal、组件事件/Operation HTTP、真实 PostgreSQL 与 Playwright PC/Mobile 纵向验收后，才可更新 R2-4 完成状态。
+
+### 5.5 当前明确禁止的“假完成”
+
+- 仅添加 `data.business_list` 等空壳 Manifest，不算业务组件实现。
+- 仅生成 UiDefinition 而生产仍走旧 C2 分支，不算统一渲染。
+- 仅让组件事件触发 Operation、却绕过 page.interact 检查，不算动作接入。
+- 仅把查询版本号写入 UiDefinition，不证明其指向不可变已发布查询工件。
