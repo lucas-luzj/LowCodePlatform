@@ -20,6 +20,7 @@ import type { FormSubmitPayload, FormSubmitResult } from '../form';
 import { OperationApiAdapter } from '../interaction-runtime/operation-adapter';
 import { InteractionRuntime } from '../interaction-runtime/runtime';
 import type {
+  ConditionRef,
   InteractionContext,
   InteractionExecutionResult,
   InteractionStatusChecker,
@@ -56,6 +57,7 @@ const props = withDefaults(
     context?: InteractionContext | null;
     dataSources?: RuntimePageDataSources | null;
     statusChecker?: InteractionStatusChecker;
+    conditionResolver?: (condition: ConditionRef, context: InteractionContext) => boolean;
     routeParams?: Record<string, string>;
     allowedPageIds?: string[];
     allowedRoutePaths?: string[];
@@ -350,6 +352,7 @@ function setupRuntime(): void {
       },
     },
     ...(props.statusChecker ? { statusChecker: props.statusChecker } : {}),
+    ...(props.conditionResolver ? { conditionResolver: props.conditionResolver } : {}),
     interactions: result.plan.interactions,
   });
 }
