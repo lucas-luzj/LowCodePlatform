@@ -58,12 +58,52 @@ jobs:
             ${{ runner.os }}-nuget-
       - name: Build backend
         run: dotnet build LowCodePlatform.sln --no-incremental -v q
-      - name: Run backend test projects serially
+      - name: Run pure unit and contract test projects (max 2 in parallel)
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p TestResults
-          for csproj in tests/*/*.csproj; do
+          mapfile -t projects < <(
+            find tests -mindepth 2 -maxdepth 2 -name '*.csproj' \
+              ! -path 'tests/IntegrationTestSupport/*' -print | sort
+          )
+          unit_projects=()
+          integration_projects=()
+          for csproj in "${projects[@]}"; do
+            case "$csproj" in
+              *UnitTests.csproj|*ContractTests.csproj)
+                unit_projects+=("$csproj")
+                ;;
+              *IntegrationTests.csproj)
+                integration_projects+=("$csproj")
+                ;;
+              *)
+                echo "::error::Unclassified test project: $csproj"
+                exit 1
+                ;;
+            esac
+          done
+          printf 'Discovered %s pure unit/contract projects and %s PostgreSQL integration projects.\n' \
+            "${#unit_projects[@]}" "${#integration_projects[@]}"
+          printf '%s\0' "${unit_projects[@]}" | xargs -0 -r -n 1 -P 2 bash -c '
+            set -euo pipefail
+            csproj="$1"
+            project="$(basename "$csproj" .csproj)"
+            echo "::group::dotnet test $project"
+            dotnet test "$csproj" --no-build \
+              --logger trx \
+              --results-directory "TestResults/$project"
+            echo "::endgroup::"
+          ' _
+
+      - name: Run PostgreSQL integration test projects serially
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t projects < <(
+            find tests -mindepth 2 -maxdepth 2 -name '*IntegrationTests.csproj' -print | sort
+          )
+          for csproj in "${projects[@]}"; do
             project="$(basename "$csproj" .csproj)"
             dotnet test "$csproj" --no-build \
               --logger trx \
