@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+import { toBusinessModuleUiDefinition } from '../src/business-module/view-adapter';
+import type {
+  BusinessModuleViewAdapterContext,
+  BusinessModuleViewDefinition,
+} from '../src/business-module/view-adapter';
+
+const context: BusinessModuleViewAdapterContext = {
+  applicationId: 'application-1',
+  routePath: '/sales/orders',
+  pageVersion: 4,
+  entityDefinitionVersion: 3,
+  publishedEntityFields: new Set(['order_no', 'status', 'amount']),
+  publishedOperations: new Set(['create_order@2', 'open_order@1']),
+};
+
+function view(overrides: Partial<BusinessModuleViewDefinition> = {}): BusinessModuleViewDefinition {
+  return {
+    schema_version: '1.0.0',
+    view_id: 'sales_order_list',
+    title: '销售订单',
+    view_type: 'list',
+    entity: { entity_id: 'SalesOrder', definition_version: 3 },
+    fields: [
+      { field_id: 'order_no', label: '订单号' },
+      { field_id: 'status', label: '状态' },
+      { field_id: 'amount', label: '金额', visible: false },
+    ],
+    query: { query_code: 'sales_order_list', query_version: 2, page_size: 30 },
+    actions: [{
+      action_id: 'open_order',
+      operation_id: 'open_order',
+      operation_version: 1,
+      label: '查看',
+      trigger: 'row_action',
+    }],
+    ...overrides,
+  };
+}
+
+describe('BusinessModule View Definition adapter', () => {
+  it('maps list view to one standard UiDefinition, exact BQM binding and declared row action', () => {
+    const result = toBusinessModuleUiDefinition(view(), context);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.definition.page_id).toBe('sales_order_list');
+    expect(result.definition.application_id).toBe('application-1');
+    expect(result.definition.route.path).toBe('/sales/orders');
+    expect(result.definition.views[0]?.data_source).toMatchObject({
+      source: { type: 'bqm_query', query_id: 'sales_order_list', query_version: 2 },
+      pagination: { mode: 'offset', page_size: 30 },
+    });
+    const component = result.definition.layout.type === 'stack'
+      ? result.definition.layout.children[0]
+      : undefined;
+    expect(component?.type).toBe('component');
+    if (component?.type === 'component') {
+      expect(component.component.component_id).toBe('data.business_list');
+      expect(component.component.props?.['columns']).toEqual([
+        { field_id: 'order_no', title: '订单号' },
+        { field_id: 'status', title: '状态' },
+      ]);
+      expect(component.component.props?.['row_actions']).toEqual([{ id: 'open_order', label: '查看' }]);
+    }
+    expect(result.definition.interactions?.[0]).toMatchObject({
+      interaction_id: 'open_order',
+      trigger: { type: 'row_action', source_node_id: 'view_sales_order_list', event_key: 'open_order' },
+      action: { type: 'command', command: { operation_id: 'open_order', operation_version: 1 } },
+    });
+  });
+
+  it('maps a form submit only when it resolves to an exact published Operation version', () => {
+    const result = toBusinessModuleUiDefinition(view({
+      view_id: 'sales_order_form',
+      view_type: 'form',
+      query: undefined,
+      form: { submit_action_id: 'create_order' },
+      actions: [{
+        action_id: 'create_order',
+        operation_id: 'create_order',
+        operation_version: 2,
+        label: '保存',
+        trigger: 'submit',
+      }],
+    }), context);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.definition.interactions).toHaveLength(1);
+    expect(result.definition.interactions?.[0]).toMatchObject({
+      trigger: { type: 'submit', source_node_id: 'view_sales_order_form' },
+      input_mapping: [
+        { target: 'order_no', source: 'form_value', path: 'form.order_no' },
+        { target: 'status', source: 'form_value', path: 'form.status' },
+      ],
+    });
+    const component = result.definition.layout.type === 'stack'
+      ? result.definition.layout.children[0]
+      : undefined;
+    expect(component?.type).toBe('component');
+    if (component?.type === 'component') {
+      expect(component.component.component_id).toBe('form.form');
+    }
+  });
+
+  it('fails closed for missing field snapshots, mismatched entity versions and unapproved UI capabilities', () => {
+    expect(toBusinessModuleUiDefinition(view(), {
+      ...context,
+      publishedEntityFields: new Set(['order_no']),
+    })).toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_FIELD_NOT_IN_ENTITY_SNAPSHOT' }] });
+
+    expect(toBusinessModuleUiDefinition(view(), {
+      ...context,
+      entityDefinitionVersion: 2,
+    })).toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_ENTITY_VERSION_MISMATCH' }] });
+
+    expect(toBusinessModuleUiDefinition(view({ view_type: 'workspace' }), context))
+      .toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_UNSUPPORTED_VIEW_TYPE' }] });
+
+    expect(toBusinessModuleUiDefinition(view({
+      permissions: { field_states: [{ field_id: 'status', state: 'masked' }] },
+    }), context)).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_PERMISSION_STATE_UNSUPPORTED' }],
+    });
+  });
+
+  it('rejects unrendered actions and Operation versions not present in the published snapshot', () => {
+    expect(toBusinessModuleUiDefinition(view({
+      actions: [{ action_id: 'open_order', operation_id: 'open_order', operation_version: 2, trigger: 'row_action' }],
+    }), context)).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_ACTION_VERSION_UNPUBLISHED' }],
+    });
+
+    expect(toBusinessModuleUiDefinition(view({
+      actions: [{ action_id: 'open_order', operation_id: 'open_order', operation_version: 1, trigger: 'click' }],
+    }), context)).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_ACTION_TRIGGER_UNSUPPORTED' }],
+    });
+  });
+});
