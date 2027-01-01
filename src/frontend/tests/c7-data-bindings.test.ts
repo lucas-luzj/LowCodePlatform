@@ -429,14 +429,19 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     listNode.component.component_id = 'data.business_list';
 
     const backend = makeHostSetup(definition);
+    const requests: BqmQueryRequest[] = [];
     const listSource: ListDataSource = {
-      list: vi.fn(async () => ({
-        items: [{ id: 'business-row-1', version: 3, data: { order_no: 'SO-BIZ-001' } }],
-        page: 1,
-        page_size: 10,
-        total_count: 1,
-        has_more: false,
-      })),
+      list: vi.fn(async (request: BqmQueryRequest) => {
+        requests.push(request);
+        const page = request.pagination?.page ?? 1;
+        return {
+          items: [{ id: `business-row-${page}`, version: 3, data: { order_no: `SO-BIZ-00${page}` } }],
+          page,
+          page_size: 10,
+          total_count: 2,
+          has_more: page === 1,
+        };
+      }),
     };
     const wrapper = mount(RuntimePageHost, {
       props: {
@@ -456,6 +461,15 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     expect(wrapper.find('[data-view-kind="list"]').exists()).toBe(false);
     expect(wrapper.text()).toContain('SO-BIZ-001');
     expect(listSource.list).toHaveBeenCalledTimes(1);
+    expect(requests[0]?.pagination).toEqual({ mode: 'offset', page: 1, page_size: 10 });
+    expect(wrapper.find('[data-page="1"]').exists()).toBe(true);
+    await wrapper.find('.f9-datalist__footer button:last-child').trigger('click');
+    await flushPromises();
+    await nextTick();
+    expect(listSource.list).toHaveBeenCalledTimes(2);
+    expect(requests[1]?.pagination).toEqual({ mode: 'offset', page: 2, page_size: 10 });
+    expect(wrapper.text()).toContain('SO-BIZ-002');
+    expect(wrapper.find('[data-page="2"]').exists()).toBe(true);
     expect(backend.calls.some((call) => call.url.includes('/records'))).toBe(false);
     wrapper.unmount();
   });
