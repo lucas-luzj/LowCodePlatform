@@ -89,7 +89,7 @@ function isValidIdentifier(value: string): boolean {
 }
 
 function isValidOpaqueId(value: string): boolean {
-  return value.length > 0 && value.length <= 128 && !/[\\u0000-\\u001f\\u007f]/.test(value);
+  return value.length > 0 && value.length <= 128 && !/[\\u0000-\\u0020\\u007f]/.test(value);
 }
 
 function operationKey(operationId: string, version: number): string {
@@ -153,7 +153,8 @@ export function toBusinessModuleUiDefinition(
   if (!isValidIdentifier(context.applicationCode) || !isValidOpaqueId(context.applicationId) || !isValidIdentifier(context.moduleCode) || !Number.isInteger(context.moduleVersion) || context.moduleVersion < 1 || !isSafeRoutePath(context.routePath) || !Number.isInteger(context.pageVersion) || context.pageVersion < 1) {
     return fail('ADAPTER_CONTEXT_INVALID', '$', '适配器上下文必须提供 applicationId、绝对 routePath 和正整数 pageVersion。');
   }
-  if (view.module_code && view.module_code !== context.moduleCode) {
+  if (view.module_code !== undefined
+    && (!isValidIdentifier(view.module_code) || view.module_code !== context.moduleCode)) {
     return fail('ADAPTER_MODULE_REFERENCE_MISMATCH', '$.module_code', 'View Definition 所属模块与已发布模块快照不一致。');
   }
   if (!Array.isArray(view.fields) || view.fields.length === 0) {
