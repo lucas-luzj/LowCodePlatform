@@ -33,9 +33,9 @@ public sealed class WorkflowEventInboxRecoveryTests : WorkflowIntegrationTestBas
         });
         var started = await StartWorkflowAsync("wf_store_atomicity");
         var store = new PostgresWorkflowStore(Database.ConnectionString);
-        var original = await store.GetInstanceAsync(started.Instance.Id);
-        Assert.NotNull(original);
-        var changed = original! with
+        var original = await store.GetInstanceAsync(started.Instance.Id)
+            ?? throw new InvalidOperationException("The workflow instance was not persisted.");
+        var changed = original with
         {
             CurrentStepId = "transaction_probe",
             Status = WorkflowContractConstants.InstanceStatusCompleted,
@@ -53,6 +53,7 @@ public sealed class WorkflowEventInboxRecoveryTests : WorkflowIntegrationTestBas
                 }));
 
         var after = await store.GetInstanceAsync(started.Instance.Id);
+        Assert.NotNull(after);
         Assert.NotNull(after);
         Assert.Equal(original.CurrentStepId, after!.CurrentStepId);
         Assert.Equal(original.Status, after.Status);
