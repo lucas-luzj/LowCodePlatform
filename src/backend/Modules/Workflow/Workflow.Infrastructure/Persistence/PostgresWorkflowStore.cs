@@ -19,10 +19,16 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
     private readonly Func<CancellationToken, Task<NpgsqlConnection>> _openConnection;
     private readonly AsyncLocal<WorkflowTransactionContext?> _ambientTransaction = new();
 
-    private sealed record WorkflowTransactionContext(
-        Guid InstanceId,
-        NpgsqlConnection Connection,
-        NpgsqlTransaction Transaction);
+    private sealed class WorkflowTransactionContext(
+        Guid instanceId,
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction)
+    {
+        public Guid InstanceId { get; } = instanceId;
+        public NpgsqlConnection Connection { get; } = connection;
+        public NpgsqlTransaction Transaction { get; } = transaction;
+        public bool RollbackOnly { get; set; }
+    }
 
     private sealed class WorkflowConnectionLease(NpgsqlConnection connection, bool ownsConnection) : IAsyncDisposable
     {
@@ -98,10 +104,13 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
                     continue;
                 }
 
-                _ambientTransaction.Value = new WorkflowTransactionContext(instanceId, connection, transaction);
+                var transactionContext = new WorkflowTransactionContext(instanceId, connection, transaction);
+                _ambientTransaction.Value = transactionContext;
                 try
                 {
                     var result = await action(cancellationToken).ConfigureAwait(false);
+                    if (transactionContext.RollbackOnly)
+                        throw new InvalidOperationException("The workflow store transaction was marked rollback-only.");
                     await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
                     return result;
                 }
@@ -1072,7 +1081,11 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             if (await updateEvent.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
             {
                 if (!ownsTransaction)
+                {
+                    if (_ambientTransaction.Value is { } ambient)
+                        ambient.RollbackOnly = true;
                     throw new InvalidOperationException("The workflow wait was completed but its event inbox state could not be advanced.");
+                }
                 await RollbackIfOwnedAsync().ConfigureAwait(false);
                 return false;
             }
