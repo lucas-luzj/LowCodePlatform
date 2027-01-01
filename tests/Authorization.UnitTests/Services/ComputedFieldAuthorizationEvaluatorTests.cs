@@ -139,6 +139,20 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     }
 
     [Fact]
+    public async Task EvaluateAsync_RequiresApplicationAccessBeforeEntityAndFieldPolicyChecks()
+    {
+        var store = new FakePolicyStore(7);
+        var pdp = new FakePdp(CreatePermitDecision());
+        var evaluator = CreateEvaluator(store, pdp, new ComputedFieldAuthorizationCache(), applicationAllowed: false);
+
+        var result = await evaluator.EvaluateAsync(CreateRequest());
+
+        Assert.False(result.Allowed);
+        Assert.Equal("COMPUTED_FIELD_DEPENDENCY_FORBIDDEN", result.ErrorCode);
+        Assert.Equal(0, pdp.CallCount);
+    }
+
+    [Fact]
     public async Task EvaluateAsync_FailsClosedWhenPolicyRevisionChangesDuringEvaluation()
     {
         var store = new FakePolicyStore(7);
@@ -226,8 +240,10 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     private static ComputedFieldAuthorizationEvaluator CreateEvaluator(
         FakePolicyStore store,
         FakePdp pdp,
-        IComputedFieldAuthorizationCache cache) =>
+        IComputedFieldAuthorizationCache cache,
+        bool applicationAllowed = true) =>
         new(
+            new FakeApplicationAccessEvaluator(applicationAllowed),
             pdp,
             store,
             new DefaultFieldAccessEvaluator(new DefaultFieldMasker()),
@@ -274,6 +290,21 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
         ComputedFieldAuthorizationEvaluator Evaluator,
         FakePdp Pdp,
         FakePolicyStore Store);
+
+    private sealed class FakeApplicationAccessEvaluator(bool allowed) : IApplicationAccessEvaluator
+    {
+        public Task<ApplicationAccessDecision> EvaluateAsync(
+            PrincipalContext principal,
+            Guid applicationId,
+            string applicationCode,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(allowed
+                ? ApplicationAccessDecision.Permit()
+                : ApplicationAccessDecision.Deny("APPLICATION_ACCESS_DENIED"));
+        }
+    }
 
     private sealed class FakePdp(AuthorizationDecision decision) : IAuthorizationPdp
     {
