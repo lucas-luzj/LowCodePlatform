@@ -65,7 +65,8 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - REM-OP-003 冻结事务端口已完成首轮实现：新增 `IBusinessDataTransactionScope`（ADO.NET provider-neutral connection/transaction handle）与 `IBusinessDataWritePort`；当前 Operation 可调用的写端口仅含 create/update/delete。BusinessDataRuntime 内部 relation 方法不暴露给 Operation，REM-OP-006 relation_link/unlink 仍属于 Batch B 并固定拒绝。
 - Operation 的 create/update/delete 与子记录写入现通过 BDM port 执行；`IOperationTransaction` 暴露同一事务 scope，Operation.Infrastructure 已移除 business record INSERT/UPDATE/DELETE SQL；BusinessData mapping lookup/compile/save、reference validation、normalization、delete policies 和 record persistence 全部使用调用方事务。Mapping 首次创建在事务内取得 entity advisory xact lock，避免并发首建产生事务中断后的重试查询。
 - 新增 BusinessData 单测断言 StorageMapping provisioning 与 record insert 收到同一个 transaction scope。真实 PostgreSQL 下 Operation+BDM+audit/outbox 故障回滚仍待 R2-5；本次未执行测试。
-- R2-2 剩余 Batch A 缺口：REM-OP-002 的受限聚合更新/删除语义、REM-OP-004 Workflow 动作受理与 Workflow 消费适配器、REM-OP-005 Business Action 固定版本执行/受理，以及 REM-OP-007/009 的完整错误码/幂等/审计和父子授权接线。当前 Operation parser/runtime 仍只接受 update/create/delete，不能将事务端口提交误报为 R2-2 完成。
+- R2-2 新增事件类型 Outbox Router：`IOutboxEventTypeHandler` 按事件类型唯一匹配模块消费者，重复注册进入 non-retryable/dead-letter；未认领事件暂保留旧 NoOp 成功语义，避免破坏既有 domain event。Operation DI 已注册 scoped Composite Router，增加路由/歧义/兼容行为测试（未执行）。
+- R2-2 剩余 Batch A 缺口：REM-OP-002 的受限聚合更新/删除语义、REM-OP-004 Workflow 动作受理与具备 `operation_execution_id` 幂等受理记录的 Workflow 消费适配器、REM-OP-005 Business Action 固定版本执行/受理，以及 REM-OP-007/009 的完整错误码/幂等/审计和父子授权接线。当前 Operation parser/runtime 仍只接受 update/create/delete，不能将事务端口或 Router 提交误报为 R2-2 完成。
 
 
 ### R2-2：Operation 统一写入（REM-002）
