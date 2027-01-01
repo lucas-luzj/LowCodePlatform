@@ -423,6 +423,33 @@
     },
     {
       "if": {
+        "not": {
+          "properties": {
+            "operation_kind": {
+              "enum": ["child_update", "child_delete", "replace_child_collection"]
+            }
+          },
+          "required": ["operation_kind"]
+        }
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            { "required": ["aggregate_mutations"] },
+            {
+              "properties": {
+                "capabilities": {
+                  "contains": { "const": "aggregate_mutations" }
+                }
+              },
+              "required": ["capabilities"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
         "properties": { "operation_kind": { "const": "business_action" } },
         "required": ["operation_kind"]
       },
