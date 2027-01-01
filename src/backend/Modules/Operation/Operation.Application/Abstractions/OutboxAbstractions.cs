@@ -153,7 +153,7 @@ public sealed class CompositeOutboxDeliveryHandler : IOutboxDeliveryHandler
     }
 }
 
-/// <summary>Default production handler: treats every delivery as successful.</summary>
+/// <summary>Explicit legacy no-op handler; production DI uses the event-type router.</summary>
 public sealed class NoOpOutboxDeliveryHandler : IOutboxDeliveryHandler
 {
     public Task<OutboxDeliveryResult> DeliverAsync(
