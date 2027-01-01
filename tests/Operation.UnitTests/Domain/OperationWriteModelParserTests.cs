@@ -72,6 +72,22 @@ public sealed class OperationWriteModelParserTests
         Assert.Empty(validated.Definition.Effects);
     }
 
+    [Theory]
+    [InlineData(OperationContractConstants.OperationKindCreate)]
+    [InlineData(OperationContractConstants.OperationKindDelete)]
+    public void ValidateDocument_RejectsHighRiskWriteWithoutRequiredIdempotency(string operationKind)
+    {
+        var node = BaseDefinition(operationKind);
+        node["idempotency_policy"]!["required"] = false;
+
+        var exception = Assert.Throws<OperationException>(
+            () => Validator.ValidateDocument(JsonSerializer.SerializeToElement(node)));
+
+        Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
+        Assert.Contains(exception.Diagnostics, diagnostic =>
+            diagnostic.Path == "$.idempotency_policy.required");
+    }
+
     [Fact]
     public void ValidateDocument_RejectsCreateWithVersionConcurrency()
     {
