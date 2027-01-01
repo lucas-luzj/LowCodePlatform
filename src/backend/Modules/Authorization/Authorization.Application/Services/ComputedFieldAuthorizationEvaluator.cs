@@ -80,7 +80,6 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
 
         var roles = principal.RoleCodes
             .Where(static role => !string.IsNullOrWhiteSpace(role))
-            .Select(static role => role.Trim().ToLowerInvariant())
             .Distinct(StringComparer.Ordinal)
             .OrderBy(static role => role, StringComparer.Ordinal)
             .ToArray();
@@ -110,6 +109,29 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
             return ComputedFieldAuthorizationDecision.Deny(DependencyForbidden);
         }
 
+        ApplicationAccessDecision applicationDecision;
+        try
+        {
+            applicationDecision = await _applicationAccessEvaluator.EvaluateAsync(
+                principal,
+                request.ApplicationId,
+                request.ApplicationCode,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return ComputedFieldAuthorizationDecision.Deny(DependencyForbidden, initialRevision);
+        }
+
+        if (!applicationDecision.Allowed)
+        {
+            return ComputedFieldAuthorizationDecision.Deny(DependencyForbidden, initialRevision);
+        }
+
         var key = CreateCacheKey(request, roles, initialRevision);
         if (_cache.TryGet(key, out var cached) && cached is not null)
         {
@@ -137,29 +159,6 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
             {
                 return ComputedFieldAuthorizationDecision.Deny(DependencyForbidden, initialRevision);
             }
-        }
-
-        ApplicationAccessDecision applicationDecision;
-        try
-        {
-            applicationDecision = await _applicationAccessEvaluator.EvaluateAsync(
-                principal,
-                request.ApplicationId,
-                request.ApplicationCode,
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ComputedFieldAuthorizationDecision.Deny(DependencyForbidden, initialRevision);
-        }
-
-        if (!applicationDecision.Allowed)
-        {
-            return ComputedFieldAuthorizationDecision.Deny(DependencyForbidden, initialRevision);
         }
 
         AuthorizationDecision entityDecision;
@@ -286,6 +285,7 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
             request.Principal.ActiveDepartmentId,
             HashStrings(normalizedRoles),
             request.ApplicationId,
+            request.ApplicationCode,
             request.EntityCode,
             request.ComputedFieldId,
             request.DefinitionVersion,
