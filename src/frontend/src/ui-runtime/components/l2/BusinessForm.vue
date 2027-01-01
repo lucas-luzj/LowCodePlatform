@@ -45,6 +45,12 @@ function setValue(fieldId: string, value: string): void {
   emit('change', { values: { ...values } });
 }
 
+function onInput(fieldId: string, event: Event): void {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement)) return;
+  setValue(fieldId, target.value);
+}
+
 function submit(): void {
   if (props.loading || props.disabled) return;
   emit('submit', { values: { ...values } });
@@ -68,7 +74,7 @@ function submit(): void {
         :required="field.required"
         :readonly="field.readonly"
         :disabled="disabled || loading"
-        @input="setValue(field.field_id, ($event.target as HTMLInputElement).value)"
+        @input="onInput(field.field_id, $event)"
       />
     </label>
     <footer class="f9-business-form__footer">
