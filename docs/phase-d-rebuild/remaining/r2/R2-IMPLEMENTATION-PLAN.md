@@ -71,6 +71,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - R2-2 新增事件类型 Outbox Router：`IOutboxEventTypeHandler` 按事件类型唯一匹配模块消费者，重复注册进入 non-retryable/dead-letter；任何未注册 event_type 均保持 retryable，不会被静默确认；只有显式注册的消费者才能返回成功。Operation DI 已注册 scoped Composite Router，增加路由/歧义/未注册事件 retryable 测试（未执行）。
 - Outbox dispatcher 对消费者意外抛出的异常不再将原始 `Exception.Message` 写入 `last_error`，改用通用错误描述，避免连接串/凭据等异常细节进入持久化运维数据；新增真实 PostgreSQL 集成测试（未执行）。
 - Composite Outbox Router 在构造时校验并快照每个 handler 的事件类型集合（精确 ordinal 匹配），避免运行期可变 `IReadOnlySet` 导致事件所有权漂移；非法事件类型注册在启动装配时拒绝，重复 handler 仍以 non-retryable/dead-letter 处理。新增快照/非法注册测试（未执行）。
+- Operation DI 强制 `CompositeOutboxDeliveryHandler` 为唯一 `IOutboxDeliveryHandler`，先前注册的 NoOp/其他 handler 不得覆盖路由安全边界；新增 DI 负向装配测试（未执行）。
 - R2-2 剩余 Batch A 缺口：REM-OP-002 的受限聚合更新/删除语义、REM-OP-004 Workflow 动作受理与具备 `operation_execution_id` 幂等受理记录的 Workflow 消费适配器、REM-OP-005 Business Action 固定版本执行/受理，以及 REM-OP-007/009 的完整错误码/幂等/审计和父子授权接线。当前 Operation parser/runtime 仍只接受 update/create/delete，不能将事务端口或 Router 提交误报为 R2-2 完成。
 
 
