@@ -1,4 +1,5 @@
 using LowCodePlatform.Workflow.Application.Abstractions;
+using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Workflow.Application.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -19,6 +20,7 @@ public static class WorkflowApplicationServiceCollectionExtensions
         services.TryAddSingleton<TimeProvider>(_ => TimeProvider.System);
         services.TryAddSingleton<IWorkflowEventFaultInjector, NoopWorkflowEventFaultInjector>();
         services.TryAddScoped<IWorkflowRuntime, WorkflowRuntime>();
+        services.TryAddScoped<IWorkflowActionPort, WorkflowActionPort>();
 
         return services;
     }
