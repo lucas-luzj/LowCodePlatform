@@ -119,6 +119,27 @@
 
 **R2-2 关闭条件：** 三类关键能力均有完整生产调用链；真实 PG/API 验证父子原子性、授权、幂等、并发、故障恢复、审计/Outbox；所有不支持动作仍明确拒绝。
 
+### 4.7 2027-01-02 Workflow Operation acceptance 首切片进度（未验证）
+
+- `OperationRuntime` 已注入 Operation-owned `IWorkflowActionPort`；Workflow 模块提供 `WorkflowActionPort` 实现。
+- `workflow_start`：在 Operation 受理前解析已发布 Workflow 精确版本（请求未指定时固定当前 published version），写 `workflow.start.requested` Outbox payload（application/workflow/version/target/input/execution/idempotency/correlation）。
+- `workflow_task_action`：解析 task/instance 目标，校验 application/workflow/version/target entity，验证 task id 与 task expected_version；按 `workflow_binding.action` 生成 `workflow.task.action.requested` payload。
+- 两种动作均在同一 Operation 事务中写 Accepted execution、Completed idempotency record、audit、Outbox；关联业务记录若存在，先做 A3 record-scope precheck，再在事务锁内复核并可选比较顶层 expected_version。Workflow 自身状态仍由既有 Outbox consumer 在独立事务执行，不宣称跨 Runtime 原子提交。
+- 幂等 replay 在重新授权后返回原 Accepted execution，不重新创建 Outbox；task action replay 不用已变化的 task version 误判原请求为新冲突。
+- 已添加 B5 集成测试源码覆盖 workflow_start 固定版本/幂等重放、workflow_task_action claim/任务版本冲突/幂等重放；未执行。
+- 当前明确未闭环：action effects/state_transitions/custom domain_events 仍 fail-closed；preconditions/rules/invariants 已通过 A3-filtered compute view 在受理事务内执行，拒绝结果写入 execution/idempotency/audit 并支持幂等重放；complete 的 task input 已按 pinned InputSchema 验证，但 A3 字段用途策略与任务输入字段映射仍未冻结；Workflow consumer 成功/不可重试失败现已分别把 Operation execution 终结为 Succeeded/Failed 并追加审计，retryable failure 保持可重试状态。上述问题不能标记为完整 REM-OP-004 验收。
+- 代码提交：`9f16569f`（注入 port）、`b9220b9d`（Workflow acceptance/outbox）、`3a38ab36`（nullable audit target）、`d0fb5212`（replay 前目标授权）、`ac8991b7`/`3713eb5e`（输入/版本校验）、`d118dc5f`/`0e16f04a`/`61a8d3db`/`73dfe2b9`/`085998f7`（B5/构造注入测试源码）、`75a17d61`/`29522276`/`4d9dba9f`（pinned task input schema 接线与校验）、`51bf87ca`/`acf5aed0`/`8a569aac`/`26ae6648`（Workflow consumer 终态与审计、start/task E2E 测试源码）、`be114186`（unsupported compensation fail-closed）、`6d9e4d8f`/`c08f8a38`/`f98f77d2`/`c601e33f`/`02bf3798`/`68df405c`/`843c2a3e`（A3-filtered action rule evaluation、rejected idempotent replay 与测试源码）。
+
+
+### 4.8 2027-01-02 Business Action BEP 首切片进度（未验证）
+
+- `business_action` Runtime 已允许 `action_binding.type=bep`，在 Operation 事务内完成 target A3/record-scope 授权、精确 published BEP version 解析、Accepted execution + idempotency + audit + `business_action.execute.requested` Outbox 原子提交。
+- Outbox consumer `BusinessActionOutboxEventHandler` 重新加载精确 published Operation definition，核对 BEP binding、application、execution id、input hash 和 server-built target context，重建 active principal 后调用 `IBepRuntime.StartAsync`。
+- `operation.bep_instance.operation_execution_id` 新增唯一部分索引；BepRuntime 在重投时读取/恢复同一实例，存储层 `ON CONFLICT` 防止并发重复创建。BEP 的 API/manual start 使用 NULL，不改变原行为。
+- 新增 migration `015_bep_operation_execution_idempotency.sql`，Operation integration database 已纳入该迁移；新增 BepRuntime 重复 start 测试源码及 B5 Business Action outbox delivery 测试源码，**均未执行**。
+- BEP action 的 preconditions/rules/invariants 已在 A3-filtered compute view 上执行，拒绝结果与 idempotency/audit 同事务落地并可重放。
+- 当前明确未闭环：`operation_sequence` binding 仍 fail-closed；现有 steps 只有 Operation id/version，没有冻结每步 input mapping、output→next-step dataflow、失败后的部分成功处理和补偿顺序，不能擅自假设所有步骤复用同一 input；`reject`/`compensate` failure policy 未实现（当前只允许 `fail`/未指定）；Operation execution 在 BEP instance 成功创建/启动后已终结为 Succeeded 并记录 instance id/status，BEP 后续运行中的最终终态仍由 BEP instance 自身记录，尚未回写 Operation execution/audit。
+
 ## 5. R2-3 BusinessModule
 
 ### 已有实现
@@ -194,24 +215,3 @@
 - 同时只能实现 R2-PROTOCOL-GATE.md 列出的协议无关工作。受阻功能必须保持 fail-closed；需要协议决策时先提交清晰的 PCR/DEC 草案，不自行批准或实现私有语义。
 - R2-5 仍全部 NOT_RUN。按负责人指令，当前不启动 CI、不等待 CI；待可实施代码完成且协议阻塞清楚隔离后，再统一进行构建、真实 PostgreSQL、HTTP、Frontend、Playwright、CI 与安全复核。
 
-
-### 4.7 2027-01-02 Workflow Operation acceptance 首切片进度（未验证）
-
-- `OperationRuntime` 已注入 Operation-owned `IWorkflowActionPort`；Workflow 模块提供 `WorkflowActionPort` 实现。
-- `workflow_start`：在 Operation 受理前解析已发布 Workflow 精确版本（请求未指定时固定当前 published version），写 `workflow.start.requested` Outbox payload（application/workflow/version/target/input/execution/idempotency/correlation）。
-- `workflow_task_action`：解析 task/instance 目标，校验 application/workflow/version/target entity，验证 task id 与 task expected_version；按 `workflow_binding.action` 生成 `workflow.task.action.requested` payload。
-- 两种动作均在同一 Operation 事务中写 Accepted execution、Completed idempotency record、audit、Outbox；关联业务记录若存在，先做 A3 record-scope precheck，再在事务锁内复核并可选比较顶层 expected_version。Workflow 自身状态仍由既有 Outbox consumer 在独立事务执行，不宣称跨 Runtime 原子提交。
-- 幂等 replay 在重新授权后返回原 Accepted execution，不重新创建 Outbox；task action replay 不用已变化的 task version 误判原请求为新冲突。
-- 已添加 B5 集成测试源码覆盖 workflow_start 固定版本/幂等重放、workflow_task_action claim/任务版本冲突/幂等重放；未执行。
-- 当前明确未闭环：action effects/state_transitions/custom domain_events 仍 fail-closed；preconditions/rules/invariants 已通过 A3-filtered compute view 在受理事务内执行，拒绝结果写入 execution/idempotency/audit 并支持幂等重放；complete 的 task input 已按 pinned InputSchema 验证，但 A3 字段用途策略与任务输入字段映射仍未冻结；Workflow consumer 成功/不可重试失败现已分别把 Operation execution 终结为 Succeeded/Failed 并追加审计，retryable failure 保持可重试状态。上述问题不能标记为完整 REM-OP-004 验收。
-- 代码提交：`9f16569f`（注入 port）、`b9220b9d`（Workflow acceptance/outbox）、`3a38ab36`（nullable audit target）、`d0fb5212`（replay 前目标授权）、`ac8991b7`/`3713eb5e`（输入/版本校验）、`d118dc5f`/`0e16f04a`/`61a8d3db`/`73dfe2b9`/`085998f7`（B5/构造注入测试源码）、`75a17d61`/`29522276`/`4d9dba9f`（pinned task input schema 接线与校验）、`51bf87ca`/`acf5aed0`/`8a569aac`/`26ae6648`（Workflow consumer 终态与审计、start/task E2E 测试源码）、`be114186`（unsupported compensation fail-closed）、`6d9e4d8f`/`c08f8a38`/`f98f77d2`/`c601e33f`/`02bf3798`/`68df405c`/`843c2a3e`（A3-filtered action rule evaluation、rejected idempotent replay 与测试源码）。
-
-
-### 4.8 2027-01-02 Business Action BEP 首切片进度（未验证）
-
-- `business_action` Runtime 已允许 `action_binding.type=bep`，在 Operation 事务内完成 target A3/record-scope 授权、精确 published BEP version 解析、Accepted execution + idempotency + audit + `business_action.execute.requested` Outbox 原子提交。
-- Outbox consumer `BusinessActionOutboxEventHandler` 重新加载精确 published Operation definition，核对 BEP binding、application、execution id、input hash 和 server-built target context，重建 active principal 后调用 `IBepRuntime.StartAsync`。
-- `operation.bep_instance.operation_execution_id` 新增唯一部分索引；BepRuntime 在重投时读取/恢复同一实例，存储层 `ON CONFLICT` 防止并发重复创建。BEP 的 API/manual start 使用 NULL，不改变原行为。
-- 新增 migration `015_bep_operation_execution_idempotency.sql`，Operation integration database 已纳入该迁移；新增 BepRuntime 重复 start 测试源码及 B5 Business Action outbox delivery 测试源码，**均未执行**。
-- BEP action 的 preconditions/rules/invariants 已在 A3-filtered compute view 上执行，拒绝结果与 idempotency/audit 同事务落地并可重放。
-- 当前明确未闭环：`operation_sequence` binding 仍 fail-closed；现有 steps 只有 Operation id/version，没有冻结每步 input mapping、output→next-step dataflow、失败后的部分成功处理和补偿顺序，不能擅自假设所有步骤复用同一 input；`reject`/`compensate` failure policy 未实现（当前只允许 `fail`/未指定）；Operation execution 在 BEP instance 成功创建/启动后已终结为 Succeeded 并记录 instance id/status，BEP 后续运行中的最终终态仍由 BEP instance 自身记录，尚未回写 Operation execution/audit。
