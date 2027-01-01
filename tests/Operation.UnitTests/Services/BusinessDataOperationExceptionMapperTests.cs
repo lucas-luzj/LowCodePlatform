@@ -33,6 +33,29 @@ public sealed class BusinessDataOperationExceptionMapperTests
     }
 
     [Fact]
+    public void Map_HandlesEveryPublishedBusinessDataErrorCodeWithoutLeakingRawDetails()
+    {
+        var codes = typeof(BusinessDataErrorCodes)
+            .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(field => field.IsLiteral && !field.IsInitOnly)
+            .Select(field => field.GetRawConstantValue())
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.NotEmpty(codes);
+        foreach (var code in codes)
+        {
+            var mapped = BusinessDataOperationExceptionMapper.Map(
+                new BusinessDataException(code, "sensitive raw detail", 500));
+
+            Assert.False(string.IsNullOrWhiteSpace(mapped.Code));
+            Assert.InRange(mapped.HttpStatusCode, 400, 599);
+            Assert.DoesNotContain("sensitive raw detail", mapped.Message);
+        }
+    }
+
+    [Fact]
     public void Map_PreservesStructuredDiagnosticsWithoutCopyingRawExceptionMessage()
     {
         var diagnostics = new[]
