@@ -16,6 +16,15 @@ public sealed record OperationChildCollectionDefinition(string RelationshipId, s
 
 public sealed record OperationParentBindingDefinition(string RelationshipId, string InputField);
 
+public sealed record OperationAggregateMutationDefinition(
+    string RelationshipId,
+    string InputField,
+    string Operation,
+    string? IdField,
+    string? ExpectedVersionField,
+    OperationParentBindingDefinition? ParentBinding,
+    string? DeleteMode);
+
 /// <summary>
 /// Validated domain model of an operation definition. Expressions are parsed into the restricted
 /// typed AST; runtime execution records are separate and never stored inside this model.
@@ -35,6 +44,8 @@ public sealed record OperationDefinition
     public OperationWorkflowBinding? WorkflowBinding { get; init; }
 
     public IReadOnlyList<OperationChildCollectionDefinition> ChildCollections { get; init; } = [];
+
+    public IReadOnlyList<OperationAggregateMutationDefinition> AggregateMutations { get; init; } = [];
 
     public OperationParentBindingDefinition? ParentBinding { get; init; }
 
