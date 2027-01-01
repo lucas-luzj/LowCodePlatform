@@ -49,7 +49,6 @@ public sealed class OperationRuntime : IOperationRuntime
     private readonly IFieldAccessEvaluator _fieldAccessEvaluator;
     private readonly IRecordIdentityResolver _identityResolver;
     private readonly IBusinessDataWritePort _businessDataWritePort;
-    private readonly IBusinessValueValidator _valueValidator;
     private readonly OperationDefinitionValidator _validator;
     private readonly OperationReplayOutputProjector _replayOutputProjector;
     private readonly IOperationFaultInjector _faultInjector;
@@ -65,7 +64,6 @@ public sealed class OperationRuntime : IOperationRuntime
         IFieldAccessEvaluator fieldAccessEvaluator,
         IRecordIdentityResolver identityResolver,
         IBusinessDataWritePort businessDataWritePort,
-        IBusinessValueValidator valueValidator,
         OperationDefinitionValidator validator,
         OperationReplayOutputProjector replayOutputProjector,
         IOperationFaultInjector faultInjector,
@@ -84,7 +82,6 @@ public sealed class OperationRuntime : IOperationRuntime
         _identityResolver = identityResolver ?? throw new ArgumentNullException(nameof(identityResolver));
         _businessDataWritePort = businessDataWritePort
             ?? throw new ArgumentNullException(nameof(businessDataWritePort));
-        _valueValidator = valueValidator ?? throw new ArgumentNullException(nameof(valueValidator));
         _validator = validator ?? throw new ArgumentNullException(nameof(validator));
         _replayOutputProjector = replayOutputProjector
             ?? throw new ArgumentNullException(nameof(replayOutputProjector));
@@ -790,24 +787,7 @@ public sealed class OperationRuntime : IOperationRuntime
             }
         }
 
-        // Validate the changed fields against the A-2 business value validator.
         var patch = BuildPatch(updatedData, changedFieldIds);
-        var validation = _valueValidator.Validate(
-            entity.EntityRecord,
-            patch,
-            BusinessValidationMode.Update,
-            out var normalizedPatch);
-        if (!validation.Valid)
-        {
-            var message = validation.Diagnostics.Count > 0
-                ? validation.Diagnostics[0].Message
-                : "Updated business data failed validation.";
-            throw new OperationException(
-                OperationErrorCodes.InvariantViolated,
-                message,
-                422,
-                ConvertDiagnostics(validation.Diagnostics));
-        }
 
         // 11. Delegate normalization, reference validation, mapping binding and the physical
         // update to BusinessData while reusing this exact Operation transaction.
@@ -819,7 +799,7 @@ public sealed class OperationRuntime : IOperationRuntime
                 entity.EntityCode,
                 snapshot.Id,
                 snapshot.Version,
-                normalizedPatch,
+                patch,
                 businessContext),
             tx,
             cancellationToken).ConfigureAwait(false);
@@ -1157,31 +1137,13 @@ public sealed class OperationRuntime : IOperationRuntime
             }
         }
 
-        // Validate the new record against the A-2 business value validator in Create mode.
-        var validation = _valueValidator.Validate(
-            entity.EntityRecord,
-            createdData,
-            BusinessValidationMode.Create,
-            out var normalizedData);
-        if (!validation.Valid)
-        {
-            var message = validation.Diagnostics.Count > 0
-                ? validation.Diagnostics[0].Message
-                : "Created business data failed validation.";
-            throw new OperationException(
-                OperationErrorCodes.InvariantViolated,
-                message,
-                422,
-                ConvertDiagnostics(validation.Diagnostics));
-        }
-
         var businessContext = BuildBusinessContext(executionId, principal, correlationId);
         var createdRecord = await _businessDataWritePort.CreateInTransactionAsync(
             entity,
             new CreateRecordCommand(
                 applicationCode,
                 entity.EntityCode,
-                normalizedData,
+                createdData,
                 Children: null,
                 Context: businessContext),
             newRecordId,
@@ -1687,25 +1649,8 @@ public sealed class OperationRuntime : IOperationRuntime
             }
 
             var injected = InjectField(item, relationship.TargetFieldId, parentRecordId);
-            var validation = _valueValidator.Validate(
-                childEntity.EntityRecord,
-                injected,
-                BusinessValidationMode.Create,
-                out var normalizedChild);
-            if (!validation.Valid)
-            {
-                var message = validation.Diagnostics.Count > 0
-                    ? validation.Diagnostics[0].Message
-                    : $"Child record for relationship '{collection.RelationshipId}' failed validation.";
-                throw new OperationException(
-                    OperationErrorCodes.InvariantViolated,
-                    message,
-                    422,
-                    ConvertDiagnostics(validation.Diagnostics));
-            }
-
-            var writtenFields = normalizedChild.ValueKind == JsonValueKind.Object
-                ? normalizedChild.EnumerateObject().Select(static property => property.Name).ToArray()
+            var writtenFields = injected.ValueKind == JsonValueKind.Object
+                ? injected.EnumerateObject().Select(static property => property.Name).ToArray()
                 : [];
             var childRecordId = Guid.NewGuid();
             var childSnapshot = new OperationRecordSnapshot(
@@ -1732,7 +1677,7 @@ public sealed class OperationRuntime : IOperationRuntime
                 new CreateRecordCommand(
                     applicationCode,
                     childEntity.EntityCode,
-                    normalizedChild,
+                    injected,
                     Children: null,
                     Context: BuildBusinessContext(executionId, principal, correlationId)),
                 childRecordId,
