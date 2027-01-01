@@ -217,3 +217,9 @@ R2-1.6 Definition 发布快照接入的具体协议缺口见 [R2-1.6-PROTOCOL-BL
 
 - `ComputedFieldV2TypeCheckerTests.Check_UsesExactDateAndDateTimeTypesAndPreservesTypedArithmetic` 增加 DateTime 同类型排序比较、Date 与 DateTime 混比拒绝、Money × Quantity 保留币种、Money / Number 保留 Money 类型的正负向用例。
 - 该用例补充静态类型矩阵，不代表 Date/DateTime 时区语义、decimal 精度/舍入边界、Money/Quantity 外部 Result 序列化或生产消费链已验收；测试未执行，进入 R2-5。
+
+### 2.7 R2-1.4 Null 三值语义类型检查对齐（2027-01-01）
+
+- 修复 V2 TypeChecker 与 Runtime Null 传播不一致：逻辑/条件表达式允许 Null 作为三值输入；数值、Money、Quantity 与 concat 在 Null 与合法操作数组合下保留静态结果类型；`in`/`contains` 的 Null 传播不绕过非 Null 操作数的 List/Boolean 类型约束。
+- 新增正向/负向类型检查测试，覆盖 Null + Decimal、Money + Null、Null × Quantity、Null and Boolean、Null 条件分支、Null in List，以及错误的非 Boolean/List 另一侧仍被拒绝。测试未执行，进入 R2-5。
+
