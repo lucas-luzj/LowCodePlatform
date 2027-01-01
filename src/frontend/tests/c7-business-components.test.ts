@@ -37,9 +37,9 @@ describe('RenderPlan business form/detail components', () => {
       props: {
         fields: [
           { field_id: 'order_no', label: '订单号', required: true },
-          { field_id: 'status', label: '状态', readonly: true },
+          { field_id: 'status', label: '状态', readonly: true, required: true },
         ],
-        initial_values: { status: 'draft' },
+        initial_values: {},
       },
     });
 
