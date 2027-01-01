@@ -87,7 +87,7 @@ function buildConsistencyDocument(): UiDefinition {
   return doc;
 }
 
-function buildListDocument(): UiDefinition {
+function buildListDocument(componentId: 'data.data_list' | 'data.business_list' = 'data.data_list'): UiDefinition {
   const doc = createBlankDocument({ page_id: 'preview_list_page', title: '预览列表' });
   const view = doc.views[0];
   if (!view || view.layout.type === 'component') {
@@ -95,7 +95,7 @@ function buildListDocument(): UiDefinition {
   }
   view.layout.children = [
     createComponentNode(
-      'data.data_list',
+      componentId,
       '1.0.0',
       {
         binding_id: 'orders_binding',
@@ -271,6 +271,33 @@ describe('C8 预览与生产统一编译链一致性', () => {
     // 显式关闭测试数据注入后，预览与生产编译对同一文档逐字段一致
     const production = compileRuntimePlan(doc, { revision: 2 });
     const previewNoData = createPreviewPlan(doc, { revision: 2, injectTestData: false });
+    expect(production.ok).toBe(true);
+    expect(previewNoData.ok).toBe(true);
+    if (production.ok && previewNoData.ok) {
+      expect(previewNoData.plan).toEqual(production.plan);
+    }
+  });
+
+  it('business_list 的预览测试数据也在克隆文档上注入并与生产编译可关闭注入对齐', () => {
+    const doc = buildListDocument('data.business_list');
+    const originalJson = JSON.stringify(doc);
+
+    const preview = createPreviewPlan(doc);
+    expect(preview.ok).toBe(true);
+    if (preview.ok) {
+      const listNode = findNodeById(preview.plan.root_layout, 'preview_orders_list');
+      expect(listNode?.type).toBe('component');
+      if (listNode?.type === 'component') {
+        expect(listNode.component.component_id).toBe('data.business_list');
+        const rows = listNode.component.props?.['rows'];
+        expect(Array.isArray(rows)).toBe(true);
+        expect((rows as unknown[]).length).toBeGreaterThan(0);
+      }
+    }
+    expect(JSON.stringify(doc)).toBe(originalJson);
+
+    const production = compileRuntimePlan(doc, { revision: 3 });
+    const previewNoData = createPreviewPlan(doc, { revision: 3, injectTestData: false });
     expect(production.ok).toBe(true);
     expect(previewNoData.ok).toBe(true);
     if (production.ok && previewNoData.ok) {
