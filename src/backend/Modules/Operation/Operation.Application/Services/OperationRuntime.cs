@@ -2529,6 +2529,28 @@ public sealed class OperationRuntime : IOperationRuntime
             {
                 throw BuildRecordAuthorizationException(lockedAuthorization);
             }
+
+            if (definition.AggregateMutations.Count > 0)
+            {
+                if (definition.ParentAuthorization is null)
+                {
+                    throw UnsafeReplayException();
+                }
+
+                var parentDecision = await _pdp.EvaluateAsync(
+                    new AuthorizationRequest(
+                        principal,
+                        applicationId,
+                        entity.ApplicationCode,
+                        entity.EntityCode,
+                        definition.ParentAuthorization.Action),
+                    cancellationToken).ConfigureAwait(false);
+                if (parentDecision.Decision != AuthorizationDecisionType.Permit
+                    || !EvaluateRecordAuthorization(principal, parentDecision, snapshot, fieldsToWrite: null).Allowed)
+                {
+                    throw UnsafeReplayException();
+                }
+            }
         }
 
         // Re-read after the target lock: if this transaction followed a concurrent winner,
@@ -2637,6 +2659,59 @@ public sealed class OperationRuntime : IOperationRuntime
         }
 
         Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>? childFieldPolicies = null;
+        var aggregateChildTargets = new List<(Guid EntityId, IReadOnlyDictionary<string, FieldPolicyRule> FieldPolicies)>();
+        if (definition.AggregateMutations.Count > 0)
+        {
+            if (definition.ChildAuthorization is null)
+            {
+                throw UnsafeReplayException();
+            }
+
+            childFieldPolicies = new Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>(StringComparer.Ordinal);
+            foreach (var mutation in definition.AggregateMutations)
+            {
+                try
+                {
+                    var relationship = await _identityResolver
+                        .ResolvePublishedRelationshipAsync(entity.ApplicationCode, mutation.RelationshipId, cancellationToken)
+                        .ConfigureAwait(false);
+                    var childEntity = await _identityResolver
+                        .ResolvePublishedEntityAsync(entity.ApplicationCode, relationship.TargetEntityCode, null, cancellationToken)
+                        .ConfigureAwait(false);
+                    var action = mutation.Operation switch
+                    {
+                        "create" => definition.ChildAuthorization.CreateAction,
+                        "update" => definition.ChildAuthorization.UpdateAction,
+                        "delete" => definition.ChildAuthorization.DeleteAction,
+                        _ => throw UnsafeReplayException()
+                    };
+                    var childDecision = await _pdp.EvaluateAsync(
+                        new AuthorizationRequest(
+                            principal,
+                            applicationId,
+                            entity.ApplicationCode,
+                            childEntity.EntityCode,
+                            action),
+                        cancellationToken).ConfigureAwait(false);
+                    if (childDecision.Decision != AuthorizationDecisionType.Permit)
+                    {
+                        throw UnsafeReplayException();
+                    }
+
+                    childFieldPolicies[mutation.RelationshipId] = childDecision.FieldPolicies;
+                    aggregateChildTargets.Add((childEntity.EntityDbId, childDecision.FieldPolicies));
+                }
+                catch (OperationException)
+                {
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    throw UnsafeReplayException(exception);
+                }
+            }
+        }
+
         if (definition.ChildCollections.Count > 0)
         {
             childFieldPolicies = new Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>(StringComparer.Ordinal);
@@ -2723,15 +2798,49 @@ public sealed class OperationRuntime : IOperationRuntime
                         "A persisted operation event is missing its payload.");
                 }
 
+                if (payload.ValueKind != JsonValueKind.Object
+                    || !payload.TryGetProperty("record_id", out var eventRecordIdElement)
+                    || eventRecordIdElement.ValueKind != JsonValueKind.String
+                    || !Guid.TryParse(eventRecordIdElement.GetString(), out var eventRecordId))
+                {
+                    throw new OperationReplayOutputProjectionException(
+                        "A persisted operation event has an invalid aggregate record identity.");
+                }
+
+                var eventFieldPolicies = authorizationDecision.FieldPolicies;
+                if (eventRecordId != targetRecordId)
+                {
+                    var matchingPolicies = new List<IReadOnlyDictionary<string, FieldPolicyRule>>();
+                    foreach (var target in aggregateChildTargets)
+                    {
+                        if (await tx.RecordExistsIncludingDeletedAsync(
+                                applicationId,
+                                target.EntityId,
+                                eventRecordId,
+                                cancellationToken).ConfigureAwait(false))
+                        {
+                            matchingPolicies.Add(target.FieldPolicies);
+                        }
+                    }
+
+                    if (matchingPolicies.Count != 1)
+                    {
+                        throw new OperationReplayOutputProjectionException(
+                            "A persisted aggregate event cannot be matched to exactly one authorized child entity.");
+                    }
+
+                    eventFieldPolicies = matchingPolicies[0];
+                }
+
                 events.Add(new OperationEmittedEvent
                 {
                     EventType = storedEvent.EventType,
                     Payload = _replayOutputProjector.ProjectEventPayload(
                         payload,
-                        targetRecordId,
+                        eventRecordId,
                         definition.OperationId,
                         definition.Version,
-                        authorizationDecision.FieldPolicies)
+                        eventFieldPolicies)
                 });
             }
         }
