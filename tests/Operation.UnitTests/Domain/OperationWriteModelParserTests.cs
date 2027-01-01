@@ -450,7 +450,8 @@ public sealed class OperationWriteModelParserTests
             ["delete_action"] = "line.delete"
         };
         ConfigureAggregateInputSchema(optionalInput);
-        ((JsonArray)optionalInput["input_schema"]!["required"]!).Remove("items");
+        var optionalRequired = (JsonArray)optionalInput["input_schema"]!["required"]!;
+        optionalRequired.RemoveAt(optionalRequired.Count - 1);
         optionalInput["aggregate_mutations"] = new JsonArray
         {
             new JsonObject
