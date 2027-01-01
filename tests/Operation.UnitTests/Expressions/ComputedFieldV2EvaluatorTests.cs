@@ -256,6 +256,10 @@ public sealed class ComputedFieldV2EvaluatorTests
             ("upper", [Literal("\"abc\"")], new ExpressionValue.StringValue("ABC"))
         };
 
+        Assert.Equal(
+            registry.GetAll().Select(function => function.Name).OrderBy(name => name, StringComparer.Ordinal),
+            cases.Select(testCase => testCase.Name).OrderBy(name => name, StringComparer.Ordinal));
+
         foreach (var (name, arguments, expected) in cases)
         {
             var actual = evaluator.Evaluate(
