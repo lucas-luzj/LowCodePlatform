@@ -197,8 +197,10 @@ describe('UiDefinitionApiClient 请求构造与认证', () => {
       .mockResolvedValueOnce(
         mockResponse({
           body: {
-            preview: true,
-            mock: true,
+            valid: true,
+            diagnostics: [{ severity: 'warning', code: 'UI_PREVIEW_NOT_COMPILED', message: 'validation only', path: '' }],
+            preview: false,
+            mock: false,
             page_id: 'sales_order_list',
             revision: 1,
             plan_version: '1.0',
@@ -215,8 +217,10 @@ describe('UiDefinitionApiClient 请求构造与认证', () => {
     expect(validation.diagnostics[0]?.code).toBe('UI_SCHEMA_VALIDATION_FAILED');
 
     const preview = await api.preview('sales_demo', 'sales_order_list', definition);
-    expect(preview.preview).toBe(true);
-    expect(preview.mock).toBe(true);
+    expect(preview.valid).toBe(true);
+    expect(preview.preview).toBe(false);
+    expect(preview.mock).toBe(false);
+    expect(preview.diagnostics?.[0]?.code).toBe('UI_PREVIEW_NOT_COMPILED');
     expect(preview.plan_version).toBe('1.0');
 
     const [validateUrl, validateInit] = fetchImpl.mock.calls[0] ?? [];
