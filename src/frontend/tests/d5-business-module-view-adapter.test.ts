@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clearRegistry, registerBuiltinComponents } from '../src/ui-runtime/component-registry';
+import type { FieldType } from '../src/ui-runtime/data-adapters/entity-types';
 import { compileRuntimePlan } from '../src/ui-runtime/page-host/compile';
 import { toBusinessModuleUiDefinition } from '../src/business-module/view-adapter';
 import type {
@@ -16,7 +17,7 @@ const context: BusinessModuleViewAdapterContext = {
   pageVersion: 4,
   entityDefinitionVersion: 3,
   publishedEntityFields: new Set(['order_no', 'status', 'amount']),
-  publishedEntityFieldTypes: new Map<string, 'string' | 'decimal'>([['order_no', 'string'], ['status', 'string'], ['amount', 'decimal']]),
+  publishedEntityFieldTypes: new Map<string, FieldType>([['order_no', 'string'], ['status', 'string'], ['amount', 'decimal']]),
   publishedOperations: new Set(['create_order@2', 'open_order@1']),
   publishedOperationKinds: new Map<string, 'create' | 'update' | 'delete'>([['create_order@2', 'create'], ['open_order@1', 'update']]),
   publishedOperationInputFields: new Map([['create_order@2', new Set(['order_no'])]]),
@@ -207,7 +208,7 @@ describe('BusinessModule View Definition adapter', () => {
     });
     expect(toBusinessModuleUiDefinition(formView, {
       ...context,
-      publishedEntityFieldTypes: new Map<string, 'string'>([['order_no', 'string']]),
+      publishedEntityFieldTypes: new Map<string, FieldType>([['order_no', 'string']]),
     })).toMatchObject({
       ok: false,
       diagnostics: [{ code: 'ADAPTER_ENTITY_FIELD_TYPE_UNAVAILABLE' }],
