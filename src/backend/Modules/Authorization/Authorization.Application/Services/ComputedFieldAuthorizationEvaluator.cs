@@ -322,7 +322,8 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
             {
                 totalDependencies++;
                 if (totalDependencies > MaximumDependencies
-                    || !IdentifierPattern.IsMatch(fieldId ?? string.Empty)
+                    || fieldId is null
+                    || !IdentifierPattern.IsMatch(fieldId)
                     || (string.Equals(target.EntityCode, request.EntityCode, StringComparison.Ordinal)
                         && string.Equals(fieldId, request.ComputedFieldId, StringComparison.Ordinal))
                     || !seenFields.Add(fieldId))
