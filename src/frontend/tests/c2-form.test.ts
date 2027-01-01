@@ -598,11 +598,12 @@ describe('提交、服务端诊断映射与乐观并发', () => {
     conflictWrapper.unmount();
   });
 
-  it('FormController 通过 FormDataSource 创建与更新记录', async () => {
+  it('未绑定 Operation 时拒绝提交，FormDataSource 仅用于读取且永不执行写入', async () => {
     const definition = parseOk(rawOrderForm());
     const create = vi.fn().mockResolvedValue(makeRecord(1));
     const update = vi.fn().mockResolvedValue(makeRecord(2));
     const dataSource: FormDataSource = { create, update };
+
     const createController = createFormController({
       definition,
       dataSource,
@@ -611,24 +612,10 @@ describe('提交、服务端诊断映射与乐观并发', () => {
       mode: 'create',
     });
     const created = await createController.submit();
-    expect(created.ok).toBe(true);
-    expect(create).toHaveBeenCalledTimes(1);
-    expect(create.mock.calls[0]?.[0]).toBe('SalesOrder');
-    expect(create.mock.calls[0]?.[1]).toEqual({
-      data: {
-        order_no: 'SO-001',
-        customer_name: '客户甲',
-        order_type: 'urgent',
-        amount: 100,
-        is_paid: true,
-        order_date: '2026-01-02',
-        remark: '加急处理',
-        access_token: 'tok-123',
-      },
-      children: {
-        sales_order_item: [{ product_name: '商品A', quantity: 2, price: 10 }],
-      },
-    });
+    expect(created.ok).toBe(false);
+    expect(create).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(createController.error.value?.code).toBe('FORM_SUBMIT_UNBOUND');
 
     const updateController = createFormController({
       definition,
@@ -640,9 +627,9 @@ describe('提交、服务端诊断映射与乐观并发', () => {
       mode: 'edit',
     });
     const updated = await updateController.submit();
-    expect(updated.ok).toBe(true);
-    expect(update).toHaveBeenCalledTimes(1);
-    expect(update.mock.calls[0]?.[3]).toBe(5);
-    expect(update.mock.calls[0]?.[2]).not.toHaveProperty('children');
+    expect(updated.ok).toBe(false);
+    expect(create).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(updateController.error.value?.code).toBe('FORM_SUBMIT_UNBOUND');
   });
 });
