@@ -75,7 +75,7 @@ public static class BusinessDataOperationExceptionMapper
                 => (OperationErrorCodes.PreconditionFailed, 409, "The operation precondition is not satisfied."),
             _ when exception.HttpStatusCode == 413
                 => (OperationErrorCodes.InputInvalid, 413, "The operation input exceeds the permitted size."),
-            _ when exception.HttpStatusCode >= 500
+            _ when exception.HttpStatusCode is >= 500 and <= 599
                 => (OperationErrorCodes.Failed, exception.HttpStatusCode, "The BusinessData write failed."),
             _ => (OperationErrorCodes.Failed, 500, "The BusinessData write failed.")
         };
