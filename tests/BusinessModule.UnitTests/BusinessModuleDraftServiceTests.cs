@@ -1,0 +1,162 @@
+using System.Text.Json;
+using LowCodePlatform.BusinessModule.Application.Schema;
+using LowCodePlatform.BusinessModule.Application.Services;
+using LowCodePlatform.BusinessModule.Contracts;
+using Xunit;
+
+namespace LowCodePlatform.BusinessModule.UnitTests;
+
+public sealed class BusinessModuleDraftServiceTests
+{
+    [Fact]
+    public async Task SaveDraft_ValidatesFrozenDefinitionAndPersistsExpectedNextRevision()
+    {
+        var repository = new FakeDraftRepository();
+        var service = CreateService(repository);
+        using var document = JsonDocument.Parse(Definition(
+            applicationCode: "sales",
+            moduleCode: "order_center",
+            draftRevision: 1));
+
+        var result = await service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
+            "sales", "order_center", 1, 0, document.RootElement,
+            "sha256:" + new string('a', 64)));
+
+        Assert.True(result.Saved);
+        Assert.NotNull(result.Draft);
+        Assert.Equal(1, result.Draft.DraftRevision);
+        Assert.Equal(1, repository.SaveCount);
+    }
+
+    [Fact]
+    public async Task SaveDraft_RejectsMismatchedIdentityOrRevisionBeforePersistence()
+    {
+        var repository = new FakeDraftRepository();
+        var service = CreateService(repository);
+        using var wrongIdentity = JsonDocument.Parse(Definition(
+            applicationCode: "other_app",
+            moduleCode: "order_center",
+            draftRevision: 1));
+
+        var identityResult = await service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
+            "sales", "order_center", 1, 0, wrongIdentity.RootElement,
+            "sha256:" + new string('a', 64)));
+
+        using var wrongRevision = JsonDocument.Parse(Definition(
+            applicationCode: "sales",
+            moduleCode: "order_center",
+            draftRevision: 3));
+        var revisionResult = await service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
+            "sales", "order_center", 1, 0, wrongRevision.RootElement,
+            "sha256:" + new string('a', 64)));
+
+        Assert.False(identityResult.Saved);
+        Assert.False(revisionResult.Saved);
+        Assert.Equal(0, repository.SaveCount);
+        Assert.All(identityResult.Diagnostics, d => Assert.Equal(
+            BusinessModuleContractConstants.InvalidDefinition, d.Code));
+    }
+
+    [Fact]
+    public async Task SaveDraft_RejectsContentHashMismatchBeforePersistence()
+    {
+        var repository = new FakeDraftRepository();
+        var service = CreateService(repository);
+        using var document = JsonDocument.Parse(Definition(
+            applicationCode: "sales",
+            moduleCode: "order_center",
+            draftRevision: 1));
+
+        var result = await service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
+            "sales", "order_center", 1, 0, document.RootElement,
+            "sha256:" + new string('b', 64)));
+
+        Assert.False(result.Saved);
+        Assert.Equal(0, repository.SaveCount);
+    }
+
+    private static BusinessModuleDraftService CreateService(FakeDraftRepository repository)
+    {
+        var schemaPath = FindRepositoryFile(Path.Combine(
+            "definitions", "schemas", "remaining", "business-module-definition.schema.json"));
+        var compiler = new BusinessModuleDraftCompiler(
+            new JsonBusinessModuleSchemaValidator(schemaPath),
+            new FakeReferenceResolver());
+        return new BusinessModuleDraftService(repository, compiler);
+    }
+
+    private static string Definition(string applicationCode, string moduleCode, int draftRevision) =>
+        $$"""
+        {
+          "schema_version": "1.0.0",
+          "application_code": "{{applicationCode}}",
+          "module_code": "{{moduleCode}}",
+          "name": "订单中心",
+          "module_version": 1,
+          "status": "Draft",
+          "draft_revision": {{draftRevision}},
+          "version_reference": [],
+          "content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "updated_at": "2027-01-01T00:00:00Z"
+        }
+        """;
+
+    private static string FindRepositoryFile(string relativePath)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            var candidate = Path.Combine(directory.FullName, relativePath);
+            if (File.Exists(candidate)) return candidate;
+            directory = directory.Parent;
+        }
+
+        throw new FileNotFoundException($"Repository file '{relativePath}' was not found.");
+    }
+
+    private sealed class FakeReferenceResolver : IBusinessModuleVersionReferenceResolver
+    {
+        public Task<BusinessModuleResolvedReference?> ResolveExactAsync(
+            string applicationCode,
+            BusinessModuleVersionReference reference,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<BusinessModuleResolvedReference?>(null);
+        }
+    }
+
+    private sealed class FakeDraftRepository : IBusinessModuleDraftRepository
+    {
+        public int SaveCount { get; private set; }
+
+        public Task<BusinessModuleDraftRecord> SaveDraftAsync(
+            BusinessModuleDraftWriteRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            SaveCount++;
+            return Task.FromResult(new BusinessModuleDraftRecord(
+                Guid.NewGuid(),
+                request.ApplicationCode,
+                request.ModuleCode,
+                request.ModuleVersion,
+                "Draft",
+                request.ExpectedDraftRevision + 1,
+                request.Content.Clone(),
+                request.ContentHash,
+                DateTimeOffset.UtcNow,
+                DateTimeOffset.UtcNow));
+        }
+
+        public Task<BusinessModuleDraftRecord?> GetDraftAsync(
+            string applicationCode,
+            string moduleCode,
+            int moduleVersion,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<BusinessModuleDraftRecord?>(null);
+        }
+    }
+}
