@@ -285,10 +285,11 @@ export function toBusinessModuleUiDefinition(
     if ((submitAction.trigger ?? 'click') !== 'submit') {
       return fail('ADAPTER_SUBMIT_TRIGGER_INVALID', '$.form.submit_action_id', '表单提交动作的 trigger 必须为 submit。');
     }
-    const unsupportedFormFields = readFields
-      .filter((field) => field.readonly !== true)
-      .filter((field) => context.publishedEntityFieldTypes.get(field.field_id) !== 'string');
-    if (unsupportedFormFields.length > 0) {
+    const editableFormFields = readFields.filter((field) => field.readonly !== true);
+    if (editableFormFields.some((field) => !context.publishedEntityFieldTypes.has(field.field_id))) {
+      return fail('ADAPTER_ENTITY_FIELD_TYPE_UNAVAILABLE', '$.fields', '已发布实体字段快照缺少可编辑字段的类型信息。');
+    }
+    if (editableFormFields.some((field) => context.publishedEntityFieldTypes.get(field.field_id) !== 'string')) {
       return fail('ADAPTER_FORM_FIELD_TYPE_UNSUPPORTED', '$.fields', '当前 BusinessForm 仅支持 string 类型的可编辑字段；其他字段类型必须等待对应控件与校验 ABI。');
     }
     const acceptedInputFields = context.publishedOperationInputFields.get(
