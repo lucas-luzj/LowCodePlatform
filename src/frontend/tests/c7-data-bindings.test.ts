@@ -4,6 +4,7 @@ import { nextTick } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InteractionDefinition, UiDefinition } from '../src/shared/contracts';
+import type { ConditionRef, InteractionContext } from '../src/ui-runtime/interaction-runtime/types';
 import { createApiClient, UiDefinitionApiClient } from '../src/shared/api-client';
 import {
   clearRegistry,
@@ -822,7 +823,7 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     };
 
     const allowedBackend = makeHostSetup(definition, { onRequest: operationHandler });
-    const resolver = vi.fn(() => true);
+    const resolver = vi.fn((_condition: ConditionRef, _context: InteractionContext) => true);
     const allowedWrapper = mount(RuntimePageHost, {
       props: {
         appCode: 'sales_demo',
