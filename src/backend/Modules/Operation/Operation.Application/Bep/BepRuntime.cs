@@ -319,6 +319,7 @@ public sealed class BepRuntime : IBepRuntime
             {
                 var downstream = states[order[index]];
                 downstream.Status = OperationContractConstants.BepNodeStatusPending;
+                downstream.Input = null;
                 downstream.Output = null;
                 downstream.ErrorCode = null;
                 downstream.ErrorMessage = null;
@@ -394,6 +395,7 @@ public sealed class BepRuntime : IBepRuntime
                     else
                     {
                         state.Status = OperationContractConstants.BepNodeStatusFailed;
+                        state.Input = null;
                         state.Output = null;
                         state.ErrorCode = refreshedRead.ErrorCode ?? BepRuntimeErrorCodes.ReadFailed;
                         state.ErrorMessage = refreshedRead.ErrorMessage ?? "Read node could not be reauthorized.";
