@@ -3,10 +3,13 @@ using System.Text;
 using System.Text.Json;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Authorization.Infrastructure.Security;
+using LowCodePlatform.BusinessData.Application.Abstractions;
+using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.Query.IntegrationTests.Support;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
 
@@ -390,51 +393,62 @@ public abstract class QueryApiTestBase : IAsyncLifetime
         ArgumentException.ThrowIfNullOrWhiteSpace(dataJson);
         ArgumentException.ThrowIfNullOrWhiteSpace(ownerApiKey);
 
+        var factory = _factory
+            ?? throw new InvalidOperationException("The Query test API factory is not initialized.");
+        using var scope = factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var identityResolver = services.GetRequiredService<IRecordIdentityResolver>();
+        var mappingResolver = services.GetRequiredService<IStorageMappingResolver>();
+        var entity = await identityResolver.ResolvePublishedEntityAsync(
+            SalesDemoApplication,
+            entityCode,
+            cancellationToken: CancellationToken.None);
         var principalHash = ApiKeyHasher.ComputeSha256Hex(ownerApiKey);
-        var recordId = Guid.NewGuid();
-
-        await using var connection = await Database.OpenConnectionAsync();
-        await using var command = new NpgsqlCommand(
+        Guid ownerPrincipalId;
+        Guid? ownerDepartmentId;
+        await using (var connection = await Database.OpenConnectionAsync())
+        await using (var command = new NpgsqlCommand(
             """
-            WITH target AS (
-                SELECT app.id AS application_id, definition.id AS entity_id
-                FROM definition.application app
-                JOIN definition.definition definition ON definition.application_id = app.id
-                WHERE app.application_code = @application_code
-                  AND definition.definition_type = 'entity'
-                  AND definition.definition_code = @entity_code
-            ),
-            owner AS (
-                SELECT id, department_id
-                FROM auth.principal
-                WHERE api_key_hash = @principal_hash
-                  AND is_active = TRUE
-            )
-            INSERT INTO business.business_record
-                (id, application_id, entity_id, definition_version, mapping_version,
-                 owner_department_id, owner_user_id, created_by, created_at,
-                 modified_by, modified_at, version, data)
-            SELECT @record_id, target.application_id, target.entity_id, 1, 1,
-                   owner.department_id, owner.id, owner.id, now(),
-                   owner.id, now(), 1, @data::jsonb
-            FROM target CROSS JOIN owner
-            RETURNING id
+            SELECT id, department_id
+            FROM auth.principal
+            WHERE api_key_hash = @principal_hash AND is_active = TRUE
             """,
-            connection);
-        command.Parameters.AddWithValue("application_code", SalesDemoApplication);
-        command.Parameters.AddWithValue("entity_code", entityCode);
-        command.Parameters.AddWithValue("principal_hash", principalHash);
-        command.Parameters.AddWithValue("record_id", recordId);
-        command.Parameters.AddWithValue("data", dataJson);
-
-        var result = await command.ExecuteScalarAsync();
-        if (result is not Guid seededId)
+            connection))
         {
-            throw new InvalidOperationException(
-                $"Could not seed query fixture for entity '{entityCode}': application/entity or active owner principal was not found.");
+            command.Parameters.AddWithValue("principal_hash", principalHash);
+            await using var reader = await command.ExecuteReaderAsync();
+            if (!await reader.ReadAsync())
+            {
+                throw new InvalidOperationException(
+                    $"Could not seed query fixture for entity '{entityCode}': active owner principal was not found.");
+            }
+
+            ownerPrincipalId = reader.GetGuid(0);
+            ownerDepartmentId = reader.IsDBNull(1) ? null : reader.GetGuid(1);
         }
 
-        return seededId;
+        var context = new BusinessExecutionContext
+        {
+            ExecutionId = Guid.NewGuid(),
+            PrincipalId = ownerPrincipalId,
+            InitiatorId = ownerPrincipalId,
+            CurrentDepartmentId = ownerDepartmentId,
+            Source = "query-integration-test-fixture",
+            CorrelationId = Guid.NewGuid().ToString("N"),
+            ApplicationReleaseId = string.Empty
+        };
+        var mapping = await mappingResolver.ResolveOrCompileAsync(
+            entity,
+            context,
+            CancellationToken.None);
+
+        return await Database.SeedBusinessRecordAsync(
+            entity.ApplicationDbId,
+            entity.EntityCode,
+            ownerPrincipalId,
+            entity.DefinitionVersion,
+            mapping.MappingVersion,
+            dataJson);
     }
 
     protected async Task SetOwnerDepartmentAsync(Guid recordId, Guid departmentId)
