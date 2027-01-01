@@ -304,7 +304,7 @@ public sealed class OperationOutputFieldAuthorizationTests : OperationApiTestBas
             ["state_transitions"] = new JsonArray(),
             ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
             ["concurrency_policy"] = new JsonObject { ["mode"] = "none" },
-            ["idempotency_policy"] = new JsonObject { ["required"] = false, ["retention_seconds"] = 86400 },
+            ["idempotency_policy"] = new JsonObject { ["required"] = true, ["retention_seconds"] = 86400 },
             ["effects"] = new JsonArray
             {
                 SetField("customer_code", InputRef("customer_code")),
