@@ -1071,6 +1071,8 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             updateEvent.Parameters.Add(new NpgsqlParameter("owner", NpgsqlDbType.Varchar) { Value = owner });
             if (await updateEvent.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
             {
+                if (!ownsTransaction)
+                    throw new InvalidOperationException("The workflow wait was completed but its event inbox state could not be advanced.");
                 await RollbackIfOwnedAsync().ConfigureAwait(false);
                 return false;
             }
