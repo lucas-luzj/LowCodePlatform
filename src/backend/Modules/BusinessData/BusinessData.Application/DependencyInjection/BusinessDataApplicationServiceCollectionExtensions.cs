@@ -25,7 +25,9 @@ public static class BusinessDataApplicationServiceCollectionExtensions
         services.TryAddSingleton<IBusinessValueValidator, BusinessValueValidator>();
         services.TryAddScoped<IRecordIdentityResolver, RecordIdentityResolver>();
         services.TryAddScoped<IStorageMappingResolver, StorageMappingResolver>();
-        services.TryAddScoped<IBusinessDataRuntime, BusinessDataRuntime>();
+        services.TryAddScoped<BusinessDataRuntime>();
+        services.TryAddScoped<IBusinessDataRuntime>(provider => provider.GetRequiredService<BusinessDataRuntime>());
+        services.TryAddScoped<IBusinessDataWritePort>(provider => provider.GetRequiredService<BusinessDataRuntime>());
 
         return services;
     }
