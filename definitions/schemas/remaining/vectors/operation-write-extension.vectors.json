@@ -20,6 +20,7 @@
         "schema_version": "1.0.0",
         "operation_kind": "child_update",
         "capabilities": ["aggregate_mutations"],
+        "idempotency_policy": { "required": true },
         "aggregate_mutations": [
           {
             "relationship_id": "order_lines",
@@ -62,6 +63,20 @@
           "action_binding": { "type": "bep", "bep_id": "price_approval", "bep_version": 1 }
         },
         "idempotency_policy": { "required": true }
+      }
+    },
+    {
+      "name": "reject_child_update_missing_authorization",
+      "description": "负向：聚合子记录操作缺少父/子 A3 动作声明",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "child_update",
+        "capabilities": ["aggregate_mutations"],
+        "idempotency_policy": { "required": true },
+        "aggregate_mutations": [
+          { "relationship_id": "order_lines", "input_field": "lines", "operation": "update" }
+        ]
       }
     },
     {
