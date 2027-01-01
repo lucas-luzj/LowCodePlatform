@@ -58,14 +58,13 @@ describe('RenderPlan component row-action dispatch', () => {
     expect(resolveRowActionDispatch({ ...payload, event: 'click' }, [rowActionInteraction()], {})).toBeNull();
   });
 
-  it('does not invent a record id or version when the event payload omits them', () => {
+  it('fails closed when the row has no stable record id', () => {
     const payload: ComponentEventPayload = {
       event: 'row-action',
       component_id: 'data.data_list',
       node_id: 'orders_list',
       payload: { action: 'open_order', row: { order_no: 'SO-007' }, index: 0 },
     };
-    const result = resolveRowActionDispatch(payload, [rowActionInteraction()], {});
-    expect(result?.context.selection?.['primary']).toEqual({ order_no: 'SO-007' });
+    expect(resolveRowActionDispatch(payload, [rowActionInteraction()], {})).toBeNull();
   });
 });
