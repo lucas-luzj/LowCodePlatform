@@ -135,6 +135,8 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
             await publish.ExecuteNonQueryAsync();
         }
 
+        Assert.Null(await repository.GetDraftAsync(applicationCode, "immutable_module", 1));
+
         await using var mutate = new Npgsql.NpgsqlCommand(
             "UPDATE business_module.module_version SET content_hash = @hash WHERE id = @id", connection);
         mutate.Parameters.AddWithValue("hash", "sha256:" + new string('f', 64));
