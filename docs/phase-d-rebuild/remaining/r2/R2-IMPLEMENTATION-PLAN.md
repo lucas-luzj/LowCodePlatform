@@ -100,6 +100,14 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - 补充 workflow start/task action、BEP fixed-version Business Action 的 parser 正向/负向测试；新增真实 PostgreSQL API 测试覆盖 workflow_start、workflow_task_action、business_action 三类 action kind，确保均不进入 CRUD，也不写 execution/idempotency/audit/outbox。测试未执行。
 - 补齐冻结错误码 `OPERATION_WORKFLOW_TASK_CONFLICT` / `OPERATION_ACTION_FAILED` 与结果码 `OPERATION_WORKFLOW_ACCEPTED`。这些常量不代表 action executor 或 Outbox consumer 已完成。
 - **仍未完成**：REM-OP-004 Workflow start/task action acceptance + `operation_execution_id` 幂等消费者；REM-OP-005 BEP/operation-sequence Business Action 执行消费者；REM-OP-002 子记录 update/delete/replace 与独立审计/事件；REM-OP-009 任务/关系目标授权。上述能力未实现前继续 fail-closed。
+#### R2-2 aggregate mutation contract groundwork（2027-01-02，解析层已补齐；Runtime 仍 fail-closed）
+
+- Operation.Contracts 新增 REM-OP-002 的 `aggregate_mutations` DTO，覆盖 relationship_id/input_field/operation/id_field/expected_version_field/parent_binding/delete_mode；Operation Domain 增加对应不可变定义模型。
+- OperationDefinitionParser 现校验 aggregate kind 必须声明 `aggregate_mutations` capability 和至少一个 mutation；仅 child_update/child_delete/replace_child_collection 可携带该字段；关系 ID、输入/标识/版本字段格式、operation/delete_mode、重复 relationship_id 均校验。
+- child_update/child_delete/replace_child_collection 纳入高风险操作幂等必需校验。新增正向 child_update 和缺 capability/幂等策略负向单测源码，尚未执行。
+- **此提交只完成定义 DTO/Domain/Parser 边界，不是聚合写入 Runtime。** 父/子记录锁、父子 A3 授权、集合差异算法、逐子记录版本检查、独立审计/Outbox 尚未实现；Runtime 必须继续对这些 kind fail-closed，直到事务协作端口和整批回滚闭环完成。
+- 提交：`dd4bad7`、`7d987bc`、`205d7e6`、`f47a606`、`30a2bf5`。
+
 #### R2-2 Workflow consumer identity hardening（2027-01-02，代码已接线；回归未执行）
 
 - Workflow Outbox consumer 已加入 Workflow Application DI 的事件类型注册；消费者仅处理 `workflow.start.requested` 与 `workflow.task.action.requested`。Task action 现通过 Workflow store ambient instance transaction 写入 durable receipt，receipt 与 task 状态/流程推进同事务；redelivery 先核对 receipt 再检查已变化的 task version/assignee，避免把已成功动作误报为冲突。
