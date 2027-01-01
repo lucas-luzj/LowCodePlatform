@@ -334,6 +334,13 @@ public sealed class OperationWriteModelParserTests
         node["capabilities"] = new JsonArray("aggregate_mutations");
         node["idempotency_policy"]!["required"] = true;
         node["effects"] = new JsonArray();
+        node["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
+        node["child_authorization"] = new JsonObject
+        {
+            ["create_action"] = "order_item.create",
+            ["update_action"] = "order_item.update",
+            ["delete_action"] = "order_item.delete"
+        };
         node["aggregate_mutations"] = new JsonArray
         {
             new JsonObject
@@ -355,6 +362,36 @@ public sealed class OperationWriteModelParserTests
         Assert.Equal("update", mutation.Operation);
         Assert.Equal("item_id", mutation.IdField);
         Assert.Equal("item_version", mutation.ExpectedVersionField);
+        Assert.Equal("order.update", parsed.ParentAuthorization!.Action);
+        Assert.Equal("order_item.create", parsed.ChildAuthorization!.CreateAction);
+        Assert.Equal("order_item.update", parsed.ChildAuthorization.UpdateAction);
+        Assert.Equal("order_item.delete", parsed.ChildAuthorization.DeleteAction);
+    }
+
+    [Fact]
+    public void Parse_RejectsAggregateChildUpdateWithoutAuthorizationActions()
+    {
+        var node = BaseDefinition(null);
+        node["operation_kind"] = "child_update";
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["capabilities"] = new JsonArray("aggregate_mutations");
+        node["idempotency_policy"]!["required"] = true;
+        node["effects"] = new JsonArray();
+        node["aggregate_mutations"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["relationship_id"] = "order_items",
+                ["input_field"] = "items",
+                ["operation"] = "update"
+            }
+        };
+
+        var exception = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(node.ToJsonString()));
+
+        Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
+        Assert.Contains(exception.Diagnostics, d => d.Path == "$.parent_authorization");
     }
 
     [Fact]
