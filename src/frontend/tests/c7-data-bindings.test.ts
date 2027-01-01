@@ -408,7 +408,7 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     const wrapper = mount(RuntimePageHost, {
       props: {
         appCode: 'sales_demo',
-        pageId: 'orders_page',
+        pageId: 'order_list',
         apiClient: backend.apiClient,
         uiDefinitionApiClient: backend.uiClient,
         dataSources: { list: listSource },
