@@ -31,6 +31,19 @@ public sealed class CompositeOutboxDeliveryHandlerTests
         Assert.Equal(0, handler.CallCount);
     }
 
+    [Theory]
+    [InlineData("workflow.start.requested")]
+    [InlineData("workflow.task.action.requested")]
+    [InlineData("business_action.execute.requested")]
+    public async Task DeliverAsync_KeepsRequiredModuleEventsRetryableUntilAConsumerIsRegistered(string eventType)
+    {
+        var router = new CompositeOutboxDeliveryHandler([]);
+
+        var result = await router.DeliverAsync(CreateEvent(eventType));
+
+        Assert.Equal(OutboxDeliveryOutcome.RetryableFailure, result.Outcome);
+    }
+
     [Fact]
     public async Task DeliverAsync_DeadLettersAmbiguousHandlerRegistrationWithoutCallingEitherHandler()
     {
