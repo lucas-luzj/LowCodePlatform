@@ -636,6 +636,49 @@ async function invokeInteraction(
 }
 
 function onComponentEvent(payload: ComponentEventPayload): void {
+  if (payload.event === 'row-action' && isRecord(payload.payload)) {
+    const actionId = payload.payload['action'];
+    if (typeof actionId !== 'string' || actionId.length === 0) {
+      return;
+    }
+    const row = isRecord(payload.payload['row']) ? payload.payload['row'] : {};
+    const rowData = isRecord(row['data']) ? row['data'] : row;
+    const recordId = typeof row['id'] === 'string' || typeof row['id'] === 'number'
+      ? row['id']
+      : undefined;
+    const recordVersion = typeof row['version'] === 'number' && Number.isInteger(row['version'])
+      ? row['version']
+      : undefined;
+    const baseContext = currentContext();
+    const interactionContext: InteractionContext = {
+      ...baseContext,
+      selection: {
+        ...(baseContext.selection ?? {}),
+        primary: {
+          ...rowData,
+          ...(recordId !== undefined ? { id: recordId } : {}),
+          ...(recordVersion !== undefined ? { version: recordVersion } : {}),
+        },
+      },
+    };
+    const interactions = currentInteractions.value.filter((interaction) => {
+      if (interaction.trigger?.type !== 'row_action') {
+        return false;
+      }
+      if (interaction.trigger.source_node_id && interaction.trigger.source_node_id !== payload.node_id) {
+        return false;
+      }
+      if (interaction.trigger.event_key && interaction.trigger.event_key !== actionId) {
+        return false;
+      }
+      return interaction.interaction_id === actionId;
+    });
+    for (const interaction of interactions) {
+      void invokeInteraction(interaction, interactionContext, 'row_action');
+    }
+    return;
+  }
+
   for (const interaction of matchClickInteractions(payload)) {
     void invokeInteraction(interaction);
   }
