@@ -116,12 +116,39 @@ public interface IOutboxEventTypeHandler
 /// </summary>
 public sealed class CompositeOutboxDeliveryHandler : IOutboxDeliveryHandler
 {
-    private readonly IReadOnlyList<IOutboxEventTypeHandler> _handlers;
+    private readonly IReadOnlyDictionary<string, IReadOnlyList<IOutboxEventTypeHandler>> _handlersByEventType;
 
     public CompositeOutboxDeliveryHandler(IEnumerable<IOutboxEventTypeHandler> handlers)
     {
         ArgumentNullException.ThrowIfNull(handlers);
-        _handlers = Array.AsReadOnly(handlers.ToArray());
+        var registrations = new Dictionary<string, List<IOutboxEventTypeHandler>>(StringComparer.Ordinal);
+        foreach (var handler in handlers)
+        {
+            ArgumentNullException.ThrowIfNull(handler);
+            var eventTypes = handler.EventTypes
+                ?? throw new ArgumentException("An outbox handler must declare event types.", nameof(handlers));
+            if (eventTypes.Count == 0)
+                throw new ArgumentException("An outbox handler must declare at least one event type.", nameof(handlers));
+
+            foreach (var eventType in eventTypes)
+            {
+                if (!IsValidEventType(eventType))
+                    throw new ArgumentException("An outbox handler declared an invalid event type.", nameof(handlers));
+
+                if (!registrations.TryGetValue(eventType, out var owners))
+                {
+                    owners = [];
+                    registrations.Add(eventType, owners);
+                }
+                owners.Add(handler);
+            }
+        }
+
+        _handlersByEventType = new System.Collections.ObjectModel.ReadOnlyDictionary<string, IReadOnlyList<IOutboxEventTypeHandler>>(
+            registrations.ToDictionary(
+                static pair => pair.Key,
+                static pair => (IReadOnlyList<IOutboxEventTypeHandler>)Array.AsReadOnly(pair.Value.ToArray()),
+                StringComparer.Ordinal));
     }
 
     public async Task<OutboxDeliveryResult> DeliverAsync(
@@ -129,16 +156,13 @@ public sealed class CompositeOutboxDeliveryHandler : IOutboxDeliveryHandler
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(evt);
-        var matches = _handlers
-            .Where(handler => handler.EventTypes.Contains(evt.EventType))
-            .ToArray();
-        if (matches.Length == 0)
+        if (!_handlersByEventType.TryGetValue(evt.EventType, out var matches))
         {
             return OutboxDeliveryResult.Retryable(
                 $"No module consumer is registered for event type '{evt.EventType}'.");
         }
 
-        if (matches.Length != 1)
+        if (matches.Count != 1)
         {
             return OutboxDeliveryResult.NonRetryable(
                 "More than one outbox handler is registered for the event type.");
@@ -147,6 +171,15 @@ public sealed class CompositeOutboxDeliveryHandler : IOutboxDeliveryHandler
         return await matches[0].HandleAsync(evt, cancellationToken).ConfigureAwait(false)
             ?? OutboxDeliveryResult.Retryable("Outbox event handler returned no delivery result.");
     }
+
+    private static bool IsValidEventType(string? value) =>
+        !string.IsNullOrEmpty(value)
+        && value.Length <= 200
+        && value[0] is >= 'a' and <= 'z'
+        && value.All(static character =>
+            character is >= 'a' and <= 'z'
+            or >= '0' and <= '9'
+            or '.' or '_');
 }
 
 /// <summary>Explicit legacy no-op handler; production DI uses the event-type router.</summary>
