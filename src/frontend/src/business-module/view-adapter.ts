@@ -36,7 +36,10 @@ export interface BusinessModuleViewDefinition {
 }
 
 export interface BusinessModuleViewAdapterContext {
+  applicationCode: string;
   applicationId: string;
+  moduleCode: string;
+  moduleVersion: number;
   routePath: string;
   pageVersion: number;
   entityDefinitionVersion: number;
@@ -101,8 +104,11 @@ export function toBusinessModuleUiDefinition(
   if (context.entityDefinitionVersion !== view.entity.definition_version) {
     return fail('ADAPTER_ENTITY_VERSION_MISMATCH', '$.entity.definition_version', '实体快照版本与 View Definition 引用版本不一致。');
   }
-  if (!context.applicationId || !context.routePath.startsWith('/') || context.routePath.includes('..') || context.routePath.includes('?') || context.routePath.includes('#') || !Number.isInteger(context.pageVersion) || context.pageVersion < 1) {
+  if (!context.applicationCode || !context.applicationId || !isValidIdentifier(context.moduleCode) || !Number.isInteger(context.moduleVersion) || context.moduleVersion < 1 || !context.routePath.startsWith('/') || context.routePath.includes('..') || context.routePath.includes('?') || context.routePath.includes('#') || !Number.isInteger(context.pageVersion) || context.pageVersion < 1) {
     return fail('ADAPTER_CONTEXT_INVALID', '$', '适配器上下文必须提供 applicationId、绝对 routePath 和正整数 pageVersion。');
+  }
+  if (view.module_code && view.module_code !== context.moduleCode) {
+    return fail('ADAPTER_MODULE_REFERENCE_MISMATCH', '$.module_code', 'View Definition 所属模块与已发布模块快照不一致。');
   }
   if (!Array.isArray(view.fields) || view.fields.length === 0) {
     return fail('ADAPTER_FIELDS_REQUIRED', '$.fields', '视图必须至少声明一个字段。');
