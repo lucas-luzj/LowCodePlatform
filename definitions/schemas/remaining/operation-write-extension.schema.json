@@ -292,6 +292,8 @@
         "not": {
           "anyOf": [
             { "required": ["aggregate_mutations"] },
+            { "required": ["parent_authorization"] },
+            { "required": ["child_authorization"] },
             {
               "properties": {
                 "capabilities": {
