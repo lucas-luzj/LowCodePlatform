@@ -66,6 +66,16 @@
       }
     },
     {
+      "name": "reject_legacy_update_aggregate_capability",
+      "description": "负向：旧 CRUD kind 不得声明聚合写入 capability",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "update",
+        "capabilities": ["aggregate_mutations"]
+      }
+    },
+    {
       "name": "reject_child_update_missing_authorization",
       "description": "负向：聚合子记录操作缺少父/子 A3 动作声明",
       "expected": "invalid",
