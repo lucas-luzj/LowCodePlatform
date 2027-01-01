@@ -484,6 +484,102 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     }
 
     [PostgresFact]
+    public async Task ChildUpdate_UpdatesAuthorizedChildrenAtomicallyThroughBusinessDataPort()
+    {
+        await SeedWriteApplicationAsync();
+        await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.All());
+        await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.All());
+        await GrantApplicationAccessAsync(WriteApplication, ViewerRole);
+
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_child_update",
+            BuildCreateParentDefinition("create_w_parent_for_child_update", withChildren: true));
+
+        using var created = await ExecuteForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_child_update",
+            BuildCreateExecuteBody(
+                """{ "title": "P-CHILD-UPDATE", "items": [ { "label": "before-1" }, { "label": "before-2" } ] }""",
+                "child-update-parent-create"));
+        Assert.Equal(200, (int)created.StatusCode);
+        var createdJson = await ReadJsonAsync(created);
+        var parentId = createdJson.GetProperty("output").GetProperty("record_id").GetGuid();
+        var children = createdJson.GetProperty("output").GetProperty("children").GetProperty("w_parent_children");
+        var firstChildId = children[0].GetProperty("record_id").GetGuid();
+        var secondChildId = children[1].GetProperty("record_id").GetGuid();
+
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "update_w_parent_children",
+            BuildChildUpdateDefinition("update_w_parent_children"));
+
+        var input = new JsonObject
+        {
+            ["order_id"] = parentId.ToString("D"),
+            ["lines"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["id"] = firstChildId.ToString("D"),
+                    ["version"] = 1,
+                    ["label"] = "after-1"
+                },
+                new JsonObject
+                {
+                    ["id"] = secondChildId.ToString("D"),
+                    ["version"] = 1,
+                    ["label"] = "after-2"
+                }
+            }
+        };
+        var request = new JsonObject
+        {
+            ["target_record_id"] = parentId.ToString("D"),
+            ["expected_version"] = 1,
+            ["idempotency_key"] = "child-update-success",
+            ["input"] = input
+        };
+
+        using var response = await ExecuteForAppAsync(
+            WriteApplication,
+            "update_w_parent_children",
+            request.ToJsonString());
+        Assert.Equal(200, (int)response.StatusCode);
+        var json = await ReadJsonAsync(response);
+        Assert.Equal("Succeeded", json.GetProperty("status").GetString());
+        var outputChildren = json.GetProperty("output").GetProperty("children").GetProperty("w_parent_children");
+        Assert.Equal(2, outputChildren.GetArrayLength());
+        Assert.Equal("after-1", outputChildren[0].GetProperty("data").GetProperty("label").GetString());
+        Assert.Equal("after-2", outputChildren[1].GetProperty("data").GetProperty("label").GetString());
+        Assert.Equal(2, outputChildren[0].GetProperty("version").GetInt64());
+        Assert.Equal(2, outputChildren[1].GetProperty("version").GetInt64());
+
+        var firstState = await Database.GetRecordStateAsync(firstChildId);
+        var secondState = await Database.GetRecordStateAsync(secondChildId);
+        Assert.NotNull(firstState);
+        Assert.NotNull(secondState);
+        using (var firstData = JsonDocument.Parse(firstState!.DataJson))
+        {
+            Assert.Equal("after-1", firstData.RootElement.GetProperty("label").GetString());
+            Assert.Equal(parentId, firstData.RootElement.GetProperty("parent_id").GetGuid());
+        }
+        using (var secondData = JsonDocument.Parse(secondState!.DataJson))
+        {
+            Assert.Equal("after-2", secondData.RootElement.GetProperty("label").GetString());
+            Assert.Equal(parentId, secondData.RootElement.GetProperty("parent_id").GetGuid());
+        }
+
+        var parentState = await Database.GetRecordStateAsync(parentId);
+        Assert.NotNull(parentState);
+        Assert.Equal(1, parentState!.Version);
+        Assert.Equal(2, await Database.CountExecutionAsync());
+        Assert.Equal(2, await Database.CountIdempotencyAsync());
+        Assert.Equal(2, await Database.CountAuditAsync());
+        Assert.Equal(3, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
     public async Task ParentBinding_RequiresAuthorizedVisibleParent_AndInjectsForeignKey()
     {
         await SeedWriteApplicationAsync();
@@ -1272,6 +1368,101 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
 
         return node;
     }
+
+    private static JsonObject BuildChildUpdateDefinition(string operationId) =>
+        new()
+        {
+            ["operation_id"] = operationId,
+            ["operation_kind"] = "child_update",
+            ["schema_version"] = "1.0.0",
+            ["capabilities"] = new JsonArray("aggregate_mutations"),
+            ["version"] = 1,
+            ["name"] = "更新父记录子集合",
+            ["description"] = null,
+            ["target"] = new JsonObject { ["entity_id"] = "w_parent" },
+            ["input_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("order_id", "lines"),
+                ["properties"] = new JsonObject
+                {
+                    ["order_id"] = new JsonObject { ["type"] = "string", "minLength" = 1 },
+                    ["lines"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["items"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["additionalProperties"] = false,
+                            ["required"] = new JsonArray("id", "version", "label"),
+                            ["properties"] = new JsonObject
+                            {
+                                ["id"] = new JsonObject { ["type"] = "string", "minLength" = 1 },
+                                ["version"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 },
+                                ["label"] = new JsonObject { ["type"] = "string", "minLength" = 1 }
+                            }
+                        }
+                    }
+                }
+            },
+            ["output_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("record_id", "version", "data", "children"),
+                ["properties"] = new JsonObject
+                {
+                    ["record_id"] = new JsonObject { ["type"] = "string" },
+                    ["version"] = new JsonObject { ["type"] = "integer" },
+                    ["data"] = new JsonObject { ["type"] = "object" },
+                    ["children"] = new JsonObject { ["type"] = "object" }
+                }
+            },
+            ["preconditions"] = new JsonArray(),
+            ["authorization"] = new JsonObject { ["action"] = "w_parent.write" },
+            ["parent_authorization"] = new JsonObject { ["action"] = "w_parent.write" },
+            ["child_authorization"] = new JsonObject
+            {
+                ["create_action"] = "w_child.write",
+                ["update_action"] = "w_child.write",
+                ["delete_action"] = "w_child.write"
+            },
+            ["aggregate_mutations"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["relationship_id"] = "w_parent_children",
+                    ["input_field"] = "lines",
+                    ["operation"] = "update",
+                    ["id_field"] = "id",
+                    ["expected_version_field"] = "version",
+                    ["parent_binding"] = new JsonObject
+                    {
+                        ["relationship_id"] = "w_parent_children",
+                        ["input_field"] = "order_id"
+                    }
+                }
+            },
+            ["invariants"] = new JsonArray(),
+            ["rules"] = new JsonArray(),
+            ["state_transitions"] = new JsonArray(),
+            ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
+            ["concurrency_policy"] = new JsonObject { ["mode"] = "version", ["field_id"] = "version" },
+            ["idempotency_policy"] = new JsonObject { ["required"] = true, ["retention_seconds"] = 86400 },
+            ["effects"] = new JsonArray(),
+            ["domain_events"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["event_type"] = "w_child.updated",
+                    ["payload_schema"] = new JsonObject { ["type"] = "object" }
+                }
+            },
+            ["audit_policy"] = new JsonObject { ["strong"] = true, ["sensitive_fields"] = new JsonArray() },
+            ["failure_policy"] = FailurePolicy(),
+            ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
+        };
 
     private static JsonObject BuildCreateChildWithParentBindingDefinition(string operationId) =>
         new()
