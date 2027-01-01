@@ -205,6 +205,24 @@
     },
     {
       "if": {
+        "properties": {
+          "operation_kind": {
+            "enum": ["child_update", "child_delete", "replace_child_collection"]
+          }
+        },
+        "required": ["operation_kind"]
+      },
+      "then": {
+        "required": ["idempotency_policy"],
+        "properties": {
+          "idempotency_policy": {
+            "properties": { "required": { "const": true } }
+          }
+        }
+      }
+    },
+    {
+      "if": {
         "properties": { "operation_kind": { "const": "business_action" } },
         "required": ["operation_kind"]
       },
