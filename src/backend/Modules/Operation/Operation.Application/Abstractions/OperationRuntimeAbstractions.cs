@@ -13,6 +13,35 @@ public sealed record OperationExecuteCommand(
     PrincipalContext Principal,
     string CorrelationId);
 
+public sealed record WorkflowTaskAuthorizationTarget(
+    Guid ApplicationId,
+    Guid InstanceId,
+    Guid TaskId,
+    string WorkflowId,
+    int WorkflowVersion,
+    string? TargetEntityId,
+    Guid? TargetRecordId,
+    int TaskVersion);
+
+/// <summary>
+/// Operation-owned port for validating exact Workflow references and resolving task targets.
+/// The Workflow module implements this port; Operation never depends on Workflow.Application.
+/// </summary>
+public interface IWorkflowActionPort
+{
+    Task<bool> IsPublishedWorkflowVersionAsync(
+        string applicationCode,
+        string workflowId,
+        int workflowVersion,
+        CancellationToken cancellationToken = default);
+
+    Task<WorkflowTaskAuthorizationTarget?> ResolveTaskTargetAsync(
+        Guid applicationId,
+        Guid taskId,
+        PrincipalContext principal,
+        CancellationToken cancellationToken = default);
+}
+
 public interface IOperationRuntime
 {
     Task<OperationExecutionResult> ExecuteAsync(
