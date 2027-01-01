@@ -16,9 +16,9 @@ public sealed class AuthorizationApplicationServiceCollectionExtensionsTests
         var returned = services.AddAuthorizationApplication();
 
         Assert.Same(services, returned);
-        // Includes TimeProvider for cache expiration plus the 4 approved A3 resource
-        // authorization services (cache, PDP, authorization service, and policy management).
-        Assert.Equal(10, services.Count);
+        // Includes TimeProvider, field/record evaluators, both authorization caches,
+        // computed-field authorization, application access, PDPs and management services.
+        Assert.Equal(12, services.Count);
 
         var timeProvider = Assert.Single(services, descriptor => descriptor.ServiceType == typeof(TimeProvider));
         Assert.Equal(ServiceLifetime.Singleton, timeProvider.Lifetime);
@@ -73,7 +73,7 @@ public sealed class AuthorizationApplicationServiceCollectionExtensionsTests
         services.AddAuthorizationApplication();
         services.AddAuthorizationApplication();
 
-        Assert.Equal(10, services.Count);
+        Assert.Equal(12, services.Count);
     }
 
     [Fact]
