@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Workflow.Contracts;
@@ -25,13 +26,19 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
 
     private readonly IWorkflowRuntime _runtime;
     private readonly IWorkflowActionPort _actionPort;
+    private readonly IOperationTransactionRunner _operationTransactions;
+    private readonly IPrincipalDirectory _principalDirectory;
 
     public WorkflowOutboxEventHandler(
         IWorkflowRuntime runtime,
-        IWorkflowActionPort actionPort)
+        IWorkflowActionPort actionPort,
+        IOperationTransactionRunner operationTransactions,
+        IPrincipalDirectory principalDirectory)
     {
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _actionPort = actionPort ?? throw new ArgumentNullException(nameof(actionPort));
+        _operationTransactions = operationTransactions ?? throw new ArgumentNullException(nameof(operationTransactions));
+        _principalDirectory = principalDirectory ?? throw new ArgumentNullException(nameof(principalDirectory));
     }
 
     public IReadOnlySet<string> EventTypes => RegisteredEventTypes;
@@ -55,9 +62,25 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                 return OutboxDeliveryResult.NonRetryable("Workflow action execution identity does not match its outbox record.");
             }
 
-            var principal = ReadPrincipal(payload);
+            // The outbox payload is not an authority for identity or roles. Re-read the
+            // Operation acceptance row and rebuild the principal from the server directory.
+            var execution = await _operationTransactions.ExecuteAsync(
+                (transaction, token) => transaction.GetExecutionAsync(executionId, token),
+                cancellationToken).ConfigureAwait(false);
+            if (execution is null
+                || execution.Id != executionId
+                || execution.ApplicationId != evt.ApplicationId
+                || !string.Equals(execution.Status, OperationContractConstants.ExecutionStatusAccepted, StringComparison.Ordinal))
+            {
+                return OutboxDeliveryResult.NonRetryable("Workflow action has no matching accepted Operation execution.");
+            }
+
+            var principal = await _principalDirectory.GetByIdAsync(
+                execution.PrincipalId,
+                execution.ActiveDepartmentId,
+                cancellationToken).ConfigureAwait(false);
             if (principal is null || !principal.IsActive || principal.IsBootstrapCredential)
-                return OutboxDeliveryResult.NonRetryable("Workflow action principal context is invalid.");
+                return OutboxDeliveryResult.NonRetryable("Workflow action principal is no longer active.");
 
             return string.Equals(
                 evt.EventType,
@@ -183,24 +206,6 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         }
 
         return OutboxDeliveryResult.Success();
-    }
-
-    private static PrincipalContext? ReadPrincipal(JsonElement payload)
-    {
-        if (!payload.TryGetProperty("principal", out var principalElement)
-            || principalElement.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
-
-        try
-        {
-            return JsonSerializer.Deserialize<PrincipalContext>(principalElement.GetRawText(), JsonOptions);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
     }
 
     private static string ReadRequiredString(JsonElement payload, string name) =>
