@@ -168,6 +168,21 @@ public sealed class OperationRuntime : IOperationRuntime
                 422);
         var definition = OperationDefinitionParser.Parse(document);
 
+        // Action kinds have a distinct asynchronous acceptance/consumer pipeline. Never allow
+        // them to fall through the synchronous CRUD path (which resolves a business entity and
+        // applies record mutations). Until their executor and idempotent consumer are registered,
+        // fail closed before input-dependent side effects or idempotency reads.
+        if (definition.OperationKind is not (
+            OperationContractConstants.OperationKindUpdate
+            or OperationContractConstants.OperationKindCreate
+            or OperationContractConstants.OperationKindDelete))
+        {
+            throw new OperationException(
+                OperationErrorCodes.DefinitionInvalid,
+                "This action operation kind is not enabled by the current runtime composition.",
+                422);
+        }
+
         // 2. Validate input schema.
         var input = request.Input is { } inputElement
                     && inputElement.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
