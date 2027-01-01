@@ -8,6 +8,17 @@
 
 ---
 
+## Main 分支后续实现增量（2027-01-01）
+
+以下内容是 Gate R0 静态基线之后的 main 分支实现，不回写或篡改上面的历史调查结论：
+
+- 旧 CRUD 写入开关已移除并固定拒绝；Operation 是唯一当前业务记录写入入口。
+- REM-OP-003 已冻结并完成首轮实现：`IBusinessDataTransactionScope` + `IBusinessDataWritePort`；Operation 的 entity create/update/delete 与子记录创建调用 BusinessData ambient-transaction port。
+- `Operation.Infrastructure` 已移除对 `business.business_record` 的 INSERT/UPDATE/DELETE SQL；BusinessData 在调用方事务中负责 mapping resolve/compile/save、引用校验/规范化、删除策略及记录/关系持久化。
+- Operation transaction scope 与 BDM repositories 共用同一 PostgreSQL connection/transaction；mapping 首次创建使用 transaction-level advisory lock。新增单测验证 BDM mapping provisioning 与 record insert 使用同一 scope。
+- Operation 仍保留事务内业务记录读取/锁定用于 A3 记录授权和 expected_version；关系动作 REM-OP-006 仍为 Batch B，旧 relation endpoints 继续固定 403。
+- 上述改动尚未执行统一测试或 CI；真实 PostgreSQL 故障回滚验证留待 R2-5。
+
 ## 1. 结论摘要
 
 1. **单记录 Create/Update/Delete 已统一到 Operation**：`operation_kind` 仅支持 `update`（缺省）/`create`/`delete`（`OperationDefinitionParser.cs:109-119`、`operation-definition.schema.json:167-172`）；三种写入均走 `OperationRuntime.ExecuteAsync` 固定管线，同一 `IOperationTransaction` 内写 `business.business_record`、`operation.execution`、`operation.idempotency_record`、`operation.audit_event`、`operation.outbox_event`（`OperationRuntime.cs:81-375, 377-494, 750-892, 895-1283, 1285-1549`）。
