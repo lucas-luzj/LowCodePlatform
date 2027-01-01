@@ -28,4 +28,8 @@
   <ItemGroup>
     <ProjectReference Include="..\IntegrationTestSupport\IntegrationTestSupport.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\backend\Modules\BusinessModule\BusinessModule.Contracts\BusinessModule.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\BusinessModule\BusinessModule.Infrastructure\BusinessModule.Infrastructure.csproj" />
+  </ItemGroup>
 </Project>
