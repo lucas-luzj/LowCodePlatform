@@ -251,6 +251,25 @@ public sealed class OutboxDispatcherTests : OperationApiTestBase
     }
 
     [PostgresFact]
+    public async Task Dispatcher_UnexpectedConsumerExceptionDoesNotPersistSensitiveExceptionMessage()
+    {
+        var outboxId = await ExecuteSingleSubmitAndGetOutboxIdAsync("outbox-sanitized-error-key");
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow.AddMinutes(5));
+        var handler = new DelegateOutboxHandler((_, _) =>
+            Task.FromException<OutboxDeliveryResult>(
+                new InvalidOperationException("connection=postgres://user:secret@host/db")));
+        var dispatcher = new PostgresOutboxDispatcher(Database.ConnectionString, handler, clock);
+
+        var result = await dispatcher.DispatchAsync(10, "worker-sanitized-error");
+
+        Assert.Equal(new OutboxDispatchBatchResult(1, 0, 1, 0), result);
+        var detail = await GetOutboxDetailAsync(outboxId);
+        Assert.Equal("failed", detail!.Status);
+        Assert.Equal("Outbox delivery handler failed unexpectedly.", detail.LastError);
+        Assert.DoesNotContain("secret", detail.LastError, StringComparison.Ordinal);
+    }
+
+    [PostgresFact]
     public async Task B2_12_DispatcherNonRetryableFailure_DeadLettersImmediatelyAndIsNeverRetried()
     {
         var outboxId = await ExecuteSingleSubmitAndGetOutboxIdAsync("outbox-dead-key");
