@@ -73,6 +73,7 @@
 - BusinessData write port 与 Operation 事务 scope 共用事务；mapping、reference、validation、delete policy 和业务记录写入由 BusinessData 执行。
 - 主记录 + 子记录创建的既有 `child_collections` 路径存在；父记录锁定、父实体 PDP/记录范围授权和外键注入已有实现。
 - Operation 幂等、并发、审计、Outbox 基础设施已存在；Outbox event-type router 与 Workflow consumer 已接入。
+- `child_update` 首个 Runtime 纵向切片已提交但未验证：父/子锁与 A3 action、关系归属、版本/字段授权、BusinessData 同事务更新、子输出与事件投影、execution/idempotency/audit/outbox；已添加成功/重放/整批回滚 PostgreSQL 测试源码。
 - Workflow store 的实例锁回调已使用同一连接/事务；此能力只保证 Workflow 自身事务，不代表 Workflow 动作已经由 Operation 受理。
 - BEP read 的 A3 entity PDP、record scope、field projection/compute 用途限制已有接线；Resume 会重新授权并重读成功 read 节点。
 
@@ -86,7 +87,7 @@
 | OP-AUDIT-01 | 子记录/动作事件完整性 | 父记录 CRUD 的 audit/outbox 不能代表子记录或 Workflow/Business Action 完整审计 | 逐对象、逐动作、稳定事件类型与事务原子性；失败不得部分落库 |
 
 ### 4.3 特别澄清：主从创建与聚合变更不能混为一谈
-历史 REM-002 `CURRENT-STATE.md` 明确记录：主记录 + 子记录创建已实现；子记录 update/delete/replace collection 未实现。2027-01-02 R2 实施计划又记录新增 aggregate_mutations DTO/Domain/Parser/Schema，但明确 Runtime 仍 fail-closed。两份记录并不矛盾：**create child collection 是已有窄能力，新的聚合更新/删除/替换集合是尚未实现的另一组能力。** 后续不得再次为已存在的主从创建重复造模型。
+历史 REM-002 `CURRENT-STATE.md` 明确记录：主记录 + 子记录创建已实现；子记录 update/delete/replace collection 未实现。2027-01-02 R2 实施计划记录新增 aggregate_mutations DTO/Domain/Parser/Schema；随后已提交 `child_update` 首切片，但尚未验证。**create child collection 是已有窄能力，child_update 已有未验证 Runtime 初版，child_delete/replace 仍未实现。** 后续不得再次为已存在的主从创建重复造模型。
 
 ### 4.4 R2-2 执行顺序
 
@@ -101,8 +102,9 @@
 - 代码提交：`8b9aff57`（错误码）、`afede737`（Runtime）、`0e814573`/`0d56fe35`（重放授权与投影）、`d97f98fb`/`35bb438e`/`9431939d`（集成测试）。
 
 
-1. 先审阅冻结 REM-OP-002、现有 child create、BusinessData transaction port 和新 aggregate contract 的兼容关系；确认缺失语义后才写 Runtime。
-2. 做一个完整聚合 update 垂直切片，再扩展 delete/replace；每个 mutation 都必须真实经过 A3 和 BusinessData，不允许直接写 SQL。
+1. 先完成 child_update 首切片的静态复核，修正编译/调用链问题；随后补齐父侧规则语义或继续明确 fail-closed 边界，并完善真实 PG 测试源码。
+2. 在 child_update 代码与测试结构稳定后，复用同一 helper/事务管线实现 child_delete；每个 mutation 都必须真实经过 A3 和 BusinessData，不允许直接写 SQL。
+3. 依据 REM-OP-002 已批准原始材料核实 replace_child_collection 差异语义；未找到明文规则时提交协议澄清，不得凭直觉实现。
 3. 做 Workflow Start/Task Action acceptance + idempotent consumer；明确 Operation 与 Workflow 的事务边界，不宣称跨模块单事务。
 4. 做 Business Action 固定版本执行链。
 5. 最后补齐目标授权、子记录审计/Outbox 与故障恢复交叉测试。
