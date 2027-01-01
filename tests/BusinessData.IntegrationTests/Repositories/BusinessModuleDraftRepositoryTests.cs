@@ -142,6 +142,59 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
         await Assert.ThrowsAsync<Npgsql.PostgresException>(() => mutate.ExecuteNonQueryAsync());
     }
 
+    [PostgresFact]
+    public async Task SaveDraft_RejectsApplicationCodeWithoutPersistedApplication()
+    {
+        var repository = new PostgresBusinessModuleDraftRepository(_database.ConnectionString);
+        using var content = JsonDocument.Parse("""{"name":"Orphan"}""");
+
+        var exception = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
+                "missing_" + Guid.NewGuid().ToString("N"),
+                "orphan_module",
+                1,
+                0,
+                content.RootElement,
+                "sha256:" + new string('a', 64)));
+
+        Assert.Equal("23503", exception.SqlState);
+    }
+
+    [PostgresFact]
+    public async Task Migration_RejectsCurrentVersionPointerDriftAndDeletingCurrentVersion()
+    {
+        var applicationCode = "app_" + Guid.NewGuid().ToString("N");
+        await _database.CreateApplicationAsync(applicationCode);
+        var repository = new PostgresBusinessModuleDraftRepository(_database.ConnectionString);
+        using var content = JsonDocument.Parse("""{"name":"Pointer protected"}""");
+        var draft = await repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
+            applicationCode,
+            "pointer_module",
+            1,
+            0,
+            content.RootElement,
+            "sha256:" + new string('b', 64)));
+
+        await using var connection = await _database.OpenConnectionAsync();
+        await using var drift = new Npgsql.NpgsqlCommand(
+            """
+            UPDATE business_module.module
+            SET current_version = 2
+            WHERE application_code = @application_code AND module_code = 'pointer_module'
+            """,
+            connection);
+        drift.Parameters.AddWithValue("application_code", applicationCode);
+        var driftException = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => drift.ExecuteNonQueryAsync());
+        Assert.Equal("23514", driftException.SqlState);
+
+        await using var delete = new Npgsql.NpgsqlCommand(
+            "DELETE FROM business_module.module_version WHERE id = @id",
+            connection);
+        delete.Parameters.AddWithValue("id", draft.Id);
+        var deleteException = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => delete.ExecuteNonQueryAsync());
+        Assert.Equal("23514", deleteException.SqlState);
+    }
+
     private static async Task<bool> TryCreateAsync(
         PostgresBusinessModuleDraftRepository repository,
         string applicationCode,
