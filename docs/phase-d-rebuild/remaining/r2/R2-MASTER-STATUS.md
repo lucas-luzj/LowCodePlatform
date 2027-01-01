@@ -80,26 +80,33 @@
 ### 4.2 关键未闭环项
 | ID | 功能 | 当前断点 | 必须完成的生产闭环 |
 |---|---|---|---|
-| OP-AGG-01 | 子记录 update/delete/replace collection | `child_update` Runtime 首切片已提交但未验证；`replace_child_collection` 仍 fail-closed | 完成 update 规则上下文/异常边界；实现 delete；核实并实现 replace 差异语义；逐子记录授权/版本、BDM 同事务、审计/Outbox 与安全重放 |
+| OP-AGG-01 | 子记录 update/delete/replace collection | `child_update` 与 `child_delete` Runtime 首切片已提交但未验证；`replace_child_collection` 仍 fail-closed | 完成 update/delete 规则上下文/异常边界；核实并实现 replace 差异语义；逐子记录授权/版本、BDM 同事务、审计/Outbox 与安全重放 |
 | OP-WF-01 | Workflow Start/Task Action | Outbox consumer/WorkflowActionPort 已有，但 Operation 没有完整生产受理入口 | Operation 受理记录、principal/action/target 授权、幂等键与 execution ID、audit/outbox 原子提交；consumer 使用 execution ID 幂等消费并形成可恢复 receipt |
 | OP-BA-01 | Business Action | Parser/Schema/常量不等于执行器；无完整 production consumer | 固定版本 BEP/Operation sequence resolver、执行预算/失败策略/补偿、A3 授权、受理事务、幂等和审计/事件 |
 | OP-AUTH-01 | REM-OP-009 目标授权 | 任务/关系目标授权仍不完整；不可把 RequireBusinessPrincipalContext 当作应用/资源授权 | A3 唯一 PDP 在实际调用点裁决，目标资源/动作/记录范围均明确 |
 | OP-AUDIT-01 | 子记录/动作事件完整性 | 父记录 CRUD 的 audit/outbox 不能代表子记录或 Workflow/Business Action 完整审计 | 逐对象、逐动作、稳定事件类型与事务原子性；失败不得部分落库 |
 
 ### 4.3 特别澄清：主从创建与聚合变更不能混为一谈
-历史 REM-002 `CURRENT-STATE.md` 明确记录：主记录 + 子记录创建已实现；子记录 update/delete/replace collection 未实现。2027-01-02 R2 实施计划记录新增 aggregate_mutations DTO/Domain/Parser/Schema；随后已提交 `child_update` 首切片，但尚未验证。**create child collection 是已有窄能力，child_update 已有未验证 Runtime 初版，child_delete/replace 仍未实现。** 后续不得再次为已存在的主从创建重复造模型。
+历史 REM-002 `CURRENT-STATE.md` 明确记录：主记录 + 子记录创建已实现；子记录 update/delete/replace collection 未实现。2027-01-02 R2 实施计划记录新增 aggregate_mutations DTO/Domain/Parser/Schema；随后已提交 `child_update` 首切片，但尚未验证。**create child collection 是已有窄能力，child_update 与 child_delete 已有未验证 Runtime 初版，replace 仍未实现。** 后续不得再次为已存在的主从创建重复造模型。
 
 ### 4.4 R2-2 执行顺序
 
 ### 4.5 2027-01-02 child_update 首切片进度（未验证）
 
-- 已提交 Runtime 入口放行 `child_update`，其余聚合 kind 仍固定 501。
+- 已提交 Runtime 入口放行 `child_update` 和 `child_delete`；`replace_child_collection` 仍固定 501。
 - 已新增 child update 执行方法：锁父记录并按显式 parent action 调 A3；锁子记录、核验 relationship FK 归属和子版本；按显式 child update action 调 A3；按实际 patch 字段执行记录/字段写授权；调用 BusinessData write port 更新。
 - 子结果通过现有 ReplayOutputProjector 按 relationship 的 child FieldPolicy 投影；每个子记录/定义事件生成 child aggregate Outbox envelope；audit/execution/idempotency/outbox 在 Operation 事务内提交。
 - 已补 aggregate idempotency replay 的父/子 A3 重授权、children 输出投影及子事件目标识别；若事件不能唯一匹配已授权子实体则 fail-closed。
 - 已新增真实 PostgreSQL 集成测试源码：正向双子更新、幂等重放、第二条子记录 stale version 导致首条更新和所有 Operation 事务记录整体回滚。
 - 目前仍是**未验证代码**：未执行 backend build、单测、PostgreSQL integration 或 CI。首切片对包含父侧 effects/state_transitions/preconditions/invariants/rules 的 child_update 定义明确返回 501，不静默忽略；后续必须基于冻结语义补齐或记录协议解释缺口。
-- 代码提交：`8b9aff57`（错误码）、`afede737`（Runtime）、`0e814573`/`0d56fe35`（重放授权与投影）、`d97f98fb`/`35bb438e`/`9431939d`（集成测试）。
+- 代码提交：`8b9aff57`（错误码）、`afede737`/`82bf2e32`（Runtime）、`0e814573`/`0d56fe35`/`d379955a`/`6ec8f861`（重放授权与投影）、`d97f98fb`/`35bb438e`/`9431939d`/`000bfa60`/`804aa9a1`/`2cbf9b3d`（集成测试）。
+
+### 4.6 2027-01-02 child_delete 首切片进度（未验证）
+
+- 已接入 `child_delete` 专用 Runtime handler：父/子显式 A3 action、父版本和子版本检查、子记录归属校验、BusinessData 删除端口同事务执行。
+- `delete_mode` 若声明，当前要求与已发布 relationship 的 DeletePolicy 完全一致；实际删除策略仍由 BusinessData 执行，不在 Operation 复制策略。
+- 输出使用最小 `{record_id, deleted:true}` 子记录回执；ReplayOutputProjector 已支持该封闭回执形状。重放时区分 active/deleted child，重新检查子记录范围和事件投影策略。
+- 已新增真实 PostgreSQL 集成测试源码覆盖多子删除、软删除版本变化、Outbox 事件和幂等重放；尚未执行。
 
 
 1. 先完成 child_update 首切片的静态复核，修正编译/调用链问题；随后补齐父侧规则语义或继续明确 fail-closed 边界，并完善真实 PG 测试源码。
