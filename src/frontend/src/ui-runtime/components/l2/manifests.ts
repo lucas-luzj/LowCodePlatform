@@ -56,6 +56,9 @@ const DATA_LIST_MANIFEST = createBuiltinManifest({
       empty_text: { type: 'string', max_length: 200 },
       loading_text: { type: 'string', max_length: 200 },
       page_size: { type: 'integer', minimum: 1, maximum: 200, default: 20 },
+      page: { type: 'integer', minimum: 1, default: 1 },
+      total_count: { type: 'integer', minimum: 0, default: 0 },
+      has_more: { type: 'boolean', default: false },
       view_mode: { type: 'enum', enum: ['auto', 'table', 'cards'] },
       row_key: { type: 'string', max_length: 100 },
       row_actions: {
