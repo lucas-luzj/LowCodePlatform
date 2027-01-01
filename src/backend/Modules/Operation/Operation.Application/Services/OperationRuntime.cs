@@ -1687,7 +1687,7 @@ public sealed class OperationRuntime : IOperationRuntime
                     {
                         ["record_id"] = childRecordId.ToString("D"),
                         ["version"] = childSnapshot.Version + 1,
-                        ["data"] = new JsonObject(),
+                        ["data"] = JsonNode.Parse(childSnapshot.Data.GetRawText()),
                         ["operation_id"] = definition.OperationId,
                         ["operation_version"] = definition.Version
                     });
