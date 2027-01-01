@@ -212,3 +212,8 @@ R2-1.6 Definition 发布快照接入的具体协议缺口见 [R2-1.6-PROTOCOL-BL
 - 新增 `ComputedFieldV2EvaluatorTests.Evaluate_ImplementsEveryFunctionInThePinnedProductionRegistry`，直接加载嵌入的固定 Registry，并对 15 个生产白名单函数逐一执行代表性参数用例，防止 Registry 声明与 evaluator 实现分叉。
 - 覆盖 abs/ceil/coalesce/contains/ends_with/floor/len/lower/max/min/round/starts_with/trim/trunc/upper；仅测试用例已写入，未执行。
 - 该测试不替代 type checker 对签名/参数类型/模式 allowlist 的验证，也不解决 PCR-CF-13 的 Money/Quantity Result 序列化冲突。
+
+### 2.6 R2-1.4 类型矩阵回归增量（2027-01-01）
+
+- `ComputedFieldV2TypeCheckerTests.Check_UsesExactDateAndDateTimeTypesAndPreservesTypedArithmetic` 增加 DateTime 同类型排序比较、Date 与 DateTime 混比拒绝、Money × Quantity 保留币种、Money / Number 保留 Money 类型的正负向用例。
+- 该用例补充静态类型矩阵，不代表 Date/DateTime 时区语义、decimal 精度/舍入边界、Money/Quantity 外部 Result 序列化或生产消费链已验收；测试未执行，进入 R2-5。
