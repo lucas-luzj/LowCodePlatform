@@ -160,3 +160,11 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - 适配器对当前冻结协议缺口保持 fail-closed：表单仅允许已确认的 create Operation；不接受表单 query（缺少记录定位参数映射），详情暂不产出（缺少 record_id → BQM Query 参数绑定）；workspace、字段权限状态通道也保持拒绝。详情组件可被标准 UiDefinition + 已授权 binding 独立使用，但 D5 当前不能凭空推断记录定位。
 - 新增组件绑定与适配器测试，以及 RuntimePageHost 端到端组件提交测试；**本轮没有执行测试**，全部进入 R2-5 集中回归。
 - `RuntimePageHost` 的 `hasActiveDataView` 与 ListRenderer/FormRenderer/DetailView 旧分支仍未删除；因此这批工作只完成正式组件与首个适配器基础，不代表 D5 View Adapter 全闭环或唯一 RenderPlan 路径完成。
+
+### 5.12 RuntimePageHost 唯一 RenderPlan 渲染链与业务列表分页（2027-01-01）
+
+- `RuntimePageHost.vue` 已删除 `adaptedDataViews` / ListRenderer / FormRenderer / DetailView 的生产模板分支；页面内容现在只由 `RenderPlanRenderer` 渲染。旧 `data-view-adapters.ts` 保留为迁移/测试工具，不再被 RuntimePageHost 调用。
+- `RuntimePageHost.loadBindings` 现在统一加载 RenderPlan 的全部 binding；默认 BQM 查询仍由 `BqmQueryAdapter + HttpListDataSource` 处理，注入的 `loadBinding` 可接收当前 page。未配置数据源时组件保持空态，绑定失败投影为组件 error，不走第二渲染器。
+- `data.business_list`/`data.data_list` 增加受控 BQM 分页：DataList 发出 `page-change`，宿主校验事件节点与 BQM binding 后更新页码并重新加载；响应的 page/page_size/total_count/has_more 投影回组件。新增 RuntimePageHost 真实分页请求测试。
+- 已将原 ListRenderer 的核心 BQM 初始查询/分页测试与行操作授权测试迁移至 RenderPlan DataList/BusinessList；旧 C2 FormRenderer/DetailView 运行时测试已由新 form.form submit、detail.detail binding 与适配器 fail-closed 测试替代。未执行测试，统一进入 R2-5。
+- 当前已实现固定 query/version、entity_id、初始排序和分页；View Definition 1.0.0 不包含筛选参数映射，详情记录定位参数、字段权限状态、完整 selection/sort/filter 语义属于未冻结/Batch B 依赖，仍不猜测、不开放。
