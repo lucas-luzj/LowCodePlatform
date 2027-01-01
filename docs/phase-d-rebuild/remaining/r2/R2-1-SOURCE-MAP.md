@@ -163,6 +163,8 @@ R2 必须在 A3 建立一个供 BQM/Operation 调用的计算依赖授权服务�
 
 ### 当前阻塞与安全边界
 
+R2-1.6 Definition 发布快照接入的具体协议缺口见 [R2-1.6-PROTOCOL-BLOCKERS.md](R2-1.6-PROTOCOL-BLOCKERS.md)。当前 Definition 1.0.0 field/entity Schema 不接受 REM-CF-001 的字段级 computed 对象，依赖图产物的快照存储形状也未冻结；不得直接修改已冻结 1.0.0 Schema。
+
 - 当前主线 CI 尚未取得最新提交的最终结果；不能把上述实现标记为通过。
 - Function Registry artifact 是版本化静态输入，运行时必须按精确版本加载，不能从客户端请求接收 Registry。
 - A3 不解析表达式、不读取记录、不执行计算；Definition 负责提供发布快照依赖闭包，BQM/Operation 负责先执行 A3 授权并应用每个实体的记录范围。
