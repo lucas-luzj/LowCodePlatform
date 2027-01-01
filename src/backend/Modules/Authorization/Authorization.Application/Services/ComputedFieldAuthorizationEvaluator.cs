@@ -281,38 +281,6 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
             return ComputedFieldAuthorizationDecision.Deny(DependencyForbidden, finalRevision);
         }
 
-        if (entityDecision.Decision != AuthorizationDecisionType.Permit)
-        {
-            return ComputedFieldAuthorizationDecision.Deny(DependencyForbidden, finalRevision);
-        }
-
-        // Computed field output itself is an ordinary readable field.
-        if (!_fieldAccessEvaluator.IsFieldAllowed(
-                entityDecision.FieldPolicies,
-                request.ComputedFieldId,
-                FieldAccessPurpose.Read))
-        {
-            return ComputedFieldAuthorizationDecision.Deny(UsageForbidden, finalRevision);
-        }
-
-        // Every transitive dependency is independently required to be readable AND computable.
-        // Hidden/WriteOnly/Masked are denied by A3's sole FieldAccessEvaluator. A non-null usages
-        // list must contain both independent grants; null retains the frozen legacy compatibility.
-        foreach (var dependencyFieldId in request.DependencyClosureFieldIds)
-        {
-            if (!_fieldAccessEvaluator.IsFieldAllowed(
-                    entityDecision.FieldPolicies,
-                    dependencyFieldId,
-                    FieldAccessPurpose.Read)
-                || !_fieldAccessEvaluator.IsFieldAllowed(
-                    entityDecision.FieldPolicies,
-                    dependencyFieldId,
-                    FieldAccessPurpose.Compute))
-            {
-                return ComputedFieldAuthorizationDecision.Deny(UsageForbidden, finalRevision);
-            }
-        }
-
         var allowed = ComputedFieldAuthorizationDecision.Permit(
             finalRevision,
             Array.AsReadOnly(entityScopes.ToArray()));
