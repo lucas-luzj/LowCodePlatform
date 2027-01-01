@@ -1656,9 +1656,6 @@ public sealed class OperationRuntime : IOperationRuntime
             || !definition.Capabilities.Contains("workflow_actions", StringComparer.Ordinal)
             || definition.Effects.Count > 0
             || definition.StateTransitions.Count > 0
-            || definition.Preconditions.Count > 0
-            || definition.Invariants.Count > 0
-            || definition.Rules.Count > 0
             || definition.DomainEvents.Count > 0
             || !string.Equals(definition.CompensationPolicy.Mode, OperationContractConstants.CompensationModeNone, StringComparison.Ordinal)
             || definition.AggregateMutations.Count > 0
