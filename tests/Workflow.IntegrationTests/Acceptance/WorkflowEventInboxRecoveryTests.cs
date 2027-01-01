@@ -61,6 +61,95 @@ public sealed class WorkflowEventInboxRecoveryTests : WorkflowIntegrationTestBas
     }
 
     [PostgresFact]
+    public async Task OperationTaskActionReceipt_IsAtomicAndCompletedReceiptSurvivesRedelivery()
+    {
+        await RegisterWorkflowAsync(new WorkflowDefinitionDocument
+        {
+            WorkflowId = "wf_operation_action_receipt",
+            Version = 1,
+            Name = "wf_operation_action_receipt",
+            Steps =
+            [
+                new WorkflowStep
+                {
+                    StepId = "review",
+                    Type = WorkflowContractConstants.StepTypeHumanTask,
+                    Task = new WorkflowTaskDefinition
+                    {
+                        Title = "Review",
+                        Description = "Operation action receipt test",
+                        CandidateRoles = [],
+                        CandidateDepartments = [],
+                        Priority = 100
+                    },
+                    Transitions = [new WorkflowTransition { To = "done" }]
+                },
+                new WorkflowStep
+                {
+                    StepId = "done",
+                    Type = WorkflowContractConstants.StepTypeEnd,
+                    Transitions = []
+                }
+            ]
+        });
+        var started = await StartWorkflowAsync("wf_operation_action_receipt");
+        var task = Assert.Single(started.HumanTasks);
+        var store = new PostgresWorkflowStore(Database.ConnectionString);
+        var executionId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var pending = new WorkflowOperationActionReceipt(
+            executionId,
+            started.Instance.ApplicationDbId,
+            task.Id,
+            "claim",
+            new string('a', 64),
+            "Pending",
+            null,
+            null,
+            now,
+            now,
+            null);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.ExecuteWithInstanceLockAsync(
+                started.Instance.Id,
+                async token =>
+                {
+                    Assert.True(await store.TryCreateOperationActionReceiptAsync(pending, token));
+                    throw new InvalidOperationException("Injected crash before action completion.");
+                }));
+        Assert.Null(await store.GetOperationActionReceiptAsync(executionId));
+
+        await store.ExecuteWithInstanceLockAsync(
+            started.Instance.Id,
+            async token =>
+            {
+                Assert.True(await store.TryCreateOperationActionReceiptAsync(pending, token));
+                await store.CompleteOperationActionReceiptAsync(executionId, Json("""{"applied":true}"""), DateTimeOffset.UtcNow, token);
+                return true;
+            });
+
+        var completed = await store.GetOperationActionReceiptAsync(executionId);
+        Assert.NotNull(completed);
+        Assert.Equal("Completed", completed!.Status);
+        Assert.Equal(task.Id, completed.TaskId);
+        Assert.Equal("claim", completed.Action);
+        Assert.Equal(new string('a', 64), completed.RequestFingerprint);
+        Assert.True(completed.Result!.Value.GetProperty("applied").GetBoolean());
+
+        await store.ExecuteWithInstanceLockAsync(
+            started.Instance.Id,
+            async token =>
+            {
+                Assert.False(await store.TryCreateOperationActionReceiptAsync(pending, token));
+                var replay = await store.GetOperationActionReceiptAsync(executionId, token);
+                Assert.NotNull(replay);
+                Assert.Equal("Completed", replay!.Status);
+                return true;
+            });
+    }
+
+    [PostgresFact]
     public async Task CrashAfterReceipt_ReusesOriginalDurablePayload()
     {
         var started = await StartEventWorkflowAsync("wf_inbox_after_receipt");
