@@ -329,6 +329,7 @@ public sealed class OperationWriteModelParserTests
     public void Parse_RejectsEmptyAggregateMutationsOnCrudKinds()
     {
         var node = BaseDefinition(null);
+        node["capabilities"] = new JsonArray("aggregate_mutations");
         node["aggregate_mutations"] = new JsonArray();
 
         var exception = Assert.Throws<OperationException>(
@@ -336,6 +337,7 @@ public sealed class OperationWriteModelParserTests
 
         Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
         Assert.Contains(exception.Diagnostics, d => d.Path == "$.aggregate_mutations");
+        Assert.Contains(exception.Diagnostics, d => d.Path == "$.capabilities");
     }
 
     [Fact]
