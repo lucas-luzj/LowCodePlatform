@@ -45,6 +45,33 @@ public sealed class CompositeOutboxDeliveryHandlerTests
     }
 
     [Fact]
+    public async Task Constructor_SnapshotsMutableEventTypeRegistrations()
+    {
+        var eventTypes = new HashSet<string>(StringComparer.Ordinal) { "workflow.start.requested" };
+        var handler = new FakeEventHandler(eventTypes, OutboxDeliveryResult.Success());
+        var router = new CompositeOutboxDeliveryHandler([handler]);
+        eventTypes.Clear();
+        eventTypes.Add("business_action.execute.requested");
+
+        var original = await router.DeliverAsync(CreateEvent("workflow.start.requested"));
+        var mutated = await router.DeliverAsync(CreateEvent("business_action.execute.requested"));
+
+        Assert.Equal(OutboxDeliveryOutcome.Succeeded, original.Outcome);
+        Assert.Equal(OutboxDeliveryOutcome.RetryableFailure, mutated.Outcome);
+        Assert.Equal(1, handler.CallCount);
+    }
+
+    [Fact]
+    public void Constructor_RejectsInvalidEventTypeRegistration()
+    {
+        var handler = new FakeEventHandler(
+            new HashSet<string>(StringComparer.Ordinal) { "Workflow.Start" },
+            OutboxDeliveryResult.Success());
+
+        Assert.Throws<ArgumentException>(() => new CompositeOutboxDeliveryHandler([handler]));
+    }
+
+    [Fact]
     public async Task DeliverAsync_DeadLettersAmbiguousHandlerRegistrationWithoutCallingEitherHandler()
     {
         var first = new FakeEventHandler(new HashSet<string>(StringComparer.Ordinal) { "workflow.start.requested" }, OutboxDeliveryResult.Success());
