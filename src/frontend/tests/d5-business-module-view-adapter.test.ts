@@ -104,6 +104,25 @@ describe('BusinessModule View Definition adapter', () => {
     }
   });
 
+  it('rejects update Operations for create-only forms until record targeting is frozen', () => {
+    const result = toBusinessModuleUiDefinition(view({
+      view_id: 'sales_order_form',
+      view_type: 'form',
+      query: undefined,
+      form: { submit_action_id: 'update_order' },
+      actions: [{
+        action_id: 'update_order',
+        operation_id: 'open_order',
+        operation_version: 1,
+        trigger: 'submit',
+      }],
+    }), context);
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_FORM_OPERATION_KIND_UNSUPPORTED' }],
+    });
+  });
+
   it('fails closed for detail views until record-id query parameter binding is frozen', () => {
     const result = toBusinessModuleUiDefinition(view({
       view_id: 'sales_order_detail',
