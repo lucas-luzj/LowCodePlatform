@@ -11,6 +11,8 @@ import Select from '../components/l1/Select.vue';
 import Tabs from '../components/l1/Tabs.vue';
 import Text from '../components/l1/Text.vue';
 import DataList from '../components/l2/DataList.vue';
+import BusinessForm from '../components/l2/BusinessForm.vue';
+import BusinessDetail from '../components/l2/BusinessDetail.vue';
 import EmptyState from '../components/l2/EmptyState.vue';
 import ErrorState from '../components/l2/ErrorState.vue';
 import FieldDisplay from '../components/l2/FieldDisplay.vue';
@@ -40,6 +42,8 @@ const IMPLEMENTATIONS: Record<string, Component> = {
   'data.field_display': FieldDisplay,
   'data.data_list': DataList,
   'data.business_list': DataList,
+  'form.form': BusinessForm,
+  'detail.detail': BusinessDetail,
   'data.pagination': Pagination,
   'data.empty_state': EmptyState,
   'data.loading_state': LoadingState,
