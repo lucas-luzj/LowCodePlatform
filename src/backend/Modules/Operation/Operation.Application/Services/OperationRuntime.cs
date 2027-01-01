@@ -2887,17 +2887,5 @@ public sealed class OperationRuntime : IOperationRuntime
         return document.RootElement.Clone();
     }
 
-    private static IReadOnlyList<OperationDiagnostic> ConvertDiagnostics(IReadOnlyList<Diagnostic> diagnostics) =>
-        diagnostics
-            .Select(static diagnostic => new OperationDiagnostic(
-                diagnostic.Code,
-                diagnostic.Severity switch
-                {
-                    DiagnosticSeverity.Warning => OperationDiagnosticSeverity.Warning,
-                    DiagnosticSeverity.Info => OperationDiagnosticSeverity.Info,
-                    _ => OperationDiagnosticSeverity.Error
-                },
-                diagnostic.Path,
-                diagnostic.Message))
-            .ToList();
+
 }
