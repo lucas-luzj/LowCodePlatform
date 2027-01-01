@@ -400,6 +400,39 @@ public sealed class OperationWriteModelParserTests
     }
 
     [Fact]
+    public void ValidateDocument_RejectsAggregateMutationWithoutChildIdentityAtSchemaBoundary()
+    {
+        var node = BaseDefinition(null);
+        node["operation_kind"] = "child_update";
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["capabilities"] = new JsonArray("aggregate_mutations");
+        node["idempotency_policy"]!["required"] = true;
+        node["effects"] = new JsonArray();
+        node["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
+        node["child_authorization"] = new JsonObject
+        {
+            ["create_action"] = "line.create",
+            ["update_action"] = "line.update",
+            ["delete_action"] = "line.delete"
+        };
+        node["aggregate_mutations"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["relationship_id"] = "order_lines",
+                ["input_field"] = "lines",
+                ["operation"] = "update"
+            }
+        };
+
+        var exception = Assert.Throws<OperationException>(
+            () => Validator.ValidateDocument(JsonSerializer.SerializeToElement(node)));
+
+        Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
+        Assert.Contains(exception.Diagnostics, d => d.Path.Contains("aggregate_mutations", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Parse_RejectsAggregateKindMismatchAndMissingChildVersionIdentity()
     {
         var wrongKind = BaseDefinition(null);
