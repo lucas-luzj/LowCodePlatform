@@ -44,6 +44,7 @@ export interface BusinessModuleViewAdapterContext {
   pageVersion: number;
   entityDefinitionVersion: number;
   publishedEntityFields: ReadonlySet<string>;
+  publishedEntityFieldTypes: ReadonlyMap<string, FieldType>;
   publishedOperations: ReadonlySet<string>;
   publishedQueries: ReadonlySet<string>;
   publishedOperationKinds: ReadonlyMap<string, 'create' | 'update' | 'delete'>;
@@ -119,6 +120,7 @@ export function toBusinessModuleUiDefinition(
     || typeof context.moduleCode !== 'string'
     || typeof context.routePath !== 'string'
     || !(context.publishedEntityFields && typeof context.publishedEntityFields.has === 'function')
+    || !(context.publishedEntityFieldTypes && typeof context.publishedEntityFieldTypes.get === 'function')
     || !(context.publishedOperations && typeof context.publishedOperations.has === 'function')
     || !(context.publishedQueries && typeof context.publishedQueries.has === 'function')
     || !(context.publishedOperationKinds && typeof context.publishedOperationKinds.get === 'function')
@@ -282,6 +284,12 @@ export function toBusinessModuleUiDefinition(
     }
     if ((submitAction.trigger ?? 'click') !== 'submit') {
       return fail('ADAPTER_SUBMIT_TRIGGER_INVALID', '$.form.submit_action_id', '表单提交动作的 trigger 必须为 submit。');
+    }
+    const unsupportedFormFields = readFields
+      .filter((field) => field.readonly !== true)
+      .filter((field) => context.publishedEntityFieldTypes.get(field.field_id) !== 'string');
+    if (unsupportedFormFields.length > 0) {
+      return fail('ADAPTER_FORM_FIELD_TYPE_UNSUPPORTED', '$.fields', '当前 BusinessForm 仅支持 string 类型的可编辑字段；其他字段类型必须等待对应控件与校验 ABI。');
     }
     const acceptedInputFields = context.publishedOperationInputFields.get(
       operationKey(submitAction.operation_id, submitAction.operation_version),
