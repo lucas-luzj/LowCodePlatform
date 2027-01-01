@@ -13,7 +13,7 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\src\backend\Modules\BusinessModule\BusinessModule.Contracts\BusinessModule.Contracts.csproj" />
-    <ProjectReference Include="..\src\backend\Modules\BusinessModule\BusinessModule.Application\BusinessModule.Application.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\BusinessModule\BusinessModule.Contracts\BusinessModule.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\BusinessModule\BusinessModule.Application\BusinessModule.Application.csproj" />
   </ItemGroup>
 </Project>
