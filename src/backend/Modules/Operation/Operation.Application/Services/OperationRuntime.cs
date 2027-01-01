@@ -1059,6 +1059,7 @@ public sealed class OperationRuntime : IOperationRuntime
         }
 
         if (string.IsNullOrWhiteSpace(binding.BepId)
+            || !definition.Capabilities.Contains("business_action", StringComparer.Ordinal)
             || definition.Effects.Count > 0
             || definition.StateTransitions.Count > 0
             || definition.Preconditions.Count > 0
@@ -1173,7 +1174,10 @@ public sealed class OperationRuntime : IOperationRuntime
             binding.BepId,
             binding.BepVersion,
             cancellationToken).ConfigureAwait(false);
-        if (bepDefinition is null || bepDefinition.Document is null || bepDefinition.Version < 1)
+        if (bepDefinition is null
+            || bepDefinition.Document is null
+            || bepDefinition.Version < 1
+            || bepDefinition.ApplicationDbId != applicationId)
         {
             throw new OperationException(
                 OperationErrorCodes.NotPublished,
@@ -1428,6 +1432,7 @@ public sealed class OperationRuntime : IOperationRuntime
         CancellationToken cancellationToken)
     {
         if (definition.WorkflowBinding is null
+            || !definition.Capabilities.Contains("workflow_actions", StringComparer.Ordinal)
             || definition.Effects.Count > 0
             || definition.StateTransitions.Count > 0
             || definition.Preconditions.Count > 0
