@@ -37,6 +37,9 @@ public sealed class BusinessDataRuntimeCreateTests
         Assert.Equal(RuntimeTestData.PrincipalId, stored.CreatedBy);
         Assert.Equal(RuntimeTestData.DepartmentId, stored.OwnerDepartmentId);
         Assert.Null(stored.DeletedAt);
+        Assert.NotNull(harness.Transactions.LastTransaction);
+        Assert.Same(harness.Transactions.LastTransaction, harness.StorageMappings.LastProvisioningScope);
+        Assert.Same(harness.Transactions.LastTransaction, harness.Records.LastWriteScope);
     }
 
     [Fact]
