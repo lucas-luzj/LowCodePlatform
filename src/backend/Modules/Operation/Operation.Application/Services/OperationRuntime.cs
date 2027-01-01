@@ -2230,12 +2230,22 @@ public sealed class OperationRuntime : IOperationRuntime
                     acceptedResultCode,
                     OperationContractConstants.WorkflowAcceptedResultCode,
                     StringComparison.Ordinal);
-                var succeeded = isWorkflowAction
-                    && string.Equals(execution.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal)
-                    && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowActionSucceededResultCode, StringComparison.Ordinal);
-                var failed = isWorkflowAction
-                    && string.Equals(execution.Status, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal)
-                    && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowActionFailedResultCode, StringComparison.Ordinal);
+                var isBusinessAction = string.Equals(
+                    acceptedResultCode,
+                    OperationContractConstants.BusinessActionAcceptedResultCode,
+                    StringComparison.Ordinal);
+                var succeeded = (isWorkflowAction
+                        && string.Equals(execution.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal)
+                        && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowActionSucceededResultCode, StringComparison.Ordinal))
+                    || (isBusinessAction
+                        && string.Equals(execution.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal)
+                        && string.Equals(execution.ResultCode, OperationContractConstants.BusinessActionStartedResultCode, StringComparison.Ordinal));
+                var failed = (isWorkflowAction
+                        && string.Equals(execution.Status, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal)
+                        && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowActionFailedResultCode, StringComparison.Ordinal))
+                    || (isBusinessAction
+                        && string.Equals(execution.Status, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal)
+                        && string.Equals(execution.ResultCode, OperationContractConstants.BusinessActionFailedResultCode, StringComparison.Ordinal));
                 if (execution.ApplicationId != applicationId
                     || execution.PrincipalId != principal.PrincipalId
                     || execution.OperationId != definition.OperationId
