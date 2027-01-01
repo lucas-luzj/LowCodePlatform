@@ -589,7 +589,24 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         await EnsureApplicationRuntimeAccessForInstanceAsync(principal, task.InstanceId, cancellationToken).ConfigureAwait(false);
         return await _store.ExecuteWithInstanceLockAsync(
                 task.InstanceId,
-                token => ClaimTaskCoreAsync(taskId, principal, token),
+                token => ClaimTaskCoreAsync(taskId, principal, null, token),
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<HumanTask> ClaimTaskAsync(
+        Guid taskId,
+        PrincipalContext principal,
+        int expectedVersion,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureBusinessPrincipal(principal);
+        var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false)
+            ?? throw TaskNotFound(taskId);
+        await EnsureApplicationRuntimeAccessForInstanceAsync(principal, task.InstanceId, cancellationToken).ConfigureAwait(false);
+        return await _store.ExecuteWithInstanceLockAsync(
+                task.InstanceId,
+                token => ClaimTaskCoreAsync(taskId, principal, expectedVersion, token),
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -597,6 +614,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
     private async Task<HumanTask> ClaimTaskCoreAsync(
         Guid taskId,
         PrincipalContext principal,
+        int? expectedVersion,
         CancellationToken cancellationToken)
     {
         var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false)
@@ -605,6 +623,11 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
             && task.AssigneePrincipalId == principal.PrincipalId)
         {
             return task;
+        }
+
+        if (expectedVersion is { } claimVersion && task.Version != claimVersion)
+        {
+            throw new WorkflowException(WorkflowErrorCodes.ConcurrencyConflict, "HumanTask version does not match expected_version.", 409);
         }
 
         if (!string.Equals(task.Status, WorkflowContractConstants.TaskStatusPending, StringComparison.Ordinal))
@@ -624,9 +647,9 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         }
 
         var now = _timeProvider.GetUtcNow();
-        var claimed = await _store
-            .TryClaimHumanTaskAsync(task.Id, principal.PrincipalId, now, cancellationToken)
-            .ConfigureAwait(false);
+        var claimed = expectedVersion is { } claimExpectedVersion
+            ? await _store.TryClaimHumanTaskAsync(task.Id, principal.PrincipalId, claimExpectedVersion, now, cancellationToken).ConfigureAwait(false)
+            : await _store.TryClaimHumanTaskAsync(task.Id, principal.PrincipalId, now, cancellationToken).ConfigureAwait(false);
         if (!claimed)
         {
             throw new WorkflowException(
@@ -651,7 +674,25 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         await EnsureApplicationRuntimeAccessForInstanceAsync(principal, task.InstanceId, cancellationToken).ConfigureAwait(false);
         return await _store.ExecuteWithInstanceLockAsync(
                 task.InstanceId,
-                token => CompleteTaskCoreAsync(taskId, principal, input, token),
+                token => CompleteTaskCoreAsync(taskId, principal, null, input, token),
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<WorkflowInstanceDetail> CompleteTaskAsync(
+        Guid taskId,
+        PrincipalContext principal,
+        int expectedVersion,
+        JsonElement? input,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureBusinessPrincipal(principal);
+        var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false)
+            ?? throw TaskNotFound(taskId);
+        await EnsureApplicationRuntimeAccessForInstanceAsync(principal, task.InstanceId, cancellationToken).ConfigureAwait(false);
+        return await _store.ExecuteWithInstanceLockAsync(
+                task.InstanceId,
+                token => CompleteTaskCoreAsync(taskId, principal, expectedVersion, input, token),
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -659,6 +700,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
     private async Task<WorkflowInstanceDetail> CompleteTaskCoreAsync(
         Guid taskId,
         PrincipalContext principal,
+        int? expectedVersion,
         JsonElement? input,
         CancellationToken cancellationToken)
     {
@@ -669,6 +711,11 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
             && JsonElementsEqual(task.Result, input))
         {
             return await RecoverTerminalTaskAsync(task, principal, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (expectedVersion is { } completeVersion && task.Version != completeVersion)
+        {
+            throw new WorkflowException(WorkflowErrorCodes.ConcurrencyConflict, "HumanTask version does not match expected_version.", 409);
         }
 
         if (WorkflowStateMachine.IsTerminalTaskStatus(task.Status))
@@ -694,9 +741,9 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         JsonElement? result = input is { } value && value.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
             ? value.Clone()
             : null;
-        var completed = await _store
-            .TryCompleteHumanTaskAsync(task.Id, principal.PrincipalId, result, now, cancellationToken)
-            .ConfigureAwait(false);
+        var completed = expectedVersion is { } completeExpectedVersion
+            ? await _store.TryCompleteHumanTaskAsync(task.Id, principal.PrincipalId, completeExpectedVersion, result, now, cancellationToken).ConfigureAwait(false)
+            : await _store.TryCompleteHumanTaskAsync(task.Id, principal.PrincipalId, result, now, cancellationToken).ConfigureAwait(false);
         if (!completed)
         {
             throw new WorkflowException(
@@ -732,7 +779,25 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         await EnsureApplicationRuntimeAccessForInstanceAsync(principal, task.InstanceId, cancellationToken).ConfigureAwait(false);
         return await _store.ExecuteWithInstanceLockAsync(
                 task.InstanceId,
-                token => RejectTaskCoreAsync(taskId, principal, reason, token),
+                token => RejectTaskCoreAsync(taskId, principal, null, reason, token),
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<WorkflowInstanceDetail> RejectTaskAsync(
+        Guid taskId,
+        PrincipalContext principal,
+        int expectedVersion,
+        string? reason,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureBusinessPrincipal(principal);
+        var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false)
+            ?? throw TaskNotFound(taskId);
+        await EnsureApplicationRuntimeAccessForInstanceAsync(principal, task.InstanceId, cancellationToken).ConfigureAwait(false);
+        return await _store.ExecuteWithInstanceLockAsync(
+                task.InstanceId,
+                token => RejectTaskCoreAsync(taskId, principal, expectedVersion, reason, token),
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -740,6 +805,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
     private async Task<WorkflowInstanceDetail> RejectTaskCoreAsync(
         Guid taskId,
         PrincipalContext principal,
+        int? expectedVersion,
         string? reason,
         CancellationToken cancellationToken)
     {
@@ -754,6 +820,11 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
             && string.Equals(ReadStringProperty(existingResult, "reason"), reason, StringComparison.Ordinal))
         {
             return await RecoverTerminalTaskAsync(task, principal, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (expectedVersion is { } rejectVersion && task.Version != rejectVersion)
+        {
+            throw new WorkflowException(WorkflowErrorCodes.ConcurrencyConflict, "HumanTask version does not match expected_version.", 409);
         }
 
         if (WorkflowStateMachine.IsTerminalTaskStatus(task.Status))
@@ -783,9 +854,9 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         using (var document = JsonDocument.Parse(resultObject.ToJsonString()))
         {
             var result = document.RootElement.Clone();
-            var rejected = await _store
-                .TryRejectHumanTaskAsync(task.Id, principal.PrincipalId, result, now, cancellationToken)
-                .ConfigureAwait(false);
+            var rejected = expectedVersion is { } rejectExpectedVersion
+                ? await _store.TryRejectHumanTaskAsync(task.Id, principal.PrincipalId, rejectExpectedVersion, result, now, cancellationToken).ConfigureAwait(false)
+                : await _store.TryRejectHumanTaskAsync(task.Id, principal.PrincipalId, result, now, cancellationToken).ConfigureAwait(false);
             if (!rejected)
             {
                 throw new WorkflowException(
@@ -821,7 +892,25 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         await EnsureApplicationRuntimeAccessForInstanceAsync(principal, task.InstanceId, cancellationToken).ConfigureAwait(false);
         return await _store.ExecuteWithInstanceLockAsync(
                 task.InstanceId,
-                token => TransferTaskCoreAsync(taskId, principal, toPrincipalId, token),
+                token => TransferTaskCoreAsync(taskId, principal, null, toPrincipalId, token),
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<HumanTask> TransferTaskAsync(
+        Guid taskId,
+        PrincipalContext principal,
+        int expectedVersion,
+        Guid toPrincipalId,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureBusinessPrincipal(principal);
+        var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false)
+            ?? throw TaskNotFound(taskId);
+        await EnsureApplicationRuntimeAccessForInstanceAsync(principal, task.InstanceId, cancellationToken).ConfigureAwait(false);
+        return await _store.ExecuteWithInstanceLockAsync(
+                task.InstanceId,
+                token => TransferTaskCoreAsync(taskId, principal, expectedVersion, toPrincipalId, token),
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -829,6 +918,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
     private async Task<HumanTask> TransferTaskCoreAsync(
         Guid taskId,
         PrincipalContext principal,
+        int? expectedVersion,
         Guid toPrincipalId,
         CancellationToken cancellationToken)
     {
@@ -840,6 +930,11 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
                 WorkflowErrorCodes.TaskTransitionInvalid,
                 $"HumanTask in terminal status '{task.Status}' cannot be transferred.",
                 409);
+        }
+
+        if (expectedVersion is { } transferVersion && task.Version != transferVersion)
+        {
+            throw new WorkflowException(WorkflowErrorCodes.ConcurrencyConflict, "HumanTask version does not match expected_version.", 409);
         }
 
         var isAssignee = task.AssigneePrincipalId == principal.PrincipalId;
@@ -877,9 +972,9 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         }
 
         var now = _timeProvider.GetUtcNow();
-        var transferred = await _store
-            .TryTransferHumanTaskAsync(task.Id, toPrincipalId, now, cancellationToken)
-            .ConfigureAwait(false);
+        var transferred = expectedVersion is { } transferExpectedVersion
+            ? await _store.TryTransferHumanTaskAsync(task.Id, toPrincipalId, transferExpectedVersion, now, cancellationToken).ConfigureAwait(false)
+            : await _store.TryTransferHumanTaskAsync(task.Id, toPrincipalId, now, cancellationToken).ConfigureAwait(false);
         if (!transferred)
         {
             throw new WorkflowException(
