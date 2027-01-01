@@ -17,6 +17,8 @@
     <ProjectReference Include="..\..\src\backend\Modules\Operation\Operation.Contracts\Operation.Contracts.csproj" />
     <ProjectReference Include="..\..\src\backend\Modules\Operation\Operation.Domain\Operation.Domain.csproj" />
     <ProjectReference Include="..\..\src\backend\Modules\Operation\Operation.Application\Operation.Application.csproj" />
+    <ProjectReference Include="..\..\src\backend\Platform.Expressions\Platform.Expressions.Contracts\Platform.Expressions.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\backend\Platform.Expressions\Platform.Expressions.Engine\Platform.Expressions.Engine.csproj" />
     <ProjectReference Include="..\..\src\backend\Modules\Workflow\Workflow.Contracts\Workflow.Contracts.csproj" />
     <ProjectReference Include="..\..\src\backend\Modules\Workflow\Workflow.Domain\Workflow.Domain.csproj" />
     <ProjectReference Include="..\..\src\backend\Modules\Workflow\Workflow.Application\Workflow.Application.csproj" />
