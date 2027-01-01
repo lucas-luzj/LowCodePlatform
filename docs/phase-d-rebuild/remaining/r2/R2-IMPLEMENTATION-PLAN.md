@@ -105,7 +105,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - Workflow Outbox consumer 已加入 Workflow Application DI 的事件类型注册；消费者仅处理 `workflow.start.requested` 与 `workflow.task.action.requested`。
 - 消费者不再从 Outbox payload 反序列化 `PrincipalContext`。它先以 `OutboxEvent.ExecutionId` 读取 Operation execution，校验 execution id、application id 与 `Accepted` 状态，再通过 Authorization 的 `IPrincipalDirectory.GetByIdAsync(principal_id, active_department_id)` 重建当前服务端主体。主体已停用、部门成员资格失效或 bootstrap 主体均拒绝执行。
 - 此设计使用冻结事件信封和 Operation execution 持久记录作为主体身份来源，不新增未冻结的 principal/roles payload 字段；角色、部门成员关系不由事件生产方或客户端声明。
-- 当前 Operation Runtime 仍在 action-kind acceptance 前 fail-closed，故没有生产路径会创建这些事件；Workflow consumer 接线不代表 REM-OP-004 已完成。Task action 的崩溃后 receipt/replay 语义仍需与 Workflow store 状态转换闭环验证。新增/迁移的消费者测试与真实 PostgreSQL 故障恢复尚未执行，进入 R2-5。
+- 当前 Operation Runtime 仍在 action-kind acceptance 前 fail-closed，故没有生产路径会创建这些事件；Workflow consumer 接线不代表 REM-OP-004 已完成。Task action 已增加 `workflow.operation_action_receipt` 的事务内 Pending→Completed 收据：收据、任务状态推进和 Workflow instance/step 变更在同一 Workflow store ambient transaction 中提交；重复投递按 `operation_execution_id` 核对 application/task/action/request fingerprint，Completed 直接成功回放，意图不一致拒绝。若任务动作抛错，外层事务回滚 Pending 收据与任务变更，允许 Outbox retry。真实 PostgreSQL 测试已补覆盖 receipt rollback/completion/replay，但尚未执行；消费者端到端故障恢复仍待 R2-5。
 
 ### R2-2 Workflow Outbox consumer boundary correction（2027-01-01）
 
