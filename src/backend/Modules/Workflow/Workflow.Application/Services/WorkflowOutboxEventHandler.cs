@@ -14,11 +14,6 @@ namespace LowCodePlatform.Workflow.Application.Services;
 /// </summary>
 public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true
-    };
-
     private static readonly IReadOnlySet<string> RegisteredEventTypes = new HashSet<string>(StringComparer.Ordinal)
     {
         OperationContractConstants.WorkflowStartRequestedEvent,
