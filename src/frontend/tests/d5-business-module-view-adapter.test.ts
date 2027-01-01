@@ -246,6 +246,13 @@ describe('BusinessModule View Definition adapter', () => {
       ok: false,
       diagnostics: [{ code: 'ADAPTER_OPERATION_INPUT_TYPE_MISMATCH' }],
     });
+    expect(toBusinessModuleUiDefinition(formView, {
+      ...context,
+      publishedOperationInputFieldTypes: new Map([['create_order@2', new Map()]]),
+    })).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_OPERATION_INPUT_SCHEMA_UNAVAILABLE' }],
+    });
     expect(toBusinessModuleUiDefinition(formView, context)).toMatchObject({
       ok: false,
       diagnostics: [{ code: 'ADAPTER_FORM_INPUT_FIELD_UNSUPPORTED' }],
