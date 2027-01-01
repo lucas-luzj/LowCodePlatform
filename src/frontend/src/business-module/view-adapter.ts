@@ -264,13 +264,13 @@ export function toBusinessModuleUiDefinition(
     const acceptedInputFields = context.publishedOperationInputFields.get(
       operationKey(submitAction.operation_id, submitAction.operation_version),
     );
-    if (!acceptedInputFields) {
+    if (!acceptedInputFields || typeof acceptedInputFields.has !== 'function') {
       return fail('ADAPTER_OPERATION_INPUT_SCHEMA_UNAVAILABLE', '$.form.submit_action_id', '已发布 Operation 快照缺少精确版本的 input schema 字段集合。');
     }
     const requiredInputFields = context.publishedOperationRequiredInputFields.get(
       operationKey(submitAction.operation_id, submitAction.operation_version),
     );
-    if (!requiredInputFields) {
+    if (!requiredInputFields || typeof requiredInputFields[Symbol.iterator] !== 'function') {
       return fail('ADAPTER_OPERATION_INPUT_SCHEMA_UNAVAILABLE', '$.form.submit_action_id', '已发布 Operation 快照缺少精确版本的 required input 字段集合。');
     }
     const unmappedOperationFields = readFields
