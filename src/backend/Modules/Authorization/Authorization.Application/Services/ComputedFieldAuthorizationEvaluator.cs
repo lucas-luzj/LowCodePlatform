@@ -57,22 +57,38 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!IsValidRequest(request))
+        // Snapshot dependency targets before validation so one mutable caller collection
+        // cannot change the field set between validation, cache identity and PDP evaluation.
+        try
+        {
+            if (request.DependencyTargets is null)
+            {
+                return ComputedFieldAuthorizationDecision.Deny(InvalidRequest);
+            }
+
+            request = request with
+            {
+                DependencyTargets = Array.AsReadOnly(request.DependencyTargets
+                    .Select(target => target is null
+                        ? null!
+                        : target with
+                        {
+                            FieldIds = target.FieldIds is null
+                                ? null!
+                                : Array.AsReadOnly(target.FieldIds.ToArray())
+                        })
+                    .ToArray())
+            };
+        }
+        catch (Exception)
         {
             return ComputedFieldAuthorizationDecision.Deny(InvalidRequest);
         }
 
-        // Take an immutable snapshot so the dependency set used for validation, cache identity
-        // and field checks cannot drift if a caller supplied a mutable collection.
-        request = request with
+        if (!IsValidRequest(request))
         {
-            DependencyTargets = Array.AsReadOnly(request.DependencyTargets
-                .Select(target => target with
-                {
-                    FieldIds = Array.AsReadOnly(target.FieldIds.ToArray())
-                })
-                .ToArray())
-        };
+            return ComputedFieldAuthorizationDecision.Deny(InvalidRequest);
+        }
 
         var principal = request.Principal;
         if (!principal.IsActive
@@ -372,15 +388,35 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
     private static string HashDependencyTargets(
         IReadOnlyCollection<ComputedFieldDependencyAuthorizationTarget> targets)
     {
-        var values = new List<string>();
-        foreach (var target in targets.OrderBy(static target => target.EntityCode, StringComparer.Ordinal))
+        var builder = new StringBuilder();
+        var orderedTargets = targets
+            .OrderBy(static target => target.EntityCode, StringComparer.Ordinal)
+            .ToArray();
+        AppendPart(builder, orderedTargets.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        foreach (var target in orderedTargets)
         {
-            values.Add(target.EntityCode);
-            values.Add(target.RequiresAggregate ? "aggregate" : "non_aggregate");
-            values.AddRange(target.FieldIds.OrderBy(static field => field, StringComparer.Ordinal));
+            AppendPart(builder, target.EntityCode);
+            AppendPart(builder, target.RequiresAggregate ? "1" : "0");
+            var fields = target.FieldIds
+                .OrderBy(static field => field, StringComparer.Ordinal)
+                .ToArray();
+            AppendPart(builder, fields.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            foreach (var field in fields)
+            {
+                AppendPart(builder, field);
+            }
         }
 
-        return HashStrings(values);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())))
+            .ToLowerInvariant();
+    }
+
+    private static void AppendPart(StringBuilder builder, string value)
+    {
+        builder.Append(value.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        builder.Append(':');
+        builder.Append(value);
     }
 
     private static string HashStrings(IEnumerable<string> values)
