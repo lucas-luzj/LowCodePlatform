@@ -1025,51 +1025,6 @@ public sealed class OperationRuntime : IOperationRuntime
         };
     }
 
-    private (string ErrorCode, string Message)? EvaluatePreEffectRules(
-        OperationDefinition definition,
-        PrincipalContext principal,
-        AuthorizationDecision authorizationDecision,
-        string correlationId,
-        Guid? targetRecordId,
-        int? expectedVersion,
-        JsonElement targetData,
-        JsonElement input)
-    {
-        var computeSnapshot = BuildComputeView(targetData, authorizationDecision.FieldPolicies);
-        var ruleContext = BuildRuleContext(
-            principal,
-            correlationId,
-            definition.Target.EntityId,
-            targetRecordId,
-            expectedVersion);
-
-        foreach (var precondition in definition.Preconditions)
-        {
-            EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, precondition.Expression);
-            var evaluation = new RuleEvaluationContext(computeSnapshot, input, ruleContext);
-            if (!RuleEvaluator.EvaluateCondition(precondition.Expression, evaluation))
-            {
-                var message = string.IsNullOrWhiteSpace(precondition.Message)
-                    ? $"Precondition '{precondition.PreconditionId}' failed."
-                    : precondition.Message;
-                return (OperationErrorCodes.PreconditionFailed, message);
-            }
-        }
-
-        foreach (var phase in PreEffectRulePhases)
-        {
-            foreach (var rule in definition.RulesInPhase(phase))
-            {
-                EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, rule.Expression);
-                var evaluation = new RuleEvaluationContext(computeSnapshot, input, ruleContext);
-                if (!RuleEvaluator.EvaluateCondition(rule.Expression, evaluation))
-                    return (OperationErrorCodes.RuleEvaluationFailed, $"Rule '{rule.RuleId}' failed.");
-            }
-        }
-
-        return null;
-    }
-
     private (string ErrorCode, string Message)? EvaluateActionRules(
         OperationDefinition definition,
         PrincipalContext principal,
@@ -2407,13 +2362,14 @@ public sealed class OperationRuntime : IOperationRuntime
         OperationIdempotencyRecord? idempotencyRecord,
         CancellationToken cancellationToken)
     {
-        // Preconditions and pre-effect rules are evaluated against the A3-filtered parent
-        // snapshot. Post-effect invariants/rules remain disabled because this slice does not
-        // build an authoritative post-mutation aggregate snapshot.
+        // This first vertical slice deliberately supports only the frozen child-update data
+        // mutation pipeline. Definitions with parent-side rule/effect semantics are rejected
+        // rather than silently executing a different interpretation.
         if (definition.Effects.Count > 0
             || definition.StateTransitions.Count > 0
+            || definition.Preconditions.Count > 0
             || definition.Invariants.Count > 0
-            || definition.Rules.Any(rule => PostEffectRulePhases.Contains(rule.Phase, StringComparer.Ordinal)))
+            || definition.Rules.Count > 0)
         {
             throw new OperationException(
                 OperationErrorCodes.Unsupported,
@@ -2470,36 +2426,6 @@ public sealed class OperationRuntime : IOperationRuntime
                 OperationErrorCodes.ConcurrencyConflict,
                 "The parent record version has changed.",
                 409);
-        }
-
-        var ruleRejection = EvaluatePreEffectRules(
-            definition,
-            principal,
-            parentDecision,
-            correlationId,
-            parentRecordId,
-            request.ExpectedVersion,
-            parentSnapshot.Data,
-            input);
-        if (ruleRejection is { } rejection)
-        {
-            return await CompleteRejectedAsync(
-                tx,
-                executionId,
-                definition,
-                principal,
-                applicationCode,
-                applicationId,
-                parentSnapshot,
-                input,
-                inputHash,
-                idempotencyKey,
-                correlationId,
-                ruleVersions,
-                idempotencyRecord,
-                rejection.ErrorCode,
-                rejection.Message,
-                cancellationToken).ConfigureAwait(false);
         }
 
         var childFieldPolicies = new Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>(StringComparer.Ordinal);
@@ -2870,8 +2796,9 @@ public sealed class OperationRuntime : IOperationRuntime
     {
         if (definition.Effects.Count > 0
             || definition.StateTransitions.Count > 0
+            || definition.Preconditions.Count > 0
             || definition.Invariants.Count > 0
-            || definition.Rules.Any(rule => PostEffectRulePhases.Contains(rule.Phase, StringComparer.Ordinal)))
+            || definition.Rules.Count > 0)
         {
             throw new OperationException(
                 OperationErrorCodes.Unsupported,
