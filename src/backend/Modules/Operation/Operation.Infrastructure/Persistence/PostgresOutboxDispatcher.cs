@@ -205,11 +205,7 @@ public sealed class PostgresOutboxDispatcher : IOutboxDispatcher, IOperationOutb
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // Simulated crash/abort: leave the lease in place so it expires and is reclaimed.
-                throw;
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
+                // Caller cancellation leaves the lease in place so it expires and is reclaimed.
                 throw;
             }
             catch (Exception)
