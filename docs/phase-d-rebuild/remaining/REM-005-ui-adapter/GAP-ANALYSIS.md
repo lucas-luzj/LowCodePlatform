@@ -94,7 +94,7 @@
 - **阻塞 Phase D**：**是（阻塞发布与生产验收）**。
 
 ### GAP-UI-11 后端 validate/preview 能力与前端编译链不等价
-- **描述**：后端 `UiDefinitionValidator` 只做 JSON Schema + 语义/禁止字段/布局限制校验，不解析组件 Registry/ABI/props、不解析交互动作细节（仅结构引用）、不解析表达式引用；`CompilePreview` 返回 `mock=true` 与原始 definition，不产出 RenderPlan。
+- **描述**：后端 `UiDefinitionValidator` 只做 JSON Schema + 语义/禁止字段/布局限制校验，不解析组件 Registry/ABI/props、不解析交互动作细节（仅结构引用）、不解析表达式引用；`CompilePreview` 返回 `preview=false/mock=false` 与原始 definition，并附 `UI_PREVIEW_NOT_COMPILED` warning；不产出 RenderPlan。
 - **证据**：`UiDefinitionValidator.cs:56-100`；`UiDefinitionStore.cs:218-245`；`UiDefinitionModels.cs` `UiPreviewResult`；`UiDefinitionEndpoints.cs:200-251`。
 - **影响**：服务端保存/校验通过的定义仍可能被前端 `compileRuntimePlan` 拒绝（未知组件/非法 props/非法交互）；"服务端预览"不能代表真实渲染；发布前缺少统一权威校验。
 - **责任层**：C（服务端校验对齐/正式编译工件）+ D5（发布前以统一编译器校验）。
