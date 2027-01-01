@@ -183,3 +183,8 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - `toBusinessModuleUiDefinition` 当前是纯函数库，生产代码搜索只有定义与测试引用；`RuntimePageHost` 仍从 UiDefinition API 加载标准 UiDefinition，不会自行加载 BusinessModule Draft/Published 工件。
 - 这不是漏接一个前端 import：R2-3 尚无已批准的 Published module snapshot / activation pointer / 精确版本读取端口（REM-BDM-004/005/006/008 等），因此没有可安全传入 adapter 的已发布 module/entity/Operation 快照。不得用 Draft、latest 或本地临时数据冒充 published。
 - 等 R2-3 发布工件与精确版本解析契约冻结并实现后，再新增 BusinessModule 页面加载器，将发布快照解析为 `BusinessModuleViewAdapterContext`，调用纯函数 adapter，最后把 UiDefinition 交给现有唯一 `RuntimePageHost → compileRuntimePlan → RenderPlanRenderer` 路径。
+
+### 5.15 View Adapter identifier validation（2027-01-01）
+
+- Adapter 入口校验 field/action 标识符格式并拒绝重复 ID，避免重复字段映射或同一 action key 产生歧义；新增 field/action 重复 ID 负向测试，未执行。
+- Route path 校验拒绝 ASCII 控制字符与空白，新增换行路径负向测试，未执行。
