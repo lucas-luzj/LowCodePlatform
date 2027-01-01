@@ -15,7 +15,8 @@ public sealed class AuthorizationMigrationRunner
         "004_authorization_schema.sql",
         "005_principal_department.sql",
         "011_a3_resource_authorization.sql",
-        "012_auth_principal_department_trigger_no_reactivate.sql"
+        "012_auth_principal_department_trigger_no_reactivate.sql",
+        "013_auth_access_policy_revision_trigger.sql"
     ];
 
     private const string ProbeFile = "004_authorization_schema.sql";
