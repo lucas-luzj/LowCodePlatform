@@ -1,4 +1,6 @@
+using System.Data.Common;
 using LowCodePlatform.BusinessData.Application.Abstractions;
+using LowCodePlatform.BusinessData.Contracts;
 using Npgsql;
 
 namespace LowCodePlatform.BusinessData.Infrastructure.Persistence;
@@ -18,6 +20,10 @@ internal sealed class NpgsqlBusinessTransaction : IBusinessTransaction
     public NpgsqlConnection Connection { get; }
 
     public NpgsqlTransaction Transaction { get; }
+
+    DbConnection IBusinessDataTransactionScope.Connection => Connection;
+
+    DbTransaction IBusinessDataTransactionScope.Transaction => Transaction;
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
@@ -42,7 +48,7 @@ internal sealed class PostgresBusinessSession : IAsyncDisposable
 
     public static async Task<PostgresBusinessSession> OpenAsync(
         PostgresBusinessConnectionProvider provider,
-        IBusinessTransaction? transaction,
+        IBusinessDataTransactionScope? transaction,
         CancellationToken cancellationToken)
     {
         if (transaction is null)
@@ -51,14 +57,16 @@ internal sealed class PostgresBusinessSession : IAsyncDisposable
             return new PostgresBusinessSession(connection, null, ownsConnection: true);
         }
 
-        if (transaction is not NpgsqlBusinessTransaction scoped)
+        if (transaction.Connection is not NpgsqlConnection connection
+            || transaction.Transaction is not NpgsqlTransaction scopedTransaction
+            || !ReferenceEquals(scopedTransaction.Connection, connection))
         {
             throw new ArgumentException(
-                $"Transaction must be created by {nameof(PostgresBusinessTransactionManager)}.",
+                "Transaction scope must expose one matching PostgreSQL connection and transaction.",
                 nameof(transaction));
         }
 
-        return new PostgresBusinessSession(scoped.Connection, scoped.Transaction, ownsConnection: false);
+        return new PostgresBusinessSession(connection, scopedTransaction, ownsConnection: false);
     }
 
     public async ValueTask DisposeAsync()
