@@ -102,7 +102,8 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                 execution.OperationId,
                 execution.OperationVersion,
                 cancellationToken).ConfigureAwait(false);
-            if (operationDefinitionRecord?.Document is not { } operationDocument
+            if (operationDefinitionRecord is null
+                || operationDefinitionRecord.Document is null
                 || operationDefinitionRecord.ApplicationDbId != evt.ApplicationId)
             {
                 return await RejectAndFinalizeAsync(
@@ -112,7 +113,7 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                     cancellationToken).ConfigureAwait(false);
             }
 
-            var operationDefinition = OperationDefinitionParser.Parse(operationDocument);
+            var operationDefinition = OperationDefinitionParser.Parse(operationDefinitionRecord.Document);
             var binding = operationDefinition.BusinessAction?.ActionBinding;
             if (binding is null
                 || !string.Equals(binding.Type, "bep", StringComparison.Ordinal)
