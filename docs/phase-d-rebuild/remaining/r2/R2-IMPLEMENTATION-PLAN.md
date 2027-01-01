@@ -57,7 +57,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 
 - 旧写入开关已从 `Platform.Api/appsettings.json` 移除；`LegacyWritePolicy.IsEnabled()` 固定返回 false，不读取配置；records POST/PATCH/DELETE 与 relations POST/DELETE 保留固定 403 兼容拒绝。
 - 前端 `RecordApiAdapter` 的 create/update/delete 在本地验证后直接抛出 `LEGACY_WRITE_DISABLED`，不发 HTTP 写请求；`FormDataSource` 仅暴露读取能力。
-- Operation/BusinessData/Query 测试夹具已采用数据库直接播种或只读授权准备，不再通过打开旧写入开关恢复 API 直写。E2E seed 通过 `create_customer` Operation 创建客户；订单金额对象暂由隔离测试数据库播种，原因是当前 Operation effects 不支持对象值写入。E2E 对旧入口保留专门的固定拒绝负向断言。
+- Operation/BusinessData/Query 测试夹具已采用数据库直接播种或只读授权准备，不再通过打开旧写入开关恢复 API 直写；Query 集成夹具已改为通过 `IRecordIdentityResolver` 与 `IStorageMappingResolver` 获取实际发布定义版本和映射版本，不再硬编码 `1/1`。E2E seed 通过 `create_customer` Operation 创建客户；订单金额对象暂由隔离测试数据库播种，原因是当前 Operation effects 不支持对象值写入。E2E 对旧入口保留专门的固定拒绝负向断言。
 - `scripts/check-legacy-runtime-writes.ps1` 已加入仓库防回归检查，覆盖配置开关、服务端固定拒绝、前端适配器与 E2E 旧写调用。
 - 以上是源码状态，不代表本轮集成回归已通过；尚未执行测试。关系 link/unlink 因冻结范围没有对应 Operation 写入类型，继续固定拒绝，不扩展 REM-OP-006。
 
