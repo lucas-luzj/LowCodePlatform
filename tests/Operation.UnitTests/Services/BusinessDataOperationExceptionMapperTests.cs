@@ -52,6 +52,8 @@ public sealed class BusinessDataOperationExceptionMapperTests
         Assert.Equal("FIELD_REQUIRED", diagnostic.Code);
         Assert.Equal("data.order_no", diagnostic.Path);
         Assert.Equal(OperationDiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Equal("Business data validation failed.", diagnostic.Message);
         Assert.DoesNotContain("raw database or value detail", mapped.Message);
+        Assert.DoesNotContain("Field 'order_no' is required.", diagnostic.Message);
     }
 }
