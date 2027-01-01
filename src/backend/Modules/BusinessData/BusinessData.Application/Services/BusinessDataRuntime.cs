@@ -464,6 +464,7 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
         IBusinessExecutionContext context,
         Guid parentRecordId,
         DateTimeOffset now,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken)
     {
         var groups = new List<ChildGroup>();
@@ -513,7 +514,7 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
                 .ResolvePublishedEntityAsync(parentEntity.ApplicationCode, relationship.TargetEntityCode, version: null, cancellationToken)
                 .ConfigureAwait(false);
             var childMapping = await _mappingResolver
-                .ResolveOrCompileAsync(childEntity, context, cancellationToken)
+                .ResolveOrCompileAsync(childEntity, context, cancellationToken, transaction)
                 .ConfigureAwait(false);
 
             var records = new List<BusinessRecordEntity>();
@@ -560,7 +561,7 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
                 {
                     (relationship.TargetFieldId, parentRecordId)
                 };
-                await ValidateReferencesAsync(childEntity, normalized, transaction: null, prevalidated, cancellationToken)
+                await ValidateReferencesAsync(childEntity, normalized, transaction, prevalidated, cancellationToken)
                     .ConfigureAwait(false);
 
                 records.Add(new BusinessRecordEntity(
@@ -592,7 +593,7 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
         Guid recordId,
         IBusinessExecutionContext context,
         DateTimeOffset now,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken)
     {
         foreach (var relationshipRecord in entity.Relationships)
@@ -802,12 +803,13 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
     private async Task<BusinessRecordEntity> RequireSourceRecordAsync(
         ResolvedRelationshipDefinition relationship,
         Guid recordId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IBusinessDataTransactionScope? transaction = null)
     {
         var record = await _recordRepository.GetAsync(
             new RecordIdentity(relationship.ApplicationDbId, relationship.SourceEntityDbId, recordId),
             includeDeleted: false,
-            transaction: null,
+            transaction,
             cancellationToken: cancellationToken).ConfigureAwait(false);
         if (record is null || record.DeletedAt is not null)
         {
@@ -836,12 +838,13 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
     private async Task<BusinessRecordEntity> RequireTargetRecordAsync(
         ResolvedRelationshipDefinition relationship,
         Guid recordId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IBusinessDataTransactionScope? transaction = null)
     {
         var record = await _recordRepository.GetAsync(
             new RecordIdentity(relationship.ApplicationDbId, relationship.TargetEntityDbId, recordId),
             includeDeleted: false,
-            transaction: null,
+            transaction,
             cancellationToken: cancellationToken).ConfigureAwait(false);
         if (record is null || record.DeletedAt is not null)
         {
@@ -870,7 +873,7 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
     private async Task ValidateReferencesAsync(
         ResolvedEntityDefinition entity,
         JsonElement data,
-        IBusinessTransaction? transaction,
+        IBusinessDataTransactionScope? transaction,
         IReadOnlySet<(string FieldId, Guid RecordId)>? prevalidated,
         CancellationToken cancellationToken)
     {
@@ -972,6 +975,47 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
         return config.TryGetProperty(TargetEntityIdProperty, out var property) && property.ValueKind == JsonValueKind.String
             ? property.GetString()
             : null;
+    }
+
+    private static void EnsureCommandEntity(
+        string applicationCode,
+        string entityCode,
+        ResolvedEntityDefinition entity)
+    {
+        if (!string.Equals(applicationCode, entity.ApplicationCode, StringComparison.Ordinal))
+        {
+            throw BusinessDataException.Unprocessable(
+                BusinessDataErrorCodes.RecordApplicationMismatch,
+                "The resolved entity does not belong to the requested application.");
+        }
+
+        if (!string.Equals(entityCode, entity.EntityCode, StringComparison.Ordinal))
+        {
+            throw BusinessDataException.Unprocessable(
+                BusinessDataErrorCodes.RecordEntityMismatch,
+                "The resolved entity does not match the requested entity.");
+        }
+    }
+
+    private static void EnsureCommandRelationship(
+        string applicationCode,
+        string relationshipCode,
+        ResolvedRelationshipDefinition relationship)
+    {
+        if (!string.Equals(applicationCode, relationship.ApplicationCode, StringComparison.Ordinal)
+            || !string.Equals(relationshipCode, relationship.RelationshipCode, StringComparison.Ordinal))
+        {
+            throw BusinessDataException.Unprocessable(
+                BusinessDataErrorCodes.RelationshipCardinalityViolation,
+                "The resolved relationship does not match the requested application and relationship.");
+        }
+
+        if (!string.Equals(relationship.RelationshipType, ManyToMany, StringComparison.Ordinal))
+        {
+            throw BusinessDataException.Unprocessable(
+                BusinessDataErrorCodes.RelationshipCardinalityViolation,
+                $"Relationship '{relationship.RelationshipCode}' is not many_to_many.");
+        }
     }
 
     private static void ValidateContext(IBusinessExecutionContext context)
