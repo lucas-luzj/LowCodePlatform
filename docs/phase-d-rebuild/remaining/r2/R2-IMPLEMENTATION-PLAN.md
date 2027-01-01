@@ -86,13 +86,25 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - 关系 link/unlink 若超出冻结 REM-OP 范围必须继续拒绝，不得私自引入 Batch B 的 REM-OP-006。
 - 验收：真实 PostgreSQL + HTTP 覆盖 CRUD、一层主从原子性、行/字段范围、跨应用、幂等、并发、故障回滚、审计/Outbox 和 Workflow 受理。
 
-#### R2-3 开发增量（2027-01-01，CI 后置）
+##### R2-2 action-kind runtime safety increment（2027-01-01）
+
+- Operation parser/schema 已具备 `business_action`、`workflow_start`、`workflow_task_action` 的定义形状，但 Runtime 尚无完整的异步 acceptance + idempotent module consumer pipeline。为避免这些定义误入同步 CRUD 路径，`OperationRuntime.ExecuteAsync` 在解析后、输入处理/幂等读取/业务写入前对非 CRUD kind 返回 `OPERATION_UNSUPPORTED`（501）。
+- Parser 进一步拒绝 action kind 声明直接业务字段 effects/state transitions；Business Action 选择 `failure_policy=compensate` 时必须声明非 none compensation policy。
+- 补充 workflow start/task action、BEP fixed-version Business Action 的 parser 正向/负向测试；新增真实 PostgreSQL API 测试确保 workflow_start 不进入 CRUD，也不写 execution/idempotency/audit/outbox。测试未执行。
+- 补齐冻结错误码 `OPERATION_WORKFLOW_TASK_CONFLICT` / `OPERATION_ACTION_FAILED` 与结果码 `OPERATION_WORKFLOW_ACCEPTED`。这些常量不代表 action executor 或 Outbox consumer 已完成。
+- **仍未完成**：REM-OP-004 Workflow start/task action acceptance + `operation_execution_id` 幂等消费者；REM-OP-005 BEP/operation-sequence Business Action 执行消费者；REM-OP-002 子记录 update/delete/replace 与独立审计/事件；REM-OP-009 任务/关系目标授权。上述能力未实现前继续 fail-closed。
+### R2-3 开发增量（2027-01-01，CI 后置）
 
 - `BusinessModuleDraftCompiler` 不再把 Reference Resolver 的任意异常吞成“引用不存在”。现在仅对明确的 null/版本/哈希不匹配生成验证诊断；基础设施异常和取消信号传播给调用方，避免把依赖故障伪装成用户定义错误。
 - `PostgresBusinessModuleDraftRepository.GetDraftAsync` 增加 `status='Draft'` 过滤，避免内部 Draft 读取端口在未来状态迁移后误返回 Published/Archived 版本。
 - 新增单元测试覆盖 resolver 基础设施故障传播，并确认失败发生在 Draft Repository 写入之前。
 - 该增量尚未执行测试；进入 R2-5 集中回归队列。内容哈希 preimage 与逐动作 A3 授权阻塞仍未解决，不开放管理 API 或 Published。
 
+#### R2-3 deterministic preview regression increment（2027-01-01，未执行）
+
+- 扩展 `BusinessModuleDraftCompilerTests`：同一组精确版本绑定以不同输入顺序提交时，Compile Preview 必须生成相同 artifact_hash，且工件绑定顺序稳定。
+- 补充 mapping_version 漂移拒绝用例，并确认 reference resolver 基础设施异常/取消不会被伪装成“引用不存在”诊断。
+- 这些是 Draft/Preview 纯函数与解析边界测试；不解除 content_hash canonical preimage 与逐动作 A3 授权协议阻塞，不开放 Published/Activation。
 ### R2-3：BusinessModule 定义与发布底座（REM-003）
 
 实现草稿/修订/Schema 校验/依赖检查/编译产物/发布 job/租约/代次/收据/激活指针/历史纯读；管理端逐动作调用 A3 并审计；发布使用精确版本与 artifact_hash；失败不得半激活；重试按 publication_id/generation 幂等。按 DEC-05：Batch B 的 Query/UI/Permission 独立版本协议尚未冻结时，只允许模块草稿/验证/编译预览；缺上游精确版本必须 fail-closed，不得宣称完整 Published 生产快照就绪。REM-BDM-010/011/012/016 不得提前实现。
