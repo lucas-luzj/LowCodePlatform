@@ -746,7 +746,9 @@ public sealed class BepRuntime : IBepRuntime
                     string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
                         ? OperationErrorCodes.FieldForbidden
                         : BepRuntimeErrorCodes.ComputeFailed,
-                    exception.Message,
+                    string.Equals(exception.Code, OperationErrorCodes.FieldForbidden, StringComparison.Ordinal)
+                        ? "Field access is forbidden."
+                        : "Loop exit condition evaluation failed.",
                     Retryable: false);
             }
 
