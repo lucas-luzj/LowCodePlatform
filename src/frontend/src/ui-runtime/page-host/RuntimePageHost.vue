@@ -84,6 +84,7 @@ const feedbackMap = ref<Record<string, InteractionExecutionResult>>({});
 const busy = new Set<string>();
 
 let loadToken = 0;
+let bindingLoadToken = 0;
 let runtime: InteractionRuntime | null = null;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -341,6 +342,7 @@ function resolveListBindingRequest(binding: ResolvedBinding): BqmQueryRequest | 
 }
 
 async function loadBindings(): Promise<void> {
+  const bindingToken = ++bindingLoadToken;
   const result = compiled.value;
   if (!result || !result.ok) {
     bindingStates.value = {};
@@ -395,12 +397,14 @@ async function loadBindings(): Promise<void> {
         } else {
           throw new Error(`DATA_BINDING_UNSUPPORTED: binding ${binding.binding_id} uses unsupported kind ${binding.kind}`);
         }
+        if (bindingToken !== bindingLoadToken) return;
         const status: BindingLoadState['status'] = isEmptyBindingData(data) ? 'empty' : 'success';
         bindingStates.value = {
           ...bindingStates.value,
           [binding.binding_id]: { binding_id: binding.binding_id, status, data },
         };
       } catch (error) {
+        if (bindingToken !== bindingLoadToken) return;
         const message = error instanceof Error ? error.message : String(error);
         const adapterError = error as DataAdapterError;
         const forbidden =
@@ -422,6 +426,7 @@ async function loadBindings(): Promise<void> {
 
 async function load(): Promise<void> {
   const token = ++loadToken;
+  bindingLoadToken++;
   fetchState.value = 'loading';
   loadError.value = null;
   loadDiagnostics.value = [];
