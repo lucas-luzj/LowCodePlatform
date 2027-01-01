@@ -2802,9 +2802,10 @@ public sealed class OperationRuntime : IOperationRuntime
                 or BusinessDataErrorCodes.RecordAlreadyDeleted
                 or BusinessDataErrorCodes.ApplicationNotFound
                 or BusinessDataErrorCodes.EntityDefinitionNotFound
-                or BusinessDataErrorCodes.EntityDefinitionNotPublished
                 or BusinessDataErrorCodes.RelationshipNotFound
                 => (OperationErrorCodes.TargetNotFound, 404, "The target business record or definition was not found."),
+            BusinessDataErrorCodes.EntityDefinitionNotPublished
+                => (OperationErrorCodes.NotPublished, 409, "The target business definition is not published."),
             BusinessDataErrorCodes.RecordVersionConflict
                 => (OperationErrorCodes.ConcurrencyConflict, 409, "The target business record was modified concurrently."),
             BusinessDataErrorCodes.RecordDeleteRestricted
@@ -2821,6 +2822,30 @@ public sealed class OperationRuntime : IOperationRuntime
                 => (OperationErrorCodes.Forbidden, 403, "The operation is not authorized."),
             BusinessDataErrorCodes.PreconditionRequired
                 => (OperationErrorCodes.PreconditionFailed, 409, "The operation precondition is not satisfied."),
+            BusinessDataErrorCodes.StorageMappingNotFound
+                or BusinessDataErrorCodes.StorageMappingVersionMismatch
+                or BusinessDataErrorCodes.StorageMappingInvalid
+                => (OperationErrorCodes.DefinitionInvalid, 422, "The published business definition has an invalid storage mapping."),
+            BusinessDataErrorCodes.RecordUniqueConstraintViolation
+                or BusinessDataErrorCodes.RelationshipDuplicate
+                => (OperationErrorCodes.InvariantViolated, 409, "The business data operation conflicts with an existing record or relationship."),
+            BusinessDataErrorCodes.RecordApplicationMismatch
+                or BusinessDataErrorCodes.RecordEntityMismatch
+                or BusinessDataErrorCodes.RelationshipCardinalityViolation
+                or BusinessDataErrorCodes.UnknownField
+                or BusinessDataErrorCodes.FieldRequired
+                or BusinessDataErrorCodes.FieldNullNotAllowed
+                or BusinessDataErrorCodes.FieldTypeMismatch
+                or BusinessDataErrorCodes.FieldValueOutOfRange
+                or BusinessDataErrorCodes.FieldValueInvalid
+                or BusinessDataErrorCodes.FieldFormatInvalid
+                => (OperationErrorCodes.InvariantViolated, 422, "Business data validation failed."),
+            BusinessDataErrorCodes.TransactionRollbackFailed
+                => (OperationErrorCodes.OutcomeUnknown, 500, "The operation outcome is unknown because transaction rollback failed."),
+            BusinessDataErrorCodes.DatabaseUnavailable
+                => (OperationErrorCodes.Failed, 503, "The BusinessData storage service is unavailable."),
+            BusinessDataErrorCodes.RequestSizeExceeded
+                => (OperationErrorCodes.InputInvalid, 413, "The operation input exceeds the permitted size."),
             _ when exception.HttpStatusCode == 403
                 => (OperationErrorCodes.Forbidden, 403, "The operation is not authorized."),
             _ when exception.HttpStatusCode == 404
