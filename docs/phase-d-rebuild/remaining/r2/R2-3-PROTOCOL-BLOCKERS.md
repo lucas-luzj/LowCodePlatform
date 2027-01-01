@@ -6,6 +6,8 @@
 - 当前允许：Draft / Schema Validate / exact-reference validation / Compile Preview
 - 当前禁止：Published 生产发布、Activation、Runtime resolution、未授权管理 API
 
+> **Compile Preview 能力边界**：当前 `BusinessModuleDraftCompiler` 只生成确定性的草稿绑定/引用预览元数据（包括精确引用收据与预览 artifact 摘要），不生成可执行业务应用、Query/Operation/UI 编译产物，也不证明 `content_hash` 的完整性。预览 `artifact_hash` 仅绑定该次预览元数据；在 canonical preimage 协议冻结前不得将其用作生产信任或发布完整性证明。
+
 ## 1. 已落地的实现
 
 当前 main 已具备以下代码：
