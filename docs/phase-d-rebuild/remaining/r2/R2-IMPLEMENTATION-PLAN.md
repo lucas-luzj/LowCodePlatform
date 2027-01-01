@@ -61,6 +61,8 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 
 实现 View Definition → 标准 UiDefinition → 既有唯一 Compiler → RenderPlan → C Runtime 的确定性适配；预览/生产共享 Compiler/Registry/RenderPlan/条件语义；生产不读管理草稿；条件错误 fail-closed。仅实施 REM-UI-001/002/003/006；REM-UI-004/005 属 Batch B。若 REM-UI-006 必须依赖未冻结 REM-BDM-011，则暂停该子能力并记录依赖，不得发明第二版本轴。
 
+当前源码映射与阻塞项见 [R2-4-SOURCE-MAP.md](R2-4-SOURCE-MAP.md)；尤其当前后端 Preview 仍返回 Mock=true，且 Registry 缺少业务语义组件，必须在声称预览/生产统一前完成整改。
+
 ### R2-5：集成、安全及出口验收
 
 接入真实 Platform.Api；用真实 PostgreSQL/HTTP/前端/Playwright 做正负向纵向验收。至少覆盖未认证、bootstrap/inactive principal、归档应用、application.access 撤销、实体拒绝、记录越权、Hidden/WriteOnly/Masked、compute/read 混淆、版本漂移、发布并发/故障、重复幂等、旧写接口固定 403。输出逐协议实现矩阵、实施报告、测试报告及残余风险清单；高风险改动须保留独立 QA 复核证据。
