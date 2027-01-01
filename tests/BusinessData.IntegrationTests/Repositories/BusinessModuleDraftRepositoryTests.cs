@@ -73,6 +73,24 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task SaveDraft_ConcurrentInitialCreation_OnlyOneWriterCreatesTheModule()
+    {
+        var repository = new PostgresBusinessModuleDraftRepository(_database.ConnectionString);
+        var applicationCode = "app_" + Guid.NewGuid().ToString("N");
+        using var left = JsonDocument.Parse("""{"name":"Left"}""");
+        using var right = JsonDocument.Parse("""{"name":"Right"}""");
+
+        var writes = await Task.WhenAll(
+            TryCreateAsync(repository, applicationCode, left.RootElement, 'a'),
+            TryCreateAsync(repository, applicationCode, right.RootElement, 'b'));
+
+        Assert.Equal(1, writes.Count(static result => result));
+        var stored = await repository.GetDraftAsync(applicationCode, "initial_race", 1);
+        Assert.NotNull(stored);
+        Assert.Equal(1, stored.DraftRevision);
+    }
+
+    [PostgresFact]
     public async Task Migration_IsIdempotentAndPublishedRowsAreImmutable()
     {
         var runner = new LowCodePlatform.BusinessModule.Infrastructure.Migrations.BusinessModuleMigrationRunner(
@@ -118,6 +136,25 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
         mutate.Parameters.AddWithValue("hash", "sha256:" + new string('f', 64));
         mutate.Parameters.AddWithValue("id", draft.Id);
         await Assert.ThrowsAsync<Npgsql.PostgresException>(() => mutate.ExecuteNonQueryAsync());
+    }
+
+    private static async Task<bool> TryCreateAsync(
+        PostgresBusinessModuleDraftRepository repository,
+        string applicationCode,
+        JsonElement content,
+        char hashCharacter)
+    {
+        try
+        {
+            await repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
+                applicationCode, "initial_race", 1, 0, content,
+                "sha256:" + new string(hashCharacter, 64)));
+            return true;
+        }
+        catch (BusinessModuleDraftConcurrencyException)
+        {
+            return false;
+        }
     }
 
     private static async Task<bool> TrySaveAsync(
