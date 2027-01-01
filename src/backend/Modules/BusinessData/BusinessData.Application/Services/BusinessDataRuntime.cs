@@ -355,23 +355,38 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
     {
         ArgumentNullException.ThrowIfNull(command);
         ValidateContext(command.Context);
+        var relationship = await ResolveManyToManyRelationshipAsync(
+            command.ApplicationCode, command.RelationshipCode, cancellationToken).ConfigureAwait(false);
 
-        var relationship = await ResolveManyToManyRelationshipAsync(command.ApplicationCode, command.RelationshipCode, cancellationToken)
-            .ConfigureAwait(false);
-        await RequireSourceRecordAsync(relationship, command.SourceRecordId, cancellationToken).ConfigureAwait(false);
-        await RequireTargetRecordAsync(relationship, command.TargetRecordId, cancellationToken).ConfigureAwait(false);
-
-        var now = _timeProvider.GetUtcNow();
         return await _transactionManager.ExecuteAsync(
-            (transaction, token) => _relationRepository.InsertAsync(
-                relationship.ApplicationDbId,
-                relationship.RelationshipDbId,
-                command.SourceRecordId,
-                command.TargetRecordId,
-                command.Context.PrincipalId,
-                now,
-                transaction,
-                token),
+            (transaction, token) => CreateRelationInTransactionAsync(relationship, command, transaction, token),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<RecordRelationResult> CreateRelationInTransactionAsync(
+        ResolvedRelationshipDefinition relationship,
+        CreateRelationCommand command,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(relationship);
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(transaction);
+        ValidateContext(command.Context);
+        EnsureCommandRelationship(command.ApplicationCode, command.RelationshipCode, relationship);
+        await RequireSourceRecordAsync(relationship, command.SourceRecordId, cancellationToken, transaction)
+            .ConfigureAwait(false);
+        await RequireTargetRecordAsync(relationship, command.TargetRecordId, cancellationToken, transaction)
+            .ConfigureAwait(false);
+
+        return await _relationRepository.InsertAsync(
+            relationship.ApplicationDbId,
+            relationship.RelationshipDbId,
+            command.SourceRecordId,
+            command.TargetRecordId,
+            command.Context.PrincipalId,
+            _timeProvider.GetUtcNow(),
+            transaction,
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -381,20 +396,40 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
     {
         ArgumentNullException.ThrowIfNull(command);
         ValidateContext(command.Context);
+        var relationship = await ResolveManyToManyRelationshipAsync(
+            command.ApplicationCode, command.RelationshipCode, cancellationToken).ConfigureAwait(false);
 
-        var relationship = await ResolveManyToManyRelationshipAsync(command.ApplicationCode, command.RelationshipCode, cancellationToken)
+        await _transactionManager.ExecuteAsync(
+            async (transaction, token) =>
+            {
+                await DeleteRelationInTransactionAsync(relationship, command, transaction, token).ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task DeleteRelationInTransactionAsync(
+        ResolvedRelationshipDefinition relationship,
+        DeleteRelationCommand command,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(relationship);
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(transaction);
+        ValidateContext(command.Context);
+        EnsureCommandRelationship(command.ApplicationCode, command.RelationshipCode, relationship);
+        await RequireSourceRecordAsync(relationship, command.SourceRecordId, cancellationToken, transaction)
             .ConfigureAwait(false);
-        await RequireSourceRecordAsync(relationship, command.SourceRecordId, cancellationToken).ConfigureAwait(false);
-        await RequireTargetRecordAsync(relationship, command.TargetRecordId, cancellationToken).ConfigureAwait(false);
+        await RequireTargetRecordAsync(relationship, command.TargetRecordId, cancellationToken, transaction)
+            .ConfigureAwait(false);
 
-        var deleted = await _transactionManager.ExecuteAsync(
-            (transaction, token) => _relationRepository.DeleteAsync(
-                relationship.ApplicationDbId,
-                relationship.RelationshipDbId,
-                command.SourceRecordId,
-                command.TargetRecordId,
-                transaction,
-                token),
+        var deleted = await _relationRepository.DeleteAsync(
+            relationship.ApplicationDbId,
+            relationship.RelationshipDbId,
+            command.SourceRecordId,
+            command.TargetRecordId,
+            transaction,
             cancellationToken).ConfigureAwait(false);
         if (!deleted)
         {
