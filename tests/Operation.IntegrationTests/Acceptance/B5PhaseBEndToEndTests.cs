@@ -159,6 +159,20 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             operationId,
             BuildWorkflowTaskActionOperationDefinition(operationId, "claim"));
 
+        var staleRequest = new JsonObject
+        {
+            ["idempotency_key"] = "workflow-task-claim-stale",
+            ["input"] = new JsonObject
+            {
+                ["task_id"] = taskId.ToString("D"),
+                ["expected_version"] = 99
+            }
+        };
+        using (var stale = await ExecuteOperationAsync(operationId, staleRequest.ToJsonString(), ManagerApiKey))
+        {
+            await AssertErrorAsync(stale, 409, "OPERATION_WORKFLOW_TASK_CONFLICT");
+        }
+
         var request = new JsonObject
         {
             ["idempotency_key"] = "workflow-task-claim-operation",
