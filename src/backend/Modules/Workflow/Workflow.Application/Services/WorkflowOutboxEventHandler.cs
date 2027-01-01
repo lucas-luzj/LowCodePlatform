@@ -1,8 +1,11 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.Contracts;
+using LowCodePlatform.Workflow.Application.Abstractions;
 using LowCodePlatform.Workflow.Contracts;
 
 namespace LowCodePlatform.Workflow.Application.Services;
@@ -24,17 +27,20 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
     private readonly IWorkflowActionPort _actionPort;
     private readonly IOperationTransactionRunner _operationTransactions;
     private readonly IPrincipalDirectory _principalDirectory;
+    private readonly IWorkflowStore _store;
 
     public WorkflowOutboxEventHandler(
         IWorkflowRuntime runtime,
         IWorkflowActionPort actionPort,
         IOperationTransactionRunner operationTransactions,
-        IPrincipalDirectory principalDirectory)
+        IPrincipalDirectory principalDirectory,
+        IWorkflowStore store)
     {
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _actionPort = actionPort ?? throw new ArgumentNullException(nameof(actionPort));
         _operationTransactions = operationTransactions ?? throw new ArgumentNullException(nameof(operationTransactions));
         _principalDirectory = principalDirectory ?? throw new ArgumentNullException(nameof(principalDirectory));
+        _store = store ?? throw new ArgumentNullException(nameof(store));
     }
 
     public IReadOnlySet<string> EventTypes => RegisteredEventTypes;
@@ -151,6 +157,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
     private async Task<OutboxDeliveryResult> HandleTaskActionAsync(
         OutboxEvent evt,
         JsonElement payload,
+        Guid executionId,
         PrincipalContext principal,
         CancellationToken cancellationToken)
     {
@@ -159,57 +166,134 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         if (expectedVersion < 1)
             return OutboxDeliveryResult.NonRetryable("Workflow task action requires a positive expected_version.");
         var action = ReadRequiredString(payload, "action");
-        var target = await _actionPort.ResolveTaskTargetAsync(
+        if (action is not ("claim" or "complete" or "reject" or "transfer"))
+            return OutboxDeliveryResult.NonRetryable("Workflow task action is not supported.");
+
+        var initialTarget = await _actionPort.ResolveTaskTargetAsync(
             evt.ApplicationId,
             taskId,
             principal,
             cancellationToken).ConfigureAwait(false);
-        if (target is null)
+        if (initialTarget is null)
             return OutboxDeliveryResult.NonRetryable("Workflow task action target is unavailable or not authorized.");
 
         var workflowId = ReadOptionalString(payload, "workflow_id");
         var workflowVersion = ReadOptionalInt32(payload, "workflow_version");
-        if ((workflowId is not null && !string.Equals(workflowId, target.WorkflowId, StringComparison.Ordinal))
-            || (workflowVersion is not null && workflowVersion != target.WorkflowVersion))
+        if ((workflowId is not null && !string.Equals(workflowId, initialTarget.WorkflowId, StringComparison.Ordinal))
+            || (workflowVersion is not null && workflowVersion != initialTarget.WorkflowVersion))
         {
             return OutboxDeliveryResult.NonRetryable("Workflow task action target does not match the pinned workflow binding.");
         }
 
-        switch (action)
-        {
-            case "claim":
-                await _runtime.ClaimTaskAsync(taskId, principal, expectedVersion, cancellationToken).ConfigureAwait(false);
-                break;
-            case "complete":
-                await _runtime.CompleteTaskAsync(
-                    taskId,
-                    principal,
-                    expectedVersion,
-                    ReadOptionalElement(payload, "input"),
-                    cancellationToken).ConfigureAwait(false);
-                break;
-            case "reject":
-                await _runtime.RejectTaskAsync(
-                    taskId,
-                    principal,
-                    expectedVersion,
-                    ReadOptionalString(payload, "reason"),
-                    cancellationToken).ConfigureAwait(false);
-                break;
-            case "transfer":
-                var targetPrincipalId = ReadRequiredGuid(payload, "to_principal_id");
-                await _runtime.TransferTaskAsync(
-                    taskId,
-                    principal,
-                    expectedVersion,
-                    targetPrincipalId,
-                    cancellationToken).ConfigureAwait(false);
-                break;
-            default:
-                return OutboxDeliveryResult.NonRetryable("Workflow task action is not supported.");
-        }
+        var fingerprint = Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(payload.GetRawText()))).ToLowerInvariant();
 
-        return OutboxDeliveryResult.Success();
+        return await _store.ExecuteWithInstanceLockAsync(
+            initialTarget.InstanceId,
+            async token =>
+            {
+                // Re-resolve under the same Workflow instance transaction/lock. The pre-lock
+                // lookup is only used to choose the lock key, never as the final authorization.
+                var target = await _actionPort.ResolveTaskTargetAsync(
+                    evt.ApplicationId,
+                    taskId,
+                    principal,
+                    token).ConfigureAwait(false);
+                if (target is null
+                    || target.InstanceId != initialTarget.InstanceId
+                    || target.TaskId != taskId
+                    || target.TaskVersion != expectedVersion)
+                {
+                    return OutboxDeliveryResult.NonRetryable("Workflow task action target changed or is no longer authorized.");
+                }
+
+                var existing = await _store.GetOperationActionReceiptAsync(executionId, token).ConfigureAwait(false);
+                if (existing is not null)
+                {
+                    if (existing.ApplicationId != evt.ApplicationId
+                        || existing.TaskId != taskId
+                        || !string.Equals(existing.Action, action, StringComparison.Ordinal)
+                        || !string.Equals(existing.RequestFingerprint, fingerprint, StringComparison.Ordinal))
+                    {
+                        return OutboxDeliveryResult.NonRetryable("Workflow Operation action receipt conflicts with the request.");
+                    }
+
+                    return string.Equals(existing.Status, "Completed", StringComparison.Ordinal)
+                        ? OutboxDeliveryResult.Success()
+                        : OutboxDeliveryResult.Retryable("Workflow Operation action receipt is not in a completed state.");
+                }
+
+                var now = DateTimeOffset.UtcNow;
+                var created = await _store.TryCreateOperationActionReceiptAsync(
+                    new WorkflowOperationActionReceipt(
+                        executionId,
+                        evt.ApplicationId,
+                        taskId,
+                        action,
+                        fingerprint,
+                        "Pending",
+                        null,
+                        null,
+                        now,
+                        now,
+                        null),
+                    token).ConfigureAwait(false);
+                if (!created)
+                {
+                    // A duplicate execution may be racing from a different instance lock.
+                    // The unique execution key is authoritative; re-read and validate its intent.
+                    var raced = await _store.GetOperationActionReceiptAsync(executionId, token).ConfigureAwait(false);
+                    if (raced is null)
+                        return OutboxDeliveryResult.Retryable("Workflow Operation action receipt could not be read after a concurrent claim.");
+                    if (raced.ApplicationId != evt.ApplicationId
+                        || raced.TaskId != taskId
+                        || !string.Equals(raced.Action, action, StringComparison.Ordinal)
+                        || !string.Equals(raced.RequestFingerprint, fingerprint, StringComparison.Ordinal))
+                        return OutboxDeliveryResult.NonRetryable("Workflow Operation action receipt conflicts with the request.");
+                    return string.Equals(raced.Status, "Completed", StringComparison.Ordinal)
+                        ? OutboxDeliveryResult.Success()
+                        : OutboxDeliveryResult.Retryable("Workflow Operation action receipt is not in a completed state.");
+                }
+
+                switch (action)
+                {
+                    case "claim":
+                        await _runtime.ClaimTaskAsync(taskId, principal, expectedVersion, token).ConfigureAwait(false);
+                        break;
+                    case "complete":
+                        await _runtime.CompleteTaskAsync(
+                            taskId,
+                            principal,
+                            expectedVersion,
+                            ReadOptionalElement(payload, "input"),
+                            token).ConfigureAwait(false);
+                        break;
+                    case "reject":
+                        await _runtime.RejectTaskAsync(
+                            taskId,
+                            principal,
+                            expectedVersion,
+                            ReadOptionalString(payload, "reason"),
+                            token).ConfigureAwait(false);
+                        break;
+                    case "transfer":
+                        await _runtime.TransferTaskAsync(
+                            taskId,
+                            principal,
+                            expectedVersion,
+                            ReadRequiredGuid(payload, "to_principal_id"),
+                            token).ConfigureAwait(false);
+                        break;
+                }
+
+                await _store.CompleteOperationActionReceiptAsync(
+                    executionId,
+                    null,
+                    DateTimeOffset.UtcNow,
+                    token).ConfigureAwait(false);
+                return OutboxDeliveryResult.Success();
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
     private static string ReadRequiredString(JsonElement payload, string name) =>
