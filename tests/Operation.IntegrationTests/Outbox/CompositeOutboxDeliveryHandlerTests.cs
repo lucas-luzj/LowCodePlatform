@@ -20,14 +20,14 @@ public sealed class CompositeOutboxDeliveryHandlerTests
     }
 
     [Fact]
-    public async Task DeliverAsync_PreservesLegacyNoOpForUnclaimedEventTypes()
+    public async Task DeliverAsync_KeepsUnclaimedLegacyEventsRetryableUntilExplicitlyHandled()
     {
         var handler = new FakeEventHandler(new HashSet<string>(StringComparer.Ordinal) { "workflow.start.requested" }, OutboxDeliveryResult.Success());
         var router = new CompositeOutboxDeliveryHandler([handler]);
 
         var result = await router.DeliverAsync(CreateEvent("domain.order.created"));
 
-        Assert.True(result.IsSuccess);
+        Assert.Equal(OutboxDeliveryOutcome.RetryableFailure, result.Outcome);
         Assert.Equal(0, handler.CallCount);
     }
 
