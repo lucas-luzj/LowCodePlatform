@@ -94,7 +94,7 @@ export function toBusinessModuleUiDefinition(
   if (!isValidIdentifier(view.view_id) || view.view_id.length > 100) {
     return fail('ADAPTER_INVALID_PAGE_ID', '$.view_id', 'view_id 必须符合 UiDefinition page_id 的长度和标识符约束。');
   }
-  if (!view.entity || !isValidIdentifier(view.entity.entity_id) || view.entity.definition_version < 1) {
+  if (!view.entity || !/^[A-Za-z][A-Za-z0-9_]{0,149}$/.test(view.entity.entity_id) || view.entity.definition_version < 1) {
     return fail('ADAPTER_ENTITY_REFERENCE_INVALID', '$.entity', '必须提供有效且固定版本的已发布实体引用。');
   }
   if (context.entityDefinitionVersion !== view.entity.definition_version) {
