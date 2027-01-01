@@ -50,8 +50,8 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                         ["required"] = new JsonArray("item_id", "item_version"),
                         ["properties"] = new JsonObject
                         {
-                            ["item_id"] = new JsonObject { ["type"] = "string" },
-                            ["item_version"] = new JsonObject { ["type"] = "integer" }
+                            ["item_id"] = new JsonObject { ["type"] = "string", ["minLength"] = 1 },
+                            ["item_version"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 }
                         }
                     }
                 };
