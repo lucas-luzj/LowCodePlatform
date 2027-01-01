@@ -153,8 +153,37 @@ public sealed class ComputedFieldAuthorizationIntegrationTests : IAsyncLifetime
         Assert.Equal("COMPUTED_FIELD_USAGE_FORBIDDEN", afterComputeRevocation.ErrorCode);
         Assert.True(afterComputeRevocation.PolicyRevision > first.PolicyRevision);
 
-        // Restore dependency usages, then revoke application access. The same shared revision
-        // invalidates both the application resource decision and computed-field cache entry.
+        // A related-entity dependency must be checked against that entity's own policy, not
+        // accidentally authorized by the root entity's field policy map.
+        await _database.Policies.SavePolicyAsync(customerPolicy with
+        {
+            FieldPolicies = new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["customer_level"] = new(FieldPermissionLevel.Read, Usages: ["read"])
+            }
+        });
+        var afterRelatedComputeRevocation = await evaluator.EvaluateAsync(request);
+        Assert.False(afterRelatedComputeRevocation.Allowed);
+        Assert.Equal("COMPUTED_FIELD_USAGE_FORBIDDEN", afterRelatedComputeRevocation.ErrorCode);
+        Assert.True(afterRelatedComputeRevocation.PolicyRevision > afterComputeRevocation.PolicyRevision);
+
+        // Aggregate authorization is an independent PDP decision for the owning entity.
+        await _database.Policies.SavePolicyAsync(customerPolicy);
+        var aggregateRequest = request with
+        {
+            DependencyTargets =
+            [
+                new ComputedFieldDependencyAuthorizationTarget("sales_order", ["quantity", "unit_price"]),
+                new ComputedFieldDependencyAuthorizationTarget("customer", ["customer_level"], RequiresAggregate: true)
+            ]
+        };
+        var aggregateDenied = await evaluator.EvaluateAsync(aggregateRequest);
+        Assert.False(aggregateDenied.Allowed);
+        Assert.Equal("COMPUTED_FIELD_DEPENDENCY_FORBIDDEN", aggregateDenied.ErrorCode);
+        Assert.True(aggregateDenied.PolicyRevision > afterRelatedComputeRevocation.PolicyRevision);
+
+        // Revoke application access. The same shared revision invalidates both the application
+        // resource decision and computed-field cache entry.
         await _database.Policies.SavePolicyAsync(entityPolicy);
         var currentRevision = await resourcePolicies.GetPolicyRevisionAsync(applicationId);
         await resourcePolicies.RevokePolicyAsync(new RevokeResourcePolicyCommand(
