@@ -176,7 +176,7 @@
 
 ## 9. 本次盘点结论与下一动作
 
-- 已确认之前重复工作的根因：大量增量集中在聚合 DTO/Domain/Parser/Schema/vectors，Runtime 仍 fail-closed；定义层工作被误当作 R2-2 进度，导致提交很多但用户可见能力没有闭环。
+- 已确认之前重复工作的根因：大量增量集中在聚合 DTO/Domain/Parser/Schema/vectors，Runtime 尚未接线；定义层工作被误当作 R2-2 进度，导致提交很多但用户可见能力没有闭环。本轮已开始把定义层接入 Runtime，child_update 仅提交首切片，尚未验证。
 - 已确认一个需要防止重复实现的既有能力：主记录 + 子记录创建已经存在；不能将它与子记录 update/delete/replace 混为一谈。
 - 现在停止继续扩展 Parser/Schema。下一轮只按 §4.4 推进 Operation 的生产纵向切片，并将每次进度回写本表。
 - 当前不启动 CI、不等待 CI，符合开发优先、验证后置指令；但本文件不声称任何未执行测试通过。
