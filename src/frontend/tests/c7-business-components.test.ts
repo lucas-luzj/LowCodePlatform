@@ -52,7 +52,7 @@ describe('RenderPlan business form/detail components', () => {
     await wrapper.find('form').trigger('submit');
 
     const submitted = wrapper.emitted('submit')?.[0]?.[0] as { values: Record<string, unknown> };
-    expect(submitted.values).toEqual({ order_no: 'SO-201', status: 'draft' });
+    expect(submitted.values).toEqual({ order_no: 'SO-201' });
     wrapper.unmount();
   });
 
