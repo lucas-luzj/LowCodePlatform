@@ -44,7 +44,7 @@ export function normalizeBindingRows(data: unknown): Array<Record<string, unknow
 }
 
 /**
- * 将注入数据源加载结果投影到绑定组件属性（当前支持 data.data_list 与 data.business_list）。
+ * 将注入数据源加载结果投影到绑定组件属性（当前支持列表、表单和详情业务组件）。
  * 仅补充展示数据，不修改页面定义、绑定语义或 Operation 调用。
  */
 export function applyBindingDataToPlan(
@@ -59,24 +59,42 @@ export function applyBindingDataToPlan(
     if (node.type === 'component') {
       const props = { ...(node.component.props ?? {}) };
       const bindingId = props['binding_id'];
-      if (
-        typeof bindingId === 'string' &&
-        ['data.data_list', 'data.business_list'].includes(node.component.component_id) &&
-        states[bindingId]
-      ) {
+      if (typeof bindingId === 'string' && states[bindingId]) {
+        const componentId = node.component.component_id;
         const state = states[bindingId];
-        if (state.status === 'loading') {
-          props['loading'] = true;
-          props['error'] = null;
-        } else if (state.status === 'error' || state.status === 'forbidden') {
-          props['loading'] = false;
-          props['error'] = state.error ?? '数据加载失败';
-        } else if (state.status === 'success' || state.status === 'empty') {
-          props['loading'] = false;
-          props['error'] = null;
-          props['rows'] = normalizeBindingRows(state.data);
+        if (['data.data_list', 'data.business_list'].includes(componentId)) {
+          if (state.status === 'loading') {
+            props['loading'] = true;
+            props['error'] = null;
+          } else if (state.status === 'error' || state.status === 'forbidden') {
+            props['loading'] = false;
+            props['error'] = state.error ?? '数据加载失败';
+          } else if (state.status === 'success' || state.status === 'empty') {
+            props['loading'] = false;
+            props['error'] = null;
+            props['rows'] = normalizeBindingRows(state.data);
+          }
+          node.component.props = props;
+        } else if (componentId === 'form.form' || componentId === 'detail.detail') {
+          if (state.status === 'loading') {
+            props['loading'] = true;
+            props['error'] = null;
+          } else if (state.status === 'error' || state.status === 'forbidden') {
+            props['loading'] = false;
+            props['error'] = state.error ?? '数据加载失败';
+          } else if (state.status === 'success' || state.status === 'empty') {
+            const rows = normalizeBindingRows(state.data);
+            const record = rows[0] ?? null;
+            props['loading'] = false;
+            props['error'] = null;
+            if (componentId === 'form.form') {
+              props['initial_values'] = record ?? {};
+            } else {
+              props['record'] = record;
+            }
+          }
+          node.component.props = props;
         }
-        node.component.props = props;
       }
       for (const child of node.component.children ?? []) {
         visit(child);
