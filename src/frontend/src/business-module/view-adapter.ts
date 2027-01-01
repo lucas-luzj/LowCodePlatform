@@ -88,6 +88,10 @@ function isValidIdentifier(value: string): boolean {
   return /^[a-z][a-z0-9_]{0,149}$/.test(value);
 }
 
+function isValidOpaqueId(value: string): boolean {
+  return value.length > 0 && value.length <= 128 && !/[\\u0000-\\u001f\\u007f]/.test(value);
+}
+
 function operationKey(operationId: string, version: number): string {
   return `${operationId}@${version}`;
 }
@@ -146,7 +150,7 @@ export function toBusinessModuleUiDefinition(
   if (context.entityDefinitionVersion !== view.entity.definition_version) {
     return fail('ADAPTER_ENTITY_VERSION_MISMATCH', '$.entity.definition_version', '实体快照版本与 View Definition 引用版本不一致。');
   }
-  if (!isValidIdentifier(context.applicationCode) || !isValidIdentifier(context.applicationId) || !isValidIdentifier(context.moduleCode) || !Number.isInteger(context.moduleVersion) || context.moduleVersion < 1 || !isSafeRoutePath(context.routePath) || !Number.isInteger(context.pageVersion) || context.pageVersion < 1) {
+  if (!isValidIdentifier(context.applicationCode) || !isValidOpaqueId(context.applicationId) || !isValidIdentifier(context.moduleCode) || !Number.isInteger(context.moduleVersion) || context.moduleVersion < 1 || !isSafeRoutePath(context.routePath) || !Number.isInteger(context.pageVersion) || context.pageVersion < 1) {
     return fail('ADAPTER_CONTEXT_INVALID', '$', '适配器上下文必须提供 applicationId、绝对 routePath 和正整数 pageVersion。');
   }
   if (view.module_code && view.module_code !== context.moduleCode) {
