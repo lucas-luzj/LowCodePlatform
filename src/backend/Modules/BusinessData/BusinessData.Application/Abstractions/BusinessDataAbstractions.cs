@@ -111,26 +111,31 @@ public interface IStorageMappingRepository
         Guid applicationId,
         Guid entityId,
         int definitionVersion,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null);
 
     Task<StorageMapping?> GetActiveByEntityAsync(
         Guid applicationId,
         Guid entityId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null);
 
     Task<int> GetNextMappingVersionAsync(
         Guid applicationId,
         Guid entityId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null);
 
     Task<StorageMapping> SaveAsync(
         StorageMapping mapping,
         Guid createdBy,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null);
 
     Task DeprecateAsync(
         Guid mappingId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null);
 }
 
 public interface IStorageMappingResolver
@@ -142,7 +147,8 @@ public interface IStorageMappingResolver
     Task<StorageMapping> ResolveOrCompileAsync(
         ResolvedEntityDefinition entity,
         IBusinessExecutionContext context,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null);
 
     /// <summary>
     /// Pure read: returns the already persisted mapping bound to
@@ -151,7 +157,8 @@ public interface IStorageMappingResolver
     /// </summary>
     Task<StorageMapping?> ResolveExistingAsync(
         ResolvedEntityDefinition entity,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null);
 }
 
 public interface IBusinessValueValidator
