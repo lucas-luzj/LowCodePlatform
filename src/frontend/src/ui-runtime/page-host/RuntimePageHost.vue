@@ -362,7 +362,7 @@ async function loadBindings(): Promise<void> {
       try {
         let data: unknown = null;
         if (sources?.loadBinding) {
-          data = await sources.loadBinding(binding, context);
+          data = await sources.loadBinding(binding, context, { page: bindingPages.value[binding.binding_id] ?? 1 });
         } else if (sources?.list && binding.kind === 'bqm_query') {
           const request = resolveListBindingRequest(binding);
           if (!request) {
