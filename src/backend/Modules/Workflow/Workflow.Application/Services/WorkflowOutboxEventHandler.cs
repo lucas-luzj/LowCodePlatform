@@ -89,9 +89,11 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                 return OutboxDeliveryResult.NonRetryable("Workflow action previously completed with a non-retryable failure.");
             }
 
-            if (!(string.Equals(execution.Status, OperationContractConstants.ExecutionStatusAccepted, StringComparison.Ordinal)
-                || (string.Equals(execution.Status, OperationContractConstants.ExecutionStatusInProgress, StringComparison.Ordinal)
-                    && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowAcceptedResultCode, StringComparison.Ordinal))))
+            var accepted = string.Equals(execution.Status, OperationContractConstants.ExecutionStatusAccepted, StringComparison.Ordinal)
+                && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowAcceptedResultCode, StringComparison.Ordinal);
+            var inProgress = string.Equals(execution.Status, OperationContractConstants.ExecutionStatusInProgress, StringComparison.Ordinal)
+                && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowAcceptedResultCode, StringComparison.Ordinal);
+            if (!accepted && !inProgress)
             {
                 return OutboxDeliveryResult.NonRetryable("Workflow action has no matching accepted Operation execution.");
             }
@@ -102,7 +104,11 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                 execution.ActiveDepartmentId,
                 cancellationToken).ConfigureAwait(false);
             if (principal is null || !principal.IsActive || principal.IsBootstrapCredential)
-                return OutboxDeliveryResult.NonRetryable("Workflow action principal is no longer active.");
+            {
+                var rejected = OutboxDeliveryResult.NonRetryable("Workflow action principal is no longer active.");
+                await FinalizeOperationExecutionAsync(acceptedExecution, evt, rejected, cancellationToken).ConfigureAwait(false);
+                return rejected;
+            }
 
             var delivery = string.Equals(
                 evt.EventType,
