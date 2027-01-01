@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { RenderPlan } from '../src/shared/contracts';
 import { clearRegistry, registerBuiltinComponents, resolveComponent } from '../src/ui-runtime/component-registry';
 import { applyBindingDataToPlan } from '../src/ui-runtime/page-host/bindings';
+import { adaptPageDataViews } from '../src/ui-runtime/page-host/data-view-adapters';
+import { createBlankDocument, createComponentNode } from '../src/designer/workbench';
 
 function planWith(componentId: string): RenderPlan {
   return {
@@ -26,6 +28,27 @@ function planWith(componentId: string): RenderPlan {
 
 describe('RenderPlan business form/detail components', () => {
   beforeEach(() => clearRegistry());
+
+  it('does not route business form/detail semantic components through legacy data-view adapters', () => {
+    for (const [pageId, componentId] of [
+      ['sales_form', 'form.form'],
+      ['sales_detail', 'detail.detail'],
+    ] as const) {
+      const document = createBlankDocument({ page_id: pageId, title: pageId, viewId: pageId });
+      const view = document.views[0];
+      if (!view || view.layout.type === 'component') throw new Error('expected root layout container');
+      view.data_source = {
+        binding_id: 'business_binding',
+        source: { type: 'bqm_query', query_id: 'published_query', query_version: 2 },
+      };
+      view.layout.children = [createComponentNode(componentId, '1.0.0', {
+        binding_id: 'business_binding',
+        fields: [{ field_id: 'name', label: '名称' }],
+      }, { id: 'business_semantic_node' })];
+
+      expect(adaptPageDataViews(document).views).toEqual([]);
+    }
+  });
 
   it('registers form.form and detail.detail through the builtin allowlist', () => {
     registerBuiltinComponents();
