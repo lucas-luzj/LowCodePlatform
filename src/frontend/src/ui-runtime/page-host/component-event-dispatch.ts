@@ -15,7 +15,9 @@ export function resolveRowActionDispatch(
 ): RowActionDispatch | null {
   // Only the registered data list component may originate row actions. Do not let an
   // arbitrary/custom component forge a row-action payload for a node with an interaction.
-  if (payload.event !== 'row-action' || payload.component_id !== 'data.data_list' || !isRecord(payload.payload)) {
+  if (payload.event !== 'row-action'
+    || !['data.data_list', 'data.business_list'].includes(payload.component_id)
+    || !isRecord(payload.payload)) {
     return null;
   }
   const actionId = payload.payload['action'];
