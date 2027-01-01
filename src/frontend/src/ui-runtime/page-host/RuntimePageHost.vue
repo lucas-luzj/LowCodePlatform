@@ -540,11 +540,24 @@ function handleListPageChange(payload: ComponentEventPayload): boolean {
     return true;
   }
   const result = compiled.value;
-  if (!result || !result.ok || !result.plan.bindings.some((binding) => binding.binding_id === bindingId && binding.kind === 'bqm_query')) {
+  const binding = result?.ok
+    ? result.plan.bindings.find((item) => item.binding_id === bindingId && item.kind === 'bqm_query')
+    : undefined;
+  if (!binding) {
     onRenderDiagnostic({
       severity: 'error',
       code: 'LIST_PAGE_BINDING_UNRESOLVED',
       message: '列表分页事件引用了未声明的 BQM Query binding。',
+      path: `/root_layout/${payload.node_id}`,
+      source: 'runtime',
+    });
+    return true;
+  }
+  if (!binding.pagination || binding.pagination.mode !== 'offset') {
+    onRenderDiagnostic({
+      severity: 'error',
+      code: 'LIST_PAGE_MODE_UNSUPPORTED',
+      message: '当前列表分页组件仅支持显式声明的 offset 分页。',
       path: `/root_layout/${payload.node_id}`,
       source: 'runtime',
     });
