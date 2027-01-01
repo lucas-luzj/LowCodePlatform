@@ -123,7 +123,9 @@ export function toBusinessModuleUiDefinition(
     || typeof context.routePath !== 'string'
     || !(context.publishedEntityFields && typeof context.publishedEntityFields.has === 'function')
     || !(context.publishedEntityFieldTypes && typeof context.publishedEntityFieldTypes.get === 'function')
-    || !(context.publishedEntityRequiredFields && typeof context.publishedEntityRequiredFields.has === 'function')
+    || !(context.publishedEntityRequiredFields
+      && typeof context.publishedEntityRequiredFields.has === 'function'
+      && typeof context.publishedEntityRequiredFields[Symbol.iterator] === 'function')
     || !(context.publishedOperations && typeof context.publishedOperations.has === 'function')
     || !(context.publishedQueries && typeof context.publishedQueries.has === 'function')
     || !(context.publishedOperationKinds && typeof context.publishedOperationKinds.get === 'function')
