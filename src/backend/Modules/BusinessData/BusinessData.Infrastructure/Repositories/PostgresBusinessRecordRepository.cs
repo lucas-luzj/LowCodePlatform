@@ -40,7 +40,7 @@ public sealed class PostgresBusinessRecordRepository : IBusinessRecordRepository
     public async Task<BusinessRecordEntity?> GetAsync(
         RecordIdentity identity,
         bool includeDeleted = false,
-        IBusinessTransaction? transaction = null,
+        IBusinessDataTransactionScope? transaction = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(identity);
@@ -73,7 +73,7 @@ public sealed class PostgresBusinessRecordRepository : IBusinessRecordRepository
 
     public async Task InsertAsync(
         BusinessRecordEntity record,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(record);
@@ -123,7 +123,7 @@ public sealed class PostgresBusinessRecordRepository : IBusinessRecordRepository
     public async Task<bool> UpdateAsync(
         BusinessRecordEntity record,
         long expectedVersion,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(record);
@@ -178,7 +178,7 @@ public sealed class PostgresBusinessRecordRepository : IBusinessRecordRepository
         long expectedVersion,
         Guid deletedBy,
         DateTimeOffset deletedAt,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(identity);
@@ -216,7 +216,7 @@ public sealed class PostgresBusinessRecordRepository : IBusinessRecordRepository
         Guid targetEntityId,
         string targetFieldId,
         Guid referencedRecordId,
-        IBusinessTransaction? transaction = null,
+        IBusinessDataTransactionScope? transaction = null,
         CancellationToken cancellationToken = default)
     {
         ValidateFieldId(targetFieldId);
@@ -243,7 +243,7 @@ public sealed class PostgresBusinessRecordRepository : IBusinessRecordRepository
         Guid targetEntityId,
         string targetFieldId,
         Guid referencedRecordId,
-        IBusinessTransaction? transaction = null,
+        IBusinessDataTransactionScope? transaction = null,
         CancellationToken cancellationToken = default)
     {
         ValidateFieldId(targetFieldId);
