@@ -40,8 +40,6 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - name: Tune disposable PostgreSQL for test throughput
-        run: bash ./scripts/tune-ci-postgres.sh
       - name: Check clean baseline
         shell: pwsh
         run: ./scripts/check-clean-baseline.ps1
@@ -60,7 +58,7 @@ jobs:
             ${{ runner.os }}-nuget-
       - name: Build backend
         run: dotnet build LowCodePlatform.sln --no-incremental -v q
-      - name: Run pure unit and contract test projects (max 2 in parallel)
+      - name: Classify test projects and run PostgreSQL integration tests serially
         shell: bash
         run: |
           set -euo pipefail
@@ -69,12 +67,12 @@ jobs:
             find tests -mindepth 2 -maxdepth 2 -name '*.csproj' \
               ! -path 'tests/IntegrationTestSupport/*' -print | sort
           )
-          unit_projects=()
+          pure_projects=()
           integration_projects=()
           for csproj in "${projects[@]}"; do
             case "$csproj" in
               *UnitTests.csproj|*ContractTests.csproj)
-                unit_projects+=("$csproj")
+                pure_projects+=("$csproj")
                 ;;
               *IntegrationTests.csproj)
                 integration_projects+=("$csproj")
@@ -85,27 +83,13 @@ jobs:
                 ;;
             esac
           done
+          if [[ "${#pure_projects[@]}" -eq 0 || "${#integration_projects[@]}" -eq 0 ]]; then
+            echo "::error::Expected both pure and PostgreSQL test projects."
+            exit 1
+          fi
           printf 'Discovered %s pure unit/contract projects and %s PostgreSQL integration projects.\n' \
-            "${#unit_projects[@]}" "${#integration_projects[@]}"
-          printf '%s\0' "${unit_projects[@]}" | xargs -0 -r -n 1 -P 2 bash -c '
-            set -euo pipefail
-            csproj="$1"
-            project="$(basename "$csproj" .csproj)"
-            echo "::group::dotnet test $project"
-            dotnet test "$csproj" --no-build \
-              --logger trx \
-              --results-directory "TestResults/$project"
-            echo "::endgroup::"
-          ' _
-
-      - name: Run PostgreSQL integration test projects serially
-        shell: bash
-        run: |
-          set -euo pipefail
-          mapfile -t projects < <(
-            find tests -mindepth 2 -maxdepth 2 -name '*IntegrationTests.csproj' -print | sort
-          )
-          for csproj in "${projects[@]}"; do
+            "${#pure_projects[@]}" "${#integration_projects[@]}"
+          for csproj in "${integration_projects[@]}"; do
             project="$(basename "$csproj" .csproj)"
             dotnet test "$csproj" --no-build \
               --logger trx \
@@ -116,6 +100,52 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: backend-test-results
+          path: TestResults
+          if-no-files-found: warn
+
+  backend-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', 'global.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+      - name: Run pure unit and contract test projects
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p TestResults
+          mapfile -t projects < <(
+            find tests -mindepth 2 -maxdepth 2 \
+              \( -name '*UnitTests.csproj' -o -name '*ContractTests.csproj' \) -print | sort
+          )
+          if [[ "${#projects[@]}" -eq 0 ]]; then
+            echo "::error::No pure unit/contract test projects were discovered."
+            exit 1
+          fi
+          printf 'Running %s pure unit/contract test projects alongside PostgreSQL integration tests.\n' "${#projects[@]}"
+          for csproj in "${projects[@]}"; do
+            project="$(basename "$csproj" .csproj)"
+            dotnet test "$csproj" \
+              --logger trx \
+              --results-directory "TestResults/$project"
+          done
+      - name: Upload pure test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-unit-test-results
           path: TestResults
           if-no-files-found: warn
 
@@ -158,8 +188,6 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
-      - name: Tune disposable PostgreSQL for test throughput
-        run: bash ./scripts/tune-ci-postgres.sh
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -201,15 +229,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [backend, frontend, e2e]
+    needs: [backend, backend-unit, frontend, e2e]
     steps:
       - name: Require every gate to succeed
         env:
           BACKEND_RESULT: ${{ needs.backend.result }}
+          BACKEND_UNIT_RESULT: ${{ needs.backend-unit.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           E2E_RESULT: ${{ needs.e2e.result }}
         shell: bash
         run: |
           test "$BACKEND_RESULT" = success
+          test "$BACKEND_UNIT_RESULT" = success
           test "$FRONTEND_RESULT" = success
           test "$E2E_RESULT" = success
