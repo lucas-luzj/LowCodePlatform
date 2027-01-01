@@ -400,6 +400,61 @@ public sealed class OperationWriteModelParserTests
     }
 
     [Fact]
+    public void Parse_RejectsDuplicateAggregateRelationshipsAndInvalidDeleteMode()
+    {
+        var duplicate = BaseDefinition(null);
+        duplicate["operation_kind"] = "child_update";
+        duplicate["schema_version"] = OperationContractConstants.SchemaVersion;
+        duplicate["capabilities"] = new JsonArray("aggregate_mutations");
+        duplicate["idempotency_policy"]!["required"] = true;
+        duplicate["effects"] = new JsonArray();
+        duplicate["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
+        duplicate["child_authorization"] = new JsonObject
+        {
+            ["create_action"] = "line.create",
+            ["update_action"] = "line.update",
+            ["delete_action"] = "line.delete"
+        };
+        duplicate["aggregate_mutations"] = new JsonArray
+        {
+            new JsonObject { ["relationship_id"] = "order_lines", ["input_field"] = "lines_a", ["operation"] = "update" },
+            new JsonObject { ["relationship_id"] = "order_lines", ["input_field"] = "lines_b", ["operation"] = "update" }
+        };
+
+        var duplicateException = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(duplicate.ToJsonString()));
+        Assert.Contains(duplicateException.Diagnostics, d => d.Path == "$.aggregate_mutations[1].relationship_id");
+
+        var invalidDeleteMode = BaseDefinition(null);
+        invalidDeleteMode["operation_kind"] = "child_update";
+        invalidDeleteMode["schema_version"] = OperationContractConstants.SchemaVersion;
+        invalidDeleteMode["capabilities"] = new JsonArray("aggregate_mutations");
+        invalidDeleteMode["idempotency_policy"]!["required"] = true;
+        invalidDeleteMode["effects"] = new JsonArray();
+        invalidDeleteMode["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
+        invalidDeleteMode["child_authorization"] = new JsonObject
+        {
+            ["create_action"] = "line.create",
+            ["update_action"] = "line.update",
+            ["delete_action"] = "line.delete"
+        };
+        invalidDeleteMode["aggregate_mutations"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["relationship_id"] = "order_lines",
+                ["input_field"] = "lines",
+                ["operation"] = "update",
+                ["delete_mode"] = "cascade"
+            }
+        };
+
+        var deleteModeException = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(invalidDeleteMode.ToJsonString()));
+        Assert.Contains(deleteModeException.Diagnostics, d => d.Path == "$.aggregate_mutations[0].delete_mode");
+    }
+
+    [Fact]
     public void Parse_RejectsAggregateChildUpdateWithoutAuthorizationActions()
     {
         var node = BaseDefinition(null);
