@@ -1,3 +1,4 @@
+import type { FieldType } from '../ui-runtime/data-adapters/entity-types';
 import type {
   InteractionDefinition,
   LayoutNode,
