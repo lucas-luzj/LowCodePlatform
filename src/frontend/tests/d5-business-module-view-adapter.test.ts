@@ -91,6 +91,11 @@ describe('BusinessModule View Definition adapter', () => {
     const form = toBusinessModuleUiDefinition(view({
       view_id: 'sales_order_form',
       view_type: 'form',
+      fields: [
+        { field_id: 'order_no', label: '订单号' },
+        { field_id: 'status', label: '状态', readonly: true },
+        { field_id: 'amount', label: '金额', visible: false },
+      ],
       query: undefined,
       form: { submit_action_id: 'create_order' },
       actions: [{
@@ -128,7 +133,6 @@ describe('BusinessModule View Definition adapter', () => {
       trigger: { type: 'submit', source_node_id: 'view_sales_order_form' },
       input_mapping: [
         { target: 'order_no', source: 'form_value', path: 'form.order_no' },
-        { target: 'status', source: 'form_value', path: 'form.status' },
       ],
     });
     const component = result.definition.layout.type === 'stack'
