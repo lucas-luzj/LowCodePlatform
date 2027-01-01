@@ -90,7 +90,7 @@ REM-UI-002 要求 visible_when 与 display_rules 共用 condition resolver，预
 - `page-host/bindings.ts` 的 `applyBindingDataToPlan` 当前只向 `data.data_list` 投影加载结果；尚未覆盖表单初值、详情记录、关联集合和统一状态投影。
 - `ComponentHost.vue` 转发 `row-action`，`RuntimePageHost.onComponentEvent` 已通过 `resolveRowActionDispatch` 将事件解析为声明式 `row_action` Interaction，并在 `invokeInteraction` 中先执行 `authorizePageInteract()`，再进入 Interaction Runtime。`data.data_list` 以组件 ID 白名单限制事件来源，必须提供稳定记录 ID；未知 action、错误节点、非列表组件、缺少记录 ID，以及一个 action key 匹配多个 Interaction 的歧义情况均 fail-closed。
 - 本次复核发现并修复一个映射缺陷：组件 action ID 是 `trigger.event_key`，不应强制等于内部 `interaction_id`。现在优先按显式 `event_key` 匹配；未声明 `event_key` 时才回退到 `interaction_id`。新增测试覆盖两者不同的合法场景，以及 action key 多重匹配时拒绝派发。
-- 旧 `ListRenderer` 路径仍有独立 `onListViewRowAction`，其迁移/删除尚未完成。本次进一步修复其直接 Operation 绑定分支：合成 Interaction 显式映射 `selection.primary.id/version` 到 `target_record_id/expected_version`，携带列表实体 ID，并要求自动幂等键；避免只执行动作却丢失记录定位与并发版本上下文。宿主集成测试覆盖先 `page.interact` 授权、再 Operation 请求，以及请求体记录 ID/版本。该修复不代表双渲染路径已经消除。
+- 旧 `ListRenderer` 路径仍有独立 `onListViewRowAction`，其迁移/删除尚未完成。本次进一步修复其直接 Operation 绑定分支：合成 Interaction 显式映射 `selection.primary.id/version` 到 `target_record_id/expected_version`，携带列表实体 ID，并要求自动幂等键；避免只执行动作却丢失记录定位与并发版本上下文。宿主集成测试覆盖先 `page.interact` 授权、再 Operation 请求，以及请求体记录 ID/版本；显式 `interaction_id` 引用失效时不允许回退到 action 自带的直接 Operation，必须 fail-closed。该修复不代表双渲染路径已经消除。
 
 ### 5.4 必须先完成的迁移顺序
 
