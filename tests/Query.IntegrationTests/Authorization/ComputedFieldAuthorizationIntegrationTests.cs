@@ -54,6 +54,22 @@ public sealed class ComputedFieldAuthorizationIntegrationTests : IAsyncLifetime
             IsActive: true);
         await _database.Policies.SavePolicyAsync(entityPolicy);
 
+        var customerPolicy = new EntityAccessPolicy(
+            Id: Guid.NewGuid(),
+            ApplicationId: applicationId,
+            EntityCode: "customer",
+            RoleCode: roleCode,
+            Effect: AuthorizationContractConstants.EffectPermit,
+            RecordScope: RecordScopeAst.All(),
+            FieldPolicies: new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["customer_level"] = new(FieldPermissionLevel.Read, Usages: ["read", "compute"])
+            },
+            AllowAggregate: false,
+            Priority: 100,
+            IsActive: true);
+        await _database.Policies.SavePolicyAsync(customerPolicy);
+
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -101,7 +117,11 @@ public sealed class ComputedFieldAuthorizationIntegrationTests : IAsyncLifetime
             DefinitionVersion: 1,
             ExpressionVersion: 2,
             EngineSemanticVersion: "2.0.0",
-            DependencyClosureFieldIds: ["quantity", "unit_price"],
+            DependencyTargets:
+            [
+                new ComputedFieldDependencyAuthorizationTarget("sales_order", ["quantity", "unit_price"]),
+                new ComputedFieldDependencyAuthorizationTarget("customer", ["customer_level"])
+            ],
             CorrelationId: "computed-field-auth-integration");
 
         var evaluator = serviceProvider.GetRequiredService<IComputedFieldAuthorizationEvaluator>();
@@ -109,7 +129,12 @@ public sealed class ComputedFieldAuthorizationIntegrationTests : IAsyncLifetime
 
         Assert.True(first.Allowed);
         Assert.Null(first.ErrorCode);
-        Assert.Equal(RecordScopeAst.KindAll, first.RecordScope.Kind);
+        Assert.Equal(2, first.EntityRecordScopes.Count);
+        Assert.Equal(
+            new[] { "customer", "sales_order" },
+            first.EntityRecordScopes.Select(scope => scope.EntityCode));
+        Assert.All(first.EntityRecordScopes, scope =>
+            Assert.Equal(RecordScopeAst.KindAll, scope.RecordScope.Kind));
         Assert.Equal(appPolicy.Revision, first.PolicyRevision);
 
         // A missing compute usage on one transitive dependency is denied even when read remains.
