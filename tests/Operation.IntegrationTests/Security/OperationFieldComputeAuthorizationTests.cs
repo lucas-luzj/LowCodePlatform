@@ -395,7 +395,7 @@ public sealed class OperationFieldComputeAuthorizationTests : OperationApiTestBa
             ["state_transitions"] = new JsonArray(),
             ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
             ["concurrency_policy"] = new JsonObject { ["mode"] = "none" },
-            ["idempotency_policy"] = new JsonObject { ["required"] = false, ["retention_seconds"] = 86400 },
+            ["idempotency_policy"] = new JsonObject { ["required"] = true, ["retention_seconds"] = 86400 },
             ["effects"] = new JsonArray
             {
                 SetField("customer_code", InputRef("customer_code")),
@@ -442,7 +442,7 @@ public sealed class OperationFieldComputeAuthorizationTests : OperationApiTestBa
             ["state_transitions"] = new JsonArray(),
             ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
             ["concurrency_policy"] = new JsonObject { ["mode"] = "version", ["field_id"] = "version" },
-            ["idempotency_policy"] = new JsonObject { ["required"] = false, ["retention_seconds"] = 86400 },
+            ["idempotency_policy"] = new JsonObject { ["required"] = true, ["retention_seconds"] = 86400 },
             ["effects"] = new JsonArray(),
             ["domain_events"] = new JsonArray
             {
