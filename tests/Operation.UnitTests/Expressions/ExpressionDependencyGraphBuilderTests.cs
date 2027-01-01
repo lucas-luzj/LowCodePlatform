@@ -176,15 +176,29 @@ public sealed class ExpressionDependencyGraphBuilderTests
                 fanoutKnown,
                 Resolver()));
 
-        var nodeNames = Enumerable.Range(0, 64).Select(index => $"leaf_{index}").ToArray();
-        var nodeExpression = new FunctionCallExpressionNode(
+        var branchNames = Enumerable.Range(0, 32).Select(index => $"branch_{index}").ToArray();
+        var leafNames = Enumerable.Range(0, 64).Select(index => $"leaf_{index}").ToArray();
+        var branchDefinitions = branchNames
+            .Select((branch, index) => Definition(
+                branch,
+                new FunctionCallExpressionNode(
+                    "coalesce",
+                    new ExpressionNode[]
+                    {
+                        Field(leafNames[index * 2]),
+                        Field(leafNames[index * 2 + 1])
+                    })))
+            .ToArray();
+        var rootExpression = new FunctionCallExpressionNode(
             "coalesce",
-            nodeNames.Select(Field).Cast<ExpressionNode>().ToArray());
-        var nodeKnown = new HashSet<string>(nodeNames.Append("root"), StringComparer.Ordinal);
+            branchNames.Select(Field).Cast<ExpressionNode>().ToArray());
+        var nodeKnown = new HashSet<string>(
+            branchNames.Concat(leafNames).Append("root"),
+            StringComparer.Ordinal);
         var nodes = Assert.Throws<ExpressionDependencyGraphException>(() =>
             _builder.Build(
                 "root",
-                [Definition("root", nodeExpression)],
+                branchDefinitions.Append(Definition("root", rootExpression)).ToArray(),
                 nodeKnown,
                 Resolver()));
 
