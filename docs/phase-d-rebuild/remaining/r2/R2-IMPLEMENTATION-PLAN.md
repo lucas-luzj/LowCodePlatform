@@ -111,6 +111,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - PreviewPanel 和 RuntimePageHost 已确认复用 `compileRuntimePlan`；后端 Preview API 现为 validation-only，不再伪称生成 RenderPlan。
 - `visible_when` 已由 LayoutNodeRenderer/PreviewPanel 使用同一 `evaluateCondition` 求值，RuntimePageHost 与 PreviewPanel 可注入 `conditionResolver`，缺失/失败 fail-closed；`presentation.display_rules` 与 C2 Form/List 私有可见性规则尚未统一，需明确 target/effect 语义后实施。
 - 新增 Business Form/Detail 组件、View Adapter、绑定投影和 RenderPlan 表单授权提交测试；本次前端测试未执行，进入 R2-5 集中回归。
+- RuntimePageHost 已统一为唯一 RenderPlanRenderer 生产渲染链，并增加 BQM offset 分页、binding retry、单记录绑定基数校验；刷新/重新加载增加 binding generation token，旧请求响应不能覆盖新页面状态。新增乱序响应集成测试，未执行。
 
 ### R2-5：集成、安全及出口验收
 
