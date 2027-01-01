@@ -106,13 +106,18 @@ export function applyBindingDataToPlan(
             props['error'] = state.error ?? '数据加载失败';
           } else if (state.status === 'success' || state.status === 'empty') {
             const rows = normalizeBindingRows(state.data);
-            const record = rows[0] ?? null;
             props['loading'] = false;
-            props['error'] = null;
-            if (componentId === 'form.form') {
-              props['initial_values'] = record ?? {};
+            if (rows.length !== 1) {
+              props['error'] = 'SINGLE_RECORD_BINDING_REQUIRED';
+              if (componentId === 'form.form') props['initial_values'] = {};
+              else props['record'] = null;
             } else {
-              props['record'] = record;
+              props['error'] = null;
+              if (componentId === 'form.form') {
+                props['initial_values'] = rows[0];
+              } else {
+                props['record'] = rows[0];
+              }
             }
           }
           node.component.props = props;
