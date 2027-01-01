@@ -598,12 +598,11 @@ public sealed class ComputedFieldV2Evaluator : IExpressionEvaluator
 
     private static ExpressionValue In(ExpressionValue left, ExpressionValue right)
     {
+        if (IsMissingNullOrUnknown(left) || IsMissingNullOrUnknown(right))
+            return Unknown();
+
         if (right is not ExpressionValue.ListValue list)
-        {
-            if (IsMissingNullOrUnknown(left) || IsMissingNullOrUnknown(right))
-                return Unknown();
             throw TypeMismatch("'in' requires a list right operand.");
-        }
 
         var sawUnknown = false;
         foreach (var item in list.Items)
@@ -697,6 +696,11 @@ public sealed class ComputedFieldV2Evaluator : IExpressionEvaluator
     private static bool IsUnknown(ExpressionValue value) => value is ExpressionValue.UnknownValue;
     private static bool IsMissingNullOrUnknown(ExpressionValue value) =>
         IsMissing(value) || IsNull(value) || IsUnknown(value);
+
+    private static ExpressionValue Not(ExpressionValue value) =>
+        value is ExpressionValue.BooleanValue boolean
+            ? Bool(!boolean.Value)
+            : Unknown();
 
     private static ExpressionValue Missing() => new ExpressionValue.MissingValue();
     private static ExpressionValue Null() => new ExpressionValue.NullValue();
