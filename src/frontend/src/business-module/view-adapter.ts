@@ -332,6 +332,9 @@ export function toBusinessModuleUiDefinition(
     const editableFieldIds = new Set(readFields
       .filter((field) => field.readonly !== true)
       .map((field) => field.field_id));
+    if ([...context.publishedEntityRequiredFields].some((fieldId) => !editableFieldIds.has(fieldId))) {
+      return fail('ADAPTER_FORM_REQUIRED_ENTITY_FIELD_MISSING', '$.fields', '表单未提供实体定义要求的全部必填字段。');
+    }
     if ([...requiredInputFields].some((fieldId) => !editableFieldIds.has(fieldId))) {
       return fail('ADAPTER_FORM_REQUIRED_INPUT_MISSING', '$.fields', '表单未提供提交 Operation input schema 要求的全部必填字段。');
     }
