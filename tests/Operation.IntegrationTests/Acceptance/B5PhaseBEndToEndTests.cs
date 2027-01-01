@@ -76,6 +76,66 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task WorkflowStartOperation_RuleRejectionIsAuditedAndIdempotentlyReplayed()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-WF-RULE-01", "name": "Workflow Rule", "contact_phone": "13800138021", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-WF-RULE-01", customerId, RepId);
+        await RegisterAndPublishOperationAsync(ApproveOperationId, BuildApproveSalesOrderDefinition());
+        await RegisterAndPublishWorkflowAsync(WorkflowId, BuildSalesOrderApprovalWorkflow());
+
+        const string operationId = "start_sales_order_approval_rule";
+        await RegisterAndPublishOperationAsync(
+            operationId,
+            BuildWorkflowStartOperationDefinition(operationId, requireAllow: true));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = orderId.ToString("D"),
+            ["idempotency_key"] = "workflow-start-rule-rejection",
+            ["input"] = new JsonObject
+            {
+                ["business_key"] = "SO-WF-RULE-01",
+                ["allow"] = false
+            }
+        };
+
+        Guid executionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var result = await ReadJsonAsync(response);
+            Assert.Equal("Rejected", result.GetProperty("status").GetString());
+            Assert.False(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(
+                "OPERATION_PRECONDITION_FAILED",
+                result.GetProperty("error").GetProperty("code").GetString());
+            executionId = result.GetProperty("execution_id").GetGuid();
+            Assert.Empty(result.GetProperty("events").EnumerateArray());
+        }
+
+        using (var replay = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)replay.StatusCode);
+            var result = await ReadJsonAsync(replay);
+            Assert.Equal("Rejected", result.GetProperty("status").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
+            Assert.Equal(
+                "OPERATION_PRECONDITION_FAILED",
+                result.GetProperty("error").GetProperty("code").GetString());
+        }
+
+        Assert.Empty((await Database.ListOutboxAsync()).Where(row => row.ExecutionId == executionId));
+        var audit = Assert.Single((await Database.ListAuditsAsync()).Where(row => row.ExecutionId == executionId));
+        Assert.Equal("Rejected", audit.Result);
+    }
+
+    [PostgresFact]
     public async Task WorkflowStartOperation_AcceptsPinnedVersionAndReplaysIdempotently()
     {
         await ImportAndPublishSalesDemoAsync();
@@ -1114,7 +1174,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
         };
 
-    private static JsonObject BuildWorkflowStartOperationDefinition(string operationId) =>
+    private static JsonObject BuildWorkflowStartOperationDefinition(string operationId, bool requireAllow = false) =>
         new()
         {
             ["operation_id"] = operationId,
@@ -1132,11 +1192,28 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
                 ["properties"] = new JsonObject
                 {
                     ["business_key"] = new JsonObject { ["type"] = "string" },
-                    ["note"] = new JsonObject { ["type"] = "string" }
+                    ["note"] = new JsonObject { ["type"] = "string" },
+                    ["allow"] = new JsonObject { ["type"] = "boolean" }
                 }
             },
             ["output_schema"] = new JsonObject { ["type"] = "object" },
-            ["preconditions"] = new JsonArray(),
+            ["preconditions"] = requireAllow
+                ? new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["precondition_id"] = "allow_workflow_start",
+                        ["expression"] = new JsonObject
+                        {
+                            ["kind"] = "binary",
+                            ["op"] = "eq",
+                            ["left"] = new JsonObject { ["kind"] = "input_ref", ["path"] = "allow" },
+                            ["right"] = new JsonObject { ["kind"] = "literal", ["value"] = true }
+                        },
+                        ["message"] = "Workflow start was not allowed by the test rule."
+                    }
+                }
+                : new JsonArray(),
             ["authorization"] = new JsonObject { ["action"] = "sales_order.submit" },
             ["workflow_binding"] = new JsonObject
             {
