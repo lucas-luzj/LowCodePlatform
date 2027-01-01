@@ -1,0 +1,249 @@
+using System.Text.Json;
+using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Operation.Application.Abstractions;
+using LowCodePlatform.Workflow.Contracts;
+
+namespace LowCodePlatform.Workflow.Application.Services;
+
+/// <summary>
+/// Consumes Operation-owned workflow action events. Operation remains the sole outbox lease
+/// owner; this handler validates the immutable acceptance envelope and delegates execution to
+/// the existing Workflow runtime.
+/// </summary>
+public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    private static readonly IReadOnlySet<string> RegisteredEventTypes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        OperationContractConstants.WorkflowStartRequestedEvent,
+        OperationContractConstants.WorkflowTaskActionRequestedEvent
+    };
+
+    private readonly IWorkflowRuntime _runtime;
+    private readonly IWorkflowActionPort _actionPort;
+
+    public WorkflowOutboxEventHandler(
+        IWorkflowRuntime runtime,
+        IWorkflowActionPort actionPort)
+    {
+        _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
+        _actionPort = actionPort ?? throw new ArgumentNullException(nameof(actionPort));
+    }
+
+    public IReadOnlySet<string> EventTypes => RegisteredEventTypes;
+
+    public async Task<OutboxDeliveryResult> HandleAsync(
+        OutboxEvent evt,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(evt);
+        if (!RegisteredEventTypes.Contains(evt.EventType))
+            return OutboxDeliveryResult.NonRetryable("Workflow consumer received an unsupported event type.");
+        if (evt.ExecutionId is not { } executionId || evt.Payload.ValueKind != JsonValueKind.Object)
+            return OutboxDeliveryResult.NonRetryable("Workflow action event envelope is invalid.");
+
+        try
+        {
+            var payload = evt.Payload;
+            if (TryGetGuid(payload, "operation_execution_id", out var payloadExecutionId)
+                && payloadExecutionId != executionId)
+            {
+                return OutboxDeliveryResult.NonRetryable("Workflow action execution identity does not match its outbox record.");
+            }
+
+            var principal = ReadPrincipal(payload);
+            if (principal is null || !principal.IsActive || principal.IsBootstrapCredential)
+                return OutboxDeliveryResult.NonRetryable("Workflow action principal context is invalid.");
+
+            return string.Equals(
+                evt.EventType,
+                OperationContractConstants.WorkflowStartRequestedEvent,
+                StringComparison.Ordinal)
+                ? await HandleStartAsync(evt, payload, executionId, principal, cancellationToken).ConfigureAwait(false)
+                : await HandleTaskActionAsync(evt, payload, executionId, principal, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (WorkflowException exception)
+        {
+            return exception.HttpStatusCode is >= 400 and < 500
+                ? OutboxDeliveryResult.NonRetryable($"Workflow action rejected ({exception.Code}).")
+                : OutboxDeliveryResult.Retryable($"Workflow action processing failed ({exception.Code}).");
+        }
+        catch (Exception)
+        {
+            // Do not persist raw exception messages: they may contain submitted values or SQL details.
+            return OutboxDeliveryResult.Retryable("Workflow action processing failed.");
+        }
+    }
+
+    private async Task<OutboxDeliveryResult> HandleStartAsync(
+        OutboxEvent evt,
+        JsonElement payload,
+        Guid executionId,
+        PrincipalContext principal,
+        CancellationToken cancellationToken)
+    {
+        var applicationCode = ReadRequiredString(payload, "application_code");
+        var workflowId = ReadRequiredString(payload, "workflow_id");
+        var workflowVersion = ReadRequiredInt32(payload, "workflow_version");
+        if (workflowVersion < 1)
+            return OutboxDeliveryResult.NonRetryable("Workflow start requires a pinned positive workflow_version.");
+
+        var resolvedVersion = await _actionPort.ResolvePublishedWorkflowVersionAsync(
+            applicationCode,
+            workflowId,
+            workflowVersion,
+            cancellationToken).ConfigureAwait(false);
+        if (resolvedVersion != workflowVersion)
+            return OutboxDeliveryResult.NonRetryable("The pinned published workflow version is unavailable.");
+
+        var command = new WorkflowStartCommand(
+            applicationCode,
+            workflowId,
+            workflowVersion,
+            ReadOptionalString(payload, "business_key"),
+            ReadOptionalString(payload, "target_entity_id"),
+            ReadOptionalGuid(payload, "target_record_id"),
+            ReadOptionalElement(payload, "input"),
+            ReadOptionalElement(payload, "context"),
+            principal,
+            evt.CorrelationId ?? ReadOptionalString(payload, "correlation_id"),
+            executionId);
+
+        await _runtime.StartAsync(command, cancellationToken).ConfigureAwait(false);
+        return OutboxDeliveryResult.Success();
+    }
+
+    private async Task<OutboxDeliveryResult> HandleTaskActionAsync(
+        OutboxEvent evt,
+        JsonElement payload,
+        Guid executionId,
+        PrincipalContext principal,
+        CancellationToken cancellationToken)
+    {
+        var taskId = ReadRequiredGuid(payload, "task_id");
+        var expectedVersion = ReadRequiredInt32(payload, "expected_version");
+        var action = ReadRequiredString(payload, "action");
+        var target = await _actionPort.ResolveTaskTargetAsync(
+            evt.ApplicationId,
+            taskId,
+            principal,
+            cancellationToken).ConfigureAwait(false);
+        if (target is null)
+            return OutboxDeliveryResult.NonRetryable("Workflow task action target is unavailable or not authorized.");
+
+        var workflowId = ReadOptionalString(payload, "workflow_id");
+        var workflowVersion = ReadOptionalInt32(payload, "workflow_version");
+        if ((workflowId is not null && !string.Equals(workflowId, target.WorkflowId, StringComparison.Ordinal))
+            || (workflowVersion is not null && workflowVersion != target.WorkflowVersion))
+        {
+            return OutboxDeliveryResult.NonRetryable("Workflow task action target does not match the pinned workflow binding.");
+        }
+
+        switch (action)
+        {
+            case "claim":
+                await _runtime.ClaimTaskAsync(taskId, principal, expectedVersion, cancellationToken).ConfigureAwait(false);
+                break;
+            case "complete":
+                await _runtime.CompleteTaskAsync(
+                    taskId,
+                    principal,
+                    expectedVersion,
+                    ReadOptionalElement(payload, "input"),
+                    cancellationToken).ConfigureAwait(false);
+                break;
+            case "reject":
+                await _runtime.RejectTaskAsync(
+                    taskId,
+                    principal,
+                    expectedVersion,
+                    ReadOptionalString(payload, "reason"),
+                    cancellationToken).ConfigureAwait(false);
+                break;
+            case "transfer":
+                var targetPrincipalId = ReadRequiredGuid(payload, "to_principal_id");
+                await _runtime.TransferTaskAsync(
+                    taskId,
+                    principal,
+                    expectedVersion,
+                    targetPrincipalId,
+                    cancellationToken).ConfigureAwait(false);
+                break;
+            default:
+                return OutboxDeliveryResult.NonRetryable("Workflow task action is not supported.");
+        }
+
+        _ = executionId; // Outbox execution identity is validated and the task transition is state-idempotent.
+        return OutboxDeliveryResult.Success();
+    }
+
+    private static PrincipalContext? ReadPrincipal(JsonElement payload)
+    {
+        if (!payload.TryGetProperty("principal", out var principalElement)
+            || principalElement.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<PrincipalContext>(principalElement.GetRawText(), JsonOptions);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string ReadRequiredString(JsonElement payload, string name) =>
+        ReadOptionalString(payload, name)
+        ?? throw new WorkflowException(WorkflowErrorCodes.InvalidRequest, $"Workflow action field '{name}' is required.", 422);
+
+    private static string? ReadOptionalString(JsonElement payload, string name)
+    {
+        if (!payload.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        return value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+    }
+
+    private static int ReadRequiredInt32(JsonElement payload, string name) =>
+        ReadOptionalInt32(payload, name)
+        ?? throw new WorkflowException(WorkflowErrorCodes.InvalidRequest, $"Workflow action field '{name}' is required.", 422);
+
+    private static int? ReadOptionalInt32(JsonElement payload, string name) =>
+        payload.TryGetProperty(name, out var value) && value.TryGetInt32(out var parsed)
+            ? parsed
+            : null;
+
+    private static Guid ReadRequiredGuid(JsonElement payload, string name) =>
+        ReadOptionalGuid(payload, name)
+        ?? throw new WorkflowException(WorkflowErrorCodes.InvalidRequest, $"Workflow action field '{name}' is required.", 422);
+
+    private static Guid? ReadOptionalGuid(JsonElement payload, string name) =>
+        payload.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.String
+        && value.TryGetGuid(out var parsed)
+            ? parsed
+            : null;
+
+    private static bool TryGetGuid(JsonElement payload, string name, out Guid value)
+    {
+        value = Guid.Empty;
+        return payload.TryGetProperty(name, out var element)
+            && element.ValueKind == JsonValueKind.String
+            && element.TryGetGuid(out value);
+    }
+
+    private static JsonElement? ReadOptionalElement(JsonElement payload, string name) =>
+        payload.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null
+            ? value.Clone()
+            : null;
+}
