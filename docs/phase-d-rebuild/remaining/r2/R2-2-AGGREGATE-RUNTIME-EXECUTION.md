@@ -89,13 +89,15 @@ No Operation code may write `business.business_record` directly. BusinessData re
 - parent preconditions/rules/invariants 是否在父上下文还是每个子上下文执行，现有冻结登记册未定义清楚。第一切片只执行已明确的授权、关系、版本、字段策略和 BDM 写入；对包含需额外上下文解释的业务规则定义必须 fail-closed，不得自行解释为父记录规则。
 - 不在此切片中实现 child_delete 或 replace_child_collection。
 
-## 4. child_delete 第二切片
+## 4. child_delete 第二切片（已提交源码，未验证）
 
-- 复用相同父记录锁、父 PDP、父 expected_version、关系解析、子实体 PDP、子记录锁、父子归属检查和子 expected_version。
-- 调用 `IBusinessDataWritePort.DeleteInTransactionAsync`，删除策略由 BusinessData 执行，不在 Operation 复制 restrict/cascade/soft_delete 逻辑。
-- `delete_mode` 必须与 BusinessData 冻结删除策略一致；若协议字段值不能无歧义映射到 BusinessData 的 authoritative delete policy，则拒绝，不得在 Operation 私自实现 cascade。
-- 输出需采用已冻结的 delete result 语义；如缺失则只输出已定义的最小删除收据，不泄露删除前未授权字段。
-- 每条子记录的删除结果、audit/outbox 与父/子锁内版本检查同事务。
+- 已复用父记录锁、父 PDP、父 expected_version、关系解析、子实体 PDP、子记录锁、父子归属检查和子 expected_version。
+- 已调用 `IBusinessDataWritePort.DeleteInTransactionAsync`，删除策略由 BusinessData 执行，不在 Operation 复制 restrict/cascade/soft_delete 逻辑。
+- `delete_mode` 若声明，当前要求与已发布 relationship 的 DeletePolicy 一致；不一致拒绝，不在 Operation 私自实现 cascade。
+- 输出使用最小 `{record_id, deleted:true}` 子记录回执；ReplayOutputProjector 仅接受严格的回执属性集合，不泄露删除前未授权字段。
+- 子删除事件携带删除前 child snapshot，由子实体 FieldPolicy 投影后返回；持久 Outbox、audit、execution/idempotency 与删除在同事务。
+- Replay 重新评估 parent/child A3，检查删除行仍为 deleted 状态并按 owner scope 授权；子事件通过 deleted-row identity 匹配授权实体。
+- 已新增真实 PostgreSQL 集成测试源码覆盖多子删除、软删除版本变化和幂等重放；未执行。
 
 ## 5. replace_child_collection 第三切片：实施前必须解决的契约问题
 
