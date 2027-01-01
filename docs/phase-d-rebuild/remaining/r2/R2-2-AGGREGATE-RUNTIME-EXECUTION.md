@@ -1,0 +1,133 @@
+# R2-2 聚合子记录 Runtime 实施规格（执行基线）
+
+- 日期：2027-01-02
+- 对应冻结协议：REM-OP-002、REM-OP-003、REM-OP-007、REM-OP-009
+- 目标：把现有 aggregate DTO/Domain/Parser/Schema 接入真实 Operation Runtime；本文不修改协议，不代表功能已经实现。
+- 当前状态：`DESIGN_BASELINE / IMPLEMENTATION_NOT_STARTED`
+
+## 1. 已核实事实
+
+1. REM-OP-002 在 `R1-PROTOCOL-REGISTER.md` 中标记为 Batch A / FROZEN。
+2. main 已有 Operation Contracts DTO、Domain model、Parser、主 Schema 与 extension Schema；聚合 kind 为 `child_update`、`child_delete`、`replace_child_collection`。
+3. Parser 已要求聚合 kind 声明 `aggregate_mutations` capability、至少一个 mutation、父/子 A3 动作和幂等 required=true。
+4. update/delete mutation 必须声明 `id_field` 与 `expected_version_field`；mutation 的 `input_field` 指向 required array-of-object；相应 ID/version 子字段必须为 required string/integer。
+5. `parent_binding` 绑定到同一 relationship_id，且指向 input_schema 中 required string 字段。
+6. `OperationRuntime.ExecuteAsync` 当前只允许 update/create/delete；聚合 kind 在入口 501，尚未执行任何聚合副作用。
+7. `IOperationTransaction` 已提供按 application/entity/record 读取和 FOR UPDATE 锁定记录的能力；`IBusinessDataWritePort` 已提供同一事务中的 create/update/delete；无需增加第二套 SQL 写路径。
+8. `OperationReplayOutputProjector.ProjectOutput` 已支持按 relationship_id 对 children 数组逐条应用子实体 FieldPolicy；`ProjectEventPayload` 可用相应实体的 FieldPolicy 投影事件。
+
+## 2. 生产执行总流程
+
+```text
+OperationEndpoints
+  -> OperationRuntime.ExecuteAsync
+    -> application access + exact published Operation definition
+    -> input schema + idempotency policy
+    -> Operation target PDP (existing)
+    -> parent record pre-check (existing)
+    -> idempotency replay/conflict (existing)
+    -> IOperationTransaction (single PostgreSQL transaction)
+       -> lock parent record
+       -> re-check parent record scope
+       -> compare request.expected_version against parent.Version
+       -> evaluate explicit parent_authorization.action through A3
+       -> resolve exact published relationship and child entity
+       -> evaluate explicit child action through A3
+       -> lock each child row
+       -> verify relationship FK points to this parent
+       -> compare child expected_version
+       -> evaluate child record scope and write-field policies
+       -> BusinessData IBusinessDataWritePort update/delete (same transaction)
+       -> write execution + idempotency + audit + outbox (same transaction)
+    -> commit
+```
+
+No Operation code may write `business.business_record` directly. BusinessData remains authoritative for mapping, value/reference validation, normalization, delete policy and physical persistence.
+
+## 3. child_update 第一切片
+
+### 3.1 输入语义
+
+以已存在的正向向量 `valid_child_update` 为基准：
+
+- Operation target entity 是父实体；request.target_record_id 指向父记录。
+- request.expected_version 是父记录版本，必须提供并与锁内父版本相等。
+- 每个 aggregate mutation 的 input_field 指向 required array。
+- 数组元素包含 id_field（非空 UUID string）和 expected_version_field（正整数）。
+- 可选 parent_binding.input_field 必须等于 request.target_record_id；不能以它替代服务端父记录定位。
+- 除 id/version/parent-binding 输入字段外，其余属性组成 child patch。
+- relationship 必须是 one_to_many 或 one_to_one，source entity 必须等于 Operation target entity，target entity 是子实体，target_field_id 必须存在。
+- 子记录锁内读取后，relationship.target_field_id 的实际值必须等于父记录 ID；不能仅凭客户端提供的 child UUID 判定归属。
+- 同一 relationship 的输入中不允许重复 child ID；任何一个子记录失败，整个 Operation 事务回滚。
+
+### 3.2 授权顺序
+
+- 父记录：先按冻结的 `parent_authorization.action` 调用 A3 PDP，再对锁内父快照执行记录范围复核。
+- 子实体：按冻结的 `child_authorization.update_action` 调用 A3 PDP。
+- 子记录：对每个锁内子快照执行记录范围复核；对实际 patch 字段执行字段写用途授权。
+- `RequireBusinessPrincipalContext`、应用访问许可或父记录可见性均不能代替子实体 PDP 和子记录行范围授权。
+- A3 deny、Hidden/WriteOnly/无 write usage、跨父关系、缺失子记录均 fail-closed。
+
+### 3.3 并发与事务
+
+- 锁父记录后验证 request.expected_version。
+- 每个子记录使用 `IOperationTransaction.LockRecordAsync`；按 expected_version_field 与锁内子版本逐条比较。
+- 逐条调用 `IBusinessDataWritePort.UpdateInTransactionAsync`，ExpectedVersion 使用锁内版本。
+- 不做独立提交；任何失败都由 Operation transaction runner 回滚父/子业务变更、execution、idempotency、audit、outbox。
+- 不允许在子记录写入前读取或写入任何未授权子记录的数据到响应/审计明文之外的外部通道。
+
+### 3.4 输出、审计和 Outbox
+
+- 输出采用 `children[relationship_id]` 数组，每条包含 record_id/version/data；必须传给现有 `ProjectOutput` 的 childFieldPolicies，逐条执行当前 A3 Read/mask 投影。
+- 一条 Operation execution 对应一条 operation audit；审计 payload 记录输入、输出和执行身份，敏感字段仍按既有 audit policy 处理。
+- 每个已变更子记录按定义的 domain_events 生成对应 Outbox event，AggregateType/AggregateId 指向子实体/子记录，事件 payload 通过子实体 FieldPolicy 投影；所有事件和审计与业务写入同事务提交。
+- 如现有 event payload schema/consumer 约束不允许子实体 envelope，则必须在实现中 fail-closed 并单独记录具体冲突；不得悄悄只发一条不含子变更的父记录事件。
+
+### 3.5 暂不处理的定义语义
+
+- child_update 的定义若包含直接修改父记录的 effects/state_transitions，不能静默忽略；首个切片应拒绝该组合，直到协议/执行语义明确。
+- parent preconditions/rules/invariants 是否在父上下文还是每个子上下文执行，现有冻结登记册未定义清楚。第一切片只执行已明确的授权、关系、版本、字段策略和 BDM 写入；对包含需额外上下文解释的业务规则定义必须 fail-closed，不得自行解释为父记录规则。
+- 不在此切片中实现 child_delete 或 replace_child_collection。
+
+## 4. child_delete 第二切片
+
+- 复用相同父记录锁、父 PDP、父 expected_version、关系解析、子实体 PDP、子记录锁、父子归属检查和子 expected_version。
+- 调用 `IBusinessDataWritePort.DeleteInTransactionAsync`，删除策略由 BusinessData 执行，不在 Operation 复制 restrict/cascade/soft_delete 逻辑。
+- `delete_mode` 必须与 BusinessData 冻结删除策略一致；若协议字段值不能无歧义映射到 BusinessData 的 authoritative delete policy，则拒绝，不得在 Operation 私自实现 cascade。
+- 输出需采用已冻结的 delete result 语义；如缺失则只输出已定义的最小删除收据，不泄露删除前未授权字段。
+- 每条子记录的删除结果、audit/outbox 与父/子锁内版本检查同事务。
+
+## 5. replace_child_collection 第三切片：实施前必须解决的契约问题
+
+REM-OP-002 已冻结“集合替换差异语义”，但当前 Schema/DTO 只声明 mutation operation/id/version/parent_binding/delete_mode，未在本文件所见向量中充分说明以下内容：
+
+1. 输入集合是否代表完整期望集合；省略的旧子记录是否删除。
+2. 输入项如何区分新增、更新和保留；是否允许客户端显式 operation per item，还是由 id 是否存在推断。
+3. 空数组是否代表清空集合；字段缺失与空数组是否有不同含义。
+4. 集合整体 revision 的数据来源/存储位置；若无 revision，父 expected_version 是否足以防止 phantom insert。
+5. 新增项 ID 由服务端分配还是客户端提供；删除项如何声明 expected_version。
+6. 子记录跨 relationship 的排序/稳定顺序和最大批量限制。
+
+以上语义不能由 Runtime 作者自行推断。实现前需从已批准的 REM-OP-002 原始冻结材料/DECISION-001 找到明确条款；若确实不存在，提交协议澄清请求，不修改现有 Schema 猜测语义。
+
+## 6. 实施任务与验收
+
+| ID | 任务 | 最低测试证据 |
+|---|---|---|
+| AGG-U-01 | child_update 父锁/父 A3/父版本/关系方向 | 父 PDP deny、跨范围父记录、父版本冲突、错误 relationship |
+| AGG-U-02 | child update 子逐条锁/归属/版本 | 子不存在、子属于其他父、重复 child ID、子版本冲突 |
+| AGG-U-03 | 子 A3 + FieldPolicy + BDM write port | 子 PDP deny、Hidden/WriteOnly/no write usage、合法 patch 正向 |
+| AGG-U-04 | 整批事务/幂等/audit/outbox/output projection | 第二条子失败时父子数据与 execution/idempotency/audit/outbox 全回滚；重放不重复写；Masked/Hidden 输出正确 |
+| AGG-D-01 | child_delete | restrict/soft_delete/cascade 的 BusinessData 语义、授权、版本、回滚 |
+| AGG-R-01 | replace collection 语义核实与实现 | 完整集合替换、空集合、混合新增/更新/删除、集合并发、任一失败整体回滚 |
+
+测试源码存在不代表测试通过；所有真实 PostgreSQL 集成测试统一进入 R2-5 执行。
+
+## 7. 当前决策
+
+- 先实现 child_update 的完整垂直切片。
+- 不增加新的 aggregate DTO/Schema/Parser 字段。
+- 不实现关系 link/unlink（REM-OP-006 属 Batch B / PROPOSED）。
+- 不将父子写操作拆成多个独立 Operation。
+- 不直接 SQL 写业务记录。
+- 不在 child_update 完成前并行铺开 child_delete/replace，避免把同一处 Runtime 管线做成三套不一致实现。
