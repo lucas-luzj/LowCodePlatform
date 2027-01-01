@@ -1,4 +1,6 @@
+using System.Data.Common;
 using System.Text.Json;
+using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.Infrastructure;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.Contracts;
@@ -80,6 +82,10 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction
         _connection = connection ?? throw new ArgumentNullException(nameof(connection));
         _transaction = transaction ?? throw new ArgumentNullException(nameof(transaction));
     }
+
+    DbConnection IBusinessDataTransactionScope.Connection => _connection;
+
+    DbTransaction IBusinessDataTransactionScope.Transaction => _transaction;
 
     public async Task<OperationRecordSnapshot?> GetRecordSnapshotAsync(
         Guid applicationId,
