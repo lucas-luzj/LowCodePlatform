@@ -103,20 +103,25 @@ public sealed class BusinessModuleDraftServiceTests
     public async Task SaveDraft_PropagatesReferenceResolverCancellationBeforePersistence()
     {
         var repository = new FakeDraftRepository();
-        var service = CreateService(repository);
+        var schemaPath = FindRepositoryFile(Path.Combine(
+            "definitions", "schemas", "remaining", "business-module-definition.schema.json"));
+        using var cancellation = new CancellationTokenSource();
+        var compiler = new BusinessModuleDraftCompiler(
+            new JsonBusinessModuleSchemaValidator(schemaPath),
+            new CancellingReferenceResolver(cancellation));
+        var service = new BusinessModuleDraftService(repository, compiler);
         using var document = JsonDocument.Parse(Definition(
             applicationCode: "sales",
             moduleCode: "order_center",
             draftRevision: 1,
             includeReference: true));
-        using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
                 "sales", "order_center", 1, 0, document.RootElement,
                 "sha256:" + new string('a', 64)), cancellation.Token));
 
+        Assert.True(cancellation.IsCancellationRequested);
         Assert.Equal(0, repository.SaveCount);
     }
 
@@ -166,6 +171,20 @@ public sealed class BusinessModuleDraftServiceTests
             BusinessModuleVersionReference reference,
             CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<BusinessModuleResolvedReference?>(null);
+        }
+    }
+
+    private sealed class CancellingReferenceResolver(CancellationTokenSource cancellation)
+        : IBusinessModuleVersionReferenceResolver
+    {
+        public Task<BusinessModuleResolvedReference?> ResolveExactAsync(
+            string applicationCode,
+            BusinessModuleVersionReference reference,
+            CancellationToken cancellationToken = default)
+        {
+            cancellation.Cancel();
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult<BusinessModuleResolvedReference?>(null);
         }
