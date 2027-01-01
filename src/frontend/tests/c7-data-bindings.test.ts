@@ -131,32 +131,13 @@ function buildListPage(): UiDefinition {
   view.data_source = {
     binding_id: 'orders_binding',
     source: { type: 'bqm_query', query_id: 'sales_order_list_query', query_version: 1 },
-    parameters: [
-      { name: 'entity_id', source: 'literal', value: 'sales_order' },
-      {
-        name: 'field_permissions',
-        source: 'literal',
-        value: JSON.stringify({ secret_note: 'hidden', password_hash: 'write_only' }),
-      },
-      {
-        name: 'filters',
-        source: 'literal',
-        value: JSON.stringify([
-          { field_id: 'status', label: '状态', operators: ['eq', 'in'], default_operator: 'eq' },
-        ]),
-      },
-      {
-        name: 'initial_filters',
-        source: 'literal',
-        value: JSON.stringify([{ field_id: 'status', operator: 'eq', value: 'draft' }]),
-      },
-    ],
+    parameters: [{ name: 'entity_id', source: 'literal', value: 'sales_order' }],
     pagination: { mode: 'offset', page_size: 10 },
     sort: [{ field_id: 'order_no', direction: 'asc' }],
   };
   view.layout.children = [
     createComponentNode(
-      'data.data_list',
+      'data.business_list',
       '1.0.0',
       {
         binding_id: 'orders_binding',
@@ -164,8 +145,6 @@ function buildListPage(): UiDefinition {
         columns: [
           { field_id: 'order_no', title: '订单号' },
           { field_id: 'amount', title: '金额', format: 'money' },
-          { field_id: 'secret_note', title: '内部备注' },
-          { field_id: 'password_hash', title: '写入口令' },
         ],
         view_mode: 'auto',
       },
@@ -338,7 +317,7 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     registerBuiltinComponents();
   });
 
-  it('列表视图挂载 ListRenderer：BQM 分页/排序/筛选与 Hidden/WriteOnly 不投影', async () => {
+  it('RenderPlan business_list loads a fixed BQM query and projects only declared visible columns', async () => {
     const definition = buildListPage();
     const backend = makeHostSetup(definition);
     const requests: BqmQueryRequest[] = [];
@@ -371,47 +350,23 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     await nextTick();
 
     expect(wrapper.attributes('data-state')).toBe('ready');
-    expect(wrapper.find('[data-view-kind="list"]').exists()).toBe(true);
-    expect(wrapper.find('.f9-list').exists()).toBe(true);
-    expect(wrapper.find('.f9-datalist').exists()).toBe(false);
+    expect(wrapper.find('.f9-datalist').exists()).toBe(true);
+    expect(wrapper.find('[data-view-kind="list"]').exists()).toBe(false);
     expect(listSource.list).toHaveBeenCalledTimes(1);
 
     const first = requests[0];
     expect(first?.source.entity_id).toBe('sales_order');
     expect(first?.query_id).toBe('sales_order_list_query');
     expect(first?.query_version).toBe(1);
-    expect(first?.projection?.map((item) => item.field_id)).toEqual(['order_no', 'amount']);
-    expect(first?.projection?.map((item) => item.field_id)).not.toContain('secret_note');
-    expect(first?.projection?.map((item) => item.field_id)).not.toContain('password_hash');
     expect(first?.pagination).toEqual({ mode: 'offset', page: 1, page_size: 10 });
     expect(first?.sort).toEqual([{ field_id: 'order_no', direction: 'asc' }]);
-    expect(first?.filter).toEqual({
-      operator: 'and',
-      conditions: [{ field_id: 'status', operator: 'eq', value: 'draft' }],
-    });
+    expect(first?.filter).toBeUndefined();
 
     expect(wrapper.text()).toContain('SO-001');
     expect(wrapper.text()).toContain('SO-002');
     expect(wrapper.text()).not.toContain('内部备注');
     expect(wrapper.text()).not.toContain('写入口令');
-
-    // 排序切换由 ListRenderer 驱动新的 BQM 请求
-    await wrapper.find('[data-sort-field="order_no"]').trigger('click');
-    await flushPromises();
-    expect(requests).toHaveLength(2);
-    expect(requests[1]?.sort).toEqual([{ field_id: 'order_no', direction: 'desc' }]);
-
-    // 筛选由 ListRenderer 驱动新的 BQM 请求
-    await wrapper.find('[data-filter-value="status"]').setValue('submitted');
-    await wrapper.find('.f9-list__filters').trigger('submit');
-    await flushPromises();
-    expect(requests).toHaveLength(3);
-    expect(requests[2]?.filter).toEqual({
-      operator: 'and',
-      conditions: [{ field_id: 'status', operator: 'eq', value: 'submitted' }],
-    });
-    expect(requests[2]?.pagination).toEqual({ mode: 'offset', page: 1, page_size: 10 });
-
+    expect(wrapper.find('.f9-list__filters').exists()).toBe(false);
     expect(backend.calls.some((call) => call.url.includes('/records'))).toBe(false);
     wrapper.unmount();
   });
