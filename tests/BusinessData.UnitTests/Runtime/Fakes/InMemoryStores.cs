@@ -1,3 +1,4 @@
+using System.Data.Common;
 using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.Definition.Application.Abstractions;
@@ -602,6 +603,12 @@ internal sealed class InMemoryTransactionManager : IBusinessTransactionManager
 
     private sealed class InMemoryBusinessTransaction : IBusinessTransaction
     {
+        DbConnection IBusinessDataTransactionScope.Connection =>
+            throw new NotSupportedException("In-memory BusinessData transactions do not expose ADO.NET connections.");
+
+        DbTransaction IBusinessDataTransactionScope.Transaction =>
+            throw new NotSupportedException("In-memory BusinessData transactions do not expose ADO.NET transactions.");
+
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }
