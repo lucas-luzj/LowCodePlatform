@@ -183,7 +183,7 @@ public sealed class OperationWriteModelParserTests
                 ["mode"] = isCreate ? "none" : "version",
                 ["field_id"] = "version"
             },
-            ["idempotency_policy"] = new JsonObject { ["required"] = false },
+            ["idempotency_policy"] = new JsonObject { ["required"] = operationKind is OperationContractConstants.OperationKindCreate or OperationContractConstants.OperationKindDelete },
             ["effects"] = isDelete
                 ? new JsonArray()
                 : new JsonArray
