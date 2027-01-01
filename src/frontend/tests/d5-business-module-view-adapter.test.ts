@@ -17,6 +17,7 @@ const context: BusinessModuleViewAdapterContext = {
   pageVersion: 4,
   entityDefinitionVersion: 3,
   publishedEntityFields: new Set(['order_no', 'status', 'amount']),
+  publishedQueries: new Set(['sales_order_list@2']),
   publishedEntityFieldTypes: new Map<string, FieldType>([['order_no', 'string'], ['status', 'string'], ['amount', 'decimal']]),
   publishedEntityRequiredFields: new Set(['order_no']),
   publishedOperations: new Set(['create_order@2', 'open_order@1']),
