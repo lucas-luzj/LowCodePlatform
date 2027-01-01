@@ -103,6 +103,13 @@ public sealed class ComputedFieldV2TypeChecker : IExpressionTypeChecker
 
             case AggregateReferenceExpressionNode aggregate:
             {
+                if (options.Mode != ComputedFieldMode.Display)
+                {
+                    AddError(diagnostics, ExpressionTypeCheckDiagnosticCodes.UnsupportedMode,
+                        "Aggregate references are only available to display computations.", path);
+                    return ExpressionTypeDescriptor.Unknown;
+                }
+
                 if (!Enum.IsDefined(aggregate.Function))
                 {
                     AddError(diagnostics, ExpressionTypeCheckDiagnosticCodes.TypeMismatch,
@@ -392,8 +399,13 @@ public sealed class ComputedFieldV2TypeChecker : IExpressionTypeChecker
                     return left;
                 if (right.Kind == ExpressionValueKind.Quantity && IsNumeric(left))
                     return right;
+                // Frozen REM-CF-001 valid_display_field vector: quantity * unit_price -> money.
+                if (left.Kind == ExpressionValueKind.Quantity && right.Kind == ExpressionValueKind.Money)
+                    return right;
+                if (left.Kind == ExpressionValueKind.Money && right.Kind == ExpressionValueKind.Quantity)
+                    return left;
                 AddError(diagnostics, ExpressionTypeCheckDiagnosticCodes.TypeMismatch,
-                    "Operator 'mul' requires numeric operands or one typed money/quantity operand.", path);
+                    "Operator 'mul' requires numeric operands, a single typed operand, or quantity × money.", path);
                 return ExpressionTypeDescriptor.Unknown;
 
             case "div":
@@ -461,10 +473,17 @@ public sealed class ComputedFieldV2TypeChecker : IExpressionTypeChecker
                 argument, environment, functions, options, diagnostics, $"{path}.args[{index}]"))
             .ToArray();
 
-        if (!functions.TryGet(call.Function, out var definition) || definition is null)
+        if (functions.RegistryVersion < 1
+            || !functions.TryGet(call.Function, out var definition)
+            || definition is null
+            || definition.Version < 1
+            || definition.Parameters is null
+            || definition.Parameters.Count > 16
+            || definition.Parameters.Any(static parameter => parameter is null || parameter.Type is null)
+            || definition.ReturnType is null)
         {
             AddError(diagnostics, ExpressionTypeCheckDiagnosticCodes.TypeMismatch,
-                "Function is not present in the pinned function registry.", path);
+                "Function is not present as a valid entry in the pinned function registry.", path);
             return ExpressionTypeDescriptor.Unknown;
         }
 
@@ -563,6 +582,9 @@ public sealed class ComputedFieldV2TypeChecker : IExpressionTypeChecker
 
     private static bool AreOrderComparable(ExpressionTypeDescriptor left, ExpressionTypeDescriptor right)
     {
+        // Null comparisons are valid and evaluate to Unknown at runtime (three-valued semantics).
+        if (left.Kind == ExpressionValueKind.Null || right.Kind == ExpressionValueKind.Null)
+            return true;
         if (IsNumeric(left) && IsNumeric(right))
             return true;
         if (left.Kind != right.Kind)
