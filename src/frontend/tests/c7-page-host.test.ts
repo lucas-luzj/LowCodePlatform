@@ -743,6 +743,7 @@ describe('C7 RuntimePageHost 加载、状态与渲染', () => {
       binding_id: 'sales_order_form_binding',
       source: { type: 'bqm_query', query_id: 'sales_order_form_query', query_version: 1 },
       parameters: [
+        { name: 'view_kind', source: 'literal', value: 'form' },
         { name: 'entity_id', source: 'literal', value: 'sales_order' },
         {
           name: 'entity_fields',
@@ -807,6 +808,7 @@ describe('C7 RuntimePageHost 加载、状态与渲染', () => {
       binding_id: 'authorized_sales_order_form_binding',
       source: { type: 'bqm_query', query_id: 'authorized_sales_order_form_query', query_version: 1 },
       parameters: [
+        { name: 'view_kind', source: 'literal', value: 'form' },
         { name: 'entity_id', source: 'literal', value: 'sales_order' },
         {
           name: 'entity_fields',
