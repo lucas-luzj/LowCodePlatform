@@ -39,6 +39,11 @@ public sealed class BusinessModuleDraftService
             return Invalid("BusinessModule draft content must be a JSON object.");
         }
 
+        if (!IsSha256(request.ContentHash))
+        {
+            return Invalid("Draft content hash must use sha256:<64 lowercase hex> format.");
+        }
+
         // Reject identity/revision mismatches before resolving any upstream artifact references.
         // This prevents a malformed save request from probing references in another application.
         BusinessModuleDefinition? definition;
@@ -79,6 +84,12 @@ public sealed class BusinessModuleDraftService
         int moduleVersion,
         CancellationToken cancellationToken = default) =>
         _repository.GetDraftAsync(applicationCode, moduleCode, moduleVersion, cancellationToken);
+
+    private static bool IsSha256(string? value) =>
+        value is { Length: 71 }
+        && value.StartsWith("sha256:", StringComparison.Ordinal)
+        && value.AsSpan(7).ToString().All(static character =>
+            character is >= '0' and <= '9' or >= 'a' and <= 'f');
 
     private static BusinessModuleDraftSaveResult Invalid(string message) =>
         new(
