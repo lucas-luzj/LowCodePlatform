@@ -163,7 +163,7 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - Adapter 对缺失/畸形运行上下文与发布快照索引返回 `ADAPTER_CONTEXT_INVALID` 诊断，不把调用方错误转成未处理异常；新增 null context 负向测试，未执行。
 - 新增组件绑定与适配器测试，以及 RuntimePageHost 端到端组件提交测试；**本轮没有执行测试**，全部进入 R2-5 集中回归。
 - `BusinessForm` 必填校验明确忽略 readonly 字段；补充空值 required readonly 字段不得阻止合法提交的组件测试，未执行。
-- `RuntimePageHost` 的 `hasActiveDataView` 与 ListRenderer/FormRenderer/DetailView 旧分支仍未删除；因此这批工作只完成正式组件与首个适配器基础，不代表 D5 View Adapter 全闭环或唯一 RenderPlan 路径完成。
+- 编写本节时 `RuntimePageHost` 的 `hasActiveDataView` 与 ListRenderer/FormRenderer/DetailView 旧分支尚未删除；后续已在 §5.12 收敛为唯一 RenderPlanRenderer 路径。D5 View Adapter 的生产接线仍受 §5.13 的 Published 工件依赖阻塞。
 
 ### 5.14 Runtime binding refresh race guard（2027-01-01）
 
