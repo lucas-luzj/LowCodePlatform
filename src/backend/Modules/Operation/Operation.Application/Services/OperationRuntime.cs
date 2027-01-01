@@ -48,7 +48,6 @@ public sealed class OperationRuntime : IOperationRuntime
     private readonly IRecordAuthorizationEvaluator _recordAuthorizationEvaluator;
     private readonly IFieldAccessEvaluator _fieldAccessEvaluator;
     private readonly IRecordIdentityResolver _identityResolver;
-    private readonly IStorageMappingResolver _storageMappingResolver;
     private readonly IBusinessDataWritePort _businessDataWritePort;
     private readonly IBusinessValueValidator _valueValidator;
     private readonly OperationDefinitionValidator _validator;
@@ -65,7 +64,6 @@ public sealed class OperationRuntime : IOperationRuntime
         IRecordAuthorizationEvaluator recordAuthorizationEvaluator,
         IFieldAccessEvaluator fieldAccessEvaluator,
         IRecordIdentityResolver identityResolver,
-        IStorageMappingResolver storageMappingResolver,
         IBusinessDataWritePort businessDataWritePort,
         IBusinessValueValidator valueValidator,
         OperationDefinitionValidator validator,
@@ -84,8 +82,6 @@ public sealed class OperationRuntime : IOperationRuntime
         _fieldAccessEvaluator = fieldAccessEvaluator
             ?? throw new ArgumentNullException(nameof(fieldAccessEvaluator));
         _identityResolver = identityResolver ?? throw new ArgumentNullException(nameof(identityResolver));
-        _storageMappingResolver = storageMappingResolver
-            ?? throw new ArgumentNullException(nameof(storageMappingResolver));
         _businessDataWritePort = businessDataWritePort
             ?? throw new ArgumentNullException(nameof(businessDataWritePort));
         _valueValidator = valueValidator ?? throw new ArgumentNullException(nameof(valueValidator));
