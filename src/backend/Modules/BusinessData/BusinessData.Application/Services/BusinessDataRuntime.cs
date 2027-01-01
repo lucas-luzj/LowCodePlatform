@@ -59,7 +59,7 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
         ArgumentNullException.ThrowIfNull(command);
         ValidateContext(command.Context);
         var entity = await _identityResolver
-            .ResolvePublishedEntityAsync(command.ApplicationCode, command.EntityCode, version: null, cancellationToken)
+            .ResolvePublishedEntityAsync(command.ApplicationCode, command.EntityCode, version: null, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         var recordId = Guid.NewGuid();
 
