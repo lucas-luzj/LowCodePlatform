@@ -687,8 +687,7 @@ function onComponentEvent(payload: ComponentEventPayload): void {
       form: values,
       record: { ...(isRecord(baseContext.record) ? baseContext.record : {}), ...submittedRecord },
     };
-    const interactionWithFormValues = withFormInputMapping(interaction, values, context);
-    void invokeInteraction(interactionWithFormValues, context, 'submit');
+    void invokeInteraction(interaction, context, 'submit');
     return;
   }
 
@@ -722,29 +721,6 @@ function onRenderError(list: Diagnostic[]): void {
   }
 }
 
-function withFormInputMapping(
-  interaction: InteractionDefinition,
-  data: Record<string, unknown>,
-  context: InteractionContext,
-): InteractionDefinition {
-  const existing = interaction.input_mapping ?? [];
-  const mapping = [...existing];
-  const targets = new Set(mapping.map((entry) => entry.target));
-  for (const key of Object.keys(data)) {
-    if (targets.has(key)) {
-      continue;
-    }
-    mapping.push({ target: key, source: 'form_value', path: `form.${key}` });
-    targets.add(key);
-  }
-  if (!targets.has('target_record_id') && typeof context.record?.['id'] === 'string') {
-    mapping.push({ target: 'target_record_id', source: 'context', path: 'record.id' });
-  }
-  if (!targets.has('expected_version') && typeof context.record?.['version'] === 'number') {
-    mapping.push({ target: 'expected_version', source: 'context', path: 'record.version' });
-  }
-  return { ...interaction, input_mapping: mapping };
-}
 
 watch(
   () => [props.appCode, props.pageId],
