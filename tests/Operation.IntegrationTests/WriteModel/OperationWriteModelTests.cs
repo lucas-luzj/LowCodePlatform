@@ -744,6 +744,42 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
             "delete_w_parent_children",
             BuildChildDeleteDefinition("delete_w_parent_children"));
 
+        var staleRequest = new JsonObject
+        {
+            ["target_record_id"] = parentId.ToString("D"),
+            ["expected_version"] = 1,
+            ["idempotency_key"] = "child-delete-stale-second",
+            ["input"] = new JsonObject
+            {
+                ["order_id"] = parentId.ToString("D"),
+                ["lines"] = new JsonArray
+                {
+                    new JsonObject { ["id"] = firstChildId.ToString("D"), ["version"] = 1 },
+                    new JsonObject { ["id"] = secondChildId.ToString("D"), ["version"] = 99 }
+                }
+            }
+        };
+        using (var stale = await ExecuteForAppAsync(
+                   WriteApplication,
+                   "delete_w_parent_children",
+                   staleRequest.ToJsonString()))
+        {
+            await AssertErrorAsync(stale, 409, "OPERATION_CHILD_VERSION_CONFLICT");
+        }
+
+        var firstBeforeDelete = await Database.GetRecordDeleteStateAsync(firstChildId);
+        var secondBeforeDelete = await Database.GetRecordDeleteStateAsync(secondChildId);
+        Assert.NotNull(firstBeforeDelete);
+        Assert.NotNull(secondBeforeDelete);
+        Assert.Null(firstBeforeDelete!.DeletedAt);
+        Assert.Null(secondBeforeDelete!.DeletedAt);
+        Assert.Equal(1, firstBeforeDelete.Version);
+        Assert.Equal(1, secondBeforeDelete.Version);
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+
         var request = new JsonObject
         {
             ["target_record_id"] = parentId.ToString("D"),
