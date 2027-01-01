@@ -52,6 +52,8 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - V1 共享 Engine 迁移的源码证据与兼容回归责任已补入 `R2-1-SOURCE-MAP.md §2.2`；该状态仅表示实现已迁移，不代表历史行为回归已验收。
 - 修复 V2 Function Registry 的 `min/max` 在 `null_semantics=skip` 后仅剩一个有效参数时错误拒绝的问题。原始调用参数数量仍由 Registry 签名在过滤前校验；所有参数被跳过时按既有规则返回 Null。提交：`11b2949a`。
 - 本次未执行测试或等待 CI；该修复进入 R2-5 集中回归队列。
+- `function-registry.1.0.0.json` 作为嵌入资源进入 Engine 程序集，`OperationApplicationServiceCollectionExtensions` 将固定 Registry 注册为单例；新增嵌入资源加载与 Operation DI 装配测试，未执行。
+- 新增 V2 evaluator 用例覆盖 min/max Null-skip 单有效参数/全空参数，以及 Money/Quantity 币种/单位不匹配和乘法两种操作数顺序；仅内部强类型语义，外部 Result 仍受 PCR-CF-13 阻塞，未执行。
 
 #### R2-2 开发进展（2027-01-01，源码复核）
 
