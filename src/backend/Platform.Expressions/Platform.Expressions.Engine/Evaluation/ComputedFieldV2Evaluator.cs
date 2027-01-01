@@ -216,15 +216,13 @@ public sealed class ComputedFieldV2Evaluator : IExpressionEvaluator
 
         if (definition.NullSemantics == ExpressionNullSemantics.Coalesce)
         {
-            var definite = arguments.FirstOrDefault(argument => !IsMissingNullOrUnknown(argument));
-            if (definite is null)
+            arguments = arguments
+                .Where(argument => !IsMissingNullOrUnknown(argument))
+                .ToArray();
+            if (arguments.Length == 0)
                 return Null();
-            if (!string.Equals(call.Function, "coalesce", StringComparison.Ordinal))
-                return ApplyFunction(call.Function, [definite]);
-            return definite;
         }
-
-        if (definition.NullSemantics == ExpressionNullSemantics.Propagate)
+        else if (definition.NullSemantics == ExpressionNullSemantics.Propagate)
         {
             var propagated = PropagatedValue(arguments);
             if (propagated is not null)
@@ -238,6 +236,8 @@ public sealed class ComputedFieldV2Evaluator : IExpressionEvaluator
             arguments = arguments
                 .Where(argument => !IsMissing(argument) && !IsNull(argument))
                 .ToArray();
+            if (arguments.Length == 0)
+                return Null();
         }
 
         return ApplyFunction(call.Function, arguments);
