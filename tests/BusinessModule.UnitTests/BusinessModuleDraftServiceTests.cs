@@ -75,6 +75,30 @@ public sealed class BusinessModuleDraftServiceTests
         Assert.Equal(0, repository.SaveCount);
     }
 
+    [Fact]
+    public async Task SaveDraft_PropagatesReferenceResolverInfrastructureFailures()
+    {
+        var repository = new FakeDraftRepository();
+        var schemaPath = FindRepositoryFile(Path.Combine(
+            "definitions", "schemas", "remaining", "business-module-definition.schema.json"));
+        var compiler = new BusinessModuleDraftCompiler(
+            new JsonBusinessModuleSchemaValidator(schemaPath),
+            new ThrowingReferenceResolver());
+        var service = new BusinessModuleDraftService(repository, compiler);
+        using var document = JsonDocument.Parse(Definition(
+            applicationCode: "sales",
+            moduleCode: "order_center",
+            draftRevision: 1,
+            includeReference: true));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
+                "sales", "order_center", 1, 0, document.RootElement,
+                "sha256:" + new string('a', 64))));
+
+        Assert.Equal(0, repository.SaveCount);
+    }
+
     private static BusinessModuleDraftService CreateService(FakeDraftRepository repository)
     {
         var schemaPath = FindRepositoryFile(Path.Combine(
@@ -85,7 +109,7 @@ public sealed class BusinessModuleDraftServiceTests
         return new BusinessModuleDraftService(repository, compiler);
     }
 
-    private static string Definition(string applicationCode, string moduleCode, int draftRevision) =>
+    private static string Definition(string applicationCode, string moduleCode, int draftRevision, bool includeReference = false) =>
         $$"""
         {
           "schema_version": "1.0.0",
@@ -95,7 +119,7 @@ public sealed class BusinessModuleDraftServiceTests
           "module_version": 1,
           "status": "Draft",
           "draft_revision": {{draftRevision}},
-          "version_reference": [],
+          "version_reference": {{(includeReference ? "[{\\\"target_type\\\":\\\"entity\\\",\\\"target_code\\\":\\\"customer\\\",\\\"target_version\\\":1,\\\"mapping_version\\\":1,\\\"target_artifact_hash\\\":\\\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\"}]" : "[]")}},
           "content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "updated_at": "2027-01-01T00:00:00Z"
         }
@@ -124,6 +148,15 @@ public sealed class BusinessModuleDraftServiceTests
             cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult<BusinessModuleResolvedReference?>(null);
         }
+    }
+
+    private sealed class ThrowingReferenceResolver : IBusinessModuleVersionReferenceResolver
+    {
+        public Task<BusinessModuleResolvedReference?> ResolveExactAsync(
+            string applicationCode,
+            BusinessModuleVersionReference reference,
+            CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("reference resolver unavailable");
     }
 
     private sealed class FakeDraftRepository : IBusinessModuleDraftRepository
