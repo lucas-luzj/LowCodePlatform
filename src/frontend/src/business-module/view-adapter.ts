@@ -178,6 +178,10 @@ export function toBusinessModuleUiDefinition(
       if (trigger !== 'row_action') {
         return fail('ADAPTER_ACTION_TRIGGER_UNSUPPORTED', '$.actions', '列表视图当前只支持有明确行记录上下文的 row_action 动作。');
       }
+      const operationKind = context.publishedOperationKinds.get(operationKey(action.operation_id, action.operation_version));
+      if (operationKind !== 'update' && operationKind !== 'delete') {
+        return fail('ADAPTER_ROW_ACTION_KIND_UNSUPPORTED', `$.actions[${action.action_id}]`, '行操作必须绑定 update 或 delete Operation。');
+      }
       interactions.push({
         interaction_id: action.action_id,
         description: action.label,
