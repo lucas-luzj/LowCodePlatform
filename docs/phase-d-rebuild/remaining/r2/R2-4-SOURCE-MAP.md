@@ -168,3 +168,9 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - `data.business_list`/`data.data_list` 增加受控 BQM 分页：DataList 发出 `page-change`，宿主校验事件节点与 offset BQM binding 后更新页码并重新加载；cursor 或未声明分页模式不展示/不接受页码跳转。响应的 page/page_size/total_count/has_more 投影回组件；retry 事件也经宿主校验 binding 后重新加载。新增 RuntimePageHost 真实分页与 retry 测试。
 - 已将原 ListRenderer 的核心 BQM 初始查询/分页测试与行操作授权测试迁移至 RenderPlan DataList/BusinessList；旧 C2 FormRenderer/DetailView 运行时测试已由新 form.form submit、detail.detail binding 与适配器 fail-closed 测试替代。未执行测试，统一进入 R2-5。
 - 当前已实现固定 query/version、entity_id、初始排序和分页；View Definition 1.0.0 不包含筛选参数映射，详情记录定位参数、字段权限状态、完整 selection/sort/filter 语义属于未冻结/Batch B 依赖，仍不猜测、不开放。
+
+### 5.13 Adapter production integration dependency（2027-01-01）
+
+- `toBusinessModuleUiDefinition` 当前是纯函数库，生产代码搜索只有定义与测试引用；`RuntimePageHost` 仍从 UiDefinition API 加载标准 UiDefinition，不会自行加载 BusinessModule Draft/Published 工件。
+- 这不是漏接一个前端 import：R2-3 尚无已批准的 Published module snapshot / activation pointer / 精确版本读取端口（REM-BDM-004/005/006/008 等），因此没有可安全传入 adapter 的已发布 module/entity/Operation 快照。不得用 Draft、latest 或本地临时数据冒充 published。
+- 等 R2-3 发布工件与精确版本解析契约冻结并实现后，再新增 BusinessModule 页面加载器，将发布快照解析为 `BusinessModuleViewAdapterContext`，调用纯函数 adapter，最后把 UiDefinition 交给现有唯一 `RuntimePageHost → compileRuntimePlan → RenderPlanRenderer` 路径。
