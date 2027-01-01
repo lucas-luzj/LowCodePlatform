@@ -13,30 +13,65 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     private const string WriteApplication = "write_app";
 
     [PostgresFact]
-    public async Task WorkflowActionKind_FailsClosedBeforeTheCrudExecutionPipeline()
+    public async Task ActionKinds_FailClosedBeforeTheCrudExecutionPipeline()
     {
         await SavePolicyAsync(SalesDemoApplication, "customer", SalesOperatorRole, RecordScopeAst.All());
-        var definition = BuildCreateCustomerDefinition("workflow_start_blocked");
-        definition["operation_kind"] = "workflow_start";
-        definition["schema_version"] = "1.0.0";
-        definition["capabilities"] = new JsonArray("workflow_actions");
-        definition["workflow_binding"] = new JsonObject
+
+        var actionDefinitions = new (string OperationId, string Kind)[]
         {
-            ["workflow_id"] = "sales_approval",
-            ["workflow_version"] = 1
+            ("workflow_start_blocked", "workflow_start"),
+            ("workflow_task_blocked", "workflow_task_action"),
+            ("business_action_blocked", "business_action")
         };
-        definition["effects"] = new JsonArray();
-        definition["domain_events"] = new JsonArray();
-        await RegisterAndPublishForAppAsync(SalesDemoApplication, "workflow_start_blocked", definition);
 
-        using var response = await ExecuteForAppAsync(
-            SalesDemoApplication,
-            "workflow_start_blocked",
-            BuildCreateExecuteBody(
-                """{ "customer_code": "C-WORKFLOW-BLOCKED", "name": "不得进入 CRUD" }""",
-                "workflow-start-blocked-key"));
+        foreach (var (operationId, kind) in actionDefinitions)
+        {
+            var definition = BuildCreateCustomerDefinition(operationId);
+            definition["operation_kind"] = kind;
+            definition["schema_version"] = "1.0.0";
+            definition["effects"] = new JsonArray();
+            definition["domain_events"] = new JsonArray();
+            definition["idempotency_policy"]!["required"] = true;
 
-        await AssertErrorAsync(response, 501, "OPERATION_UNSUPPORTED");
+            if (kind == "business_action")
+            {
+                definition["capabilities"] = new JsonArray("business_action");
+                definition["business_action"] = new JsonObject
+                {
+                    ["action_binding"] = new JsonObject
+                    {
+                        ["type"] = "operation_sequence",
+                        ["steps"] = new JsonArray
+                        {
+                            new JsonObject { ["operation_id"] = "approve_order", ["version"] = 1 }
+                        }
+                    },
+                    ["failure_policy"] = "fail"
+                };
+            }
+            else
+            {
+                definition["capabilities"] = new JsonArray("workflow_actions");
+                definition["workflow_binding"] = new JsonObject
+                {
+                    ["workflow_id"] = "sales_approval",
+                    ["workflow_version"] = 1
+                };
+                if (kind == "workflow_task_action")
+                    definition["workflow_binding"]!["action"] = "complete";
+            }
+
+            await RegisterAndPublishForAppAsync(SalesDemoApplication, operationId, definition);
+            using var response = await ExecuteForAppAsync(
+                SalesDemoApplication,
+                operationId,
+                BuildCreateExecuteBody(
+                    """{ "customer_code": "C-ACTION-BLOCKED", "name": "不得进入 CRUD" }""",
+                    operationId + "-key"));
+
+            await AssertErrorAsync(response, 501, "OPERATION_UNSUPPORTED");
+        }
+
         Assert.Equal(1, await Database.CountBusinessRecordsAsync(SalesDemoApplication, "customer"));
         Assert.Equal(0, await Database.CountExecutionAsync());
         Assert.Equal(0, await Database.CountIdempotencyAsync());
