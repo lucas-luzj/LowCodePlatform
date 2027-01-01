@@ -241,10 +241,29 @@ export function toBusinessModuleUiDefinition(
     if (view.actions.length > 0) {
       return fail('ADAPTER_ACTION_TRIGGER_UNSUPPORTED', '$.actions', '当前详情组件尚未提供动作按钮，拒绝生成不可触发的 Interaction。');
     }
+    const groupByField = new Map<string, { groupId: string; label?: string }>();
+    for (const [groupIndex, group] of (view.detail?.groups ?? []).entries()) {
+      if (!isValidIdentifier(group.group_id)) {
+        return fail('ADAPTER_DETAIL_GROUP_INVALID', `$.detail.groups[${groupIndex}].group_id`, '详情分组标识无效。');
+      }
+      for (const fieldId of group.fields) {
+        if (!seenFields.has(fieldId) || groupByField.has(fieldId)) {
+          return fail('ADAPTER_DETAIL_GROUP_FIELD_INVALID', `$.detail.groups[${groupIndex}].fields`, '分组字段必须引用已声明字段，且一个字段不能重复归属多个分组。');
+        }
+        groupByField.set(fieldId, { groupId: group.group_id, ...(group.label ? { label: group.label } : {}) });
+      }
+    }
     viewNode = component('detail.detail', nodeId, {
       binding_id: bindingId(view.view_id),
       title: view.title ?? view.view_id,
-      fields: readFields.map((field) => ({ field_id: field.field_id, label: field.label ?? field.field_id })),
+      fields: readFields.map((field) => {
+        const group = groupByField.get(field.field_id);
+        return {
+          field_id: field.field_id,
+          label: field.label ?? field.field_id,
+          ...(group ? { group: group.groupId, ...(group.label ? { group_label: group.label } : {}) } : {}),
+        };
+      }),
     });
   }
 
