@@ -192,6 +192,12 @@ R2 必须在 A3 建立一个供 BQM/Operation 调用的计算依赖授权服务�
 | R2-1.5 A3 依赖闭包授权 | **代码已存在**：A3 evaluator 按依赖字段所属实体分别调用 PDP，检查 root read + dependency read/compute，逐实体返回 record scope，并绑定策略版本/缓存身份 | 新增单测与真实 PostgreSQL 集成测试正在 CI 验证；调用方必须逐实体在读取/聚合前执行返回的 record scope |
 | R2-1.6 Definition/BQM display | **未完成** | 尚未把发布定义中的计算字段/依赖图快照接入 Definition，也尚未在 BQM 授权投影后执行 display 计算；query/stored 继续拒绝 |
 
+### 2.5 R2-1.4 内部强类型算术回归增量（2027-01-01）
+
+- 增加 Money/Quantity evaluator 用例：不同 currency 的 add/sub/compare、不同 unit 的 add/sub/compare 必须以 `COMPUTED_FIELD_TYPE_MISMATCH` 失败；Money × Quantity 两种操作数顺序均保留货币单位。
+- 这些用例仅验证内部强类型语义，不改变冻结 ComputedFieldV2 Result Schema；Money/Quantity 对外对象序列化仍受 PCR-CF-13 阻塞。
+- 本次未执行测试，进入 R2-5 集中回归。
+
 ### 当前阻塞与安全边界
 
 R2-1.6 Definition 发布快照接入的具体协议缺口见 [R2-1.6-PROTOCOL-BLOCKERS.md](R2-1.6-PROTOCOL-BLOCKERS.md)。当前 Definition 1.0.0 field/entity Schema 不接受 REM-CF-001 的字段级 computed 对象，依赖图产物的快照存储形状也未冻结；不得直接修改已冻结 1.0.0 Schema。
