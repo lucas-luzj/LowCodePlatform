@@ -1260,7 +1260,7 @@ public sealed class OperationRuntime : IOperationRuntime
         {
             throw new OperationException(
                 OperationErrorCodes.Unsupported,
-                "This Business Action runtime slice requires a pinned BEP binding without additional rules, effects or compensation.",
+                "This Business Action runtime slice requires a pinned BEP binding without effects, state transitions, custom domain events or compensation.",
                 501);
         }
 
@@ -1663,7 +1663,7 @@ public sealed class OperationRuntime : IOperationRuntime
         {
             throw new OperationException(
                 OperationErrorCodes.Unsupported,
-                "Workflow action definitions with additional business rules, effects, child mutations or custom domain events are not enabled by this acceptance pipeline.",
+                "Workflow action definitions with effects, state transitions, child mutations or custom domain events are not enabled by this acceptance pipeline.",
                 501);
         }
 
