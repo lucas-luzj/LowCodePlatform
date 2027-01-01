@@ -94,6 +94,32 @@ describe('RenderPlan business form/detail components', () => {
     });
   });
 
+  it('does not select an arbitrary row for single-record form/detail bindings', () => {
+    for (const componentId of ['form.form', 'detail.detail']) {
+      const plan = applyBindingDataToPlan(planWith(componentId), {
+        business_binding: {
+          status: 'success',
+          data: {
+            rows: [
+              { id: 'record-1', version: 1, data: { name: 'Alice' } },
+              { id: 'record-2', version: 1, data: { name: 'Bob' } },
+            ],
+          },
+        },
+      });
+      if (plan.root_layout.type !== 'component') throw new Error('expected component root');
+      expect(plan.root_layout.component.props).toMatchObject({
+        loading: false,
+        error: 'SINGLE_RECORD_BINDING_REQUIRED',
+      });
+      if (componentId === 'form.form') {
+        expect(plan.root_layout.component.props?.['initial_values']).toEqual({});
+      } else {
+        expect(plan.root_layout.component.props?.['record']).toBeNull();
+      }
+    }
+  });
+
   it('projects a single BQM row into detail.detail and fails closed on binding errors', () => {
     const success = applyBindingDataToPlan(planWith('detail.detail'), {
       business_binding: {
