@@ -132,14 +132,8 @@ public sealed class CompositeOutboxDeliveryHandler : IOutboxDeliveryHandler
             .ToArray();
         if (matches.Length == 0)
         {
-            if (evt.EventType.StartsWith("workflow.", StringComparison.Ordinal)
-                || evt.EventType.StartsWith("business_action.", StringComparison.Ordinal))
-            {
-                return OutboxDeliveryResult.Retryable(
-                    $"No module consumer is registered for required event type '{evt.EventType}'.");
-            }
-
-            return OutboxDeliveryResult.Success();
+            return OutboxDeliveryResult.Retryable(
+                $"No module consumer is registered for event type '{evt.EventType}'.");
         }
 
         if (matches.Length != 1)
