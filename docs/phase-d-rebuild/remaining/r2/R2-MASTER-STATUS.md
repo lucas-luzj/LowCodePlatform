@@ -109,13 +109,13 @@
 - 已新增真实 PostgreSQL 集成测试源码覆盖多子删除、软删除版本变化、Outbox 事件和幂等重放；尚未执行。
 
 
-1. 先完成 child_update 首切片的静态复核，修正编译/调用链问题；随后补齐父侧规则语义或继续明确 fail-closed 边界，并完善真实 PG 测试源码。
-2. 在 child_update 代码与测试结构稳定后，复用同一 helper/事务管线实现 child_delete；每个 mutation 都必须真实经过 A3 和 BusinessData，不允许直接写 SQL。
-3. 依据 REM-OP-002 已批准原始材料核实 replace_child_collection 差异语义；未找到明文规则时提交协议澄清，不得凭直觉实现。
-3. 做 Workflow Start/Task Action acceptance + idempotent consumer；明确 Operation 与 Workflow 的事务边界，不宣称跨模块单事务。
-4. 做 Business Action operation_sequence 固定版本步骤执行链；BEP binding 已完成首切片，需集中验收与补齐状态投影。
-5. 最后补齐目标授权、子记录审计/Outbox 与故障恢复交叉测试。
-6. 不再新增聚合 Parser/Schema/vectors，除非纵向实现暴露出具体、可证明的冻结协议缺陷。
+1. child_update/child_delete Runtime 首切片均已存在；下一步只做静态调用链复核，确认 A3、parent/child record scope、expected_version、BusinessData 同事务、audit/outbox 和整批回滚，没有证据的地方不重复造代码。
+2. replace_child_collection 继续 fail-closed；按 `R2-2-AGGREGATE-RUNTIME-EXECUTION.md` 提交协议澄清，未批准前不实现集合差异/删除语义。
+3. Workflow Start/Task Action acceptance、durable consumer receipt、Operation execution Succeeded/Failed 终态回写和审计源码已接通；只修静态复核发现的具体问题。
+4. Business Action pinned BEP binding acceptance/consumer、BEP instance execution-id 幂等和 Operation start execution finalization 已接通；operation_sequence 与 reject/compensate 继续按 `R2-2-BUSINESS-ACTION-SEQUENCE-BLOCKERS.md` fail-closed。
+5. A3 task input field-usage mapping 仍需协议核实；不得将 JSON Schema property 自动等同于实体 field id。
+6. 所有上述测试源码尚未执行；R2-5 统一验证父子原子性、授权、幂等、并发、故障恢复、审计/Outbox。
+7. 不再新增聚合 Parser/Schema/vectors，除非纵向实现暴露出具体、可证明的冻结协议缺陷。
 
 **R2-2 关闭条件：** 三类关键能力均有完整生产调用链；真实 PG/API 验证父子原子性、授权、幂等、并发、故障恢复、审计/Outbox；所有不支持动作仍明确拒绝。
 
