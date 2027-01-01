@@ -3,20 +3,14 @@ import { computed, onMounted, ref, watch } from 'vue';
 import type { Diagnostic, InteractionDefinition, LayoutNode, RenderPlan, ResolvedBinding, UiDefinition } from '../../shared/contracts';
 import { ApiError, UiDefinitionApiClient } from '../../shared/api-client';
 import type { ApiClient } from '../../shared/api-client';
-import type { BqmQueryRequest, DataAdapterError, ListRecord } from '../data-adapters';
-import {
-  BqmQueryAdapter,
-  DataAdapterError as DataAdapterErrorClass,
-  HttpListDataSource,
-  RecordApiAdapter,
-  RecordFormDataSource,
-} from '../data-adapters';
-import type { FormDataSource, ListDataSource } from '../data-adapters';
-import DetailView from '../detail/DetailView.vue';
-import { HttpDetailDataSource } from '../detail';
-import type { DetailDataSource } from '../detail';
-import FormRenderer from '../form/FormRenderer.vue';
-import type { FormSubmitPayload, FormSubmitResult } from '../form';
+
+
+
+
+
+
+
+
 import { evaluateCondition } from '../interaction-runtime/condition';
 import { OperationApiAdapter } from '../interaction-runtime/operation-adapter';
 import { InteractionRuntime } from '../interaction-runtime/runtime';
@@ -27,16 +21,16 @@ import type {
   InteractionStatusChecker,
   ResolvedNavigationRequest,
 } from '../interaction-runtime/types';
-import ListRenderer from '../list/ListRenderer.vue';
-import type { ListRowActionDefinition } from '../list';
+
+
 import type { ComponentEventPayload } from '../renderer';
 import RenderPlanRenderer from '../renderer/RenderPlanRenderer.vue';
 import { resolveResponsivePlanDetailed, resolveViewportInfo } from '../responsive';
 import { applyBindingDataToPlan } from './bindings';
 import { resolveRowActionDispatch } from './component-event-dispatch';
 import { compileRuntimePlan } from './compile';
-import { adaptPageDataViews, dataViewKindLabel } from './data-view-adapters';
-import type { AdaptedDataView } from './data-view-adapters';
+
+
 import type {
   BindingLoadState,
   RuntimeCompileResult,
@@ -119,74 +113,6 @@ const compiled = computed<RuntimeCompileResult | null>(() => {
   return compileRuntimePlan(definition.value, { revision: revision.value });
 });
 
-const dataViewAdaptation = computed(() =>
-  adaptPageDataViews(definition.value, {
-    ...(props.routeParams ? { routeParams: props.routeParams } : {}),
-    contextRecord: isRecord(props.context?.record) ? props.context?.record ?? null : null,
-  }),
-);
-
-const adaptedDataViews = computed<AdaptedDataView[]>(() => dataViewAdaptation.value.views);
-
-const dataViewOrphanDiagnostics = computed<Diagnostic[]>(() => dataViewAdaptation.value.diagnostics);
-
-const dataViewAllDiagnostics = computed<Diagnostic[]>(() => [
-  ...adaptedDataViews.value.flatMap((view) => view.diagnostics),
-  ...dataViewOrphanDiagnostics.value,
-]);
-
-const activeViewId = computed<string | null>(() => {
-  const views = definition.value?.views;
-  return Array.isArray(views) && views[0] ? views[0].view_id : null;
-});
-
-const hasActiveDataView = computed(
-  () =>
-    activeViewId.value !== null &&
-    adaptedDataViews.value.some((view) => view.ok && view.view_id === activeViewId.value),
-);
-
-const listDataSource = computed<ListDataSource | null>(() => {
-  if (props.dataSources?.list) {
-    return props.dataSources.list;
-  }
-  if (props.apiClient) {
-    return new HttpListDataSource(
-      new BqmQueryAdapter({ client: props.apiClient, applicationCode: props.appCode }),
-    );
-  }
-  return null;
-});
-
-const formDataSource = computed<FormDataSource | null>(() => {
-  if (props.dataSources?.form) {
-    return props.dataSources.form;
-  }
-  if (props.apiClient) {
-    return new RecordFormDataSource(
-      new RecordApiAdapter({ client: props.apiClient, applicationCode: props.appCode }),
-    );
-  }
-  return null;
-});
-
-const detailDataSource = computed<DetailDataSource | null>(() => {
-  if (props.dataSources?.detail) {
-    return props.dataSources.detail;
-  }
-  if (props.apiClient) {
-    return new HttpDetailDataSource(
-      new BqmQueryAdapter({ client: props.apiClient, applicationCode: props.appCode }),
-    );
-  }
-  return null;
-});
-
-const contextRecordVersion = computed<number | undefined>(() => {
-  const version = props.context?.record?.['version'];
-  return typeof version === 'number' && Number.isInteger(version) && version >= 1 ? version : undefined;
-});
-
 const pageStatus = computed<RuntimePageStatus>(() => {
   if (fetchState.value !== 'ready') {
     return fetchState.value;
@@ -198,7 +124,7 @@ const pageStatus = computed<RuntimePageStatus>(() => {
   if (!result.ok) {
     return 'invalid';
   }
-  if (result.plan.components.length === 0 && adaptedDataViews.value.length === 0) {
+  if (result.plan.components.length === 0) {
     return 'empty';
   }
   return 'ready';
@@ -206,11 +132,10 @@ const pageStatus = computed<RuntimePageStatus>(() => {
 
 const diagnostics = computed<Diagnostic[]>(() => {
   const result = compiled.value;
-  const adapterDiagnostics = dataViewAllDiagnostics.value;
   if (!result) {
-    return [...loadDiagnostics.value, ...runtimeDiagnostics.value, ...adapterDiagnostics];
+    return [...loadDiagnostics.value, ...runtimeDiagnostics.value];
   }
-  return [...result.diagnostics, ...runtimeDiagnostics.value, ...adapterDiagnostics];
+  return [...result.diagnostics, ...runtimeDiagnostics.value];
 });
 
 function resolveViewportWidth(input: RuntimeViewport | undefined): number {
@@ -415,12 +340,7 @@ async function loadBindings(): Promise<void> {
     bindingStates.value = {};
     return;
   }
-  const adaptedBindingIds = new Set(
-    adaptedDataViews.value
-      .filter((view) => view.ok && view.binding_id)
-      .map((view) => view.binding_id as string),
-  );
-  const bindings = result.plan.bindings.filter((binding) => !adaptedBindingIds.has(binding.binding_id));
+  const bindings = result.plan.bindings;
   const sources = props.dataSources;
   const hasLoader = typeof sources?.loadBinding === 'function' || Boolean(sources?.list);
   if (!hasLoader || bindings.length === 0) {
@@ -727,50 +647,6 @@ function onRenderError(list: Diagnostic[]): void {
   }
 }
 
-function formInitialValues(view: AdaptedDataView): Record<string, unknown> | undefined {
-  const contextForm = isRecord(props.context?.form) ? props.context.form : {};
-  const merged: Record<string, unknown> = {
-    ...contextForm,
-    ...(view.form?.initialValues ?? {}),
-  };
-  return Object.keys(merged).length > 0 ? merged : undefined;
-}
-
-function findSubmitInteraction(view: AdaptedDataView): InteractionDefinition | null {
-  const formData = view.form;
-  if (!formData) {
-    return null;
-  }
-  const interactions = currentInteractions.value;
-  if (formData.submitInteractionId) {
-    const explicit = interactions.find(
-      (item) => item.interaction_id === formData.submitInteractionId,
-    );
-    if (explicit) {
-      return explicit;
-    }
-  }
-  const submitTriggered = interactions.find((item) => item.trigger?.type === 'submit');
-  if (submitTriggered) {
-    return submitTriggered;
-  }
-  if (formData.submitOperation) {
-    return {
-      interaction_id: `form_submit_${view.view_id}`,
-      description: '表单提交',
-      trigger: { type: 'submit' },
-      action: {
-        type: 'command',
-        command: {
-          operation_id: formData.submitOperation.operation_id,
-          operation_version: formData.submitOperation.operation_version,
-        },
-      },
-    };
-  }
-  return null;
-}
-
 function withFormInputMapping(
   interaction: InteractionDefinition,
   data: Record<string, unknown>,
@@ -793,175 +669,6 @@ function withFormInputMapping(
     mapping.push({ target: 'expected_version', source: 'context', path: 'record.version' });
   }
   return { ...interaction, input_mapping: mapping };
-}
-
-function recordFormFailure(
-  interactionId: string,
-  code: string,
-  message: string,
-  correlationId: string,
-): void {
-  const result: InteractionExecutionResult = {
-    interaction_id: interactionId,
-    status: 'failed',
-    error_code: code,
-    message,
-    ...(correlationId ? { correlation_id: correlationId } : {}),
-    feedback: {
-      kind: 'error',
-      tone: 'error',
-      message,
-      error_code: code,
-      ...(correlationId ? { correlation_id: correlationId } : {}),
-    },
-  };
-  feedbackMap.value = { ...feedbackMap.value, [interactionId]: result };
-  emit('interaction-result', result);
-}
-
-function formSubmitError(result: InteractionExecutionResult): DataAdapterError {
-  const status = result.outcome?.http_status ?? 0;
-  const code =
-    result.error_code ?? result.outcome?.error?.code ?? result.feedback?.error_code ?? 'OPERATION_FAILED';
-  const message = result.feedback?.message ?? result.message ?? '表单提交失败';
-  const correlationId = result.correlation_id ?? result.outcome?.correlation_id ?? '';
-  let kind: 'validation' | 'unauthorized' | 'forbidden' | 'conflict' | 'unprocessable' | 'unknown' = 'unknown';
-  if (status === 401) {
-    kind = 'unauthorized';
-  } else if (status === 403) {
-    kind = 'forbidden';
-  } else if (status === 409) {
-    kind = 'conflict';
-  } else if (status === 422) {
-    kind = 'unprocessable';
-  } else if (result.status === 'rejected') {
-    kind = 'validation';
-  }
-  return new DataAdapterErrorClass({
-    kind,
-    code,
-    message,
-    status,
-    correlationId,
-    ...(result.diagnostics ? { diagnostics: result.diagnostics } : {}),
-  });
-}
-
-function makeFormSubmitHandler(view: AdaptedDataView) {
-  return async (payload: FormSubmitPayload): Promise<FormSubmitResult> => {
-    const formData = view.form;
-    if (!formData) {
-      throw new DataAdapterErrorClass({
-        kind: 'validation',
-        code: 'FORM_VIEW_INVALID',
-        message: '表单视图定义无效',
-      });
-    }
-    const baseContext = currentContext();
-    const formValues: Record<string, unknown> = { ...(payload.data ?? {}) };
-    if (payload.children && Object.keys(payload.children).length > 0) {
-      formValues['children'] = payload.children;
-    }
-    const submitContext: InteractionContext = { ...baseContext, form: formValues };
-    const interaction = findSubmitInteraction(view);
-    if (!interaction) {
-      const message = '表单提交未绑定 Operation 交互，禁止直接写入业务记录';
-      recordFormFailure(`form_submit_${view.view_id}`, 'FORM_SUBMIT_UNBOUND', message, '');
-      throw new DataAdapterErrorClass({
-        kind: 'validation',
-        code: 'FORM_SUBMIT_UNBOUND',
-        message,
-      });
-    }
-    const instance = runtime;
-    if (!instance) {
-      const message = '未配置 Operation API 客户端，无法提交表单';
-      recordFormFailure(interaction.interaction_id, 'OPERATION_CLIENT_MISSING', message, '');
-      throw new DataAdapterErrorClass({
-        kind: 'unknown',
-        code: 'OPERATION_CLIENT_MISSING',
-        message,
-      });
-    }
-    try {
-      // Form submission must enforce the same page.interact gate as buttons and row actions.
-      await authorizePageInteract();
-    } catch (error) {
-      const apiError = error instanceof ApiError ? error : null;
-      const code = apiError?.code ?? 'PAGE_INTERACT_AUTHORIZATION_FAILED';
-      const message = error instanceof Error ? error.message : String(error);
-      const correlationId = apiError?.correlationId ?? '';
-      const kind = apiError?.status === 401 ? 'unauthorized' : apiError?.status === 403 ? 'forbidden' : 'unknown';
-      recordFormFailure(interaction.interaction_id, code, message, correlationId);
-      throw new DataAdapterErrorClass({
-        kind,
-        code,
-        message,
-        status: apiError?.status ?? 0,
-        correlationId,
-      });
-    }
-    const effective = withFormInputMapping(interaction, payload.data ?? {}, baseContext);
-    const result = await instance.invoke(effective, submitContext, { trigger_type: 'submit' });
-    feedbackMap.value = { ...feedbackMap.value, [effective.interaction_id]: result };
-    emit('interaction-result', result);
-    if (result.status === 'succeeded') {
-      if (result.refresh_bindings && result.refresh_bindings.length > 0) {
-        emit('refresh');
-        void loadBindings();
-      }
-      return {};
-    }
-    throw formSubmitError(result);
-  };
-}
-
-function onListViewRowAction(
-  view: AdaptedDataView,
-  payload: { action: ListRowActionDefinition; record: ListRecord },
-): void {
-  void view;
-  const interactionId = payload.action.interaction_id;
-  const interactions = currentInteractions.value;
-  let interaction: InteractionDefinition | undefined;
-  if (interactionId) {
-    // An explicit reference is authoritative. If it is stale or invalid, do not
-    // silently fall back to a different direct Operation binding.
-    interaction = interactions.find((item) => item.interaction_id === interactionId);
-  } else if (payload.action.operation) {
-    interaction = {
-      interaction_id: `row_action_${payload.action.action_id}`,
-      trigger: { type: 'row_action' },
-      input_mapping: [
-        { target: 'target_record_id', source: 'context', path: 'selection.primary.id' },
-        { target: 'expected_version', source: 'context', path: 'selection.primary.version' },
-      ],
-      action: {
-        type: 'command',
-        command: {
-          operation_id: payload.action.operation.operation_id,
-          operation_version: payload.action.operation.operation_version,
-          target: { entity_id: view.list?.definition.entity_id },
-          idempotency: { mode: 'auto', required: true },
-        },
-      },
-    };
-  }
-  if (!interaction) {
-    return;
-  }
-  const baseContext = currentContext();
-  const selectionContext: InteractionContext = {
-    ...baseContext,
-    selection: {
-      primary: {
-        id: payload.record.id,
-        version: payload.record.version,
-        ...payload.record.data,
-      },
-    },
-  };
-  void invokeInteraction(interaction, selectionContext, 'row_action');
 }
 
 watch(
@@ -1251,6 +958,35 @@ defineExpose({
             </li>
           </ul>
         </div>
+      </div>
+
+      <div
+        v-if="pageStatus === 'empty'"
+        class="f9-page-host__state"
+        data-state-panel="empty"
+        role="status"
+      >
+        页面暂无内容
+      </div>
+
+      <div
+        class="f9-page-host__viewport"
+        :class="`f9-page-host__viewport--${viewportMode}`"
+        :data-viewport-active="viewportMode"
+        :data-viewport-width="viewportInfo.width"
+        :data-breakpoint="viewportInfo.breakpoint"
+      >
+        <RenderPlanRenderer
+          v-if="plan"
+          :plan="plan"
+          :route_params="props.routeParams"
+          :user="principalUser"
+          :department="principalDepartment"
+          :condition-evaluator="evaluateNodeCondition"
+          @component-event="onComponentEvent"
+          @diagnostic="onRenderDiagnostic"
+          @error="onRenderError"
+        />
       </div>
 
       <section
