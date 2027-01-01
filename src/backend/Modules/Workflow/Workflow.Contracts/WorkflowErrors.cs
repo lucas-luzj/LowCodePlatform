@@ -22,6 +22,7 @@ public static class WorkflowErrorCodes
     public const string MigrationIncompatible = "WORKFLOW_MIGRATION_INCOMPATIBLE";
     public const string Forbidden = "WORKFLOW_FORBIDDEN";
     public const string ConcurrencyConflict = "WORKFLOW_CONCURRENCY_CONFLICT";
+    public const string IdempotencyConflict = "WORKFLOW_IDEMPOTENCY_CONFLICT";
     public const string TaskNotClaimable = "WORKFLOW_TASK_NOT_CLAIMABLE";
     public const string TaskNotFound = "WORKFLOW_TASK_NOT_FOUND";
     public const string TaskInputInvalid = "WORKFLOW_TASK_INPUT_INVALID";
@@ -52,6 +53,7 @@ public static class WorkflowErrorCodes
         TaskInputInvalid => 422,
         InvalidRequest => 400,
         ConcurrencyConflict => 409,
+        IdempotencyConflict => 409,
         Failed => 500,
         _ => 500
     };
