@@ -368,9 +368,22 @@ public interface IWorkflowRuntime
         PrincipalContext principal,
         CancellationToken cancellationToken = default);
 
+    Task<HumanTask> ClaimTaskAsync(
+        Guid taskId,
+        PrincipalContext principal,
+        int expectedVersion,
+        CancellationToken cancellationToken = default);
+
     Task<WorkflowInstanceDetail> CompleteTaskAsync(
         Guid taskId,
         PrincipalContext principal,
+        JsonElement? input,
+        CancellationToken cancellationToken = default);
+
+    Task<WorkflowInstanceDetail> CompleteTaskAsync(
+        Guid taskId,
+        PrincipalContext principal,
+        int expectedVersion,
         JsonElement? input,
         CancellationToken cancellationToken = default);
 
@@ -380,9 +393,23 @@ public interface IWorkflowRuntime
         string? reason,
         CancellationToken cancellationToken = default);
 
+    Task<WorkflowInstanceDetail> RejectTaskAsync(
+        Guid taskId,
+        PrincipalContext principal,
+        int expectedVersion,
+        string? reason,
+        CancellationToken cancellationToken = default);
+
     Task<HumanTask> TransferTaskAsync(
         Guid taskId,
         PrincipalContext principal,
+        Guid toPrincipalId,
+        CancellationToken cancellationToken = default);
+
+    Task<HumanTask> TransferTaskAsync(
+        Guid taskId,
+        PrincipalContext principal,
+        int expectedVersion,
         Guid toPrincipalId,
         CancellationToken cancellationToken = default);
 
