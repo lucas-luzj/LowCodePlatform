@@ -122,7 +122,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 新增/迁移后的专项回归清单：
 - BusinessData/Operation：同一 PostgreSQL connection/transaction 覆盖 StorageMapping acquire/read/save/deprecate 与父/子 record insert/update/delete；引用无效、删除 restrict/cascade/set_null、mapping 冲突、rollback 后无残留；BusinessDataException 到 Operation 稳定错误码映射与敏感消息脱敏。
 - Outbox：精确唯一 handler 路由、重复 handler non-retryable、所有未注册 event_type retryable（不得静默成功）、handler 返回 Retryable/NonRetryable 的租约/退避/死信行为。
-- Expressions：固定生产 Registry 15 个函数全部可执行；min/max skip null、all-null、Unknown；类型签名、模式 allowlist、预算/精度边界。
+- Expressions：固定生产 Registry 的全部函数均有执行用例且测试集合与 Registry 精确对齐；min/max skip null、all-null、Unknown；Null 三值语义的 TypeChecker 与 Runtime 对齐；类型签名、模式 allowlist、预算/精度边界。
 - UI Runtime：唯一 RenderPlan 路径；BQM offset 分页请求/响应投影、cursor 拒绝、retry；form 仅提交显式映射且排除 hidden/readonly 字段、error 状态不可提交；detail/form 单记录 binding 0/多行 fail-closed；View Adapter 的 exact published module/entity/Query/Operation version、row-action kind、route path 验证。
 - UI Definition Preview：验证成功不得伪装 `preview=true/mock=true`；`UI_PREVIEW_NOT_COMPILED` warning 需被调用端正确呈现。
 
