@@ -764,7 +764,7 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     wrapper.unmount();
   });
 
-  it('无数据源与无法识别/解析失败的绑定显示诊断占位而不崩溃', async () => {
+  it('无数据源时业务列表保持空状态，未使用的只读资源绑定不创建第二渲染路径', async () => {
     const listDefinition = buildListPage();
     const backend = makeHostSetup(listDefinition);
     const noSourceWrapper = mount(RuntimePageHost, {
@@ -846,11 +846,9 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     });
     await flushPromises();
     await nextTick();
-    const unsupportedDiagnostic = unsupportedWrapper.find(
-      '[data-testid="page-host-data-diagnostics"] [data-diagnostic-code="DATA_BINDING_UNSUPPORTED"]',
-    );
-    expect(unsupportedDiagnostic.exists()).toBe(true);
+    expect(unsupportedWrapper.attributes('data-state')).toBe('ready');
     expect(unsupportedWrapper.text()).toContain('占位内容');
+    expect(unsupportedWrapper.find('[data-testid="page-host-data-diagnostics"]').exists()).toBe(false);
     unsupportedWrapper.unmount();
   });
 
