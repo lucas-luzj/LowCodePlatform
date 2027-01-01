@@ -264,23 +264,20 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
         }
     }
 
-    private Task<OutboxDeliveryResult> RejectAndFinalizeAsync(
+    private async Task<OutboxDeliveryResult> RejectAndFinalizeAsync(
         OperationExecutionRecord acceptedExecution,
         OutboxEvent evt,
         string safeMessage,
         CancellationToken cancellationToken)
     {
         var delivery = OutboxDeliveryResult.NonRetryable(safeMessage);
-        return FinalizeOperationExecutionAsync(
+        await FinalizeOperationExecutionAsync(
             acceptedExecution,
             evt,
             delivery,
             null,
-            cancellationToken).ContinueWith(
-                _ => delivery,
-                cancellationToken,
-                TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default);
+            cancellationToken).ConfigureAwait(false);
+        return delivery;
     }
 
     private async Task FinalizeOperationExecutionAsync(
