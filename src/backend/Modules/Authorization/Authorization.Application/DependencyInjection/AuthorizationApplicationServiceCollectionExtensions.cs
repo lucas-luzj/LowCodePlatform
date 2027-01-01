@@ -21,6 +21,8 @@ public static class AuthorizationApplicationServiceCollectionExtensions
         services.TryAddSingleton<IRecordAuthorizationEvaluator, DefaultRecordAuthorizationEvaluator>();
         services.TryAddSingleton<IFieldAccessEvaluator, DefaultFieldAccessEvaluator>();
         services.TryAddSingleton<IResourceAuthorizationCache, ResourceAuthorizationCache>();
+        services.TryAddSingleton<IComputedFieldAuthorizationCache, ComputedFieldAuthorizationCache>();
+        services.TryAddScoped<IComputedFieldAuthorizationEvaluator, ComputedFieldAuthorizationEvaluator>();
         // Unified resource authorization (A3) replaces the fail-closed placeholder and shares the
         // request scope because policy stores are scoped dependencies.
         services.TryAddScoped<IApplicationAccessEvaluator, ResourceApplicationAccessEvaluator>();
