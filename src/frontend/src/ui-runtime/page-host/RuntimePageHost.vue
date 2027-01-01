@@ -360,8 +360,25 @@ async function loadBindings(): Promise<void> {
   const sources = props.dataSources;
   const listSource = listDataSource.value;
   const hasLoader = typeof sources?.loadBinding === 'function' || Boolean(listSource);
-  if (!hasLoader || bindings.length === 0) {
+  if (bindings.length === 0) {
     bindingStates.value = {};
+    return;
+  }
+  if (!hasLoader) {
+    const message = 'BINDING_LOADER_MISSING: 当前页面存在数据绑定，但未配置可用的数据源加载器。';
+    bindingStates.value = Object.fromEntries(bindings.map((binding) => [binding.binding_id, {
+      binding_id: binding.binding_id,
+      status: 'error' as const,
+      data: null,
+      error: message,
+    }]));
+    onRenderDiagnostic({
+      severity: 'error',
+      code: 'BINDING_LOADER_MISSING',
+      message,
+      path: '/bindings',
+      source: 'runtime',
+    });
     return;
   }
   const initial: Record<string, BindingLoadState> = {};
@@ -380,7 +397,9 @@ async function loadBindings(): Promise<void> {
           const request = resolveListBindingRequest(binding);
           if (!request) {
             throw new Error(`绑定 ${binding.binding_id} 缺少 entity_id 参数，无法通过 ListDataSource 加载`);
-          }
+          } else {
+          throw new Error(`DATA_BINDING_UNSUPPORTED: binding ${binding.binding_id} uses unsupported kind ${binding.kind}`);
+        }
           data = await listSource.list(request);
         }
         const status: BindingLoadState['status'] = isEmptyBindingData(data) ? 'empty' : 'success';
