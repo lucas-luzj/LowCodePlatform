@@ -8,7 +8,10 @@ import type {
 } from '../src/business-module/view-adapter';
 
 const context: BusinessModuleViewAdapterContext = {
+  applicationCode: 'sales',
   applicationId: 'application-1',
+  moduleCode: 'order_center',
+  moduleVersion: 2,
   routePath: '/sales/orders',
   pageVersion: 4,
   entityDefinitionVersion: 3,
@@ -181,6 +184,9 @@ describe('BusinessModule View Definition adapter', () => {
       ...context,
       entityDefinitionVersion: 2,
     })).toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_ENTITY_VERSION_MISMATCH' }] });
+
+    expect(toBusinessModuleUiDefinition(view({ module_code: 'other_module' }), context))
+      .toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_MODULE_REFERENCE_MISMATCH' }] });
 
     expect(toBusinessModuleUiDefinition(view({ view_type: 'workspace' }), context))
       .toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_UNSUPPORTED_VIEW_TYPE' }] });
