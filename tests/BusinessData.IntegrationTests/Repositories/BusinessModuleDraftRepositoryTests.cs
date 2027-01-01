@@ -26,7 +26,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
 
         var created = await repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
             applicationCode, moduleCode, 1, 0, firstContent.RootElement,
-            "sha256:" + new string('a', 64))));
+            "sha256:" + new string('a', 64)));
 
         Assert.Equal(1, created.DraftRevision);
         Assert.Equal("Draft", created.Status);
