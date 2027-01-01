@@ -875,6 +875,11 @@ public static class OperationDefinitionParser
             var parentBinding = mutation.ParentBinding is null
                 ? null
                 : ParseParentBinding(mutation.ParentBinding, diagnostics, path + ".parent_binding");
+            if (parentBinding is not null
+                && !string.Equals(parentBinding.RelationshipId, mutation.RelationshipId, StringComparison.Ordinal))
+            {
+                AddError(diagnostics, path + ".parent_binding.relationship_id", "parent_binding.relationship_id must match the aggregate mutation relationship_id.");
+            }
             result.Add(new OperationAggregateMutationDefinition(
                 mutation.RelationshipId,
                 mutation.InputField,
