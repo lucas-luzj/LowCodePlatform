@@ -1,0 +1,73 @@
+using LowCodePlatform.Expressions.Contracts;
+using LowCodePlatform.Expressions.Engine.Functions;
+using Xunit;
+
+namespace LowCodePlatform.Operation.UnitTests.Expressions;
+
+public sealed class JsonExpressionFunctionRegistryLoaderTests
+{
+    [Fact]
+    public void Load_ParsesFrozenRegistryAndPreservesFunctionMetadata()
+    {
+        const string json = """
+        {
+          "schema_version": "1.0.0",
+          "registry_version": 3,
+          "functions": [
+            {
+              "name": "round",
+              "version": 2,
+              "signature": {
+                "parameters": [
+                  { "name": "value", "type": "decimal" },
+                  { "name": "scale", "type": "integer", "optional": true }
+                ],
+                "return_type": "decimal"
+              },
+              "deterministic": true,
+              "null_semantics": "propagate",
+              "mode_allowlist": ["display", "business"],
+              "introduced_in": "2.1.0",
+              "deprecated_in": "3.0.0",
+              "description": "Round a decimal value."
+            }
+          ]
+        }
+        """;
+
+        var registry = JsonExpressionFunctionRegistryLoader.Load(json);
+
+        Assert.Equal(3, registry.RegistryVersion);
+        var function = Assert.Single(registry.GetAll());
+        Assert.Equal("round", function.Name);
+        Assert.Equal(2, function.Version);
+        Assert.Equal(ExpressionValueKind.Decimal, function.ReturnType.Kind);
+        Assert.Equal(2, function.Parameters.Count);
+        Assert.True(function.Parameters[1].Optional);
+        Assert.Equal(ExpressionNullSemantics.Propagate, function.NullSemantics);
+        Assert.Contains(ComputedFieldMode.Display, function.ModeAllowlist);
+        Assert.Contains(ComputedFieldMode.Business, function.ModeAllowlist);
+        Assert.Equal("3.0.0", function.DeprecatedIn);
+    }
+
+    [Theory]
+    [InlineData("""{"schema_version":"1.0.0","registry_version":1,"functions":[]}""")]
+    [InlineData("""{"schema_version":"1.0.0","registry_version":1,"functions":[],"unexpected":true}""")]
+    [InlineData("""{"schema_version":"1.0.0","registry_version":1,"registry_version":2,"functions":[]}""")]
+    [InlineData("""{"schema_version":"1.0.0","registry_version":1,"functions":[{"name":"now","version":1,"signature":{"parameters":[],"return_type":"datetime"},"deterministic":false,"null_semantics":"propagate","mode_allowlist":["display"],"introduced_in":"2.0.0"}]}""")]
+    [InlineData("""{"schema_version":"1.0.0","registry_version":1,"functions":[{"name":"x","version":1,"signature":{"parameters":[],"return_type":"string"},"deterministic":true,"null_semantics":"propagate","mode_allowlist":["preview"],"introduced_in":"2.0.0"}]}""")]
+    [InlineData("""{"schema_version":"1.0.0","registry_version":1,"functions":[{"name":"x","version":1,"signature":{"parameters":[],"return_type":"string"},"deterministic":true,"null_semantics":"propagate","mode_allowlist":["display","display"],"introduced_in":"2.0.0"}]}""")]
+    public void Load_RejectsInvalidOrAmbiguousRegistryArtifacts(string json)
+    {
+        Assert.Throws<ArgumentException>(() => JsonExpressionFunctionRegistryLoader.Load(json));
+    }
+
+    [Fact]
+    public void Load_RejectsMalformedJsonWithoutReturningParserDetails()
+    {
+        var exception = Assert.Throws<ArgumentException>(() =>
+            JsonExpressionFunctionRegistryLoader.Load("{not-json"));
+
+        Assert.Equal("Function registry artifact is invalid or unsupported.", exception.Message);
+    }
+}
