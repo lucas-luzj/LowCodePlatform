@@ -36,7 +36,7 @@ public sealed class PostgresRecordRelationRepository : IRecordRelationRepository
         Guid targetRecordId,
         Guid createdBy,
         DateTimeOffset createdAt,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(transaction);
@@ -85,7 +85,7 @@ public sealed class PostgresRecordRelationRepository : IRecordRelationRepository
         Guid relationshipId,
         Guid sourceRecordId,
         Guid targetRecordId,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(transaction);
@@ -113,7 +113,7 @@ public sealed class PostgresRecordRelationRepository : IRecordRelationRepository
         Guid applicationId,
         Guid relationshipId,
         Guid sourceRecordId,
-        IBusinessTransaction? transaction = null,
+        IBusinessDataTransactionScope? transaction = null,
         CancellationToken cancellationToken = default) =>
         ListAsync(
             """
@@ -132,7 +132,7 @@ public sealed class PostgresRecordRelationRepository : IRecordRelationRepository
         Guid applicationId,
         Guid relationshipId,
         Guid targetRecordId,
-        IBusinessTransaction? transaction = null,
+        IBusinessDataTransactionScope? transaction = null,
         CancellationToken cancellationToken = default) =>
         ListAsync(
             """
@@ -153,7 +153,7 @@ public sealed class PostgresRecordRelationRepository : IRecordRelationRepository
         Guid relationshipId,
         Guid? sourceRecordId,
         Guid? targetRecordId,
-        IBusinessTransaction? transaction,
+        IBusinessDataTransactionScope? transaction,
         CancellationToken cancellationToken)
     {
         var sql = $"""
