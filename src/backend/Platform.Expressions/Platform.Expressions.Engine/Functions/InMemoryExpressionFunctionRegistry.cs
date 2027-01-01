@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Text.RegularExpressions;
 using LowCodePlatform.Expressions.Contracts;
 
@@ -38,13 +39,20 @@ public sealed class InMemoryExpressionFunctionRegistry : IExpressionFunctionRegi
             var snapshot = function with
             {
                 Parameters = Array.AsReadOnly(function.Parameters.ToArray()),
-                ModeAllowlist = new HashSet<ComputedFieldMode>(function.ModeAllowlist)
+                ModeAllowlist = function.ModeAllowlist.ToFrozenSet()
             };
 
             if (!definitions.TryAdd(snapshot.Name, snapshot))
             {
                 throw new ArgumentException("Function registry contains a duplicate function name.", nameof(functions));
             }
+        }
+
+        if (definitions.Count == 0)
+        {
+            throw new ArgumentException(
+                "Function registry must contain at least one deterministic function.",
+                nameof(functions));
         }
 
         _functions = definitions;
@@ -56,7 +64,9 @@ public sealed class InMemoryExpressionFunctionRegistry : IExpressionFunctionRegi
         _functions.TryGetValue(name, out definition);
 
     public IReadOnlyCollection<ExpressionFunctionDefinition> GetAll() =>
-        _functions.Values.ToArray();
+        Array.AsReadOnly(_functions.Values
+            .OrderBy(static function => function.Name, StringComparer.Ordinal)
+            .ToArray());
 
     private static void Validate(ExpressionFunctionDefinition? function)
     {
