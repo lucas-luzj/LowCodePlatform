@@ -124,6 +124,20 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - 这不是 Workflow 消费能力完成：`IWorkflowActionPort` 当前仅提供精确 Workflow 版本解析与任务授权目标解析；Operation Runtime 对 `workflow_start` / `workflow_task_action` 仍在同步 CRUD 入口前固定拒绝，Workflow Outbox 事件仍无正式消费者，Composite Router 必须保持 retryable。
 - 后续实现必须先补齐 Operation 持久受理（execution/idempotency/audit/outbox）、服务端主体上下文重建、Workflow start/task action 幂等消费与真实 PostgreSQL 故障恢复测试；不得仅注册一个空消费者或把事件标记成功。
 
+#### R2-2 当前主线状态校正（2027-01-02，优先于上方历史状态描述）
+
+本节基于当前 `main` 源码，覆盖本文件中早先“Runtime 仍只接受 CRUD”“Workflow consumer 尚不存在”“Business Action consumer 尚不存在”等历史记录；历史提交/测试记录保留作为过程证据，不再作为当前状态判断依据。
+
+- Operation Runtime 当前允许同步 CRUD、`child_update`、`child_delete`，以及专用异步 `workflow_start`、`workflow_task_action`、pinned BEP `business_action` 受理分支。异步 action 不进入 CRUD 写入路径。
+- Workflow Start / Task Action：固定 Workflow version / Task target，执行 A3 action + record-scope 授权；accepted execution、idempotency、audit、Outbox 同一 Operation transaction 提交。Task Action consumer 重建服务端 principal，并通过 Workflow ambient transaction 的 durable receipt 保证重投；Workflow Start 以 operation_execution_id 唯一绑定实例。
+- Workflow consumer 成功后将 Operation execution 终结为 Succeeded，non-retryable failure 终结为 Failed，均追加 completion audit；retryable failure 不终结，Outbox 可重试。Operation idempotency replay 支持返回 Accepted、规则 Rejected、Succeeded 或 Failed 的持久结果。
+- Workflow/Business Action 的 preconditions、rules、invariants 已在 A3-filtered compute view 上执行；规则拒绝时 execution + idempotency + audit 原子写入，不创建 Outbox，并支持安全幂等重放。Workflow complete input 按 Task 实例携带的 pinned InputSchema 校验；A3 field-usage 到任务输入字段的映射仍未冻结。
+- Business Action 的 `action_binding.type=bep` 已接入：Operation acceptance 固定 BEP published version，写入 `business_action.execute.requested`；consumer 重新校验 Operation definition、BEP binding、input hash、target context 和服务端 principal 后启动 BEP。BEP instance 通过 `operation_execution_id` 唯一去重；migration `015_bep_operation_execution_idempotency.sql` 已加入测试迁移清单。BEP 终态与 Operation execution 的最终状态投影仍未完成。
+- `operation_sequence` 仍 fail-closed；当前 step 只有 Operation id/version，没有 input mapping、output dataflow、target/version mapping、step receipt 和 compensation 语义。不得把 parent input 原样传给所有 steps。详见 `R2-2-BUSINESS-ACTION-SEQUENCE-BLOCKERS.md`。
+- `child_update` 与 `child_delete` 已有专用 Runtime 首切片；`replace_child_collection` 仍 fail-closed。集合替换的差异/删除模式存在协议语义缺口，详见 `R2-2-AGGREGATE-RUNTIME-EXECUTION.md`，不得自行推断。
+- 新增 Workflow Start/Task Action、Business Action BEP、BEP duplicate start、规则拒绝/幂等重放等 PostgreSQL 集成测试源码；**所有这些新增测试尚未编译或执行**。真实 PostgreSQL、HTTP、前端、Playwright 和 CI 仍统一进入 R2-5。
+- 因此 R2-2 仍为 `PARTIAL / NOT_VERIFIED`，未达到 Gate R2 关闭条件。尚缺 operation_sequence 协议与执行链、replace collection 协议与 Runtime、任务输入 field-policy 映射、BEP 终态投影、完整跨入口审计/故障恢复验收。
+
 ### R2-3 开发增量（2027-01-01，CI 后置）
 
 - `BusinessModuleDraftCompiler` 不再把 Reference Resolver 的任意异常吞成“引用不存在”。现在仅对明确的 null/版本/哈希不匹配生成验证诊断；基础设施异常和取消信号传播给调用方，避免把依赖故障伪装成用户定义错误。
