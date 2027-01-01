@@ -77,12 +77,6 @@ Contracts 不引用任何业务模块；Engine 只依赖 Contracts 和基础运�
 - 确认 BEP validator/runtime 的所有 V1 解析/执行入口均经过兼容 facade；禁止出现新建的本地 AST switch。
 - 检查所有 csproj 依赖图，确认除 Operation 兼容门面外没有业务模块反向引用 Operation.Domain。
 
-### 2.4 R2-1.3 固定 Registry 生产加载增量（2027-01-01）
-
-- `function-registry.1.0.0.json` 已作为嵌入资源进入 `Platform.Expressions.Engine` 程序集；`JsonExpressionFunctionRegistryLoader.LoadEmbeddedDefault()` 只加载仓库固定版本，不接收请求方提供的 Registry JSON。
-- `OperationApplicationServiceCollectionExtensions` 通过 `TryAddSingleton<IExpressionFunctionRegistry>` 将该固定 Registry 注册进生产 DI 容器；加载失败会使服务启动组合失败，不回退到空 Registry 或动态输入。
-- 新增 embedded artifact loader 测试；尚未执行构建/测试。V2 evaluator/TypeChecker 尚未接入 Definition/BQM/Operation 生产消费链，不能据此宣称计算字段生产能力已启用。
-
 ### 2.3 R2-1.3 V2 null-skip 回归增量（2027-01-01）
 
 - `ComputedFieldV2Evaluator` 对 Registry `null_semantics=skip` 的 `min/max` 在过滤后只剩一个有效参数时已返回该值；原始调用参数数量仍在过滤前按 Registry 签名校验，全部被跳过时返回 Null。
@@ -106,6 +100,12 @@ Contracts 不引用任何业务模块；Engine 只依赖 Contracts 和基础运�
 
 ## 4. 类型、函数和预算的实施边界
 
+
+### 2.4 R2-1.3 固定 Registry 生产加载增量（2027-01-01）
+
+- `function-registry.1.0.0.json` 已作为嵌入资源进入 `Platform.Expressions.Engine` 程序集；`JsonExpressionFunctionRegistryLoader.LoadEmbeddedDefault()` 只加载仓库固定版本，不接收请求方提供的 Registry JSON。
+- `OperationApplicationServiceCollectionExtensions` 通过 `TryAddSingleton<IExpressionFunctionRegistry>` 将该固定 Registry 注册进生产 DI 容器；加载失败会使服务启动组合失败，不回退到空 Registry 或动态输入。
+- 新增 embedded artifact loader 测试；尚未执行构建/测试。V2 evaluator/TypeChecker 尚未接入 Definition/BQM/Operation 生产消费链，不能据此宣称计算字段生产能力已启用。
 ### 4.1 类型系统
 
 V1 的 RuleValueType 只有 Unknown/Null/Bool/Number/String/List，不能直接承载 V2。共享内核必须有明确的静态类型与运行值模型，至少覆盖冻结结果类型和字段元数据中使用的：
