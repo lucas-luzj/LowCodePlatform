@@ -113,7 +113,7 @@ public sealed class RuntimeApiOpenApiAndAuthTests
         // legacy-write 403 handler—must reject the bootstrap administrator credential.
         using var request = new HttpRequestMessage(
             HttpMethod.Get,
-            "/api/v1/runtime/applications/sales_demo/entities/customer/records");
+            $"/api/v1/runtime/applications/sales_demo/entities/customer/records/{Guid.NewGuid():D}");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "runtime-openapi-test-key");
 
         using var response = await client.SendAsync(request);
