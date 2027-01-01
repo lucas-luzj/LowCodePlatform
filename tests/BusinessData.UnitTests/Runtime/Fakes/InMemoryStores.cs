@@ -215,7 +215,7 @@ internal sealed class InMemoryStorageMappingRepository : IStorageMappingReposito
         Guid applicationId,
         Guid entityId,
         int definitionVersion,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default, IBusinessDataTransactionScope? transaction = null) =>
         Task.FromResult(_mappings.FirstOrDefault(mapping => mapping.ApplicationId == applicationId
             && mapping.EntityId == entityId
             && mapping.DefinitionVersion == definitionVersion));
