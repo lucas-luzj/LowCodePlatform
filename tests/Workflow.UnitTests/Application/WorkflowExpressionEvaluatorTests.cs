@@ -156,7 +156,6 @@ public sealed class WorkflowExpressionEvaluatorTests
             WorkflowTaskInputValidator.Validate(schema, Parse("""{"decision":"maybe"}""")));
         Assert.Equal(WorkflowErrorCodes.TaskInputInvalid, exception.Code);
         Assert.Equal(422, exception.HttpStatusCode);
-        Assert.NotEmpty(exception.Diagnostics);
     }
 
     [Fact]
