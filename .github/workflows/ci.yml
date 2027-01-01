@@ -17,27 +17,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  backend:
+  backend-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
-      PG_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=postgres
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_DB: postgres
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - name: Check clean baseline
@@ -58,11 +43,10 @@ jobs:
             ${{ runner.os }}-nuget-
       - name: Build backend
         run: dotnet build LowCodePlatform.sln --no-incremental -v q
-      - name: Classify test projects and run PostgreSQL integration tests serially
+      - name: Validate test project classification
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p TestResults
           mapfile -t projects < <(
             find tests -mindepth 2 -maxdepth 2 -name '*.csproj' \
               ! -path 'tests/IntegrationTestSupport/*' -print | sort
@@ -71,36 +55,76 @@ jobs:
           integration_projects=()
           for csproj in "${projects[@]}"; do
             case "$csproj" in
-              *UnitTests.csproj|*ContractTests.csproj)
-                pure_projects+=("$csproj")
-                ;;
-              *IntegrationTests.csproj)
-                integration_projects+=("$csproj")
-                ;;
-              *)
-                echo "::error::Unclassified test project: $csproj"
-                exit 1
-                ;;
+              *UnitTests.csproj|*ContractTests.csproj) pure_projects+=("$csproj") ;;
+              *IntegrationTests.csproj) integration_projects+=("$csproj") ;;
+              *) echo "::error::Unclassified test project: $csproj"; exit 1 ;;
             esac
           done
-          if [[ "${#pure_projects[@]}" -eq 0 || "${#integration_projects[@]}" -eq 0 ]]; then
-            echo "::error::Expected both pure and PostgreSQL test projects."
+          expected_integration=$'BusinessData.IntegrationTests\nDefinition.IntegrationTests\nOperation.IntegrationTests\nQuery.IntegrationTests\nUi.IntegrationTests\nWorkflow.IntegrationTests'
+          actual_integration="$(printf '%s\n' "${integration_projects[@]}" | sed 's#^.*/##; s/\.csproj$//')"
+          if [[ "${#pure_projects[@]}" -ne 9 || "$actual_integration" != "$expected_integration" ]]; then
+            echo "::error::Test project set changed; update LowCodePlatform.UnitTests.slnf and backend-integration matrix."
+            printf 'Pure projects: %s\nIntegration projects:\n%s\n' "${#pure_projects[@]}" "$actual_integration"
             exit 1
           fi
-          printf 'Discovered %s pure unit/contract projects and %s PostgreSQL integration projects.\n' \
-            "${#pure_projects[@]}" "${#integration_projects[@]}"
-          for csproj in "${integration_projects[@]}"; do
-            project="$(basename "$csproj" .csproj)"
-            dotnet test "$csproj" --no-build \
-              --logger trx \
-              --results-directory "TestResults/$project"
-          done
-      - name: Upload backend test results
+          echo "Validated 9 pure test projects and 6 isolated PostgreSQL integration projects."
+
+  backend-integration:
+    name: PostgreSQL integration - ${{ matrix.project }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        project:
+          - BusinessData.IntegrationTests
+          - Definition.IntegrationTests
+          - Operation.IntegrationTests
+          - Query.IntegrationTests
+          - Ui.IntegrationTests
+          - Workflow.IntegrationTests
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      PG_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=postgres
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', 'global.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+      - name: Run isolated PostgreSQL integration project
+        run: |
+          dotnet test "tests/${{ matrix.project }}/${{ matrix.project }}.csproj" \
+            --logger trx \
+            --results-directory "TestResults/${{ matrix.project }}"
+      - name: Upload integration test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: backend-test-results
-          path: TestResults
+          name: backend-${{ matrix.project }}-test-results
+          path: TestResults/${{ matrix.project }}
           if-no-files-found: warn
 
   backend-unit:
@@ -121,7 +145,9 @@ jobs:
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/*.props', '**/*.targets', 'global.json') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
-      - name: Run pure unit and contract test projects
+      - name: Build pure backend test solution
+        run: dotnet build LowCodePlatform.UnitTests.slnf --no-incremental -v q
+      - name: Run pure unit and contract test projects (max 2 in parallel)
         shell: bash
         run: |
           set -euo pipefail
@@ -130,17 +156,19 @@ jobs:
             find tests -mindepth 2 -maxdepth 2 \
               \( -name '*UnitTests.csproj' -o -name '*ContractTests.csproj' \) -print | sort
           )
-          if [[ "${#projects[@]}" -eq 0 ]]; then
-            echo "::error::No pure unit/contract test projects were discovered."
+          if [[ "${#projects[@]}" -ne 9 ]]; then
+            echo "::error::Expected 9 pure unit/contract projects, found ${#projects[@]}."
             exit 1
           fi
-          printf 'Running %s pure unit/contract test projects alongside PostgreSQL integration tests.\n' "${#projects[@]}"
-          for csproj in "${projects[@]}"; do
+          printf 'Running %s pure unit/contract projects with at most 2 workers.\n' "${#projects[@]}"
+          printf '%s\0' "${projects[@]}" | xargs -0 -r -n 1 -P 2 bash -c '
+            set -euo pipefail
+            csproj="$1"
             project="$(basename "$csproj" .csproj)"
-            dotnet test "$csproj" \
+            dotnet test "$csproj" --no-build \
               --logger trx \
               --results-directory "TestResults/$project"
-          done
+          ' _
       - name: Upload pure test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -229,17 +257,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [backend, backend-unit, frontend, e2e]
+    needs: [backend-build, backend-integration, backend-unit, frontend, e2e]
     steps:
       - name: Require every gate to succeed
         env:
-          BACKEND_RESULT: ${{ needs.backend.result }}
+          BACKEND_BUILD_RESULT: ${{ needs.backend-build.result }}
+          BACKEND_INTEGRATION_RESULT: ${{ needs.backend-integration.result }}
           BACKEND_UNIT_RESULT: ${{ needs.backend-unit.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           E2E_RESULT: ${{ needs.e2e.result }}
         shell: bash
         run: |
-          test "$BACKEND_RESULT" = success
+          test "$BACKEND_BUILD_RESULT" = success
+          test "$BACKEND_INTEGRATION_RESULT" = success
           test "$BACKEND_UNIT_RESULT" = success
           test "$FRONTEND_RESULT" = success
           test "$E2E_RESULT" = success
