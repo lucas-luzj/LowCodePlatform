@@ -143,6 +143,7 @@ describe('RenderPlan business form/detail components', () => {
   it('projects a single BQM row into form initial_values without creating a write request', () => {
     const plan = applyBindingDataToPlan(planWith('form.form'), {
       business_binding: {
+        binding_id: 'business_binding',
         status: 'success',
         data: { rows: [{ id: 'record-1', version: 3, data: { name: 'Alice', amount: 12 } }] },
       },
@@ -173,6 +174,7 @@ describe('RenderPlan business form/detail components', () => {
     for (const componentId of ['form.form', 'detail.detail']) {
       const plan = applyBindingDataToPlan(planWith(componentId), {
         business_binding: {
+          binding_id: 'business_binding',
           status: 'success',
           data: {
             rows: [
@@ -198,6 +200,7 @@ describe('RenderPlan business form/detail components', () => {
   it('projects a single BQM row into detail.detail and fails closed on binding errors', () => {
     const success = applyBindingDataToPlan(planWith('detail.detail'), {
       business_binding: {
+        binding_id: 'business_binding',
         status: 'success',
         data: { rows: [{ id: 'record-2', data: { name: 'Bob' } }] },
       },
