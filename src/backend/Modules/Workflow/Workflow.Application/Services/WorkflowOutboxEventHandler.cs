@@ -100,6 +100,12 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                 ? OutboxDeliveryResult.NonRetryable($"Workflow action rejected ({exception.Code}).")
                 : OutboxDeliveryResult.Retryable($"Workflow action processing failed ({exception.Code}).");
         }
+        catch (AuthorizationException exception)
+        {
+            return exception.HttpStatusCode is >= 400 and < 500
+                ? OutboxDeliveryResult.NonRetryable($"Workflow action principal rejected ({exception.Code}).")
+                : OutboxDeliveryResult.Retryable($"Workflow action authorization unavailable ({exception.Code}).");
+        }
         catch (Exception)
         {
             // Do not persist raw exception messages: they may contain submitted values or SQL details.
