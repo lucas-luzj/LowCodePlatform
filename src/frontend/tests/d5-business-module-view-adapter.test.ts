@@ -20,6 +20,7 @@ const context: BusinessModuleViewAdapterContext = {
   publishedOperations: new Set(['create_order@2', 'open_order@1']),
   publishedOperationKinds: new Map<string, 'create' | 'update' | 'delete'>([['create_order@2', 'create'], ['open_order@1', 'update']]),
   publishedOperationInputFields: new Map([['create_order@2', new Set(['order_no'])]]),
+  publishedOperationInputFieldTypes: new Map([['create_order@2', new Map([['order_no', 'string']])]]),
   publishedOperationRequiredInputFields: new Map([['create_order@2', new Set(['order_no'])]]),
 };
 
