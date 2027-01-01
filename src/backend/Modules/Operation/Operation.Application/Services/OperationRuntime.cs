@@ -2658,6 +2658,7 @@ public sealed class OperationRuntime : IOperationRuntime
             throw UnsafeReplayException();
         }
 
+        var parentFieldPolicies = authorizationDecision.FieldPolicies;
         Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>? childFieldPolicies = null;
         var aggregateChildTargets = new List<(Guid EntityId, IReadOnlyDictionary<string, FieldPolicyRule> FieldPolicies)>();
         if (definition.AggregateMutations.Count > 0)
@@ -2667,6 +2668,25 @@ public sealed class OperationRuntime : IOperationRuntime
                 throw UnsafeReplayException();
             }
 
+            if (definition.ParentAuthorization is null)
+            {
+                throw UnsafeReplayException();
+            }
+
+            var replayParentDecision = await _pdp.EvaluateAsync(
+                new AuthorizationRequest(
+                    principal,
+                    applicationId,
+                    entity.ApplicationCode,
+                    entity.EntityCode,
+                    definition.ParentAuthorization.Action),
+                cancellationToken).ConfigureAwait(false);
+            if (replayParentDecision.Decision != AuthorizationDecisionType.Permit)
+            {
+                throw UnsafeReplayException();
+            }
+
+            parentFieldPolicies = replayParentDecision.FieldPolicies;
             childFieldPolicies = new Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>(StringComparer.Ordinal);
             foreach (var mutation in definition.AggregateMutations)
             {
@@ -2767,7 +2787,7 @@ public sealed class OperationRuntime : IOperationRuntime
                 projectedOutput = _replayOutputProjector.ProjectOutput(
                     output,
                     targetRecordId,
-                    authorizationDecision.FieldPolicies,
+                    parentFieldPolicies,
                     childFieldPolicies);
             }
             else
@@ -2807,7 +2827,7 @@ public sealed class OperationRuntime : IOperationRuntime
                         "A persisted operation event has an invalid aggregate record identity.");
                 }
 
-                var eventFieldPolicies = authorizationDecision.FieldPolicies;
+                var eventFieldPolicies = parentFieldPolicies;
                 if (eventRecordId != targetRecordId)
                 {
                     var matchingPolicies = new List<IReadOnlyDictionary<string, FieldPolicyRule>>();
