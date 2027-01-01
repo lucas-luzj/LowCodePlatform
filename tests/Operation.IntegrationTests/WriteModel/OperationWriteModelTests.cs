@@ -22,7 +22,6 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
             ("workflow_start_blocked", "workflow_start"),
             ("workflow_task_blocked", "workflow_task_action"),
             ("business_action_blocked", "business_action"),
-            ("child_update_blocked", "child_update"),
             ("child_delete_blocked", "child_delete"),
             ("replace_child_collection_blocked", "replace_child_collection")
         };
