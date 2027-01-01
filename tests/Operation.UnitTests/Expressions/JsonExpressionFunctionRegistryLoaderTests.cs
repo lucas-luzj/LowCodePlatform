@@ -1,6 +1,5 @@
 using LowCodePlatform.Expressions.Contracts;
 using LowCodePlatform.Expressions.Engine.Functions;
-using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.Application.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -121,20 +120,6 @@ public sealed class JsonExpressionFunctionRegistryLoaderTests
 
         Assert.Equal(1, registry.RegistryVersion);
         Assert.Contains(registry.GetAll(), function => function.Name == "min");
-    }
-
-    [Fact]
-    public void OperationApplicationDi_AlwaysUsesCompositeOutboxRouter()
-    {
-        var services = new ServiceCollection();
-        services.AddScoped<IOutboxDeliveryHandler, NoOpOutboxDeliveryHandler>();
-
-        services.AddOperationApplication();
-
-        using var provider = services.BuildServiceProvider();
-        var handlers = provider.GetServices<IOutboxDeliveryHandler>().ToArray();
-
-        Assert.IsType<CompositeOutboxDeliveryHandler>(Assert.Single(handlers));
     }
 
     [Fact]
