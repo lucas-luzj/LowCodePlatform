@@ -31,6 +31,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   submit: [payload: { values: Record<string, unknown>; record: Record<string, unknown> }];
   change: [payload: { values: Record<string, unknown> }];
+  retry: [];
 }>();
 
 const values = reactive<Record<string, unknown>>({ ...props.initial_values });
@@ -54,7 +55,7 @@ function onInput(fieldId: string, event: Event): void {
 }
 
 function submit(): void {
-  if (props.loading || props.disabled) return;
+  if (props.loading || props.disabled || props.error) return;
   const missing = props.fields.find((field) => field.visible !== false && field.readonly !== true && field.required && !String(values[field.field_id] ?? '').trim());
   if (missing) {
     requiredError.value = `请填写${missing.label || missing.field_id}`;
@@ -73,9 +74,12 @@ function submit(): void {
 </script>
 
 <template>
-  <form class="f9-business-form" :data-binding-id="binding_id" @submit.prevent="submit">
+  <section v-if="error" class="f9-business-form__error-state" role="alert">
+    <p class="f9-business-form__error">{{ error }}</p>
+    <button type="button" @click="emit('retry')">重试</button>
+  </section>
+  <form v-else class="f9-business-form" :data-binding-id="binding_id" @submit.prevent="submit">
     <header v-if="title" class="f9-business-form__header"><h2>{{ title }}</h2></header>
-    <p v-if="error" class="f9-business-form__error" role="alert">{{ error }}</p>
     <p v-if="requiredError" class="f9-business-form__error" role="alert">{{ requiredError }}</p>
     <label
       v-for="field in fields.filter((item) => item.visible !== false)"
@@ -94,7 +98,7 @@ function submit(): void {
       />
     </label>
     <footer class="f9-business-form__footer">
-      <button type="submit" :disabled="disabled || loading">{{ loading ? '提交中…' : submit_label }}</button>
+      <button type="submit" :disabled="disabled || loading">{{ loading ? '加载中…' : submit_label }}</button>
     </footer>
   </form>
 </template>
@@ -105,6 +109,7 @@ function submit(): void {
 .f9-business-form__field { display:flex; flex-direction:column; gap:5px; font-size:13px; }
 .f9-business-form__field input { min-height:38px; width:100%; box-sizing:border-box; padding:8px 10px; border:1px solid var(--f9-color-border-strong,#cbd5e1); border-radius:6px; background:var(--f9-color-bg-surface,#fff); color:var(--f9-color-text-primary,#111827); }
 .f9-business-form__error { margin:0; color:var(--f9-color-danger,#b91c1c); }
+.f9-business-form__error-state { display:flex; align-items:center; gap:12px; }
 .f9-business-form__footer { display:flex; justify-content:flex-end; }
 .f9-business-form__footer button { min-height:38px; padding:0 16px; border:0; border-radius:6px; background:var(--f9-color-primary,#2563eb); color:white; }
 .f9-business-form__footer button:disabled { opacity:.55; cursor:not-allowed; }
