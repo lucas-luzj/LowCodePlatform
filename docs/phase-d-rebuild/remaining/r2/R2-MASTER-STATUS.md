@@ -89,6 +89,18 @@
 历史 REM-002 `CURRENT-STATE.md` 明确记录：主记录 + 子记录创建已实现；子记录 update/delete/replace collection 未实现。2027-01-02 R2 实施计划又记录新增 aggregate_mutations DTO/Domain/Parser/Schema，但明确 Runtime 仍 fail-closed。两份记录并不矛盾：**create child collection 是已有窄能力，新的聚合更新/删除/替换集合是尚未实现的另一组能力。** 后续不得再次为已存在的主从创建重复造模型。
 
 ### 4.4 R2-2 执行顺序
+
+### 4.5 2027-01-02 child_update 首切片进度（未验证）
+
+- 已提交 Runtime 入口放行 `child_update`，其余聚合 kind 仍固定 501。
+- 已新增 child update 执行方法：锁父记录并按显式 parent action 调 A3；锁子记录、核验 relationship FK 归属和子版本；按显式 child update action 调 A3；按实际 patch 字段执行记录/字段写授权；调用 BusinessData write port 更新。
+- 子结果通过现有 ReplayOutputProjector 按 relationship 的 child FieldPolicy 投影；每个子记录/定义事件生成 child aggregate Outbox envelope；audit/execution/idempotency/outbox 在 Operation 事务内提交。
+- 已补 aggregate idempotency replay 的父/子 A3 重授权、children 输出投影及子事件目标识别；若事件不能唯一匹配已授权子实体则 fail-closed。
+- 已新增真实 PostgreSQL 集成测试源码：正向双子更新、幂等重放、第二条子记录 stale version 导致首条更新和所有 Operation 事务记录整体回滚。
+- 目前仍是**未验证代码**：未执行 backend build、单测、PostgreSQL integration 或 CI。首切片对包含父侧 effects/state_transitions/preconditions/invariants/rules 的 child_update 定义明确返回 501，不静默忽略；后续必须基于冻结语义补齐或记录协议解释缺口。
+- 代码提交：`8b9aff57`（错误码）、`afede737`（Runtime）、`0e814573`/`0d56fe35`（重放授权与投影）、`d97f98fb`/`35bb438e`/`9431939d`（集成测试）。
+
+
 1. 先审阅冻结 REM-OP-002、现有 child create、BusinessData transaction port 和新 aggregate contract 的兼容关系；确认缺失语义后才写 Runtime。
 2. 做一个完整聚合 update 垂直切片，再扩展 delete/replace；每个 mutation 都必须真实经过 A3 和 BusinessData，不允许直接写 SQL。
 3. 做 Workflow Start/Task Action acceptance + idempotent consumer；明确 Operation 与 Workflow 的事务边界，不宣称跨模块单事务。
