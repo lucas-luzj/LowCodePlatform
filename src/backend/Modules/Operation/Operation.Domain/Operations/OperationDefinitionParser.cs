@@ -980,11 +980,6 @@ public static class OperationDefinitionParser
             if (mutation.DeleteMode is not null && !string.Equals(mutation.Operation, "delete", StringComparison.Ordinal))
                 AddError(diagnostics, path + ".delete_mode", "delete_mode is only valid for delete mutations.");
 
-            if (mutation.ParentBinding is not null
-                && !string.Equals(mutation.Operation, "create", StringComparison.Ordinal))
-            {
-                AddError(diagnostics, path + ".parent_binding", "parent_binding is only valid for create mutations.");
-            }
             var parentBinding = mutation.ParentBinding is null
                 ? null
                 : ParseParentBinding(mutation.ParentBinding, diagnostics, path + ".parent_binding");
