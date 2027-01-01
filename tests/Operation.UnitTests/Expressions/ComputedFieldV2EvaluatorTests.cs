@@ -12,6 +12,25 @@ public sealed class ComputedFieldV2EvaluatorTests
         new(MaxSteps: 256, MaxDuration: TimeSpan.FromSeconds(1), MaxDepth: 16, MaxNodes: 128);
 
     [Fact]
+    public void Evaluate_EnforcesStructuralNodeBudgetEvenWhenBooleanEvaluationShortCircuits()
+    {
+        var expression = new BinaryExpressionNode(
+            "and",
+            Literal("false"),
+            new BinaryExpressionNode("eq", Literal("1"), Literal("1")));
+        var budget = new ExpressionEvaluationBudget(
+            MaxSteps: 256,
+            MaxDuration: TimeSpan.FromSeconds(1),
+            MaxDepth: 16,
+            MaxNodes: 2);
+
+        var exception = Assert.Throws<ExpressionEvaluationException>(() =>
+            new ComputedFieldV2Evaluator().Evaluate(expression, Context(), Registry(), budget));
+
+        Assert.Equal(ExpressionEvaluationErrorCodes.ComputedFieldBudgetExceeded, exception.Code);
+    }
+
+    [Fact]
     public void Evaluate_UsesAuthorizedTypedMoneyAndQuantityValues()
     {
         var context = Context(
