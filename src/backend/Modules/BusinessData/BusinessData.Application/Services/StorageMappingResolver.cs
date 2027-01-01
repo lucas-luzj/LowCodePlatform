@@ -48,6 +48,15 @@ public sealed class StorageMappingResolver : IStorageMappingResolver
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(context);
 
+        if (transaction is not null)
+        {
+            await _mappings.AcquireProvisioningLockAsync(
+                entity.ApplicationDbId,
+                entity.EntityDbId,
+                transaction,
+                cancellationToken).ConfigureAwait(false);
+        }
+
         var existing = await _mappings
             .GetByEntityAndDefinitionVersionAsync(entity.ApplicationDbId, entity.EntityDbId, entity.DefinitionVersion, cancellationToken, transaction)
             .ConfigureAwait(false);
