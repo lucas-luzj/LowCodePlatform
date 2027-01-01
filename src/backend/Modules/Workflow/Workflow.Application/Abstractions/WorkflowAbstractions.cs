@@ -110,6 +110,8 @@ public interface IWorkflowStore
 
     Task CreateInstanceAsync(WorkflowInstance instance, CancellationToken cancellationToken = default);
 
+    Task<bool> TryCreateInstanceAsync(WorkflowInstance instance, CancellationToken cancellationToken = default);
+
     Task<WorkflowInstance?> GetInstanceAsync(Guid instanceId, CancellationToken cancellationToken = default);
 
     Task<WorkflowInstance?> GetInstanceByOperationExecutionIdAsync(
