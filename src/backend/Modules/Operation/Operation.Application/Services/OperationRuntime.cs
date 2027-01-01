@@ -171,11 +171,10 @@ public sealed class OperationRuntime : IOperationRuntime
                 422);
         var definition = OperationDefinitionParser.Parse(document);
 
-        // Workflow and Business Action kinds have a distinct asynchronous acceptance/consumer
-        // pipeline and must never fall through the synchronous CRUD path. Aggregate child update
-        // is enabled only through its dedicated transaction handler below; child delete,
-        // collection replacement and other action kinds remain fail-closed until their own
-        // complete execution pipelines are registered.
+        // Workflow action kinds use the durable asynchronous acceptance path below and must
+        // never fall through the synchronous CRUD pipeline. Aggregate child update/delete use
+        // dedicated transaction handlers; Business Action and collection replacement remain
+        // fail-closed until their complete execution pipelines are registered.
         if (definition.OperationKind is not (
             OperationContractConstants.OperationKindUpdate
             or OperationContractConstants.OperationKindCreate
@@ -1322,7 +1321,7 @@ public sealed class OperationRuntime : IOperationRuntime
                         applicationId,
                         definition,
                         principal,
-                        targetRecordId ?? Guid.Empty,
+                        targetRecordId,
                         applicationCode,
                         correlationId,
                         inputHash,
@@ -3964,7 +3963,7 @@ public sealed class OperationRuntime : IOperationRuntime
         Guid applicationId,
         OperationDefinition definition,
         PrincipalContext principal,
-        Guid targetRecordId,
+        Guid? targetRecordId,
         string applicationCode,
         string correlationId,
         string inputHash,
