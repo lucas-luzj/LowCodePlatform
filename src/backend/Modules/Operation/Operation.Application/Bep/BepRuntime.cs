@@ -649,7 +649,7 @@ public sealed class BepRuntime : IBepRuntime
                 // so a later ResumeAsync can continue from persisted state.
                 throw;
             }
-            catch (Exception exception)
+            catch (Exception)
             {
                 outcome = new NodeOutcome(
                     NodeOutcomeKind.Failed,
@@ -996,7 +996,7 @@ public sealed class BepRuntime : IBepRuntime
                 "Read node failed due to a BusinessData error.",
                 Retryable: exception.HttpStatusCode >= 500);
         }
-        catch (Exception exception)
+        catch (Exception)
         {
             return new NodeOutcome(
                 NodeOutcomeKind.Failed,
@@ -1247,7 +1247,7 @@ public sealed class BepRuntime : IBepRuntime
                 $"Operation node failed with code '{exception.Code}'.",
                 retryable);
         }
-        catch (Exception exception)
+        catch (Exception)
         {
             return new NodeOutcome(
                 NodeOutcomeKind.Failed,
