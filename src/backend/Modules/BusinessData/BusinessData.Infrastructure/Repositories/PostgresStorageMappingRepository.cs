@@ -86,7 +86,8 @@ public sealed class PostgresStorageMappingRepository : IStorageMappingRepository
     public async Task<int> GetNextMappingVersionAsync(
         Guid applicationId,
         Guid entityId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null)
     {
         const string sql = """
             SELECT COALESCE(MAX(mapping_version), 0) + 1
@@ -95,8 +96,8 @@ public sealed class PostgresStorageMappingRepository : IStorageMappingRepository
               AND entity_id = @entity_id
             """;
 
-        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var session = await PostgresBusinessSession.OpenAsync(_connections, transaction, cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, session.Connection, session.Transaction);
         command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = applicationId });
         command.Parameters.Add(new NpgsqlParameter("entity_id", NpgsqlDbType.Uuid) { Value = entityId });
 
