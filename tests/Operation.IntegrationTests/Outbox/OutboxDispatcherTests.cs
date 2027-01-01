@@ -266,7 +266,7 @@ public sealed class OutboxDispatcherTests : OperationApiTestBase
         var detail = await GetOutboxDetailAsync(outboxId);
         Assert.Equal("failed", detail!.Status);
         Assert.Equal("Outbox delivery handler failed unexpectedly.", detail.LastError);
-        Assert.DoesNotContain("secret", detail.LastError, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret", detail.LastError);
     }
 
     [PostgresFact]
