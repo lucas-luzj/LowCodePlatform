@@ -427,14 +427,32 @@ async function seedDraftOrders(connection, {
   try {
     await client.query('BEGIN');
     const entity = await client.query(
-      `SELECT id FROM definition.definition
-       WHERE application_id = $1 AND definition_type = 'entity' AND definition_code = 'sales_order'`,
+      `SELECT definition.id AS entity_id,
+              published.version AS definition_version,
+              COALESCE(mapping.mapping_version, next_mapping.mapping_version) AS mapping_version
+       FROM definition.definition definition
+       JOIN definition.definition_version published
+         ON published.definition_id = definition.id AND published.status = 'published'
+       LEFT JOIN business.storage_mapping mapping
+         ON mapping.application_id = applicationId
+        AND mapping.entity_id = definition.id
+        AND mapping.definition_version = published.version
+       CROSS JOIN LATERAL (
+         SELECT COALESCE(MAX(mapping_version), 0) + 1 AS mapping_version
+         FROM business.storage_mapping
+         WHERE application_id = $1 AND entity_id = definition.id
+       ) next_mapping
+       WHERE definition.application_id = $1
+         AND definition.definition_type = 'entity'
+         AND definition.definition_code = 'sales_order'
+       ORDER BY published.version DESC
+       LIMIT 1`,
       [applicationId],
     );
     if (entity.rowCount !== 1) {
-      throw new Error('sales_order entity definition was not found.');
+      throw new Error('Published sales_order definition or its mapping version could not be resolved.');
     }
-    const entityId = entity.rows[0].id;
+    const { entity_id: entityId, definition_version: definitionVersion, mapping_version: mappingVersion } = entity.rows[0];
     const ids = [];
     for (const [orderNo, amount] of orders) {
       const recordId = randomUUID();
@@ -443,11 +461,13 @@ async function seedDraftOrders(connection, {
            (id, application_id, entity_id, definition_version, mapping_version,
             owner_department_id, owner_user_id, created_by, created_at,
             modified_by, modified_at, version, data)
-         VALUES ($1, $2, $3, 1, 1, $4, $5, $5, now(), $5, now(), 1, $6::jsonb)`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $7, now(), $7, now(), 1, $8::jsonb)`,
         [
           recordId,
           applicationId,
           entityId,
+          definitionVersion,
+          mappingVersion,
           departmentId,
           operatorId,
           JSON.stringify({
