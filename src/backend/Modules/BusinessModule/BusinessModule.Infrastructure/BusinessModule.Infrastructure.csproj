@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>LowCodePlatform.BusinessModule.Infrastructure</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql" Version="10.0.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BusinessModule.Contracts\BusinessModule.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Platform.Infrastructure\Platform.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>
