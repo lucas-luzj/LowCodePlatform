@@ -1044,6 +1044,17 @@ public sealed class OperationRuntime : IOperationRuntime
         WorkflowTaskAuthorizationTarget? taskTarget = null;
         var taskExpectedVersion = (int?)null;
 
+        if (isStart
+            && input.ValueKind == JsonValueKind.Object
+            && input.TryGetProperty("business_key", out var startBusinessKey)
+            && startBusinessKey.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+        {
+            throw new OperationException(
+                OperationErrorCodes.InputInvalid,
+                "Workflow start business_key must be a string or null.",
+                400);
+        }
+
         if (!isStart)
         {
             if (input.ValueKind != JsonValueKind.Object
@@ -1120,11 +1131,13 @@ public sealed class OperationRuntime : IOperationRuntime
             }
 
             if (input.TryGetProperty("to_principal_id", out var taskTransferTarget)
-                && taskTransferTarget.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+                && (taskTransferTarget.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)
+                    || (taskTransferTarget.ValueKind == JsonValueKind.String
+                        && !Guid.TryParse(taskTransferTarget.GetString(), out _))))
             {
                 throw new OperationException(
                     OperationErrorCodes.InputInvalid,
-                    "Workflow task to_principal_id must be a string or null.",
+                    "Workflow task to_principal_id must be a valid UUID string or null.",
                     400);
             }
         }
