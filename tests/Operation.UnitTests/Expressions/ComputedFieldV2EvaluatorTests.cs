@@ -33,6 +33,59 @@ public sealed class ComputedFieldV2EvaluatorTests
         Assert.Equal("CNY", money.Currency);
     }
 
+    [Theory]
+    [InlineData("add", "money")]
+    [InlineData("sub", "money")]
+    [InlineData("gt", "money")]
+    [InlineData("add", "quantity")]
+    [InlineData("sub", "quantity")]
+    [InlineData("lt", "quantity")]
+    public void Evaluate_RejectsMoneyCurrencyAndQuantityUnitMismatches(string op, string valueKind)
+    {
+        var fields = valueKind == "money"
+            ? new Dictionary<string, ExpressionValue>(StringComparer.Ordinal)
+            {
+                ["left"] = new ExpressionValue.MoneyValue(10m, "CNY"),
+                ["right"] = new ExpressionValue.MoneyValue(2m, "USD")
+            }
+            : new Dictionary<string, ExpressionValue>(StringComparer.Ordinal)
+            {
+                ["left"] = new ExpressionValue.QuantityValue(10m, "piece"),
+                ["right"] = new ExpressionValue.QuantityValue(2m, "kg")
+            };
+        var expression = new BinaryExpressionNode(
+            op,
+            new FieldReferenceExpressionNode("left"),
+            new FieldReferenceExpressionNode("right"));
+
+        var exception = Assert.Throws<ExpressionEvaluationException>(() =>
+            new ComputedFieldV2Evaluator().Evaluate(expression, Context(fields), Registry(), Budget));
+
+        Assert.Equal(ExpressionEvaluationErrorCodes.ComputedFieldTypeMismatch, exception.Code);
+    }
+
+    [Fact]
+    public void Evaluate_MultipliesMoneyAndQuantityInEitherOperandOrder()
+    {
+        var context = Context(
+            fields: new Dictionary<string, ExpressionValue>(StringComparer.Ordinal)
+            {
+                ["quantity"] = new ExpressionValue.QuantityValue(4m, "piece"),
+                ["unit_price"] = new ExpressionValue.MoneyValue(8m, "CNY")
+            });
+        var evaluator = new ComputedFieldV2Evaluator();
+
+        var quantityFirst = evaluator.Evaluate(
+            new BinaryExpressionNode("mul", new FieldReferenceExpressionNode("quantity"), new FieldReferenceExpressionNode("unit_price")),
+            context, Registry(), Budget);
+        var moneyFirst = evaluator.Evaluate(
+            new BinaryExpressionNode("mul", new FieldReferenceExpressionNode("unit_price"), new FieldReferenceExpressionNode("quantity")),
+            context, Registry(), Budget);
+
+        Assert.Equal(new ExpressionValue.MoneyValue(32m, "CNY"), quantityFirst);
+        Assert.Equal(new ExpressionValue.MoneyValue(32m, "CNY"), moneyFirst);
+    }
+
     [Fact]
     public void Evaluate_PreservesNullMissingUnknownAndThreeValuedComparisonSemantics()
     {
