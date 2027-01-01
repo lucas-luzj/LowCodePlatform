@@ -63,6 +63,23 @@ describe('RenderPlan component row-action dispatch', () => {
     )).toBeNull();
   });
 
+  it('matches the component action event_key independently from interaction_id', () => {
+    const payload: ComponentEventPayload = {
+      event: 'row-action',
+      component_id: 'data.data_list',
+      node_id: 'orders_list',
+      payload: { action: 'open-details', row: { id: 'order-8' }, index: 0 },
+    };
+    const interaction = rowActionInteraction({
+      interaction_id: 'sales_order_open_detail_v2',
+      trigger: { type: 'row_action', source_node_id: 'orders_list', event_key: 'open-details' },
+    });
+
+    const result = resolveRowActionDispatch(payload, [interaction], {});
+    expect(result?.interactions.map((item) => item.interaction_id)).toEqual(['sales_order_open_detail_v2']);
+    expect(result?.context.selection?.primary).toMatchObject({ id: 'order-8' });
+  });
+
   it('fails closed when the row has no stable record id', () => {
     const payload: ComponentEventPayload = {
       event: 'row-action',
