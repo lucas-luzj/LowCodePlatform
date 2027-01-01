@@ -202,6 +202,40 @@ public sealed class PostgresAuthorizationPolicyStoreTests : IAsyncLifetime
         Assert.Equal(1, await _database.CountRowsAsync("access_policy"));
     }
 
+    [PostgresFact]
+    public async Task GetPolicyRevisionAsync_TracksEntityPolicyInsertUpdateAndDirectSqlMutation()
+    {
+        var applicationId = await _database.CreateApplicationAsync("revision_app");
+        var initial = await _database.Policies.GetPolicyRevisionAsync(applicationId);
+
+        var policy = CreatePolicy(
+            Guid.NewGuid(),
+            applicationId,
+            "sales_order",
+            "sales_rep");
+        await _database.Policies.SavePolicyAsync(policy);
+        var afterInsert = await _database.Policies.GetPolicyRevisionAsync(applicationId);
+
+        await _database.Policies.SavePolicyAsync(policy with { Priority = 90 });
+        var afterUpsert = await _database.Policies.GetPolicyRevisionAsync(applicationId);
+
+        await using (var connection = await _database.OpenConnectionAsync())
+        await using (var command = new Npgsql.NpgsqlCommand(
+            "UPDATE auth.access_policy SET priority = priority + 1 WHERE id = @id",
+            connection))
+        {
+            command.Parameters.AddWithValue("id", policy.Id);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync());
+        }
+
+        var afterDirectSql = await _database.Policies.GetPolicyRevisionAsync(applicationId);
+
+        Assert.True(afterInsert > initial);
+        Assert.True(afterUpsert > afterInsert);
+        Assert.True(afterDirectSql > afterUpsert);
+        Assert.True(afterInsert >= 1);
+    }
+
     private static EntityAccessPolicy CreatePolicy(
         Guid id,
         Guid applicationId,
