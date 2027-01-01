@@ -72,6 +72,8 @@ public static class OperationContractConstants
     public const string WorkflowActionSucceededResultCode = "OPERATION_WORKFLOW_ACTION_SUCCEEDED";
     public const string WorkflowActionFailedResultCode = "OPERATION_WORKFLOW_ACTION_FAILED";
     public const string BusinessActionAcceptedResultCode = "OPERATION_BUSINESS_ACTION_ACCEPTED";
+    public const string BusinessActionStartedResultCode = "OPERATION_BUSINESS_ACTION_STARTED";
+    public const string BusinessActionFailedResultCode = "OPERATION_BUSINESS_ACTION_FAILED";
 
     // PDP actions used for aggregate child creation and parent binding authorization.
     public const string ChildPdpActionCreate = "create";
