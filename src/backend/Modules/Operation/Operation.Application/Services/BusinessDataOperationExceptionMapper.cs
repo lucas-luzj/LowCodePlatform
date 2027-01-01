@@ -85,7 +85,7 @@ public static class BusinessDataOperationExceptionMapper
                 diagnostic.Code,
                 OperationDiagnosticSeverity.Error,
                 diagnostic.Path,
-                diagnostic.Message))
+                "Business data validation failed."))
             .ToArray();
 
         return new OperationException(code, message, status, diagnostics, exception);
