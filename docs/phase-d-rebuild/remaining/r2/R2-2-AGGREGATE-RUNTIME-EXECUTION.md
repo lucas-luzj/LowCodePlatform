@@ -12,7 +12,7 @@
 3. Parser 已要求聚合 kind 声明 `aggregate_mutations` capability、至少一个 mutation、父/子 A3 动作和幂等 required=true。
 4. update/delete mutation 必须声明 `id_field` 与 `expected_version_field`；mutation 的 `input_field` 指向 required array-of-object；相应 ID/version 子字段必须为 required string/integer。
 5. `parent_binding` 绑定到同一 relationship_id，且指向 input_schema 中 required string 字段。
-6. `OperationRuntime.ExecuteAsync` 当前只允许 update/create/delete；聚合 kind 在入口 501，尚未执行任何聚合副作用。
+6. 2027-01-02 已将 `child_update` 接入专用 Runtime handler；`child_delete` 与 `replace_child_collection` 仍在入口 501。child_update 当前代码未编译/未执行测试。
 7. `IOperationTransaction` 已提供按 application/entity/record 读取和 FOR UPDATE 锁定记录的能力；`IBusinessDataWritePort` 已提供同一事务中的 create/update/delete；无需增加第二套 SQL 写路径。
 8. `OperationReplayOutputProjector.ProjectOutput` 已支持按 relationship_id 对 children 数组逐条应用子实体 FieldPolicy；`ProjectEventPayload` 可用相应实体的 FieldPolicy 投影事件。
 
@@ -70,7 +70,7 @@ No Operation code may write `business.business_record` directly. BusinessData re
 
 ### 3.3 并发与事务
 
-- 锁父记录后验证 request.expected_version。
+- 锁父记录后验证 request.expected_version；当前实现不修改父记录，因此父 version 是锁内前置条件，实际防止同一子记录重复更新依赖 child expected_version。
 - 每个子记录使用 `IOperationTransaction.LockRecordAsync`；按 expected_version_field 与锁内子版本逐条比较。
 - 逐条调用 `IBusinessDataWritePort.UpdateInTransactionAsync`，ExpectedVersion 使用锁内版本。
 - 不做独立提交；任何失败都由 Operation transaction runner 回滚父/子业务变更、execution、idempotency、audit、outbox。
@@ -99,14 +99,15 @@ No Operation code may write `business.business_record` directly. BusinessData re
 
 ## 5. replace_child_collection 第三切片：实施前必须解决的契约问题
 
-REM-OP-002 已冻结“集合替换差异语义”，但当前 Schema/DTO 只声明 mutation operation/id/version/parent_binding/delete_mode，未在本文件所见向量中充分说明以下内容：
+REM-OP-002 已冻结“集合替换差异语义”。历史 `PROTOCOL-CHANGE-REQUEST.md` 曾提出在父锁内按输入执行保留/更新/新增/删除差异，但它是历史建议文本；当前冻结 Schema/DTO 只声明每个 relationship 一条 mutation 的 operation/id/version/parent_binding/delete_mode，且 Parser 禁止重复 relationship_id。当前向量也没有定义同一集合混合 create/update/delete 的 item-level 标记。因此，冻结登记册与当前可机读 Schema 之间存在表达能力缺口。以下内容必须先从已批准冻结材料确认：
 
 1. 输入集合是否代表完整期望集合；省略的旧子记录是否删除。
-2. 输入项如何区分新增、更新和保留；是否允许客户端显式 operation per item，还是由 id 是否存在推断。
+2. 同一 relationship 的单条 mutation 如何表达混合新增/更新/删除；当前 DTO 的 relationship_id 去重规则与该要求冲突。
 3. 空数组是否代表清空集合；字段缺失与空数组是否有不同含义。
-4. 集合整体 revision 的数据来源/存储位置；若无 revision，父 expected_version 是否足以防止 phantom insert。
+4. 历史建议中的 collection_version_field 是否属于最终冻结协议；当前 DTO 没有该字段。
 5. 新增项 ID 由服务端分配还是客户端提供；删除项如何声明 expected_version。
-6. 子记录跨 relationship 的排序/稳定顺序和最大批量限制。
+6. 若无集合 revision，父 expected_version 是否需要在每次子变更后递增；当前 Operation/BusinessData 端口没有专用 aggregate-root touch/revision 命令。
+7. 子记录跨 relationship 的排序/稳定顺序和最大批量限制。
 
 以上语义不能由 Runtime 作者自行推断。实现前需从已批准的 REM-OP-002 原始冻结材料/DECISION-001 找到明确条款；若确实不存在，提交协议澄清请求，不修改现有 Schema 猜测语义。
 
@@ -125,8 +126,8 @@ REM-OP-002 已冻结“集合替换差异语义”，但当前 Schema/DTO 只声
 
 ## 7. 当前决策
 
-- 先实现 child_update 的完整垂直切片。
-- 不增加新的 aggregate DTO/Schema/Parser 字段。
+- child_update 首切片已提交但未验证；先完成静态复核与测试覆盖，再扩展。
+- 不增加新的 aggregate DTO/Schema/Parser 字段，除非正式核实上述冻结表达能力冲突并获批准。
 - 不实现关系 link/unlink（REM-OP-006 属 Batch B / PROPOSED）。
 - 不将父子写操作拆成多个独立 Operation。
 - 不直接 SQL 写业务记录。
