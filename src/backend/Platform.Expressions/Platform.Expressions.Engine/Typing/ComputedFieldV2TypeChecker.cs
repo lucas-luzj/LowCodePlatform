@@ -370,6 +370,12 @@ public sealed class ComputedFieldV2TypeChecker : IExpressionTypeChecker
                 {
                     return numeric;
                 }
+                if (left.Kind == ExpressionValueKind.Null
+                    && right.Kind is ExpressionValueKind.Money or ExpressionValueKind.Quantity)
+                    return right;
+                if (right.Kind == ExpressionValueKind.Null
+                    && left.Kind is ExpressionValueKind.Money or ExpressionValueKind.Quantity)
+                    return left;
                 if (left.Kind == ExpressionValueKind.Money
                     && right.Kind == ExpressionValueKind.Money
                     && SameNonEmpty(left.Currency, right.Currency))
@@ -391,6 +397,12 @@ public sealed class ComputedFieldV2TypeChecker : IExpressionTypeChecker
                 {
                     return numeric;
                 }
+                if (left.Kind == ExpressionValueKind.Null
+                    && right.Kind is ExpressionValueKind.Money or ExpressionValueKind.Quantity)
+                    return right;
+                if (right.Kind == ExpressionValueKind.Null
+                    && left.Kind is ExpressionValueKind.Money or ExpressionValueKind.Quantity)
+                    return left;
                 if (left.Kind == ExpressionValueKind.Money && IsNumeric(right))
                     return left;
                 if (right.Kind == ExpressionValueKind.Money && IsNumeric(left))
@@ -409,8 +421,15 @@ public sealed class ComputedFieldV2TypeChecker : IExpressionTypeChecker
                 return ExpressionTypeDescriptor.Unknown;
 
             case "div":
-                if (IsNumeric(left) && IsNumeric(right))
+                if (left.Kind == ExpressionValueKind.Null && right.Kind == ExpressionValueKind.Null)
+                    return ExpressionTypeDescriptor.Null;
+                if ((left.Kind == ExpressionValueKind.Null && IsNumeric(right))
+                    || (right.Kind == ExpressionValueKind.Null && IsNumeric(left))
+                    || (IsNumeric(left) && IsNumeric(right)))
                     return ExpressionTypeDescriptor.Decimal;
+                if (right.Kind == ExpressionValueKind.Null
+                    && left.Kind is ExpressionValueKind.Money or ExpressionValueKind.Quantity)
+                    return left;
                 if (left.Kind == ExpressionValueKind.Money && IsNumeric(right))
                     return left;
                 if (left.Kind == ExpressionValueKind.Quantity && IsNumeric(right))
@@ -429,13 +448,19 @@ public sealed class ComputedFieldV2TypeChecker : IExpressionTypeChecker
                 return ExpressionTypeDescriptor.Unknown;
 
             case "concat":
-                if (left.Kind == ExpressionValueKind.String && right.Kind == ExpressionValueKind.String)
+                if (left.Kind == ExpressionValueKind.Null && right.Kind == ExpressionValueKind.Null)
+                    return ExpressionTypeDescriptor.Null;
+                if ((left.Kind == ExpressionValueKind.Null && right.Kind == ExpressionValueKind.String)
+                    || (right.Kind == ExpressionValueKind.Null && left.Kind == ExpressionValueKind.String)
+                    || (left.Kind == ExpressionValueKind.String && right.Kind == ExpressionValueKind.String))
                     return ExpressionTypeDescriptor.String;
                 AddError(diagnostics, ExpressionTypeCheckDiagnosticCodes.TypeMismatch,
                     "Operator 'concat' requires string operands.", path);
                 return ExpressionTypeDescriptor.Unknown;
 
             case "in":
+                if (left.Kind == ExpressionValueKind.Null || right.Kind == ExpressionValueKind.Null)
+                    return ExpressionTypeDescriptor.Boolean;
                 if (right.Kind == ExpressionValueKind.List
                     && right.ElementType is not null
                     && IsAssignable(right.ElementType, left))
@@ -445,6 +470,8 @@ public sealed class ComputedFieldV2TypeChecker : IExpressionTypeChecker
                 return ExpressionTypeDescriptor.Boolean;
 
             case "contains":
+                if (left.Kind == ExpressionValueKind.Null || right.Kind == ExpressionValueKind.Null)
+                    return ExpressionTypeDescriptor.Boolean;
                 if (left.Kind == ExpressionValueKind.List
                     && left.ElementType is not null
                     && IsAssignable(left.ElementType, right))
@@ -574,6 +601,21 @@ public sealed class ComputedFieldV2TypeChecker : IExpressionTypeChecker
         ExpressionTypeDescriptor right,
         out ExpressionTypeDescriptor result)
     {
+        if (left.Kind == ExpressionValueKind.Null && right.Kind == ExpressionValueKind.Null)
+        {
+            result = ExpressionTypeDescriptor.Null;
+            return true;
+        }
+        if (left.Kind == ExpressionValueKind.Null && IsNumeric(right))
+        {
+            result = right;
+            return true;
+        }
+        if (right.Kind == ExpressionValueKind.Null && IsNumeric(left))
+        {
+            result = left;
+            return true;
+        }
         if (!IsNumeric(left) || !IsNumeric(right))
         {
             result = ExpressionTypeDescriptor.Unknown;
@@ -703,7 +745,7 @@ public sealed class ComputedFieldV2TypeChecker : IExpressionTypeChecker
         string path,
         string source)
     {
-        if (type.Kind != ExpressionValueKind.Boolean && type.Kind != ExpressionValueKind.Any)
+        if (type.Kind is not (ExpressionValueKind.Boolean or ExpressionValueKind.Any or ExpressionValueKind.Null))
         {
             AddError(diagnostics, ExpressionTypeCheckDiagnosticCodes.TypeMismatch,
                 $"{source} requires a boolean expression.", path);
