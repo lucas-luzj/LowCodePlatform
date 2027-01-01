@@ -4,6 +4,7 @@ using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.BusinessData.Infrastructure.Migrations;
 using LowCodePlatform.BusinessData.Infrastructure.Persistence;
 using LowCodePlatform.BusinessData.Infrastructure.Repositories;
+using LowCodePlatform.BusinessModule.Infrastructure.Migrations;
 using LowCodePlatform.IntegrationTestSupport;
 using Npgsql;
 using Xunit;
@@ -129,6 +130,7 @@ internal sealed class BusinessDataTestDatabase : IAsyncLifetime
         }
 
         await MigrationRunner.MigrateAsync().ConfigureAwait(false);
+        await new BusinessModuleMigrationRunner(ConnectionString).MigrateAsync().ConfigureAwait(false);
     }
 
     public async Task DisposeAsync()
