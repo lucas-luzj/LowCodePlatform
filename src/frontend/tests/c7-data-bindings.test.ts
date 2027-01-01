@@ -448,6 +448,105 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     wrapper.unmount();
   });
 
+  it('RenderPlan DataList 行动作将选中记录传入 Interaction 并先执行页面授权', async () => {
+    const definition = createBlankDocument({
+      page_id: 'render_plan_order_list',
+      title: 'RenderPlan 订单列表',
+      viewId: 'render_plan_order_list_view',
+    });
+    const view = definition.views[0];
+    if (!view || view.layout.type === 'component') {
+      throw new Error('unexpected view layout');
+    }
+    view.layout.children = [
+      createComponentNode(
+        'data.data_list',
+        '1.0.0',
+        {
+          title: '订单列表',
+          columns: [{ field_id: 'order_no', title: '订单号' }],
+          rows: [{ id: 'order-88', version: 9, order_no: 'SO-088' }],
+          row_actions: [{ id: 'view_order', label: '查看' }],
+        },
+        { id: 'orders_list' },
+      ),
+    ];
+    definition.interactions = [
+      {
+        interaction_id: 'open_order_details',
+        description: '查看订单',
+        trigger: {
+          type: 'row_action',
+          source_node_id: 'orders_list',
+          event_key: 'view_order',
+        },
+        input_mapping: [
+          { target: 'target_record_id', source: 'context', path: 'selection.primary.id' },
+          { target: 'expected_version', source: 'context', path: 'selection.primary.version' },
+        ],
+        action: {
+          type: 'command',
+          command: {
+            operation_id: 'open_sales_order',
+            operation_version: 1,
+            target: { entity_id: 'sales_order' },
+            idempotency: { mode: 'auto', required: true },
+          },
+        },
+      },
+    ];
+    const operationBodies: Array<Record<string, unknown>> = [];
+    const backend = makeHostSetup(definition, {
+      onRequest: (request) => {
+        if (
+          request.method === 'POST' &&
+          request.path === '/api/v1/runtime/applications/sales_demo/operations/open_sales_order/execute'
+        ) {
+          operationBodies.push((request.body ?? {}) as Record<string, unknown>);
+          return mockResponse({
+            body: {
+              status: 'Succeeded',
+              operation_id: 'open_sales_order',
+              operation_version: 1,
+              execution_id: 'open-order-exec-1',
+              output: {},
+              correlation_id: 'open-order-corr',
+            },
+          });
+        }
+        return null;
+      },
+    });
+    const wrapper = mount(RuntimePageHost, {
+      props: {
+        appCode: 'sales_demo',
+        pageId: 'render_plan_order_list',
+        apiClient: backend.apiClient,
+        uiDefinitionApiClient: backend.uiClient,
+      },
+    });
+    await flushPromises();
+    await nextTick();
+
+    await wrapper.find('.f9-datalist__action').trigger('click');
+    await flushPromises();
+
+    const authorizeIndex = backend.calls.findIndex((call) => call.url.endsWith('/interact/authorize'));
+    const operationIndex = backend.calls.findIndex((call) =>
+      call.url.endsWith('/operations/open_sales_order/execute'),
+    );
+    expect(authorizeIndex).toBeGreaterThanOrEqual(0);
+    expect(operationIndex).toBeGreaterThan(authorizeIndex);
+    expect(operationBodies).toHaveLength(1);
+    expect(operationBodies[0]).toMatchObject({
+      target_record_id: 'order-88',
+      expected_version: 9,
+    });
+    expect(wrapper.find('[data-testid="interaction-feedback"][data-interaction-id="open_order_details"]').attributes('data-status')).toBe('succeeded');
+    expect(backend.calls.some((call) => call.url.includes('/records'))).toBe(false);
+    wrapper.unmount();
+  });
+
   it('列表行操作的直接 Operation 绑定携带记录 ID 与版本，并先通过页面交互授权', async () => {
     const definition = buildListPage();
     const view = definition.views[0];
