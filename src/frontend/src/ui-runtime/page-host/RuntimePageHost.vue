@@ -590,7 +590,7 @@ function matchSubmitInteraction(payload: ComponentEventPayload): InteractionDefi
   }
   const candidates = currentInteractions.value.filter((interaction) => {
     if (interaction.trigger?.type !== 'submit') return false;
-    return !interaction.trigger.source_node_id || interaction.trigger.source_node_id === payload.node_id;
+    return Boolean(payload.node_id) && interaction.trigger.source_node_id === payload.node_id;
   });
   return candidates.length === 1 ? candidates[0] : null;
 }
