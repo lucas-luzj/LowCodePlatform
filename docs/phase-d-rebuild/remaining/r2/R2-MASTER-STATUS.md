@@ -210,4 +210,4 @@
 - Outbox consumer `BusinessActionOutboxEventHandler` 重新加载精确 published Operation definition，核对 BEP binding、application、execution id、input hash 和 server-built target context，重建 active principal 后调用 `IBepRuntime.StartAsync`。
 - `operation.bep_instance.operation_execution_id` 新增唯一部分索引；BepRuntime 在重投时读取/恢复同一实例，存储层 `ON CONFLICT` 防止并发重复创建。BEP 的 API/manual start 使用 NULL，不改变原行为。
 - 新增 migration `015_bep_operation_execution_idempotency.sql`，Operation integration database 已纳入该迁移；新增 BepRuntime 重复 start 测试源码及 B5 Business Action outbox delivery 测试源码，**均未执行**。
-- 当前明确未闭环：`operation_sequence` binding 仍 fail-closed；`compensate` failure policy 未实现；BEP 终态尚未投影回 Operation execution/audit（BEP 自身实例状态可通过 `operation_execution_id` 关联）。
+- 当前明确未闭环：`operation_sequence` binding 仍 fail-closed；现有 steps 只有 Operation id/version，没有冻结每步 input mapping、output→next-step dataflow、失败后的部分成功处理和补偿顺序，不能擅自假设所有步骤复用同一 input；`reject`/`compensate` failure policy 未实现（当前只允许 `fail`/未指定）；BEP 终态尚未投影回 Operation execution/audit（BEP 自身实例状态可通过 `operation_execution_id` 关联）。
