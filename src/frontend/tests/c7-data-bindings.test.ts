@@ -653,7 +653,7 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     expect(noSourceWrapper.attributes('data-state')).toBe('ready');
     expect(noSourceWrapper.find('.f9-datalist').exists()).toBe(true);
     expect(noSourceWrapper.find('.f9-list').exists()).toBe(false);
-    expect(noSourceWrapper.text()).toContain('暂无数据');
+    expect(noSourceWrapper.text()).toContain('BINDING_LOADER_MISSING');
     noSourceWrapper.unmount();
 
     const broken = createBlankDocument({
