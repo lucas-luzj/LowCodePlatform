@@ -55,7 +55,7 @@ function onInput(fieldId: string, event: Event): void {
 
 function submit(): void {
   if (props.loading || props.disabled) return;
-  const missing = props.fields.find((field) => field.visible !== false && field.required && !String(values[field.field_id] ?? '').trim());
+  const missing = props.fields.find((field) => field.visible !== false && field.readonly !== true && field.required && !String(values[field.field_id] ?? '').trim());
   if (missing) {
     requiredError.value = `请填写${missing.label || missing.field_id}`;
     return;
