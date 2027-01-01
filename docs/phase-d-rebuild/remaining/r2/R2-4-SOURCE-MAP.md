@@ -188,3 +188,8 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 
 - Adapter 入口校验 field/action 标识符格式并拒绝重复 ID，避免重复字段映射或同一 action key 产生歧义；新增 field/action 重复 ID 负向测试，未执行。
 - Route path 校验拒绝 ASCII 控制字符与空白，新增换行路径负向测试，未执行。
+
+### 5.16 BusinessForm field type compatibility（2027-01-01）
+
+- 当前内置 `BusinessForm` 实际渲染的是原生 text input，没有 number/date/boolean/enum/reference 等控件与对应校验 ABI。View Adapter 因此读取精确发布实体字段类型快照：create-form 的可编辑字段仅允许 `string`；缺少类型元数据或类型不支持分别 fail-closed 为 `ADAPTER_ENTITY_FIELD_TYPE_UNAVAILABLE` / `ADAPTER_FORM_FIELD_TYPE_UNSUPPORTED`。readonly/hidden 字段不要求可编辑控件。
+- 新增非 string 字段和缺失类型元数据负向测试，未执行。后续若扩展字段控件，需先补齐控件 ABI、输入规范化、客户端校验与服务端 Operation schema 一致性测试，再放宽 allowlist。
