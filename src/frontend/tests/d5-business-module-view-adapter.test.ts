@@ -213,7 +213,11 @@ describe('BusinessModule View Definition adapter', () => {
     expect(toBusinessModuleUiDefinition(view({
       view_id: 'sales_order_form',
       view_type: 'form',
-      fields: [{ field_id: 'order_no', label: '订单号' }],
+      fields: [
+        { field_id: 'order_no', label: '订单号' },
+        { field_id: 'status', label: '状态', readonly: true },
+        { field_id: 'amount', label: '金额', visible: false },
+      ],
       query: undefined,
       form: { submit_action_id: 'create_order' },
       actions: [{
@@ -224,7 +228,7 @@ describe('BusinessModule View Definition adapter', () => {
       }],
     }), {
       ...context,
-      publishedOperationRequiredInputFields: new Map([['create_order@2', new Set(['order_no', 'status'])]]),
+      publishedOperationRequiredInputFields: new Map([['create_order@2', new Set(['order_no', 'status', 'amount'])]]),
     })).toMatchObject({
       ok: false,
       diagnostics: [{ code: 'ADAPTER_FORM_REQUIRED_INPUT_MISSING' }],
