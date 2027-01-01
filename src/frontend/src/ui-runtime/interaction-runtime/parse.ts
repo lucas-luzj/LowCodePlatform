@@ -22,6 +22,7 @@ import type {
 } from './types';
 import {
   createInteractionDiagnostic,
+  FORBIDDEN_PATH_SEGMENTS,
   InteractionError,
 } from './types';
 import { isConditionRef, isConditionAst, validateConditionAst } from './condition';
@@ -445,6 +446,9 @@ function validateInputMapping(raw: unknown, path: string, v: InteractionValidato
       const segments = target.split('.');
       if (segments.some((segment) => !/^(?:[a-zA-Z_][a-zA-Z0-9_]*|[0-9]{1,3})$/.test(segment))) {
         v.error('INVALID_INPUT_TARGET', '输入映射 target 必须由非空标识符路径段组成', `${itemPath}/target`);
+      }
+      if (segments.some((segment) => FORBIDDEN_PATH_SEGMENTS.includes(segment))) {
+        v.error('FORBIDDEN_INPUT_TARGET', '输入映射 target 包含禁止访问的路径段', `${itemPath}/target`);
       }
       const previousIndex = seenTargets.get(target);
       if (previousIndex !== undefined) {
