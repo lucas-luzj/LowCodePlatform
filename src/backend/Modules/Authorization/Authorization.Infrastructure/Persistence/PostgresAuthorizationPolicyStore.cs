@@ -48,6 +48,12 @@ public sealed class PostgresAuthorizationPolicyStore : IAuthorizationPolicyStore
             is_active = EXCLUDED.is_active
         """;
 
+    private const string GetPolicyRevisionSql = """
+        SELECT revision
+        FROM auth.resource_policy_revision
+        WHERE application_id = @application_id
+        """;
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.General);
 
     private readonly Func<CancellationToken, Task<NpgsqlConnection>> _openConnection;
@@ -71,6 +77,23 @@ public sealed class PostgresAuthorizationPolicyStore : IAuthorizationPolicyStore
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
             return connection;
         };
+    }
+
+    public async Task<long> GetPolicyRevisionAsync(
+        Guid applicationId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(GetPolicyRevisionSql, connection);
+        command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid)
+        {
+            Value = applicationId
+        });
+
+        var value = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+        return value is null or DBNull
+            ? 0L
+            : Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public async Task<IReadOnlyList<EntityAccessPolicy>> ListPoliciesAsync(
