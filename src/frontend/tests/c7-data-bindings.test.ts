@@ -532,6 +532,58 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     wrapper.unmount();
   });
 
+  it('列表动作显式引用失效时拒绝回退到另一条直接 Operation', async () => {
+    const definition = buildListPage();
+    const view = definition.views[0];
+    if (!view?.data_source) {
+      throw new Error('list data source missing');
+    }
+    view.data_source.parameters = [
+      ...(view.data_source.parameters ?? []),
+      {
+        name: 'row_actions',
+        source: 'literal',
+        value: JSON.stringify([
+          {
+            action_id: 'approve_order',
+            label: '审批',
+            interaction_id: 'missing_interaction',
+            operation: { operation_id: 'approve_sales_order', operation_version: 1 },
+          },
+        ]),
+      },
+    ];
+    const backend = makeHostSetup(definition);
+    const listSource: ListDataSource = {
+      list: vi.fn(async () => ({
+        items: [{ id: 'order-78', version: 2, data: { order_no: 'SO-078' } }],
+        page: 1,
+        page_size: 10,
+        total_count: 1,
+        has_more: false,
+      })),
+    };
+    const wrapper = mount(RuntimePageHost, {
+      props: {
+        appCode: 'sales_demo',
+        pageId: 'order_list',
+        apiClient: backend.apiClient,
+        uiDefinitionApiClient: backend.uiClient,
+        dataSources: { list: listSource },
+      },
+    });
+    await flushPromises();
+    await nextTick();
+
+    await wrapper.find('.f9-list__action[data-action-id="approve_order"]').trigger('click');
+    await flushPromises();
+
+    expect(backend.calls.some((call) => call.url.endsWith('/interact/authorize'))).toBe(false);
+    expect(backend.calls.some((call) => call.url.endsWith('/operations/approve_sales_order/execute'))).toBe(false);
+    expect(backend.calls.some((call) => call.url.includes('/records'))).toBe(false);
+    wrapper.unmount();
+  });
+
   it('表单视图挂载 FormRenderer：字段校验通过后通过 onSubmit 调用正式 Operation，不写 A2 records', async () => {
     const definition = buildFormPage();
     const operationBodies: Array<Record<string, unknown>> = [];
