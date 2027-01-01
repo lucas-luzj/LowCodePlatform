@@ -159,6 +159,9 @@ public sealed record WorkflowInstance
     [JsonPropertyName("business_key")]
     public string? BusinessKey { get; init; }
 
+    [JsonPropertyName("operation_execution_id")]
+    public Guid? OperationExecutionId { get; init; }
+
     [JsonPropertyName("target_entity_id")]
     public string? TargetEntityId { get; init; }
 
@@ -223,6 +226,9 @@ public sealed record HumanTask
 
     [JsonPropertyName("status")]
     public string Status { get; init; } = WorkflowContractConstants.TaskStatusPending;
+
+    [JsonPropertyName("version")]
+    public int Version { get; init; } = 1;
 
     [JsonPropertyName("input_schema")]
     public JsonElement? InputSchema { get; init; }
