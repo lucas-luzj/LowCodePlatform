@@ -34,8 +34,8 @@ public sealed class CompositeOutboxDeliveryHandlerTests
     [Fact]
     public async Task DeliverAsync_DeadLettersAmbiguousHandlerRegistrationWithoutCallingEitherHandler()
     {
-        var first = new FakeEventHandler(["workflow.start.requested"], OutboxDeliveryResult.Success());
-        var second = new FakeEventHandler(["workflow.start.requested"], OutboxDeliveryResult.Success());
+        var first = new FakeEventHandler(new HashSet<string>(StringComparer.Ordinal) { "workflow.start.requested" }, OutboxDeliveryResult.Success());
+        var second = new FakeEventHandler(new HashSet<string>(StringComparer.Ordinal) { "workflow.start.requested" }, OutboxDeliveryResult.Success());
         var router = new CompositeOutboxDeliveryHandler([first, second]);
 
         var result = await router.DeliverAsync(CreateEvent("workflow.start.requested"));
