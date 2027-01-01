@@ -223,3 +223,8 @@ R2-1.6 Definition 发布快照接入的具体协议缺口见 [R2-1.6-PROTOCOL-BL
 - 修复 V2 TypeChecker 与 Runtime Null 传播不一致：逻辑/条件表达式允许 Null 作为三值输入；数值、Money、Quantity 与 concat 在 Null 与合法操作数组合下保留静态结果类型；`in`/`contains` 的 Null 传播不绕过非 Null 操作数的 List/Boolean 类型约束。
 - 新增正向/负向类型检查测试，覆盖 Null + Decimal、Money + Null、Null × Quantity、Null and Boolean、Null 条件分支、Null in List，以及错误的非 Boolean/List 另一侧仍被拒绝。测试未执行，进入 R2-5。
 - V2 evaluator 现在在执行任何分支前通过共享 AST visitor 独立核验结构节点数与深度预算；`MaxNodes` 不再依赖实际执行步数，因此 `false AND` / `true OR` 等短路表达式不能隐藏超预算的未执行分支。`MaxSteps` 仍单独限制实际执行步数；求值器在根节点返回后再次检查时间预算，避免最后一个长函数调用超时后仍返回成功。新增短路 AST 超节点预算负向测试（未执行）。
+
+### 2.5 Typed scalar equality regression increment（2027-01-01，未执行）
+
+- 新增 V2 evaluator 正向测试，验证 Date、DateTime（同一 UTC instant 的不同时区表示）、Uuid、Enum、Reference 五类 typed scalar 的 equality 结果稳定；不涉及将 Money/Quantity typed Result 对外序列化。
+- 该测试补齐纯 Engine 类型行为覆盖；Definition 发布快照、依赖图持久化、关系路径解析及 Query/BQM 生产接入仍受 R2-1.6 协议阻塞。
