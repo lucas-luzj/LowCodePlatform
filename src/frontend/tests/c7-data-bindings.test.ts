@@ -658,6 +658,21 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     expect(noSourceWrapper.find('.f9-datalist').exists()).toBe(true);
     expect(noSourceWrapper.find('.f9-list').exists()).toBe(false);
     expect(noSourceWrapper.text()).toContain('BINDING_LOADER_MISSING');
+    const retrySource: ListDataSource = {
+      list: vi.fn(async () => ({
+        items: [{ id: 'retry-row', version: 1, data: { order_no: 'SO-RETRY' } }],
+        page: 1,
+        page_size: 10,
+        total_count: 1,
+        has_more: false,
+      })),
+    };
+    await noSourceWrapper.setProps({ dataSources: { list: retrySource } });
+    await noSourceWrapper.find('.f9-error-state__retry').trigger('click');
+    await flushPromises();
+    await nextTick();
+    expect(retrySource.list).toHaveBeenCalledTimes(1);
+    expect(noSourceWrapper.text()).toContain('SO-RETRY');
     noSourceWrapper.unmount();
 
     const broken = createBlankDocument({
