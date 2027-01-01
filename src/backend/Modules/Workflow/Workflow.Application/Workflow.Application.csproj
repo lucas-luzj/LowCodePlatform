@@ -11,6 +11,7 @@
     <ProjectReference Include="..\..\Authorization\Authorization.Contracts\Authorization.Contracts.csproj" />
     <ProjectReference Include="..\..\Authorization\Authorization.Application\Authorization.Application.csproj" />
     <ProjectReference Include="..\..\Definition\Definition.Application\Definition.Application.csproj" />
+    <ProjectReference Include="..\..\..\Platform.Expressions\Platform.Expressions.Engine\Platform.Expressions.Engine.csproj" />
     <ProjectReference Include="..\..\Operation\Operation.Contracts\Operation.Contracts.csproj" />
     <ProjectReference Include="..\..\Operation\Operation.Application\Operation.Application.csproj" />
     <ProjectReference Include="..\Workflow.Contracts\Workflow.Contracts.csproj" />
