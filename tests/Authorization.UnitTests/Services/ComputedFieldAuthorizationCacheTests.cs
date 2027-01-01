@@ -46,7 +46,7 @@ public sealed class ComputedFieldAuthorizationCacheTests
         var cache = new ComputedFieldAuthorizationCache();
         var decision = ComputedFieldAuthorizationDecision.Permit(1, [new ComputedFieldEntityRecordScope("sales_order", RecordScopeAst.All(), false)]);
         var principalKey = CreateKey();
-        var otherApplicationKey = CreateKey(applicationId: OtherApplicationId);
+        var otherApplicationKey = CreateKey(principalId: Guid.NewGuid(), applicationId: OtherApplicationId);
         var otherPrincipalKey = CreateKey(principalId: Guid.NewGuid());
 
         cache.Set(principalKey, decision);
