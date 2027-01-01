@@ -385,6 +385,18 @@ public static class OperationDefinitionParser
         {
             AddError(diagnostics, "$.aggregate_mutations", "aggregate_mutations is only supported for child_update, child_delete and replace_child_collection.");
         }
+        if (!aggregateKind && document.ParentAuthorization is not null)
+        {
+            AddError(diagnostics, "$.parent_authorization", "parent_authorization is only supported for aggregate child operations.");
+        }
+        if (!aggregateKind && document.ChildAuthorization is not null)
+        {
+            AddError(diagnostics, "$.child_authorization", "child_authorization is only supported for aggregate child operations.");
+        }
+        if (document.RelationshipAuthorization is not null)
+        {
+            AddError(diagnostics, "$.relationship_authorization", "relationship_authorization is not enabled by the current Operation runtime contract.");
+        }
 
 
         if (string.Equals(operationKind, OperationContractConstants.OperationKindCreate, StringComparison.Ordinal))
