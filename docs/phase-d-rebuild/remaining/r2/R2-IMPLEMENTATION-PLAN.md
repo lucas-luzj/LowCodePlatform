@@ -90,7 +90,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 
 - Operation parser/schema 已具备 `business_action`、`workflow_start`、`workflow_task_action` 的定义形状，但 Runtime 尚无完整的异步 acceptance + idempotent module consumer pipeline。为避免这些定义误入同步 CRUD 路径，`OperationRuntime.ExecuteAsync` 在解析后、输入处理/幂等读取/业务写入前对非 CRUD kind 返回 `OPERATION_UNSUPPORTED`（501）。
 - Parser 进一步拒绝 action kind 声明直接业务字段 effects/state transitions；Business Action 选择 `failure_policy=compensate` 时必须声明非 none compensation policy。
-- 补充 workflow start/task action、BEP fixed-version Business Action 的 parser 正向/负向测试；新增真实 PostgreSQL API 测试确保 workflow_start 不进入 CRUD，也不写 execution/idempotency/audit/outbox。测试未执行。
+- 补充 workflow start/task action、BEP fixed-version Business Action 的 parser 正向/负向测试；新增真实 PostgreSQL API 测试覆盖 workflow_start、workflow_task_action、business_action 三类 action kind，确保均不进入 CRUD，也不写 execution/idempotency/audit/outbox。测试未执行。
 - 补齐冻结错误码 `OPERATION_WORKFLOW_TASK_CONFLICT` / `OPERATION_ACTION_FAILED` 与结果码 `OPERATION_WORKFLOW_ACCEPTED`。这些常量不代表 action executor 或 Outbox consumer 已完成。
 - **仍未完成**：REM-OP-004 Workflow start/task action acceptance + `operation_execution_id` 幂等消费者；REM-OP-005 BEP/operation-sequence Business Action 执行消费者；REM-OP-002 子记录 update/delete/replace 与独立审计/事件；REM-OP-009 任务/关系目标授权。上述能力未实现前继续 fail-closed。
 ### R2-3 开发增量（2027-01-01，CI 后置）
