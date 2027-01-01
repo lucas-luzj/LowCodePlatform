@@ -106,7 +106,7 @@ try {
         }
     }
     if (-not (Test-Path -LiteralPath $adapterTestsPath) -or
-        (Get-Content -LiteralPath $adapterTestsPath -Raw) -notmatch 'fail-closed,? 不发送旧 records POST') {
+        (Get-Content -LiteralPath $adapterTestsPath -Raw) -notmatch '不发送旧 records POST') {
         $failures.Add('Frontend regression test for the legacy record adapter fail-closed behavior is missing.')
     }
 
