@@ -2407,14 +2407,13 @@ public sealed class OperationRuntime : IOperationRuntime
         OperationIdempotencyRecord? idempotencyRecord,
         CancellationToken cancellationToken)
     {
-        // This first vertical slice deliberately supports only the frozen child-update data
-        // mutation pipeline. Definitions with parent-side rule/effect semantics are rejected
-        // rather than silently executing a different interpretation.
+        // Preconditions and pre-effect rules are evaluated against the A3-filtered parent
+        // snapshot. Post-effect invariants/rules remain disabled because this slice does not
+        // build an authoritative post-mutation aggregate snapshot.
         if (definition.Effects.Count > 0
             || definition.StateTransitions.Count > 0
-            || definition.Preconditions.Count > 0
             || definition.Invariants.Count > 0
-            || definition.Rules.Count > 0)
+            || definition.Rules.Any(rule => PostEffectRulePhases.Contains(rule.Phase, StringComparer.Ordinal)))
         {
             throw new OperationException(
                 OperationErrorCodes.Unsupported,
@@ -2471,6 +2470,36 @@ public sealed class OperationRuntime : IOperationRuntime
                 OperationErrorCodes.ConcurrencyConflict,
                 "The parent record version has changed.",
                 409);
+        }
+
+        var ruleRejection = EvaluatePreEffectRules(
+            definition,
+            principal,
+            parentDecision,
+            correlationId,
+            parentRecordId,
+            request.ExpectedVersion,
+            parentSnapshot.Data,
+            input);
+        if (ruleRejection is { } rejection)
+        {
+            return await CompleteRejectedAsync(
+                tx,
+                executionId,
+                definition,
+                principal,
+                applicationCode,
+                applicationId,
+                parentSnapshot,
+                input,
+                inputHash,
+                idempotencyKey,
+                correlationId,
+                ruleVersions,
+                idempotencyRecord,
+                rejection.ErrorCode,
+                rejection.Message,
+                cancellationToken).ConfigureAwait(false);
         }
 
         var childFieldPolicies = new Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>(StringComparer.Ordinal);
@@ -2841,9 +2870,8 @@ public sealed class OperationRuntime : IOperationRuntime
     {
         if (definition.Effects.Count > 0
             || definition.StateTransitions.Count > 0
-            || definition.Preconditions.Count > 0
             || definition.Invariants.Count > 0
-            || definition.Rules.Count > 0)
+            || definition.Rules.Any(rule => PostEffectRulePhases.Contains(rule.Phase, StringComparer.Ordinal)))
         {
             throw new OperationException(
                 OperationErrorCodes.Unsupported,
