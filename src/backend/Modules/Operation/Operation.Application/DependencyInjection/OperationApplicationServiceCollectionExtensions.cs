@@ -32,7 +32,7 @@ public static class OperationApplicationServiceCollectionExtensions
         services.AddScoped<IOutboxDeliveryHandler, CompositeOutboxDeliveryHandler>();
         services.TryAddScoped<IOperationRuntime, OperationRuntime>();
         services.TryAddScoped<IBepRuntime, BepRuntime>();
-        services.TryAddScoped<IOutboxEventTypeHandler, BusinessActionOutboxEventHandler>();
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IOutboxEventTypeHandler, BusinessActionOutboxEventHandler>());
 
         return services;
     }
