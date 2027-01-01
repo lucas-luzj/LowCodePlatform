@@ -65,6 +65,7 @@ public static class OperationContractConstants
     public const string WorkflowStartRequestedEvent = "workflow.start.requested";
     public const string WorkflowTaskActionRequestedEvent = "workflow.task.action.requested";
     public const string BusinessActionExecuteRequestedEvent = "business_action.execute.requested";
+    public const string WorkflowAcceptedResultCode = "OPERATION_WORKFLOW_ACCEPTED";
 
     // PDP actions used for aggregate child creation and parent binding authorization.
     public const string ChildPdpActionCreate = "create";
