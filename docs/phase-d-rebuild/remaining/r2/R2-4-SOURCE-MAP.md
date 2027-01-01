@@ -165,11 +165,6 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - `BusinessForm` 必填校验明确忽略 readonly 字段；补充空值 required readonly 字段不得阻止合法提交的组件测试，未执行。
 - 编写本节时 `RuntimePageHost` 的 `hasActiveDataView` 与 ListRenderer/FormRenderer/DetailView 旧分支尚未删除；后续已在 §5.12 收敛为唯一 RenderPlanRenderer 路径。D5 View Adapter 的生产接线仍受 §5.13 的 Published 工件依赖阻塞。
 
-### 5.14 Runtime binding refresh race guard（2027-01-01）
-
-- `RuntimePageHost.loadBindings` 为每轮绑定加载分配 generation token；页面 load/refresh 会使旧 generation 失效。旧页面或旧分页请求即使在新页面数据完成后返回，也不能覆盖当前 `bindingStates`。 组件卸载也会使未完成的页面/绑定加载失效。
-- 新增宿主集成测试：第一次 BQM 请求延迟，触发页面 refresh 后第二次请求先返回；随后释放第一次旧响应，断言新记录仍显示、旧记录不出现。测试未执行，进入 R2-5。
-
 ### 5.12 RuntimePageHost 唯一 RenderPlan 渲染链与业务列表分页（2027-01-01）
 
 - `RuntimePageHost.vue` 已删除 `adaptedDataViews` / ListRenderer / FormRenderer / DetailView 的生产模板分支；页面内容现在只由 `RenderPlanRenderer` 渲染。旧 `data-view-adapters.ts` 保留为迁移/测试工具，不再被 RuntimePageHost 调用。
@@ -183,6 +178,11 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - `toBusinessModuleUiDefinition` 当前是纯函数库，生产代码搜索只有定义与测试引用；`RuntimePageHost` 仍从 UiDefinition API 加载标准 UiDefinition，不会自行加载 BusinessModule Draft/Published 工件。
 - 这不是漏接一个前端 import：R2-3 尚无已批准的 Published module snapshot / activation pointer / 精确版本读取端口（REM-BDM-004/005/006/008 等），因此没有可安全传入 adapter 的已发布 module/entity/Operation 快照。不得用 Draft、latest 或本地临时数据冒充 published。
 - 等 R2-3 发布工件与精确版本解析契约冻结并实现后，再新增 BusinessModule 页面加载器，将发布快照解析为 `BusinessModuleViewAdapterContext`，调用纯函数 adapter，最后把 UiDefinition 交给现有唯一 `RuntimePageHost → compileRuntimePlan → RenderPlanRenderer` 路径。
+
+### 5.14 Runtime binding refresh race guard（2027-01-01）
+
+- `RuntimePageHost.loadBindings` 为每轮绑定加载分配 generation token；页面 load/refresh 会使旧 generation 失效。旧页面或旧分页请求即使在新页面数据完成后返回，也不能覆盖当前 `bindingStates`。 组件卸载也会使未完成的页面/绑定加载失效。
+- 新增宿主集成测试：第一次 BQM 请求延迟，触发页面 refresh 后第二次请求先返回；随后释放第一次旧响应，断言新记录仍显示、旧记录不出现。测试未执行，进入 R2-5。
 
 ### 5.15 View Adapter identifier validation（2027-01-01）
 
