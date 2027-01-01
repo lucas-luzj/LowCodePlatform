@@ -100,7 +100,7 @@ export function toBusinessModuleUiDefinition(
   if (context.entityDefinitionVersion !== view.entity.definition_version) {
     return fail('ADAPTER_ENTITY_VERSION_MISMATCH', '$.entity.definition_version', '实体快照版本与 View Definition 引用版本不一致。');
   }
-  if (!context.applicationId || !context.routePath.startsWith('/') || context.pageVersion < 1) {
+  if (!context.applicationId || !context.routePath.startsWith('/') || context.routePath.includes('..') || context.pageVersion < 1) {
     return fail('ADAPTER_CONTEXT_INVALID', '$', '适配器上下文必须提供 applicationId、绝对 routePath 和正整数 pageVersion。');
   }
   if (!Array.isArray(view.fields) || view.fields.length === 0) {
@@ -140,7 +140,7 @@ export function toBusinessModuleUiDefinition(
   }
 
   const visibleFields = view.fields.filter((field) => field.visible !== false);
-  const readFields = visibleFields.filter((field) => !['hidden', 'write_only'].includes(field.field_id));
+  const readFields = visibleFields;
   const queryBinding = view.query ? {
     binding_id: bindingId(view.view_id),
     source: { type: 'bqm_query' as const, query_id: view.query.query_code, query_version: view.query.query_version },
@@ -155,8 +155,8 @@ export function toBusinessModuleUiDefinition(
     const rowActions = view.actions.filter((action) => (action.trigger ?? 'click') === 'row_action');
     for (const action of view.actions) {
       const trigger = action.trigger ?? 'click';
-      if (trigger === 'load' || trigger === 'submit') {
-        return fail('ADAPTER_ACTION_TRIGGER_UNSUPPORTED', '$.actions', '列表视图只支持 click 或 row_action 动作。');
+      if (trigger !== 'row_action') {
+        return fail('ADAPTER_ACTION_TRIGGER_UNSUPPORTED', '$.actions', '列表视图当前只支持有明确行记录上下文的 row_action 动作。');
       }
       interactions.push({
         interaction_id: action.action_id,
@@ -198,8 +198,8 @@ export function toBusinessModuleUiDefinition(
       return fail('ADAPTER_SUBMIT_TRIGGER_INVALID', '$.form.submit_action_id', '表单提交动作的 trigger 必须为 submit。');
     }
     for (const action of view.actions) {
-      if ((action.trigger ?? 'click') === 'load' || (action.trigger ?? 'click') === 'row_action') {
-        return fail('ADAPTER_ACTION_TRIGGER_UNSUPPORTED', '$.actions', '表单视图只支持 click 和 submit 动作。');
+      if (action.action_id !== submitAction.action_id || (action.trigger ?? 'click') !== 'submit') {
+        return fail('ADAPTER_ACTION_TRIGGER_UNSUPPORTED', '$.actions', '当前表单组件只实现唯一 submit 动作；其他动作必须由独立声明式组件承载。');
       }
       interactions.push({
         interaction_id: action.action_id,
@@ -224,6 +224,7 @@ export function toBusinessModuleUiDefinition(
       });
     }
     viewNode = component('form.form', nodeId, {
+      ...(queryBinding ? { binding_id: queryBinding.binding_id } : {}),
       title: view.title ?? view.view_id,
       fields: readFields.map((field) => ({
         field_id: field.field_id,
@@ -237,24 +238,8 @@ export function toBusinessModuleUiDefinition(
     if (!view.query || !isValidIdentifier(view.query.query_code) || !Number.isInteger(view.query.query_version) || view.query.query_version < 1) {
       return fail('ADAPTER_DETAIL_QUERY_REQUIRED', '$.query', '详情视图必须绑定固定版本的只读 BQM Query。');
     }
-    if (view.actions.some((action) => (action.trigger ?? 'click') !== 'click')) {
-      return fail('ADAPTER_ACTION_TRIGGER_UNSUPPORTED', '$.actions', '详情视图当前只支持 click 动作。');
-    }
-    for (const action of view.actions) {
-      interactions.push({
-        interaction_id: action.action_id,
-        description: action.label,
-        trigger: { type: 'click', source_node_id: nodeId, event_key: action.action_id },
-        action: {
-          type: 'command',
-          command: {
-            operation_id: action.operation_id,
-            operation_version: action.operation_version,
-            target: { entity_id: view.entity.entity_id },
-            idempotency: { mode: 'auto', required: true },
-          },
-        },
-      });
+    if (view.actions.length > 0) {
+      return fail('ADAPTER_ACTION_TRIGGER_UNSUPPORTED', '$.actions', '当前详情组件尚未提供动作按钮，拒绝生成不可触发的 Interaction。');
     }
     viewNode = component('detail.detail', nodeId, {
       binding_id: bindingId(view.view_id),
