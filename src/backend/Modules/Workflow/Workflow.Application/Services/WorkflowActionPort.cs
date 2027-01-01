@@ -68,6 +68,7 @@ public sealed class WorkflowActionPort : IWorkflowActionPort
             instance.WorkflowVersion,
             instance.TargetEntityId,
             instance.TargetRecordId,
-            task.Version);
+            task.Version,
+            task.InputSchema);
     }
 }
