@@ -36,7 +36,8 @@ public sealed class PostgresStorageMappingRepository : IStorageMappingRepository
         Guid applicationId,
         Guid entityId,
         int definitionVersion,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null)
     {
         const string sql = $"""
             SELECT {SelectColumns}
@@ -47,8 +48,8 @@ public sealed class PostgresStorageMappingRepository : IStorageMappingRepository
             LIMIT 1
             """;
 
-        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection);
+        await using var session = await PostgresBusinessSession.OpenAsync(_connections, transaction, cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, session.Connection, session.Transaction);
         command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = applicationId });
         command.Parameters.Add(new NpgsqlParameter("entity_id", NpgsqlDbType.Uuid) { Value = entityId });
         command.Parameters.Add(new NpgsqlParameter("definition_version", NpgsqlDbType.Integer) { Value = definitionVersion });
@@ -60,7 +61,8 @@ public sealed class PostgresStorageMappingRepository : IStorageMappingRepository
     public async Task<StorageMapping?> GetActiveByEntityAsync(
         Guid applicationId,
         Guid entityId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null)
     {
         const string sql = $"""
             SELECT {SelectColumns}
@@ -105,7 +107,8 @@ public sealed class PostgresStorageMappingRepository : IStorageMappingRepository
     public async Task<StorageMapping> SaveAsync(
         StorageMapping mapping,
         Guid createdBy,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null)
     {
         ArgumentNullException.ThrowIfNull(mapping);
 
@@ -118,10 +121,10 @@ public sealed class PostgresStorageMappingRepository : IStorageMappingRepository
                  @mapping_schema_version, @compiler_version, @status, @mapping_hash, @content, @created_by)
             """;
 
-        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var session = await PostgresBusinessSession.OpenAsync(_connections, transaction, cancellationToken).ConfigureAwait(false);
         try
         {
-            await using var command = new NpgsqlCommand(sql, connection);
+            await using var command = new NpgsqlCommand(sql, session.Connection, session.Transaction);
             command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = mapping.MappingId });
             command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = mapping.ApplicationId });
             command.Parameters.Add(new NpgsqlParameter("entity_id", NpgsqlDbType.Uuid) { Value = mapping.EntityId });
