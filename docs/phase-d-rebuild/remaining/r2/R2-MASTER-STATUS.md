@@ -16,7 +16,7 @@
 |---|---|---|---|---|
 | R2-0 基线 | `IMPLEMENTED / NOT_VERIFIED` | 旧记录/关系写入口固定拒绝；Operation/BDM 事务端口；基线文档 | main 全量构建、测试、真实 PG 与 HTTP 基线尚未集中执行 | 否，等 R2-5 |
 | R2-1 表达式 | `PARTIAL` | 独立 Contracts/Engine；V1 迁移；V2 AST/Registry/类型/依赖算法部分实现 | A3 依赖闭包授权生产接线；Definition 发布快照；BQM display 消费；PCR-CF-13 | 否 |
-| R2-2 Operation | `PARTIAL / CRITICAL / AGGREGATE_AND_WORKFLOW_ACCEPTANCE_CODED_NOT_VERIFIED` | CRUD；BusinessData ambient transaction；主从创建；Outbox 路由；Workflow store 内部事务修复；child_update/child_delete Runtime 首切片已提交 | replace Runtime；child_update/child_delete 测试/编译验证；Workflow Start/Task Action 受理链的验证/输入字段授权闭环；Business Action 消费执行链；完整目标授权/审计事件回归 | 否 |
+| R2-2 Operation | `PARTIAL / CRITICAL / AGGREGATE_AND_WORKFLOW_ACCEPTANCE_CODED_NOT_VERIFIED` | CRUD；BusinessData ambient transaction；主从创建；Outbox 路由；Workflow store 内部事务修复；child_update/child_delete Runtime 首切片已提交 | replace Runtime；child_update/child_delete 测试/编译验证；Workflow Start/Task Action 受理链的字段授权/失败状态闭环；Business Action operation_sequence 受理与执行链；完整目标授权/审计事件回归 | 否 |
 | R2-3 BusinessModule | `PARTIAL / PROTOCOL_BLOCKED` | Draft 保存、Schema/引用校验、Compile Preview 元数据 | 逐动作 A3 授权协议；canonical content hash；发布/激活/运行时精确解析协议和生产链 | 否 |
 | R2-4 UI Runtime | `PARTIAL` | 唯一 RenderPlan 生产渲染链；组件 Registry；list/create-form adapter；visible_when 注入求值 | Published 工件接入；Query 精确版本；display_rules；详情定位/表单查询等协议能力；真实 E2E | 否 |
 | R2-5 集中验收 | `NOT_STARTED` | 验收范围已定义 | 后端/PG/API/前端/Playwright/CI/安全复核均需集中执行 | 尚不可开始 |
@@ -113,7 +113,7 @@
 2. 在 child_update 代码与测试结构稳定后，复用同一 helper/事务管线实现 child_delete；每个 mutation 都必须真实经过 A3 和 BusinessData，不允许直接写 SQL。
 3. 依据 REM-OP-002 已批准原始材料核实 replace_child_collection 差异语义；未找到明文规则时提交协议澄清，不得凭直觉实现。
 3. 做 Workflow Start/Task Action acceptance + idempotent consumer；明确 Operation 与 Workflow 的事务边界，不宣称跨模块单事务。
-4. 做 Business Action 固定版本执行链。
+4. 做 Business Action operation_sequence 固定版本步骤执行链；BEP binding 已完成首切片，需集中验收与补齐状态投影。
 5. 最后补齐目标授权、子记录审计/Outbox 与故障恢复交叉测试。
 6. 不再新增聚合 Parser/Schema/vectors，除非纵向实现暴露出具体、可证明的冻结协议缺陷。
 
@@ -202,3 +202,12 @@
 - 已添加 B5 集成测试源码覆盖 workflow_start 固定版本/幂等重放、workflow_task_action claim/任务版本冲突/幂等重放；未执行。
 - 当前明确未闭环：action 定义中非空 preconditions/rules/invariants/custom domain_events 仍 fail-closed；complete 的 task input 已按 task 实例携带的 pinned InputSchema 验证，但 A3 字段用途策略与任务输入字段映射仍未冻结；consumer 的 non-retryable failure 尚未回写 Operation execution 状态。上述问题不能标记为完整 REM-OP-004 验收。
 - 代码提交：`9f16569f`（注入 port）、`b9220b9d`（Workflow acceptance/outbox）、`3a38ab36`（nullable audit target）、`d0fb5212`（replay 前目标授权）、`ac8991b7`/`3713eb5e`（输入/版本校验）、`d118dc5f`/`0e16f04a`/`61a8d3db`/`73dfe2b9`/`085998f7`（B5/构造注入测试源码）、`75a17d61`/`29522276`/`4d9dba9f`（pinned task input schema 接线与校验）、`be114186`（unsupported compensation fail-closed）。
+
+
+### 4.8 2027-01-02 Business Action BEP 首切片进度（未验证）
+
+- `business_action` Runtime 已允许 `action_binding.type=bep`，在 Operation 事务内完成 target A3/record-scope 授权、精确 published BEP version 解析、Accepted execution + idempotency + audit + `business_action.execute.requested` Outbox 原子提交。
+- Outbox consumer `BusinessActionOutboxEventHandler` 重新加载精确 published Operation definition，核对 BEP binding、application、execution id、input hash 和 server-built target context，重建 active principal 后调用 `IBepRuntime.StartAsync`。
+- `operation.bep_instance.operation_execution_id` 新增唯一部分索引；BepRuntime 在重投时读取/恢复同一实例，存储层 `ON CONFLICT` 防止并发重复创建。BEP 的 API/manual start 使用 NULL，不改变原行为。
+- 新增 migration `015_bep_operation_execution_idempotency.sql`，Operation integration database 已纳入该迁移；新增 BepRuntime 重复 start 测试源码及 B5 Business Action outbox delivery 测试源码，**均未执行**。
+- 当前明确未闭环：`operation_sequence` binding 仍 fail-closed；`compensate` failure policy 未实现；BEP 终态尚未投影回 Operation execution/audit（BEP 自身实例状态可通过 `operation_execution_id` 关联）。
