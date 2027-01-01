@@ -118,6 +118,15 @@ describe('BusinessModule View Definition adapter', () => {
     });
   });
 
+  it('rejects hidden fields that do not exist in the exact published entity snapshot', () => {
+    expect(toBusinessModuleUiDefinition(view({
+      fields: [{ field_id: 'not_published', label: '不存在字段', visible: false }],
+    }), context)).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_FIELD_NOT_IN_PUBLISHED_ENTITY' }],
+    });
+  });
+
   it('rejects duplicate field and action identifiers before building a RenderPlan', () => {
     expect(toBusinessModuleUiDefinition(view({
       fields: [
