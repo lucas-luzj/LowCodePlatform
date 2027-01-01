@@ -100,7 +100,14 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - 补充 workflow start/task action、BEP fixed-version Business Action 的 parser 正向/负向测试；新增真实 PostgreSQL API 测试覆盖 workflow_start、workflow_task_action、business_action 三类 action kind，确保均不进入 CRUD，也不写 execution/idempotency/audit/outbox。测试未执行。
 - 补齐冻结错误码 `OPERATION_WORKFLOW_TASK_CONFLICT` / `OPERATION_ACTION_FAILED` 与结果码 `OPERATION_WORKFLOW_ACCEPTED`。这些常量不代表 action executor 或 Outbox consumer 已完成。
 - **仍未完成**：REM-OP-004 Workflow start/task action acceptance + `operation_execution_id` 幂等消费者；REM-OP-005 BEP/operation-sequence Business Action 执行消费者；REM-OP-002 子记录 update/delete/replace 与独立审计/事件；REM-OP-009 任务/关系目标授权。上述能力未实现前继续 fail-closed。
-#### R2-2 Workflow Outbox consumer boundary correction（2027-01-01）
+#### R2-2 Workflow consumer identity hardening（2027-01-01，未执行）
+
+- Workflow Outbox consumer 已加入 Workflow Application DI 的事件类型注册；消费者仅处理 `workflow.start.requested` 与 `workflow.task.action.requested`。
+- 消费者不再从 Outbox payload 反序列化 `PrincipalContext`。它先以 `OutboxEvent.ExecutionId` 读取 Operation execution，校验 execution id、application id 与 `Accepted` 状态，再通过 Authorization 的 `IPrincipalDirectory.GetByIdAsync(principal_id, active_department_id)` 重建当前服务端主体。主体已停用、部门成员资格失效或 bootstrap 主体均拒绝执行。
+- 此设计使用冻结事件信封和 Operation execution 持久记录作为主体身份来源，不新增未冻结的 principal/roles payload 字段；角色、部门成员关系不由事件生产方或客户端声明。
+- 当前 Operation Runtime 仍在 action-kind acceptance 前 fail-closed，故没有生产路径会创建这些事件；Workflow consumer 接线不代表 REM-OP-004 已完成。Task action 的崩溃后 receipt/replay 语义仍需与 Workflow store 状态转换闭环验证。新增/迁移的消费者测试与真实 PostgreSQL 故障恢复尚未执行，进入 R2-5。
+
+### R2-2 Workflow Outbox consumer boundary correction（2027-01-01）
 
 - Workflow Application DI 曾引用仓库中不存在的 `WorkflowOutboxEventHandler` 类型。已移除该未实现消费者的注册，避免依赖不存在的实现造成编译失败。
 - 这不是 Workflow 消费能力完成：`IWorkflowActionPort` 当前仅提供精确 Workflow 版本解析与任务授权目标解析；Operation Runtime 对 `workflow_start` / `workflow_task_action` 仍在同步 CRUD 入口前固定拒绝，Workflow Outbox 事件仍无正式消费者，Composite Router 必须保持 retryable。
