@@ -66,7 +66,9 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
             if (execution is null
                 || execution.Id != executionId
                 || execution.ApplicationId != evt.ApplicationId
-                || !string.Equals(execution.Status, OperationContractConstants.ExecutionStatusAccepted, StringComparison.Ordinal))
+                || !(string.Equals(execution.Status, OperationContractConstants.ExecutionStatusAccepted, StringComparison.Ordinal)
+                    || (string.Equals(execution.Status, OperationContractConstants.ExecutionStatusInProgress, StringComparison.Ordinal)
+                        && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowAcceptedResultCode, StringComparison.Ordinal))))
             {
                 return OutboxDeliveryResult.NonRetryable("Workflow action has no matching accepted Operation execution.");
             }
