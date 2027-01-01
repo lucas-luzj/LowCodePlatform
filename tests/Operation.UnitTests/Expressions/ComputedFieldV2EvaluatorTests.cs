@@ -233,6 +233,41 @@ public sealed class ComputedFieldV2EvaluatorTests
             ]);
 
     [Fact]
+    public void Evaluate_ImplementsEveryFunctionInThePinnedProductionRegistry()
+    {
+        var registry = JsonExpressionFunctionRegistryLoader.LoadEmbeddedDefault();
+        var evaluator = new ComputedFieldV2Evaluator();
+        var cases = new (string Name, ExpressionNode[] Args, ExpressionValue Expected)[]
+        {
+            ("abs", [Literal("-3")], new ExpressionValue.IntegerValue(3)),
+            ("ceil", [Literal("1.2")], new ExpressionValue.DecimalValue(2m)),
+            ("coalesce", [Literal("null"), Literal("7")], new ExpressionValue.IntegerValue(7)),
+            ("contains", [Literal("\"alpha\""), Literal("\"ph\"")], new ExpressionValue.BooleanValue(true)),
+            ("ends_with", [Literal("\"alpha\""), Literal("\"ha\"")], new ExpressionValue.BooleanValue(true)),
+            ("floor", [Literal("1.8")], new ExpressionValue.DecimalValue(1m)),
+            ("len", [Literal("\"abcd\"")], new ExpressionValue.IntegerValue(4)),
+            ("lower", [Literal("\"ABC\"")], new ExpressionValue.StringValue("abc")),
+            ("max", [Literal("1"), Literal("2")], new ExpressionValue.DecimalValue(2m)),
+            ("min", [Literal("1"), Literal("2")], new ExpressionValue.DecimalValue(1m)),
+            ("round", [Literal("1.25"), Literal("1")], new ExpressionValue.DecimalValue(1.3m)),
+            ("starts_with", [Literal("\"alpha\""), Literal("\"al\"")], new ExpressionValue.BooleanValue(true)),
+            ("trim", [Literal("\"  x  \"")], new ExpressionValue.StringValue("x")),
+            ("trunc", [Literal("-1.8")], new ExpressionValue.DecimalValue(-1m)),
+            ("upper", [Literal("\"abc\"")], new ExpressionValue.StringValue("ABC"))
+        };
+
+        foreach (var (name, arguments, expected) in cases)
+        {
+            var actual = evaluator.Evaluate(
+                new FunctionCallExpressionNode(name, arguments),
+                Context(),
+                registry,
+                Budget);
+            Assert.Equal(expected, actual);
+        }
+    }
+
+    [Fact]
     public void Evaluate_RejectsRequestContextAndUnsupportedModes()
     {
         var evaluator = new ComputedFieldV2Evaluator();
