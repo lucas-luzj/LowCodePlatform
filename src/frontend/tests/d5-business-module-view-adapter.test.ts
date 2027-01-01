@@ -182,6 +182,37 @@ describe('BusinessModule View Definition adapter', () => {
     expect(formPlan.ok).toBe(true);
   });
 
+  it('rejects editable form fields without a supported input control type', () => {
+    const formView = view({
+      view_id: 'sales_order_form',
+      view_type: 'form',
+      fields: [
+        { field_id: 'order_no', label: '订单号' },
+        { field_id: 'amount', label: '金额' },
+      ],
+      query: undefined,
+      form: { submit_action_id: 'create_order' },
+      actions: [{
+        action_id: 'create_order',
+        operation_id: 'create_order',
+        operation_version: 2,
+        trigger: 'submit',
+      }],
+    });
+
+    expect(toBusinessModuleUiDefinition(formView, context)).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_FORM_FIELD_TYPE_UNSUPPORTED' }],
+    });
+    expect(toBusinessModuleUiDefinition(formView, {
+      ...context,
+      publishedEntityFieldTypes: new Map([['order_no', 'string']]),
+    })).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_ENTITY_FIELD_TYPE_UNAVAILABLE' }],
+    });
+  });
+
   it('requires exact published Operation input fields for every editable form field', () => {
     const formView = view({
       view_id: 'sales_order_form',
