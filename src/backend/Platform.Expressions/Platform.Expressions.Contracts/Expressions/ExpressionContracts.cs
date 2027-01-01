@@ -31,6 +31,7 @@ public enum ExpressionValueKind
     Boolean,
     Integer,
     Decimal,
+    Number,
     String,
     Date,
     DateTime,
@@ -79,6 +80,7 @@ public sealed record ExpressionTypeDescriptor(
     public static ExpressionTypeDescriptor Boolean { get; } = new(ExpressionValueKind.Boolean);
     public static ExpressionTypeDescriptor Integer { get; } = new(ExpressionValueKind.Integer);
     public static ExpressionTypeDescriptor Decimal { get; } = new(ExpressionValueKind.Decimal);
+    public static ExpressionTypeDescriptor Number { get; } = new(ExpressionValueKind.Number);
     public static ExpressionTypeDescriptor String { get; } = new(ExpressionValueKind.String);
 }
 
@@ -242,12 +244,34 @@ public interface IExpressionParser
     ExpressionNode Parse(JsonElement json, ExpressionParseOptions options);
 }
 
-/// <summary>Common static type-checking contract. Field types come from a published definition snapshot.</summary>
+/// <summary>
+/// Published, version-pinned type metadata needed by the Engine. Implementations are read-only
+/// snapshots; the Engine never loads definitions, relationship metadata or policies itself.
+/// </summary>
+public interface IExpressionTypeEnvironment
+{
+    bool TryGetFieldType(string fieldId, out ExpressionTypeDescriptor? type);
+
+    bool TryGetFieldPathType(
+        IReadOnlyList<string> relationshipPath,
+        string fieldId,
+        out ExpressionTypeDescriptor? type);
+
+    bool TryGetAggregateType(
+        ExpressionAggregateFunction function,
+        string relationshipId,
+        string? fieldId,
+        out ExpressionTypeDescriptor? type);
+
+    bool TryGetInputType(string path, out ExpressionTypeDescriptor? type);
+}
+
+/// <summary>Common static type-checking contract. Metadata comes from a published definition snapshot.</summary>
 public interface IExpressionTypeChecker
 {
     ExpressionTypeCheckResult Check(
         ExpressionNode expression,
-        IReadOnlyDictionary<string, ExpressionTypeDescriptor> fieldTypes,
+        IExpressionTypeEnvironment typeEnvironment,
         IExpressionFunctionRegistry functions,
         ExpressionParseOptions options);
 }

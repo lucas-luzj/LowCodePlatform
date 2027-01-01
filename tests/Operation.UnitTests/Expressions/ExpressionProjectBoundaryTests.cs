@@ -1,6 +1,7 @@
 using System.Text.Json;
 using LowCodePlatform.Expressions.Contracts;
 using LowCodePlatform.Expressions.Engine.Parsing;
+using LowCodePlatform.Expressions.Engine.Functions;
 using LowCodePlatform.Expressions.Engine;
 using Xunit;
 
@@ -152,6 +153,16 @@ public sealed class ComputedFieldV2ExpressionParserTests
     }
 
     [Fact]
+    public void Parser_RejectsDuplicateJsonProperties()
+    {
+        var error = Assert.Throws<ExpressionParseException>(
+            () => Parse("""{"kind":"literal","value":1,"value":2}"""));
+
+        Assert.Equal(ExpressionParseDiagnosticCodes.InvalidExpression, error.Code);
+        Assert.Contains("duplicate", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Parser_ClonesLiteralJsonSoReturnedAstOutlivesSourceDocument()
     {
         LiteralExpressionNode parsed;
@@ -164,5 +175,104 @@ public sealed class ComputedFieldV2ExpressionParserTests
         }
 
         Assert.Equal("immutable", parsed.Value.GetString());
+    }
+}
+
+
+public sealed class ExpressionFunctionRegistryTests
+{
+    private static ExpressionFunctionDefinition CoalesceDefinition(
+        IReadOnlySet<ComputedFieldMode>? modes = null) =>
+        new(
+            Name: "coalesce",
+            Version: 1,
+            Parameters:
+            [
+                new ExpressionFunctionParameter("value", ExpressionTypeDescriptor.Any),
+                new ExpressionFunctionParameter("fallback", ExpressionTypeDescriptor.Any, Optional: true)
+            ],
+            ReturnType: ExpressionTypeDescriptor.Any,
+            Deterministic: true,
+            NullSemantics: ExpressionNullSemantics.Coalesce,
+            ModeAllowlist: modes ?? new HashSet<ComputedFieldMode> { ComputedFieldMode.Display, ComputedFieldMode.Business },
+            IntroducedIn: "2.0.0",
+            Description: "Returns the first non-null argument.");
+
+    [Fact]
+    public void Registry_LoadsValidVersionedFunctions()
+    {
+        var registry = new InMemoryExpressionFunctionRegistry(3, [CoalesceDefinition()]);
+        Assert.Equal(3, registry.RegistryVersion);
+        Assert.True(registry.TryGet("coalesce", out var definition));
+        Assert.NotNull(definition);
+        Assert.Equal(ExpressionNullSemantics.Coalesce, definition!.NullSemantics);
+        Assert.Equal(2, definition.Parameters.Count);
+        Assert.Contains(ComputedFieldMode.Display, definition.ModeAllowlist);
+        Assert.Contains(ComputedFieldMode.Business, definition.ModeAllowlist);
+        Assert.False(registry.TryGet("random", out _));
+    }
+
+    [Fact]
+    public void Registry_AcceptsNumberValueTypeFromFrozenSchema()
+    {
+        var function = CoalesceDefinition() with
+        {
+            Parameters = [new ExpressionFunctionParameter("value", ExpressionTypeDescriptor.Number)],
+            ReturnType = ExpressionTypeDescriptor.Number
+        };
+        var registry = new InMemoryExpressionFunctionRegistry(1, [function]);
+        Assert.True(registry.TryGet("coalesce", out var definition));
+        Assert.Equal(ExpressionValueKind.Number, definition!.ReturnType.Kind);
+    }
+
+    [Fact]
+    public void Registry_RejectsDuplicateFunctionNames()
+    {
+        var first = CoalesceDefinition();
+        var second = first with { Version = 2 };
+        Assert.Throws<ArgumentException>(() => new InMemoryExpressionFunctionRegistry(1, [first, second]));
+    }
+
+    [Fact]
+    public void Registry_RejectsNonDeterministicFunctions()
+    {
+        var function = CoalesceDefinition() with { Deterministic = false };
+        Assert.Throws<ArgumentException>(() => new InMemoryExpressionFunctionRegistry(1, [function]));
+    }
+
+    [Fact]
+    public void Registry_RejectsUnknownEnumValuesAndUnsupportedSchemaTypes()
+    {
+        var invalidNullSemantics = CoalesceDefinition() with
+        {
+            NullSemantics = (ExpressionNullSemantics)999
+        };
+        Assert.Throws<ArgumentException>(() => new InMemoryExpressionFunctionRegistry(1, [invalidNullSemantics]));
+
+        var invalidMode = CoalesceDefinition(new HashSet<ComputedFieldMode> { (ComputedFieldMode)999 });
+        Assert.Throws<ArgumentException>(() => new InMemoryExpressionFunctionRegistry(1, [invalidMode]));
+
+        var invalidType = CoalesceDefinition() with { ReturnType = ExpressionTypeDescriptor.Null };
+        Assert.Throws<ArgumentException>(() => new InMemoryExpressionFunctionRegistry(1, [invalidType]));
+    }
+
+    [Fact]
+    public void Registry_RejectsInvalidNumericMetadataAndOptionalParameterOrdering()
+    {
+        var invalidNumeric = CoalesceDefinition() with
+        {
+            ReturnType = new ExpressionTypeDescriptor(ExpressionValueKind.Decimal, Precision: 4, Scale: 6)
+        };
+        Assert.Throws<ArgumentException>(() => new InMemoryExpressionFunctionRegistry(1, [invalidNumeric]));
+
+        var optionalBeforeRequired = CoalesceDefinition() with
+        {
+            Parameters =
+            [
+                new ExpressionFunctionParameter("optional", ExpressionTypeDescriptor.Any, Optional: true),
+                new ExpressionFunctionParameter("required", ExpressionTypeDescriptor.Number)
+            ]
+        };
+        Assert.Throws<ArgumentException>(() => new InMemoryExpressionFunctionRegistry(1, [optionalBeforeRequired]));
     }
 }

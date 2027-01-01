@@ -73,6 +73,7 @@ public sealed class ComputedFieldV2ExpressionParser : IExpressionParser
             throw Invalid(ExpressionParseDiagnosticCodes.InvalidExpression, "Expression node must be an object.", path);
         }
 
+        EnsureUniqueProperties(element, path);
         var kind = RequiredString(element, "kind", path);
         return kind switch
         {
@@ -342,12 +343,28 @@ public sealed class ComputedFieldV2ExpressionParser : IExpressionParser
 
     private static void EnsureAllowedProperties(JsonElement element, string path, params string[] allowed)
     {
+        EnsureUniqueProperties(element, path);
         var allowedSet = new HashSet<string>(allowed, StringComparer.Ordinal);
         foreach (var property in element.EnumerateObject())
         {
             if (!allowedSet.Contains(property.Name))
             {
                 throw Invalid(ExpressionParseDiagnosticCodes.InvalidExpression, "Expression node contains an unknown property.", path);
+            }
+        }
+    }
+
+    private static void EnsureUniqueProperties(JsonElement element, string path)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var property in element.EnumerateObject())
+        {
+            if (!seen.Add(property.Name))
+            {
+                throw Invalid(
+                    ExpressionParseDiagnosticCodes.InvalidExpression,
+                    "Expression node contains a duplicate property.",
+                    path);
             }
         }
     }
