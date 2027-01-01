@@ -116,8 +116,8 @@ flowchart TB
 ### 2.3 事务边界要点
 
 - **Operation**：`PostgresOperationTransactionRunner.ExecuteAsync` 单连接单事务，成功提交、任何异常回滚并重抛（`PostgresOperationTransactionRunner.cs:40-70`）。事务内顺序：`operation.execution` 插入 → 幂等声明插入（唯一索引冲突抛 `IdempotencyClaimConflictException`）→ 业务记录锁/校验/写入（update/create/delete 分支）→ execution/idempotency 更新 → audit → outbox → commit hook（`OperationRuntime.cs:377-494`、`PostgresOperationTransactionRunner.cs:307-346,423-526,552-659`）。
-- **Operation 事务外**：已发布定义解析、输入 Schema 校验、幂等策略校验、实体级 PDP、记录级非锁预检、幂等查重/重放、`IStorageMappingResolver.ResolveOrCompileAsync`（独立连接解析/惰性编译 storage mapping 元数据，`OperationRuntime.cs:103-310,1111-1113,1601-1603`）。
-- **主从创建**：主记录先 `InsertRecordAsync`（`OperationRuntime.cs:1116-1130`），随后同事务逐关系 `ProcessChildCollectionAsync` 逐条插入（`:1132-1156,1551-1701`）；任一子记录校验/字段策略/关系失败抛 `OperationException`，整个事务回滚（测试 `OperationWriteModelTests.cs:301-371` 验证主/子行数均为 0）。
+- **Operation 事务外**：已发布定义解析、输入 Schema 校验、幂等策略校验、实体级 PDP、记录级非锁预检、幂等查重/重放（`OperationRuntime.cs`）。StorageMapping 不再在事务外独立 provision；写端口将 mapping resolve/compile/save 与 record write 放入同一个 Operation transaction scope。
+- **主从创建**：主记录先调用 `IBusinessDataWritePort.CreateInTransactionAsync`，随后同事务逐关系 `ProcessChildCollectionAsync` 对子记录调用同一端口；父/子均由 BusinessData 负责值校验、引用规范化与物理写入。任一子记录校验/字段策略/关系失败抛错，整个 Operation transaction 回滚（真实 PostgreSQL 回归进入 R2-5）。
 - **父记录绑定**：`ApplyParentBindingAsync` 在同一事务内 `LockRecordAsync` 锁父记录（`FOR UPDATE`，`deleted_at IS NULL`），父不存在/已删分别 404/409，父实体 PDP `update` + 记录级授权通过后才注入外键（`OperationRuntime.cs:1743-1792`、`PostgresOperationTransactionRunner.cs:113-141`）。
 - **Workflow**：`ExecuteWithInstanceLockAsync` 开事务并取 `pg_try_advisory_xact_lock`（`PostgresWorkflowStore.cs:42-90`），但 store 写方法用独立连接自动提交（`:169-255,345-480`）；Operation 步骤在 `OperationRuntime` 独立事务中提交，与 Workflow 状态更新**不是同一事务**（`WorkflowRuntime.cs:121-133,1544-1581`），靠确定性幂等键重试恢复。
 - **BEP**：实例/节点检查点写各自独立连接（`PostgresBepStore.cs:377/417/460`），operation 节点独立事务提交（`BepRuntime.cs:1024-1030`），靠 `bep:{instanceId}:{nodeId}` 幂等键恢复（测试 `BepAcceptanceTests.cs:882`）。
@@ -135,14 +135,14 @@ flowchart TB
 
 ### Q2. Update/Delete 是否具备完整授权与并发保护？
 - **Update**：具备实体 PDP（`OperationRuntime.cs:169-190`）、记录级预检与锁内复核（`:229-253,519-527`）、字段写策略（`:637-666`）、`expected_version` 校验（仅 `concurrency_policy.mode` 为 `version`/`etag` 时强制；`:529-547`）、`LockRecordAsync FOR UPDATE` + 条件 `UPDATE ... WHERE version=@expected AND deleted_at IS NULL`（`PostgresOperationTransactionRunner.cs:113-141,272-305`）。
-- **Delete**：具备实体 PDP + 记录级复核 + 强制 `expected_version`（缺失 409）+ 锁内版本比对 + `SoftDeleteRecordAsync` 条件更新（`OperationRuntime.cs:1305-1357,1416-1430`；`PostgresOperationTransactionRunner.cs:238-270`）；重复/并发删除 409（测试 `OperationWriteModelTests.cs:137-249`）。
-- **缺口**：Delete 不执行 `BusinessDataRuntime.ApplyDeletePoliciesAsync`（restrict/cascade/soft_delete/set_null、many-to-many 清理，`BusinessDataRuntime.cs:506-679`），也不校验子记录/引用；Update 不校验引用完整性（`BusinessDataRuntime.cs:786`）；字段写策略只按“实际变更字段”评估，未覆盖未声明 effect 但被 input 影响的字段（effects 仅 `set_field`）。授权拒绝/字段拒绝在事务内抛错回滚，不留 execution/idempotency/audit/outbox（测试 `OperationWriteModelTests.cs:88-115`）。
+- **Delete**：具备实体 PDP + 记录级复核 + 强制 `expected_version`（缺失 409）+ 锁内版本比对；随后委托 `IBusinessDataWritePort.DeleteInTransactionAsync`，BusinessData 在同一事务中执行 restrict/cascade/soft_delete/set_null 与 many-to-many 清理，再进行条件软删。重复/并发删除 409；真实 PostgreSQL 删除策略回归进入 R2-5。
+- **缺口**：单记录 Delete 策略与 Create/Update Reference 校验已委托 BusinessData 写端口；Operation 不再保留第二套 `IBusinessValueValidator` 调用。剩余问题是字段写策略只按“实际变更字段”评估，未覆盖未声明 effect 但被 input 影响的字段（effects 仅 `set_field`）；子记录尚无独立规则/审计/Outbox。授权拒绝/字段拒绝在事务内抛错回滚，不留 execution/idempotency/audit/outbox（既有测试覆盖，R2-5 统一回归待执行）。
 
 ### Q3. 主从创建事务如何实现（同一 `IOperationTransaction`？回滚？）
-是同一 `IOperationTransaction`：`ExecuteCreateInTransactionAsync` 先写主记录（`OperationRuntime.cs:1116-1130`），再对每个 `child_collections` 调用 `ProcessChildCollectionAsync`（`:1132-1156`），子记录逐条 `tx.InsertRecordAsync`（`:1676-1690`）。任一子记录关系非法/校验失败/字段策略拒绝抛 `OperationException`，由 `PostgresOperationTransactionRunner` 捕获回滚整个事务（`:57-69`）；测试 `OperationWriteModelTests.cs:301-371` 断言失败后主/子记录行数均为 0、execution/idempotency/audit/outbox 均为 0。`parent_binding` 也在同一事务内锁父记录并授权（`:1007-1020,1703-1793`）。
+是同一 `IOperationTransaction`：`ExecuteCreateInTransactionAsync` 先调用 BusinessData write port 写主记录，再对每个 `child_collections` 调用 `ProcessChildCollectionAsync`，子记录逐条调用同一 `IBusinessDataWritePort.CreateInTransactionAsync`；Operation transaction scope 通过 `IOperationTransaction : IBusinessDataTransactionScope` 共享同一 connection/transaction。任一子记录关系非法/校验失败/字段策略拒绝抛 `OperationException`，由 `PostgresOperationTransactionRunner` 捕获回滚整个事务（`:57-69`）；测试 `OperationWriteModelTests.cs:301-371` 断言失败后主/子记录行数均为 0、execution/idempotency/audit/outbox 均为 0。`parent_binding` 也在同一事务内锁父记录并授权（`:1007-1020,1703-1793`）。
 
 ### Q4. 子记录更新、删除、替换集合是否有统一执行入口？
-**没有**。`operation_kind` 无子记录类型；`OperationRuntime` 只有 update 单目标、delete 单目标、create + `child_collections`；`IOperationTransaction` 只有 `InsertRecordAsync`/`SoftDeleteRecordAsync`（单记录）与 `UpdateRecordAsync`（单记录）（`OperationRuntimeAbstractions.cs:149-262`）。无子记录寻址/expected_version/批量替换/父授权组合语义。PCR-002 验收报告明确列为未完成项（`docs/remediation/PCR-002/ACCEPTANCE-REPORT.md:17`）。
+**没有**。`operation_kind` 无子记录类型；`OperationRuntime` 只有 update 单目标、delete 单目标、create + `child_collections`；`IOperationTransaction` 只保留业务记录读取/锁定能力，物理 create/update/delete 统一通过 `IBusinessDataWritePort`（`OperationRuntimeAbstractions.cs:149-262`）。无子记录寻址/expected_version/批量替换/父授权组合语义。PCR-002 验收报告明确列为未完成项（`docs/remediation/PCR-002/ACCEPTANCE-REPORT.md:17`）。
 
 ### Q5. Business Action 是否已有定义协议与执行入口（BEP？Operation？）？
 **没有独立 Business Action 定义协议**。Operation 只有 `update/create/delete` 与 `set_field` effect（`OperationDefinitionParser.cs:495-507`）；BEP 定义是 DAG（`BepDefinitionDocument`，`BepModels.cs:132-160`），执行入口 `BepEndpoints.cs:85`/`IBepRuntime`；BEP 的 operation 节点调用 `IOperationRuntime`（`BepRuntime.cs:1024-1030`）。BEP 可作为“动作编排”的现有载体，但 BEP 实例/节点状态写入不经 Operation，且无 audit/outbox、Start 无幂等。
