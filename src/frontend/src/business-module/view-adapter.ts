@@ -42,6 +42,7 @@ export interface BusinessModuleViewAdapterContext {
   entityDefinitionVersion: number;
   publishedEntityFields: ReadonlySet<string>;
   publishedOperations: ReadonlySet<string>;
+  publishedOperationKinds: ReadonlyMap<string, 'create' | 'update' | 'delete'>;
 }
 
 export interface ViewAdapterDiagnostic {
@@ -198,10 +199,16 @@ export function toBusinessModuleUiDefinition(
       view_mode: 'auto',
     });
   } else if (view.view_type === 'form') {
+    if (view.query) {
+      return fail('ADAPTER_FORM_QUERY_UNSUPPORTED', '$.query', '当前冻结 View 契约没有表单记录定位参数映射；为避免读取错误记录，表单编辑加载保持关闭。');
+    }
     if (!view.form || !actionsById.has(view.form.submit_action_id)) {
       return fail('ADAPTER_MISSING_SUBMIT_OPERATION', '$.form.submit_action_id', '表单必须引用 actions 中的已发布提交 Operation。');
     }
     const submitAction = actionsById.get(view.form.submit_action_id)!;
+    if (context.publishedOperationKinds.get(operationKey(submitAction.operation_id, submitAction.operation_version)) !== 'create') {
+      return fail('ADAPTER_FORM_OPERATION_KIND_UNSUPPORTED', '$.form.submit_action_id', '当前表单适配器仅接受已确认的 create Operation；update/delete 必须提供冻结的记录定位上下文。');
+    }
     if ((submitAction.trigger ?? 'click') !== 'submit') {
       return fail('ADAPTER_SUBMIT_TRIGGER_INVALID', '$.form.submit_action_id', '表单提交动作的 trigger 必须为 submit。');
     }
@@ -243,6 +250,7 @@ export function toBusinessModuleUiDefinition(
       submit_label: submitAction.label ?? '提交',
     });
   } else {
+    return fail('ADAPTER_DETAIL_QUERY_BINDING_UNAVAILABLE', '$.query', '当前冻结 View 契约未定义详情记录 ID 到 BQM Query 参数的绑定；详情查询保持 fail-closed。');
     if (!view.query || !isValidIdentifier(view.query.query_code) || !Number.isInteger(view.query.query_version) || view.query.query_version < 1) {
       return fail('ADAPTER_DETAIL_QUERY_REQUIRED', '$.query', '详情视图必须绑定固定版本的只读 BQM Query。');
     }
