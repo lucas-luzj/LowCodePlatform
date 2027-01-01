@@ -19,6 +19,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
     {
         var repository = new PostgresBusinessModuleDraftRepository(_database.ConnectionString);
         var applicationCode = "app_" + Guid.NewGuid().ToString("N");
+        await _database.CreateApplicationAsync(applicationCode);
         const string moduleCode = "order_center";
         using var firstContent = JsonDocument.Parse("""{"name":"Order Center","fields":[]}""");
         using var secondContent = JsonDocument.Parse("""{"name":"Order Center v2","fields":[{"code":"order_no"}]}""");
@@ -54,6 +55,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
     {
         var repository = new PostgresBusinessModuleDraftRepository(_database.ConnectionString);
         var applicationCode = "app_" + Guid.NewGuid().ToString("N");
+        await _database.CreateApplicationAsync(applicationCode);
         using var initial = JsonDocument.Parse("""{"name":"Initial"}""");
         using var left = JsonDocument.Parse("""{"name":"Left"}""");
         using var right = JsonDocument.Parse("""{"name":"Right"}""");
@@ -77,6 +79,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
     {
         var repository = new PostgresBusinessModuleDraftRepository(_database.ConnectionString);
         var applicationCode = "app_" + Guid.NewGuid().ToString("N");
+        await _database.CreateApplicationAsync(applicationCode);
         using var left = JsonDocument.Parse("""{"name":"Left"}""");
         using var right = JsonDocument.Parse("""{"name":"Right"}""");
 
@@ -110,6 +113,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
 
         var repository = new PostgresBusinessModuleDraftRepository(_database.ConnectionString);
         var applicationCode = "app_" + Guid.NewGuid().ToString("N");
+        await _database.CreateApplicationAsync(applicationCode);
         using var content = JsonDocument.Parse("""{"name":"Immutable"}""");
         var draft = await repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
             applicationCode, "immutable_module", 1, 0, content.RootElement,
