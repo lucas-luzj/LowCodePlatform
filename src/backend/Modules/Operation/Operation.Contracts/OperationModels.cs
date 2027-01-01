@@ -123,6 +123,31 @@ public sealed record OperationEffect
     public JsonElement? Value { get; init; }
 }
 
+/// <summary>Frozen aggregate child mutation declaration (REM-OP-002).</summary>
+public sealed record OperationAggregateMutation
+{
+    [JsonPropertyName("relationship_id")]
+    public string RelationshipId { get; init; } = string.Empty;
+
+    [JsonPropertyName("input_field")]
+    public string InputField { get; init; } = string.Empty;
+
+    [JsonPropertyName("operation")]
+    public string Operation { get; init; } = string.Empty;
+
+    [JsonPropertyName("id_field")]
+    public string? IdField { get; init; }
+
+    [JsonPropertyName("expected_version_field")]
+    public string? ExpectedVersionField { get; init; }
+
+    [JsonPropertyName("parent_binding")]
+    public OperationParentBinding? ParentBinding { get; init; }
+
+    [JsonPropertyName("delete_mode")]
+    public string? DeleteMode { get; init; }
+}
+
 /// <summary>Create-time child collection declaration bound to a relationship definition.</summary>
 public sealed record OperationChildCollection
 {
@@ -261,6 +286,9 @@ public sealed record OperationDefinitionDocument
 
     [JsonPropertyName("child_collections")]
     public IReadOnlyList<OperationChildCollection>? ChildCollections { get; init; }
+
+    [JsonPropertyName("aggregate_mutations")]
+    public IReadOnlyList<OperationAggregateMutation>? AggregateMutations { get; init; }
 
     [JsonPropertyName("parent_binding")]
     public OperationParentBinding? ParentBinding { get; init; }
