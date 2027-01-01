@@ -73,7 +73,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - Composite Outbox Router 在构造时校验并快照每个 handler 的事件类型集合（精确 ordinal 匹配），避免运行期可变 `IReadOnlySet` 导致事件所有权漂移；非法事件类型注册在启动装配时拒绝，重复 handler 仍以 non-retryable/dead-letter 处理。新增快照/非法注册测试（未执行）。
 - Operation DI 强制 `CompositeOutboxDeliveryHandler` 为唯一 `IOutboxDeliveryHandler`，先前注册的 NoOp/其他 handler 不得覆盖路由安全边界；新增 DI 负向装配测试（未执行）。
 - R2-2 的 REM-OP-007 幂等收紧增量：Create/Delete 定义在 Parser 发布校验期强制 `idempotency_policy.required=true`；Integration/E2E fixture 同步迁移，Update 仍按定义配置。新增 Create/Delete 缺失幂等声明负向用例（未执行）。BusinessData 失败统一经 `BusinessDataOperationExceptionMapper` 映射稳定 Operation 错误码，敏感异常消息不进入对外 message；真实 PostgreSQL 错误映射与回滚仍待 R2-5。
-- R2-2 剩余 Batch A 缺口：REM-OP-002 的受限聚合更新/删除语义、REM-OP-004 Workflow 动作受理与具备 `operation_execution_id` 幂等受理记录的 Workflow 消费适配器、REM-OP-005 Business Action 固定版本执行/受理，以及 REM-OP-009 的关系/任务目标授权接线和 REM-OP-007 的子记录审计/事件完整性。BEP read 的 A3 entity PDP + record scope + field projection/compute 用途限制已在 main 接线，R2-5 仍须复验跨部门、Hidden/Masked、Resume 策略变化。PC-1/2/4/5/6/9 尚未批准的扩展继续 fail-closed；当前 Operation parser/runtime 仍只接受 update/create/delete，不能将事务端口或 Router 提交误报为 R2-2 完成。
+- R2-2 剩余 Batch A 缺口：REM-OP-002 的受限聚合更新/删除语义、REM-OP-004 Workflow 动作受理与具备 `operation_execution_id` 幂等受理记录的 Workflow 消费适配器、REM-OP-005 Business Action 固定版本执行/受理，以及 REM-OP-009 的关系/任务目标授权接线和 REM-OP-007 的子记录审计/事件完整性。BEP read 的 A3 entity PDP + record scope + field projection/compute 用途限制已在 main 接线；Resume 对已成功 read 节点重新执行当前授权和数据读取，并清除/重算其下游 checkpoint，避免策略收紧后复用旧派生输出。新增真实 PG resume 策略收紧用例（未执行）；R2-5 仍须复验跨部门、Hidden/Masked、取消/崩溃恢复。PC-1/2/4/5/6/9 尚未批准的扩展继续 fail-closed；当前 Operation parser/runtime 仍只接受 update/create/delete，不能将事务端口或 Router 提交误报为 R2-2 完成。
 
 
 ### R2-2：Operation 统一写入（REM-002）
