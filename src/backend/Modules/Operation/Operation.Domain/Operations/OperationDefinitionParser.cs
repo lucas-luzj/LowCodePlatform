@@ -373,6 +373,11 @@ public static class OperationDefinitionParser
             OperationContractConstants.OperationKindChildUpdate,
             OperationContractConstants.OperationKindChildDelete,
             OperationContractConstants.OperationKindReplaceChildCollection);
+        if (aggregateKind
+            && !string.Equals(document.SchemaVersion, OperationContractConstants.SchemaVersion, StringComparison.Ordinal))
+        {
+            AddError(diagnostics, "$.schema_version", "Aggregate child operation kinds require schema_version 1.0.0.");
+        }
         if (aggregateKind && !capabilities.Contains("aggregate_mutations", StringComparer.Ordinal))
         {
             AddError(diagnostics, "$.capabilities", "Aggregate child operations require the aggregate_mutations capability.");
