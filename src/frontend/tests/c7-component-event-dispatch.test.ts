@@ -80,6 +80,16 @@ describe('RenderPlan component row-action dispatch', () => {
     expect(result?.context.selection?.primary).toMatchObject({ id: 'order-8' });
   });
 
+  it('fails closed when a row id is numeric instead of a BQM string identifier', () => {
+    const payload: ComponentEventPayload = {
+      event: 'row-action',
+      component_id: 'data.data_list',
+      node_id: 'orders_list',
+      payload: { action: 'open_order', row: { id: 77, version: 1 }, index: 0 },
+    };
+    expect(resolveRowActionDispatch(payload, [rowActionInteraction()], {})).toBeNull();
+  });
+
   it('fails closed when an action key ambiguously matches multiple interactions', () => {
     const payload: ComponentEventPayload = {
       event: 'row-action',
