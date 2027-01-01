@@ -52,6 +52,48 @@ public sealed class ComputedFieldV2EvaluatorTests
         Assert.Equal("CNY", money.Currency);
     }
 
+    [Fact]
+    public void Evaluate_PreservesEqualityForDateUuidEnumAndReferenceValues()
+    {
+        var identity = Guid.Parse("11111111-1111-4111-8111-111111111111");
+        var context = Context(fields: new Dictionary<string, ExpressionValue>(StringComparer.Ordinal)
+        {
+            ["date_a"] = new ExpressionValue.DateValue(new DateOnly(2027, 1, 1)),
+            ["date_b"] = new ExpressionValue.DateValue(new DateOnly(2027, 1, 1)),
+            ["datetime_a"] = new ExpressionValue.DateTimeValue(DateTimeOffset.Parse("2027-01-01T00:00:00Z")),
+            ["datetime_b"] = new ExpressionValue.DateTimeValue(DateTimeOffset.Parse("2027-01-01T08:00:00+08:00")),
+            ["uuid_a"] = new ExpressionValue.UuidValue(identity),
+            ["uuid_b"] = new ExpressionValue.UuidValue(identity),
+            ["enum_a"] = new ExpressionValue.EnumValue("Approved"),
+            ["enum_b"] = new ExpressionValue.EnumValue("Approved"),
+            ["reference_a"] = new ExpressionValue.ReferenceValue(identity),
+            ["reference_b"] = new ExpressionValue.ReferenceValue(identity)
+        });
+        var evaluator = new ComputedFieldV2Evaluator();
+        var pairs = new[]
+        {
+            ("date_a", "date_b"),
+            ("datetime_a", "datetime_b"),
+            ("uuid_a", "uuid_b"),
+            ("enum_a", "enum_b"),
+            ("reference_a", "reference_b")
+        };
+
+        foreach (var (left, right) in pairs)
+        {
+            var result = evaluator.Evaluate(
+                new BinaryExpressionNode(
+                    "eq",
+                    new FieldReferenceExpressionNode(left),
+                    new FieldReferenceExpressionNode(right)),
+                context,
+                Registry(),
+                Budget);
+
+            Assert.Equal(new ExpressionValue.BooleanValue(true), result);
+        }
+    }
+
     [Theory]
     [InlineData("add", "money")]
     [InlineData("sub", "money")]
