@@ -32,6 +32,19 @@ public sealed class BusinessDataOperationExceptionMapperTests
         Assert.DoesNotContain("unsafe detail", mapped.Message);
     }
 
+    [Theory]
+    [InlineData(499, 500)]
+    [InlineData(600, 500)]
+    [InlineData(503, 503)]
+    public void Map_ConstrainsUnknownHttpStatusToValidServerRange(int sourceStatus, int expectedStatus)
+    {
+        var mapped = BusinessDataOperationExceptionMapper.Map(
+            new BusinessDataException("UNRECOGNIZED_BUSINESS_DATA_ERROR", "unsafe", sourceStatus));
+
+        Assert.Equal(OperationErrorCodes.Failed, mapped.Code);
+        Assert.Equal(expectedStatus, mapped.HttpStatusCode);
+    }
+
     [Fact]
     public void Map_HandlesEveryPublishedBusinessDataErrorCodeWithoutLeakingRawDetails()
     {
