@@ -102,6 +102,7 @@ const listeners: Record<string, (payload: unknown) => void> = {
   retry: (payload) => forward('retry', payload),
   'row-action': (payload) => forward('row-action', payload),
   submit: (payload) => forward('submit', payload),
+  'page-change': (payload) => forward('page-change', payload),
   'row-click': (payload) => forward('row-click', payload),
   prev: (payload) => forward('prev', payload),
   next: (payload) => forward('next', payload),
