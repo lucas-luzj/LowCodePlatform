@@ -1317,6 +1317,15 @@ public sealed class OperationRuntime : IOperationRuntime
                         {
                             throw BuildRecordAuthorizationException(recordAuthorization);
                         }
+
+                        if (request.ExpectedVersion is { } expectedRecordVersion
+                            && targetSnapshot.Version != expectedRecordVersion)
+                        {
+                            throw new OperationException(
+                                OperationErrorCodes.ConcurrencyConflict,
+                                "The workflow action target record version has changed.",
+                                409);
+                        }
                     }
 
                     var execution = new OperationExecutionRecord(
@@ -1355,7 +1364,7 @@ public sealed class OperationRuntime : IOperationRuntime
                             InputHash: inputHash,
                             ActiveDepartmentId: principal.ActiveDepartmentId,
                             TargetRecordId: targetRecordId,
-                            ExpectedVersion: request.ExpectedVersion ?? taskExpectedVersion,
+                            ExpectedVersion: request.ExpectedVersion,
                             RequestFingerprint: requestFingerprint,
                             Status: OperationContractConstants.IdempotencyStatusCompleted,
                             ExecutionId: executionId,
