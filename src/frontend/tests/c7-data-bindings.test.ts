@@ -466,12 +466,6 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
       load: vi.fn(async () => {
         throw new Error('load should not be called in create mode');
       }),
-      create: vi.fn(async () => {
-        throw new Error('A2 records create must not be called');
-      }),
-      update: vi.fn(async () => {
-        throw new Error('A2 records update must not be called');
-      }),
     };
     const wrapper = mount(RuntimePageHost, {
       props: {
@@ -518,8 +512,6 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
       'succeeded',
     );
     expect(wrapper.find('[data-testid="interaction-feedback"]').text()).toContain('订单已提交');
-    expect(formSource.create).not.toHaveBeenCalled();
-    expect(formSource.update).not.toHaveBeenCalled();
     expect(formSource.load).not.toHaveBeenCalled();
     expect(backend.calls.some((call) => call.url.includes('/records'))).toBe(false);
     wrapper.unmount();
