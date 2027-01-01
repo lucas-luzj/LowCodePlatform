@@ -103,9 +103,10 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 #### R2-2 aggregate mutation contract groundwork（2027-01-02，解析层已补齐；Runtime 仍 fail-closed）
 
 - Operation.Contracts 新增 REM-OP-002 的 `aggregate_mutations` DTO，覆盖 relationship_id/input_field/operation/id_field/expected_version_field/parent_binding/delete_mode；Operation Domain 增加对应不可变定义模型。
-- OperationDefinitionParser 现校验 aggregate kind 必须声明 `aggregate_mutations` capability 和至少一个 mutation；仅 child_update/child_delete/replace_child_collection 可携带该字段；关系 ID、输入/标识/版本字段格式、operation/delete_mode、重复 relationship_id 均校验。
-- child_update/child_delete/replace_child_collection 纳入高风险操作幂等必需校验。新增正向 child_update 和缺 capability/幂等策略负向单测源码，尚未执行。
-- **此提交只完成定义 DTO/Domain/Parser 边界，不是聚合写入 Runtime。** 父/子记录锁、父子 A3 授权、集合差异算法、逐子记录版本检查、独立审计/Outbox 尚未实现；Runtime 必须继续对这些 kind fail-closed，直到事务协作端口和整批回滚闭环完成。
+- Operation.Contracts/Domain/Parser 已补齐 `parent_authorization.action` 与 `child_authorization.create_action/update_action/delete_action` 的声明、映射和非空/长度校验；aggregate kind 必须显式声明父/子授权动作。Schema 同步要求 aggregate_mutations、capability、parent_authorization、child_authorization，防止 Schema 与 Parser 放行边界分叉。
+- OperationDefinitionParser 校验 aggregate kind 必须声明 `aggregate_mutations` capability 和至少一个 mutation；仅 child_update/child_delete/replace_child_collection 可携带该字段；关系 ID、输入/标识/版本字段格式、operation/delete_mode、重复 relationship_id 均校验。
+- child_update/child_delete/replace_child_collection 纳入高风险操作幂等必需校验。新增正向授权动作解析及缺少授权动作/capability/幂等策略负向单测源码，尚未执行。
+- **此提交只完成定义 DTO/Domain/Parser 边界，不是聚合写入 Runtime。** 父/子授权动作目前仅被解析并保存在 Domain；未接入 A3 PDP，不能据此认为授权已生效。 父/子记录锁、父子 A3 授权、集合差异算法、逐子记录版本检查、独立审计/Outbox 尚未实现；Runtime 必须继续对这些 kind fail-closed，直到事务协作端口和整批回滚闭环完成。
 - 提交：`dd4bad7`、`7d987bc`、`205d7e6`、`f47a606`、`30a2bf5`。
 
 #### R2-2 Workflow consumer identity hardening（2027-01-02，代码已接线；回归未执行）
