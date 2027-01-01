@@ -391,6 +391,10 @@ public sealed class OperationRuntime : IOperationRuntime
                 correlationId,
                 cancellationToken).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (OperationException)
         {
             throw;
