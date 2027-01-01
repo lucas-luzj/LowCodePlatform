@@ -322,6 +322,14 @@ function currentContext(): InteractionContext {
   return context;
 }
 
+async function authorizePageInteract(): Promise<void> {
+  const uiClient = resolveUiClient();
+  if (!uiClient) {
+    throw new Error('未配置 UI Definition API 客户端，无法验证页面交互权限');
+  }
+  await uiClient.authorizeInteract(props.appCode, props.pageId);
+}
+
 function setupRuntime(): void {
   const result = compiled.value;
   if (!result || !result.ok || !props.apiClient) {
@@ -606,11 +614,7 @@ async function invokeInteraction(
   try {
     // Page.read does not grant page.interact. Re-check the dedicated page action for every
     // click, row action and submit before contacting the Operation runtime.
-    const uiClient = resolveUiClient();
-    if (!uiClient) {
-      throw new Error('未配置 UI Definition API 客户端，无法验证页面交互权限');
-    }
-    await uiClient.authorizeInteract(props.appCode, props.pageId);
+    await authorizePageInteract();
 
     const result = await instance.invoke(interaction, contextOverride ?? currentContext(), {
       trigger_type: triggerType,
@@ -832,6 +836,24 @@ function makeFormSubmitHandler(view: AdaptedDataView) {
         kind: 'unknown',
         code: 'OPERATION_CLIENT_MISSING',
         message,
+      });
+    }
+    try {
+      // Form submission must enforce the same page.interact gate as buttons and row actions.
+      await authorizePageInteract();
+    } catch (error) {
+      const apiError = error instanceof ApiError ? error : null;
+      const code = apiError?.code ?? 'PAGE_INTERACT_AUTHORIZATION_FAILED';
+      const message = error instanceof Error ? error.message : String(error);
+      const correlationId = apiError?.correlationId ?? '';
+      const kind = apiError?.status === 401 ? 'unauthorized' : apiError?.status === 403 ? 'forbidden' : 'unknown';
+      recordFormFailure(interaction.interaction_id, code, message, correlationId);
+      throw new DataAdapterErrorClass({
+        kind,
+        code,
+        message,
+        status: apiError?.status ?? 0,
+        correlationId,
       });
     }
     const effective = withFormInputMapping(interaction, payload.data ?? {}, baseContext);
