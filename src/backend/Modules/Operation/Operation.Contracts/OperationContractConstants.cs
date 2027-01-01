@@ -59,6 +59,9 @@ public static class OperationContractConstants
     public const string OperationKindUpdate = "update";
     public const string OperationKindCreate = "create";
     public const string OperationKindDelete = "delete";
+    public const string OperationKindChildUpdate = "child_update";
+    public const string OperationKindChildDelete = "child_delete";
+    public const string OperationKindReplaceChildCollection = "replace_child_collection";
     public const string OperationKindBusinessAction = "business_action";
     public const string OperationKindWorkflowStart = "workflow_start";
     public const string OperationKindWorkflowTaskAction = "workflow_task_action";
@@ -162,6 +165,9 @@ public static class OperationContractConstants
         OperationKindUpdate,
         OperationKindCreate,
         OperationKindDelete,
+        OperationKindChildUpdate,
+        OperationKindChildDelete,
+        OperationKindReplaceChildCollection,
         OperationKindBusinessAction,
         OperationKindWorkflowStart,
         OperationKindWorkflowTaskAction
