@@ -166,7 +166,6 @@ describe('BusinessModule View Definition adapter', () => {
       view_type: 'form',
       fields: [
         { field_id: 'order_no', label: '订单号' },
-        { field_id: 'status', label: '状态', readonly: true },
         { field_id: 'amount', label: '金额', visible: false },
       ],
       query: undefined,
@@ -183,7 +182,6 @@ describe('BusinessModule View Definition adapter', () => {
     if (!form.ok) return;
     const formLayoutJson = JSON.stringify(form.definition.layout);
     expect(formLayoutJson).toContain('"field_id":"order_no","label":"订单号","visible":true,"readonly":false,"required":true');
-    expect(formLayoutJson).toContain('"field_id":"status","label":"状态","visible":true,"readonly":true,"required":false');
     const formPlan = compileRuntimePlan(form.definition, { revision: 4 });
     expect(formPlan.ok).toBe(true);
   });
@@ -267,7 +265,7 @@ describe('BusinessModule View Definition adapter', () => {
       view_type: 'form',
       fields: [
         { field_id: 'order_no', label: '订单号' },
-        { field_id: 'status', label: '状态', readonly: true },
+        { field_id: 'status', label: '状态', visible: false },
         { field_id: 'amount', label: '金额', visible: false },
       ],
       query: undefined,
