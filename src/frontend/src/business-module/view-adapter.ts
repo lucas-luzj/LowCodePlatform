@@ -45,6 +45,7 @@ export interface BusinessModuleViewAdapterContext {
   entityDefinitionVersion: number;
   publishedEntityFields: ReadonlySet<string>;
   publishedOperations: ReadonlySet<string>;
+  publishedQueries: ReadonlySet<string>;
   publishedOperationKinds: ReadonlyMap<string, 'create' | 'update' | 'delete'>;
 }
 
@@ -167,6 +168,9 @@ export function toBusinessModuleUiDefinition(
   if (view.view_type === 'list') {
     if (!view.query || !isValidIdentifier(view.query.query_code) || !Number.isInteger(view.query.query_version) || view.query.query_version < 1) {
       return fail('ADAPTER_LIST_QUERY_REQUIRED', '$.query', '列表视图必须绑定固定版本的 BQM Query。');
+    }
+    if (!context.publishedQueries.has(`${view.query.query_code}@${view.query.query_version}`)) {
+      return fail('ADAPTER_QUERY_NOT_PUBLISHED', '$.query', 'Query 精确版本不在已发布查询快照中。');
     }
     const rowActions = view.actions.filter((action) => (action.trigger ?? 'click') === 'row_action');
     for (const action of view.actions) {
