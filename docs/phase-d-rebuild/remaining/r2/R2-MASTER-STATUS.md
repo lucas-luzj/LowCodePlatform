@@ -73,7 +73,7 @@
 - BusinessData write port 与 Operation 事务 scope 共用事务；mapping、reference、validation、delete policy 和业务记录写入由 BusinessData 执行。
 - 主记录 + 子记录创建的既有 `child_collections` 路径存在；父记录锁定、父实体 PDP/记录范围授权和外键注入已有实现。
 - Operation 幂等、并发、审计、Outbox 基础设施已存在；Outbox event-type router 与 Workflow consumer 已接入。
-- `child_update` 首个 Runtime 纵向切片已提交但未验证：父/子锁与 A3 action、关系归属、版本/字段授权、BusinessData 同事务更新、子输出与事件投影、execution/idempotency/audit/outbox；已添加成功/重放/整批回滚 PostgreSQL 测试源码。
+- `child_update` 与 `child_delete` Runtime 首切片均已提交但未验证：父/子锁与 A3 action、关系归属、版本/字段授权、BusinessData 同事务更新、子输出与事件投影、execution/idempotency/audit/outbox；已添加成功/重放/整批回滚 PostgreSQL 测试源码。
 - Workflow store 的实例锁回调已使用同一连接/事务；此能力只保证 Workflow 自身事务，不代表 Workflow 动作已经由 Operation 受理。
 - BEP read 的 A3 entity PDP、record scope、field projection/compute 用途限制已有接线；Resume 会重新授权并重读成功 read 节点。
 
