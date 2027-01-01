@@ -90,7 +90,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 
 - `PostgresWorkflowStore.ExecuteWithInstanceLockAsync` 原先只在连接 A 持有 advisory xact lock，而回调中的每个 store 方法另开连接自动提交，导致异常不能回滚前序实例/任务/等待状态写入。
 - 已增加 scoped store-local `AsyncLocal` transaction context + connection lease；实例锁回调内所有 store methods 复用同一 NpgsqlConnection/NpgsqlTransaction，所有命令显式 enlist；嵌套同实例锁复用 ambient scope，跨实例嵌套 fail-fast。
-- `TryCompleteWaitForEventAsync` 在 ambient scope 中复用外层事务，在锁外仍保留本地事务；若等待状态已更新但 inbox 状态无法推进，会抛出异常迫使外层事务回滚，避免半完成。
+- `TryCompleteWaitForEventAsync` 在 ambient scope 中复用外层事务，在锁外仍保留本地事务；若等待状态已更新但 inbox 状态无法推进，会将 ambient transaction 标记 rollback-only 并抛出异常；即使上层捕获异常，也会在锁回调返回时拒绝提交，避免半完成。
 - 新增 PostgreSQL 集成测试：在锁回调中先更新实例、随后注入异常，验证数据库仍保留原状态。未执行测试；事件 inbox 原有阶段恢复测试也需统一回归。
 - Workflow 与 Operation 节点仍是两个独立事务；此修复只保证 Workflow 自身实例锁回调原子性，不宣称跨 Workflow/Operation 原子提交。BEP store 的跨方法事务缺口仍待修复。
 #### R2-2 action-kind runtime safety increment（2027-01-01）
