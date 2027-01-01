@@ -422,6 +422,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             """
             UPDATE workflow.human_task
             SET status = 'Claimed',
+                version = version + 1,
                 assignee_principal_id = @principal_id,
                 claimed_by = @principal_id,
                 claimed_at = @claimed_at
@@ -446,6 +447,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             """
             UPDATE workflow.human_task
             SET status = 'Completed',
+                version = version + 1,
                 result = @result,
                 completed_at = @completed_at,
                 completed_by = @principal_id
@@ -471,6 +473,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             """
             UPDATE workflow.human_task
             SET status = 'Rejected',
+                version = version + 1,
                 result = @result,
                 completed_at = @completed_at,
                 completed_by = @principal_id
@@ -495,6 +498,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             """
             UPDATE workflow.human_task
             SET status = 'Claimed',
+                version = version + 1,
                 assignee_principal_id = @to_principal_id,
                 claimed_by = @to_principal_id,
                 claimed_at = @claimed_at
@@ -517,6 +521,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             """
             UPDATE workflow.human_task
             SET status = 'Expired',
+                version = version + 1,
                 completed_at = @now
             WHERE id = @id
               AND status IN ('Pending', 'Claimed')
@@ -538,6 +543,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             """
             UPDATE workflow.human_task
             SET status = 'Cancelled',
+                version = version + 1,
                 completed_at = @cancelled_at
             WHERE id = @id
               AND status IN ('Pending', 'Claimed')
