@@ -177,7 +177,8 @@ public sealed class OperationRuntime : IOperationRuntime
             OperationContractConstants.OperationKindUpdate
             or OperationContractConstants.OperationKindCreate
             or OperationContractConstants.OperationKindDelete
-            or OperationContractConstants.OperationKindChildUpdate))
+            or OperationContractConstants.OperationKindChildUpdate
+            or OperationContractConstants.OperationKindChildDelete))
         {
             throw new OperationException(
                 OperationErrorCodes.Unsupported,
@@ -605,6 +606,28 @@ public sealed class OperationRuntime : IOperationRuntime
         if (string.Equals(definition.OperationKind, OperationContractConstants.OperationKindChildUpdate, StringComparison.Ordinal))
         {
             return await ExecuteChildUpdateInTransactionAsync(
+                tx,
+                executionId,
+                startedAt,
+                definition,
+                request,
+                principal,
+                applicationCode,
+                applicationId,
+                entity,
+                snapshot,
+                input,
+                inputHash,
+                idempotencyKey,
+                correlationId,
+                ruleVersions,
+                idempotencyRecord,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        if (string.Equals(definition.OperationKind, OperationContractConstants.OperationKindChildDelete, StringComparison.Ordinal))
+        {
+            return await ExecuteChildDeleteInTransactionAsync(
                 tx,
                 executionId,
                 startedAt,
@@ -1278,6 +1301,393 @@ public sealed class OperationRuntime : IOperationRuntime
                         ["record_id"] = childRecordId.ToString("D"),
                         ["version"] = updatedChild.Version,
                         ["data"] = JsonNode.Parse(updatedChild.Data.GetRawText()),
+                        ["operation_id"] = definition.OperationId,
+                        ["operation_version"] = definition.Version
+                    });
+                    outboxRecords.Add(new OperationOutboxRecord(
+                        Guid.NewGuid(),
+                        executionId,
+                        applicationId,
+                        domainEvent.EventType,
+                        childEntity.EntityCode,
+                        childRecordId,
+                        payload,
+                        correlationId,
+                        _timeProvider.GetUtcNow()));
+                    projectedEvents.Add(new OperationEmittedEvent
+                    {
+                        EventType = domainEvent.EventType,
+                        Payload = _replayOutputProjector.ProjectEventPayload(
+                            payload,
+                            childRecordId,
+                            definition.OperationId,
+                            definition.Version,
+                            childDecision.FieldPolicies)
+                    });
+                }
+            }
+
+            childrenOutput[mutation.RelationshipId] = relationshipOutput;
+        }
+
+        var output = JsonElementFromNode(new JsonObject
+        {
+            ["record_id"] = parentRecordId.ToString("D"),
+            ["version"] = parentSnapshot.Version,
+            ["data"] = JsonNode.Parse(parentSnapshot.Data.GetRawText()),
+            ["children"] = childrenOutput
+        });
+        _validator.ValidateOutput(definition.OutputSchema, output);
+        var projectedOutput = _replayOutputProjector.ProjectOutput(
+            output,
+            parentRecordId,
+            parentDecision.FieldPolicies,
+            childFieldPolicies);
+
+        var completedAt = _timeProvider.GetUtcNow();
+        await tx.UpdateExecutionAsync(
+            executionId,
+            OperationContractConstants.ExecutionStatusSucceeded,
+            null,
+            null,
+            output,
+            completedAt,
+            cancellationToken).ConfigureAwait(false);
+        if (idempotencyRecord is not null)
+        {
+            await tx.UpdateIdempotencyAsync(
+                idempotencyRecord.Id,
+                OperationContractConstants.IdempotencyStatusCompleted,
+                completedAt,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        var auditId = Guid.NewGuid();
+        var auditPayload = BuildAuditPayload(
+            definition,
+            input,
+            output,
+            parentSnapshot.Data,
+            parentSnapshot.Data,
+            null,
+            null,
+            idempotencyKey);
+        var faultContext = new OperationFaultContext(
+            executionId,
+            applicationCode,
+            definition.OperationId,
+            definition.Version,
+            parentRecordId,
+            principal.PrincipalId,
+            OperationContractConstants.ExecutionStatusSucceeded);
+        await WriteAuditAsync(
+            tx,
+            auditId,
+            completedAt,
+            executionId,
+            applicationId,
+            definition,
+            principal,
+            parentRecordId,
+            applicationCode,
+            correlationId,
+            inputHash,
+            ruleVersions,
+            auditPayload,
+            OperationContractConstants.ExecutionStatusSucceeded,
+            cancellationToken).ConfigureAwait(false);
+        await WriteOutboxAsync(tx, outboxRecords, faultContext, cancellationToken).ConfigureAwait(false);
+        await InvokeCommitAsync(faultContext, cancellationToken).ConfigureAwait(false);
+
+        return new OperationExecutionResult
+        {
+            ExecutionId = executionId,
+            Status = OperationContractConstants.ExecutionStatusSucceeded,
+            OperationId = definition.OperationId,
+            OperationVersion = definition.Version,
+            Output = projectedOutput,
+            Error = null,
+            IdempotencyReplayed = false,
+            CorrelationId = correlationId,
+            AuditId = auditId,
+            Events = projectedEvents,
+            CompletedAt = completedAt
+        };
+    }
+
+    private async Task<OperationExecutionResult> ExecuteChildDeleteInTransactionAsync(
+        IOperationTransaction tx,
+        Guid executionId,
+        DateTimeOffset startedAt,
+        OperationDefinition definition,
+        OperationRequest request,
+        PrincipalContext principal,
+        string applicationCode,
+        Guid applicationId,
+        ResolvedEntityDefinition parentEntity,
+        OperationRecordSnapshot parentSnapshot,
+        JsonElement input,
+        string inputHash,
+        string? idempotencyKey,
+        string correlationId,
+        JsonElement ruleVersions,
+        OperationIdempotencyRecord? idempotencyRecord,
+        CancellationToken cancellationToken)
+    {
+        if (definition.Effects.Count > 0
+            || definition.StateTransitions.Count > 0
+            || definition.Preconditions.Count > 0
+            || definition.Invariants.Count > 0
+            || definition.Rules.Count > 0)
+        {
+            throw new OperationException(
+                OperationErrorCodes.Unsupported,
+                "child_delete definitions with parent-side effects or rules are not enabled by this runtime slice.",
+                501);
+        }
+
+        if (request.TargetRecordId is not { } parentRecordId || request.ExpectedVersion is null)
+        {
+            throw new OperationException(
+                OperationErrorCodes.ConcurrencyConflict,
+                "child_delete requires target_record_id and expected_version for the parent record.",
+                409);
+        }
+
+        if (definition.ParentAuthorization is null || definition.ChildAuthorization is null)
+        {
+            throw new OperationException(
+                OperationErrorCodes.DefinitionInvalid,
+                "child_delete requires explicit parent and child authorization actions.",
+                422);
+        }
+
+        var parentDecision = await _pdp.EvaluateAsync(
+            new AuthorizationRequest(
+                principal,
+                applicationId,
+                applicationCode,
+                parentEntity.EntityCode,
+                definition.ParentAuthorization.Action),
+            cancellationToken).ConfigureAwait(false);
+        if (parentDecision.Decision != AuthorizationDecisionType.Permit)
+        {
+            throw new OperationException(
+                OperationErrorCodes.Forbidden,
+                "The principal is not authorized to delete children of this parent record.",
+                403);
+        }
+
+        var parentRecordAuthorization = EvaluateRecordAuthorization(
+            principal,
+            parentDecision,
+            parentSnapshot,
+            fieldsToWrite: null);
+        if (!parentRecordAuthorization.Allowed)
+        {
+            throw BuildRecordAuthorizationException(parentRecordAuthorization);
+        }
+
+        if (parentSnapshot.Version != request.ExpectedVersion.Value)
+        {
+            throw new OperationException(
+                OperationErrorCodes.ConcurrencyConflict,
+                "The parent record version has changed.",
+                409);
+        }
+
+        var childFieldPolicies = new Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>(StringComparer.Ordinal);
+        var childrenOutput = new JsonObject();
+        var outboxRecords = new List<OperationOutboxRecord>();
+        var projectedEvents = new List<OperationEmittedEvent>();
+
+        foreach (var mutation in definition.AggregateMutations)
+        {
+            if (!string.Equals(mutation.Operation, "delete", StringComparison.Ordinal))
+            {
+                throw new OperationException(
+                    OperationErrorCodes.Unsupported,
+                    "This child_delete runtime slice accepts delete mutations only.",
+                    501);
+            }
+
+            var relationship = await ResolveRelationshipForWriteAsync(
+                applicationCode,
+                mutation.RelationshipId,
+                cancellationToken).ConfigureAwait(false);
+            var supportedRelationship = string.Equals(relationship.RelationshipType, "one_to_many", StringComparison.Ordinal)
+                || string.Equals(relationship.RelationshipType, "one_to_one", StringComparison.Ordinal);
+            if (!supportedRelationship
+                || relationship.SourceEntityDbId != parentEntity.EntityDbId
+                || string.IsNullOrWhiteSpace(relationship.TargetFieldId))
+            {
+                throw new OperationException(
+                    OperationErrorCodes.ChildCollectionInvalid,
+                    "The aggregate relationship does not describe children of the target parent entity.",
+                    422);
+            }
+
+            if (mutation.DeleteMode is not null
+                && !string.Equals(mutation.DeleteMode, relationship.DeletePolicy, StringComparison.Ordinal))
+            {
+                throw new OperationException(
+                    OperationErrorCodes.ChildCollectionInvalid,
+                    "delete_mode must match the published relationship delete policy; BusinessData remains authoritative.",
+                    422);
+            }
+
+            if (input.ValueKind != JsonValueKind.Object
+                || !input.TryGetProperty(mutation.InputField, out var items)
+                || items.ValueKind != JsonValueKind.Array)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.ChildCollectionInvalid,
+                    $"input.{mutation.InputField} must be an array of child record identities.",
+                    422);
+            }
+
+            if (string.Equals(relationship.RelationshipType, "one_to_one", StringComparison.Ordinal)
+                && items.GetArrayLength() > 1)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.ChildCollectionInvalid,
+                    "A one_to_one relationship accepts at most one child record.",
+                    422);
+            }
+
+            if (mutation.ParentBinding is { } parentBinding)
+            {
+                if (!input.TryGetProperty(parentBinding.InputField, out var parentBindingValue)
+                    || parentBindingValue.ValueKind != JsonValueKind.String
+                    || !Guid.TryParse(parentBindingValue.GetString(), out var boundParentId)
+                    || boundParentId != parentRecordId)
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.ChildCollectionInvalid,
+                        $"input.{parentBinding.InputField} must identify the target parent record.",
+                        422);
+                }
+            }
+
+            var childEntity = await ResolveEntityForWriteAsync(
+                applicationCode,
+                relationship.TargetEntityCode,
+                cancellationToken).ConfigureAwait(false);
+            var childDecision = await _pdp.EvaluateAsync(
+                new AuthorizationRequest(
+                    principal,
+                    applicationId,
+                    applicationCode,
+                    childEntity.EntityCode,
+                    definition.ChildAuthorization.DeleteAction),
+                cancellationToken).ConfigureAwait(false);
+            if (childDecision.Decision != AuthorizationDecisionType.Permit)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.ChildForbidden,
+                    "The principal is not authorized to delete child records.",
+                    403);
+            }
+
+            childFieldPolicies[mutation.RelationshipId] = childDecision.FieldPolicies;
+            var relationshipOutput = new JsonArray();
+            var seenChildIds = new HashSet<Guid>();
+
+            foreach (var item in items.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object
+                    || !item.TryGetProperty(mutation.IdField!, out var idElement)
+                    || idElement.ValueKind != JsonValueKind.String
+                    || !Guid.TryParse(idElement.GetString(), out var childRecordId)
+                    || childRecordId == Guid.Empty
+                    || !item.TryGetProperty(mutation.ExpectedVersionField!, out var versionElement)
+                    || versionElement.ValueKind != JsonValueKind.Number
+                    || !versionElement.TryGetInt64(out var expectedChildVersion)
+                    || expectedChildVersion <= 0)
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.ChildCollectionInvalid,
+                        "Each child delete must contain a valid child UUID and positive expected version.",
+                        422);
+                }
+
+                if (!seenChildIds.Add(childRecordId))
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.ChildCollectionInvalid,
+                        "A child record may appear only once in an aggregate mutation collection.",
+                        422);
+                }
+
+                var childSnapshot = await tx.LockRecordAsync(
+                    applicationId,
+                    childEntity.EntityDbId,
+                    childRecordId,
+                    cancellationToken).ConfigureAwait(false);
+                if (childSnapshot is null)
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.ChildNotFound,
+                        "A child record in the aggregate mutation collection was not found.",
+                        404);
+                }
+
+                if (!childSnapshot.Data.TryGetProperty(relationship.TargetFieldId, out var parentReference)
+                    || parentReference.ValueKind != JsonValueKind.String
+                    || !Guid.TryParse(parentReference.GetString(), out var actualParentId)
+                    || actualParentId != parentRecordId)
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.ChildNotFound,
+                        "A child record in the aggregate mutation collection was not found.",
+                        404);
+                }
+
+                if (childSnapshot.Version != expectedChildVersion)
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.ChildVersionConflict,
+                        "A child record version has changed.",
+                        409);
+                }
+
+                var childRecordAuthorization = EvaluateRecordAuthorization(
+                    principal,
+                    childDecision,
+                    childSnapshot,
+                    fieldsToWrite: null);
+                if (!childRecordAuthorization.Allowed)
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.ChildForbidden,
+                        "The principal is not authorized to delete this child record.",
+                        403);
+                }
+
+                await DeleteBusinessRecordInTransactionAsync(
+                    childEntity,
+                    new DeleteRecordCommand(
+                        applicationCode,
+                        childEntity.EntityCode,
+                        childRecordId,
+                        childSnapshot.Version,
+                        BuildBusinessContext(executionId, principal, correlationId)),
+                    tx,
+                    cancellationToken).ConfigureAwait(false);
+
+                relationshipOutput.Add(new JsonObject
+                {
+                    ["record_id"] = childRecordId.ToString("D"),
+                    ["deleted"] = true
+                });
+
+                foreach (var domainEvent in definition.DomainEvents)
+                {
+                    var payload = JsonElementFromNode(new JsonObject
+                    {
+                        ["record_id"] = childRecordId.ToString("D"),
+                        ["version"] = childSnapshot.Version + 1,
+                        ["data"] = new JsonObject(),
                         ["operation_id"] = definition.OperationId,
                         ["operation_version"] = definition.Version
                     });
