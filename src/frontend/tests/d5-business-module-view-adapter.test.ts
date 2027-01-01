@@ -9,7 +9,7 @@ import type {
 
 const context: BusinessModuleViewAdapterContext = {
   applicationCode: 'sales',
-  applicationId: 'application-1',
+  applicationId: 'sales_app',
   moduleCode: 'order_center',
   moduleVersion: 2,
   routePath: '/sales/orders',
@@ -58,7 +58,7 @@ describe('BusinessModule View Definition adapter', () => {
     if (!result.ok) return;
 
     expect(result.definition.page_id).toBe('sales_order_list');
-    expect(result.definition.application_id).toBe('application-1');
+    expect(result.definition.application_id).toBe('sales_app');
     expect(result.definition.route.path).toBe('/sales/orders');
     expect(toBusinessModuleUiDefinition(view({
       query: { query_code: 'sales_order_list', query_version: 3, page_size: 30 },
