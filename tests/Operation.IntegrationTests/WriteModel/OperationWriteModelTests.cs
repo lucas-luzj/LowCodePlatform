@@ -716,6 +716,91 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     }
 
     [PostgresFact]
+    public async Task ChildDelete_DeletesAuthorizedChildrenAndReplaysSafely()
+    {
+        await SeedWriteApplicationAsync();
+        await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.All());
+        await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.All());
+        await GrantApplicationAccessAsync(WriteApplication, ViewerRole);
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_child_delete",
+            BuildCreateParentDefinition("create_w_parent_for_child_delete", withChildren: true));
+
+        using var created = await ExecuteForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_child_delete",
+            BuildCreateExecuteBody(
+                """{ "title": "P-CHILD-DELETE", "items": [ { "label": "delete-1" }, { "label": "delete-2" } ] }""",
+                "child-delete-parent-create"));
+        Assert.Equal(200, (int)created.StatusCode);
+        var createdJson = await ReadJsonAsync(created);
+        var parentId = createdJson.GetProperty("output").GetProperty("record_id").GetGuid();
+        var children = createdJson.GetProperty("output").GetProperty("children").GetProperty("w_parent_children");
+        var firstChildId = children[0].GetProperty("record_id").GetGuid();
+        var secondChildId = children[1].GetProperty("record_id").GetGuid();
+
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "delete_w_parent_children",
+            BuildChildDeleteDefinition("delete_w_parent_children"));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = parentId.ToString("D"),
+            ["expected_version"] = 1,
+            ["idempotency_key"] = "child-delete-success",
+            ["input"] = new JsonObject
+            {
+                ["order_id"] = parentId.ToString("D"),
+                ["lines"] = new JsonArray
+                {
+                    new JsonObject { ["id"] = firstChildId.ToString("D"), ["version"] = 1 },
+                    new JsonObject { ["id"] = secondChildId.ToString("D"), ["version"] = 1 }
+                }
+            }
+        };
+
+        using (var response = await ExecuteForAppAsync(
+                   WriteApplication,
+                   "delete_w_parent_children",
+                   request.ToJsonString()))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var json = await ReadJsonAsync(response);
+            var deleted = json.GetProperty("output").GetProperty("children").GetProperty("w_parent_children");
+            Assert.Equal(2, deleted.GetArrayLength());
+            Assert.True(deleted[0].GetProperty("deleted").GetBoolean());
+            Assert.True(deleted[1].GetProperty("deleted").GetBoolean());
+            Assert.Equal(2, json.GetProperty("events").GetArrayLength());
+        }
+
+        var firstState = await Database.GetRecordDeleteStateAsync(firstChildId);
+        var secondState = await Database.GetRecordDeleteStateAsync(secondChildId);
+        Assert.NotNull(firstState);
+        Assert.NotNull(secondState);
+        Assert.Equal(2, firstState!.Version);
+        Assert.Equal(2, secondState!.Version);
+        Assert.NotNull(firstState.DeletedAt);
+        Assert.NotNull(secondState.DeletedAt);
+
+        using var replay = await ExecuteForAppAsync(
+            WriteApplication,
+            "delete_w_parent_children",
+            request.ToJsonString());
+        Assert.Equal(200, (int)replay.StatusCode);
+        var replayJson = await ReadJsonAsync(replay);
+        Assert.True(replayJson.GetProperty("idempotency_replayed").GetBoolean());
+        Assert.Equal(
+            2,
+            replayJson.GetProperty("output").GetProperty("children").GetProperty("w_parent_children").GetArrayLength());
+        Assert.Equal(2, await Database.CountExecutionAsync());
+        Assert.Equal(2, await Database.CountIdempotencyAsync());
+        Assert.Equal(2, await Database.CountAuditAsync());
+        Assert.Equal(3, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
     public async Task ChildUpdate_CannotMutateAChildOwnedByAnotherParent()
     {
         await SeedWriteApplicationAsync();
@@ -1665,6 +1750,101 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                 new JsonObject
                 {
                     ["event_type"] = "w_child.updated",
+                    ["payload_schema"] = new JsonObject { ["type"] = "object" }
+                }
+            },
+            ["audit_policy"] = new JsonObject { ["strong"] = true, ["sensitive_fields"] = new JsonArray() },
+            ["failure_policy"] = FailurePolicy(),
+            ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
+        };
+
+    private static JsonObject BuildChildDeleteDefinition(string operationId) =>
+        new()
+        {
+            ["operation_id"] = operationId,
+            ["operation_kind"] = "child_delete",
+            ["schema_version"] = "1.0.0",
+            ["capabilities"] = new JsonArray("aggregate_mutations"),
+            ["version"] = 1,
+            ["name"] = "删除父记录子集合",
+            ["description"] = null,
+            ["target"] = new JsonObject { ["entity_id"] = "w_parent" },
+            ["input_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("order_id", "lines"),
+                ["properties"] = new JsonObject
+                {
+                    ["order_id"] = new JsonObject { ["type"] = "string", "minLength" = 1 },
+                    ["lines"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["items"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["additionalProperties"] = false,
+                            ["required"] = new JsonArray("id", "version"),
+                            ["properties"] = new JsonObject
+                            {
+                                ["id"] = new JsonObject { ["type"] = "string", "minLength" = 1 },
+                                ["version"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 }
+                            }
+                        }
+                    }
+                }
+            },
+            ["output_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("record_id", "version", "data", "children"),
+                ["properties"] = new JsonObject
+                {
+                    ["record_id"] = new JsonObject { ["type"] = "string" },
+                    ["version"] = new JsonObject { ["type"] = "integer" },
+                    ["data"] = new JsonObject { ["type"] = "object" },
+                    ["children"] = new JsonObject { ["type"] = "object" }
+                }
+            },
+            ["preconditions"] = new JsonArray(),
+            ["authorization"] = new JsonObject { ["action"] = "w_parent.write" },
+            ["parent_authorization"] = new JsonObject { ["action"] = "w_parent.write" },
+            ["child_authorization"] = new JsonObject
+            {
+                ["create_action"] = "w_child.write",
+                ["update_action"] = "w_child.write",
+                ["delete_action"] = "w_child.write"
+            },
+            ["aggregate_mutations"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["relationship_id"] = "w_parent_children",
+                    ["input_field"] = "lines",
+                    ["operation"] = "delete",
+                    ["id_field"] = "id",
+                    ["expected_version_field"] = "version",
+                    ["parent_binding"] = new JsonObject
+                    {
+                        ["relationship_id"] = "w_parent_children",
+                        ["input_field"] = "order_id"
+                    },
+                    ["delete_mode"] = "cascade"
+                }
+            },
+            ["invariants"] = new JsonArray(),
+            ["rules"] = new JsonArray(),
+            ["state_transitions"] = new JsonArray(),
+            ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
+            ["concurrency_policy"] = new JsonObject { ["mode"] = "version", ["field_id"] = "version" },
+            ["idempotency_policy"] = new JsonObject { ["required"] = true, ["retention_seconds"] = 86400 },
+            ["effects"] = new JsonArray(),
+            ["domain_events"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["event_type"] = "w_child.deleted",
                     ["payload_schema"] = new JsonObject { ["type"] = "object" }
                 }
             },
