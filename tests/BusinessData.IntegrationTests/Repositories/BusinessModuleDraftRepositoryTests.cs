@@ -14,6 +14,22 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
 
     public Task DisposeAsync() => _database.DisposeAsync();
 
+    [Fact]
+    public async Task SaveDraft_RejectsRevisionValuesOutsideDatabaseIntegerRangeBeforeOpeningConnection()
+    {
+        var repository = new PostgresBusinessModuleDraftRepository("Host=127.0.0.1;Port=1;Database=unused;Username=unused;Password=unused");
+        using var content = JsonDocument.Parse("""{"name":"Revision boundary"}""");
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
+                "sales", "order_center", 1, int.MaxValue, content.RootElement,
+                "sha256:" + new string('a', 64))));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
+                "sales", "order_center", 1, -1, content.RootElement,
+                "sha256:" + new string('a', 64))));
+    }
+
     [PostgresFact]
     public async Task SaveDraft_CreatesAndAdvancesRevision_AndRejectsStaleWriter()
     {
