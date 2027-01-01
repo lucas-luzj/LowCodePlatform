@@ -385,6 +385,26 @@ public static class OperationDefinitionParser
             }
         }
 
+        if (isWorkflowAction || isBusinessAction)
+        {
+            if (effects.Count > 0)
+            {
+                AddError(diagnostics, "$.effects", "Action operation kinds must not declare direct business-record effects.");
+            }
+
+            if (stateTransitions.Count > 0)
+            {
+                AddError(diagnostics, "$.state_transitions", "Action operation kinds must not declare direct business-record state transitions.");
+            }
+        }
+
+        if (isBusinessAction
+            && string.Equals(document.BusinessAction?.FailurePolicy, "compensate", StringComparison.Ordinal)
+            && string.Equals(document.CompensationPolicy?.Mode, OperationContractConstants.CompensationModeNone, StringComparison.Ordinal))
+        {
+            AddError(diagnostics, "$.compensation_policy.mode", "A compensating Business Action failure policy requires a non-none compensation policy.");
+        }
+
         if (diagnostics.Count > 0)
         {
             throw OperationException.WithDiagnostics(
