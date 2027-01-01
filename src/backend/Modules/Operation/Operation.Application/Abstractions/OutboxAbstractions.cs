@@ -96,7 +96,9 @@ public interface IOutboxDeliveryHandler
 
 /// <summary>
 /// Event-type-specific consumer port. Modules register handlers for the exact event types they
-/// own; the Operation outbox dispatcher remains the single lease/retry owner.
+/// own; the Operation outbox dispatcher remains the single lease/retry owner. Delivery is
+/// at-least-once: handlers must deduplicate by OutboxEvent.Id, and Workflow/Business Action
+/// consumers must additionally enforce the frozen operation_execution_id acceptance key.
 /// </summary>
 public interface IOutboxEventTypeHandler
 {
