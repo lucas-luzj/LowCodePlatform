@@ -99,6 +99,27 @@ public sealed class BusinessModuleDraftServiceTests
         Assert.Equal(0, repository.SaveCount);
     }
 
+    [Fact]
+    public async Task SaveDraft_PropagatesReferenceResolverCancellationBeforePersistence()
+    {
+        var repository = new FakeDraftRepository();
+        var service = CreateService(repository);
+        using var document = JsonDocument.Parse(Definition(
+            applicationCode: "sales",
+            moduleCode: "order_center",
+            draftRevision: 1,
+            includeReference: true));
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
+                "sales", "order_center", 1, 0, document.RootElement,
+                "sha256:" + new string('a', 64)), cancellation.Token));
+
+        Assert.Equal(0, repository.SaveCount);
+    }
+
     private static BusinessModuleDraftService CreateService(FakeDraftRepository repository)
     {
         var schemaPath = FindRepositoryFile(Path.Combine(
