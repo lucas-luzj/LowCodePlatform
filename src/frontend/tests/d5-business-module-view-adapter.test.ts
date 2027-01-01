@@ -457,6 +457,11 @@ describe('BusinessModule View Definition adapter', () => {
     expect(toBusinessModuleUiDefinition(view({ module_code: 'other_module' }), context))
       .toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_MODULE_REFERENCE_MISMATCH' }] });
 
+    expect(toBusinessModuleUiDefinition(view({ module_code: '' }), context))
+      .toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_MODULE_REFERENCE_MISMATCH' }] });
+    expect(toBusinessModuleUiDefinition(view(), { ...context, applicationId: '   ' }))
+      .toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_CONTEXT_INVALID' }] });
+
     expect(toBusinessModuleUiDefinition(view({ view_type: 'workspace' }), context))
       .toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_UNSUPPORTED_VIEW_TYPE' }] });
 
