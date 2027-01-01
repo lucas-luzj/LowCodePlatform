@@ -78,7 +78,7 @@ public sealed class WorkflowEventInboxRecoveryTests : WorkflowIntegrationTestBas
                     {
                         Title = "Review",
                         Description = "Operation action receipt test",
-                        CandidateRoles = [],
+                        CandidateRoles = [SalesOperatorRole],
                         CandidateDepartments = [],
                         Priority = 100
                     },
