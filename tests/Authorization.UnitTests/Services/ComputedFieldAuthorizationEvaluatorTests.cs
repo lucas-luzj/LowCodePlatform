@@ -280,13 +280,31 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
             {
                 DependencyTargets = [new("customer", ["customer_level"]), new("customer", ["contact_name"])]
             });
+        var nullEntity = await fixture.Evaluator.EvaluateAsync(
+            CreateRequest() with
+            {
+                DependencyTargets =
+                [
+                    new ComputedFieldDependencyAuthorizationTarget(null!, ["quantity"])
+                ]
+            });
+        var nullField = await fixture.Evaluator.EvaluateAsync(
+            CreateRequest() with
+            {
+                DependencyTargets =
+                [
+                    new ComputedFieldDependencyAuthorizationTarget(
+                        "sales_order",
+                        new string[] { null! })
+                ]
+            });
         var unsupportedVersion = await fixture.Evaluator.EvaluateAsync(
             CreateRequest() with { ExpressionVersion = 1 });
         var bootstrap = await fixture.Evaluator.EvaluateAsync(
             CreateRequest() with { Principal = CreatePrincipal(isBootstrap: true) });
 
         Assert.All(
-            new[] { duplicate, rootInClosure, duplicateEntity, unsupportedVersion },
+            new[] { duplicate, rootInClosure, duplicateEntity, nullEntity, nullField, unsupportedVersion },
             result => Assert.Equal("COMPUTED_FIELD_DEPENDENCY_INVALID", result.ErrorCode));
         Assert.False(bootstrap.Allowed);
         Assert.Equal(0, fixture.Pdp.CallCount);
