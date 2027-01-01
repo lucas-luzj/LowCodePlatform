@@ -159,6 +159,7 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - 新增 `src/frontend/src/business-module/view-adapter.ts`，按 REM-UI-001 View Definition 1.0.0 的强类型字段生成标准 UiDefinition；适配器校验实体定义版本、字段快照、Operation 精确版本、query 精确版本，并输出 `data.business_list` / create-only `form.form` 标准组件节点；`detail.detail` 已有内置组件/绑定投影，但 D5 不会在缺少 record-id 查询参数映射时产出它。没有可验证的引用或能力时返回结构化诊断，不产出半成品。
 - 适配器对当前冻结协议缺口保持 fail-closed：表单仅允许已确认的 create Operation；不接受表单 query（缺少记录定位参数映射），详情暂不产出（缺少 record_id → BQM Query 参数绑定）；workspace、字段权限状态通道也保持拒绝。详情组件可被标准 UiDefinition + 已授权 binding 独立使用，但 D5 当前不能凭空推断记录定位。
 - Adapter 拒绝所有字段均 hidden 的视图（`ADAPTER_NO_VISIBLE_FIELDS`），避免生成空列表/表单/详情组件；新增负向测试，未执行。
+- Adapter 对缺失/畸形运行上下文与发布快照索引返回 `ADAPTER_CONTEXT_INVALID` 诊断，不把调用方错误转成未处理异常；新增 null context 负向测试，未执行。
 - 新增组件绑定与适配器测试，以及 RuntimePageHost 端到端组件提交测试；**本轮没有执行测试**，全部进入 R2-5 集中回归。
 - `BusinessForm` 必填校验明确忽略 readonly 字段；补充空值 required readonly 字段不得阻止合法提交的组件测试，未执行。
 - `RuntimePageHost` 的 `hasActiveDataView` 与 ListRenderer/FormRenderer/DetailView 旧分支仍未删除；因此这批工作只完成正式组件与首个适配器基础，不代表 D5 View Adapter 全闭环或唯一 RenderPlan 路径完成。
