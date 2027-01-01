@@ -22,7 +22,7 @@
 
 ### 2.1 View Adapter 已实现的范围与剩余边界
 
-`src/frontend/src/business-module/view-adapter.ts` 已实现纯函数 `toBusinessModuleUiDefinition`：输入为冻结 View Definition 与精确 application/module/entity/Operation 发布快照上下文；不访问数据库或网络；同输入确定性输出标准 UiDefinition 1.0.0。当前仅接受 list 与 create-form；Operation id/version/kind、字段归属/重复、module_code 不匹配均 fail-closed。detail/workspace、form 查询/更新、Query 参数映射尚无冻结输入协议，禁止猜测。
+`src/frontend/src/business-module/view-adapter.ts` 已实现纯函数 `toBusinessModuleUiDefinition`：输入为冻结 View Definition 与精确 application/module/entity/Operation 发布快照上下文；不访问数据库或网络；同输入确定性输出标准 UiDefinition 1.0.0。当前仅接受 list 与 create-form；Operation id/version/kind、Query code/version 是否存在于精确 publishedQueries 快照、字段归属/重复、module_code 不匹配均 fail-closed。detail/workspace、form 查询/更新、Query 参数映射尚无冻结输入协议，禁止猜测。
 
 ### 2.2 Business semantic components 已实现的范围与剩余边界
 
