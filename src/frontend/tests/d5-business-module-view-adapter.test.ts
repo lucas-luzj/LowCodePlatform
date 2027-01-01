@@ -60,6 +60,7 @@ describe('BusinessModule View Definition adapter', () => {
     expect(result.definition.route.path).toBe('/sales/orders');
     expect(result.definition.views[0]?.data_source).toMatchObject({
       source: { type: 'bqm_query', query_id: 'sales_order_list', query_version: 2 },
+      parameters: [{ name: 'entity_id', source: 'literal', value: 'SalesOrder' }],
       pagination: { mode: 'offset', page_size: 30 },
     });
     const component = result.definition.layout.type === 'stack'
