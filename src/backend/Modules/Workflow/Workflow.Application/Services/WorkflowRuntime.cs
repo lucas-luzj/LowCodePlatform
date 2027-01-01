@@ -932,11 +932,6 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
                 409);
         }
 
-        if (expectedVersion is { } transferVersion && task.Version != transferVersion)
-        {
-            throw new WorkflowException(WorkflowErrorCodes.ConcurrencyConflict, "HumanTask version does not match expected_version.", 409);
-        }
-
         var isAssignee = task.AssigneePrincipalId == principal.PrincipalId;
         if (!isAssignee && !IsCandidateAuthorized(principal, task))
         {
@@ -950,6 +945,11 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
             && string.Equals(task.Status, WorkflowContractConstants.TaskStatusClaimed, StringComparison.Ordinal))
         {
             return task;
+        }
+
+        if (expectedVersion is { } transferVersion && task.Version != transferVersion)
+        {
+            throw new WorkflowException(WorkflowErrorCodes.ConcurrencyConflict, "HumanTask version does not match expected_version.", 409);
         }
 
         var targetPrincipal = await _principalDirectory
