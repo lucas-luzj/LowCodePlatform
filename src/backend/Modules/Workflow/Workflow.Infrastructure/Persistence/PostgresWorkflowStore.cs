@@ -171,11 +171,11 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         ArgumentNullException.ThrowIfNull(instance);
         const string sql = """
             INSERT INTO workflow.instance
-                (id, application_id, workflow_id, workflow_version, business_key, target_entity_id,
+                (id, application_id, workflow_id, workflow_version, business_key, operation_execution_id, target_entity_id,
                  target_record_id, status, current_step_id, context, principal_id, active_department_id,
                  correlation_id, created_at, updated_at, completed_at)
             VALUES
-                (@id, @application_id, @workflow_id, @workflow_version, @business_key, @target_entity_id,
+                (@id, @application_id, @workflow_id, @workflow_version, @business_key, @operation_execution_id, @target_entity_id,
                  @target_record_id, @status, @current_step_id, @context, @principal_id, @active_department_id,
                  @correlation_id, @created_at, @updated_at, @completed_at)
             """;
@@ -186,6 +186,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         command.Parameters.Add(new NpgsqlParameter("workflow_id", NpgsqlDbType.Varchar) { Value = instance.WorkflowId });
         command.Parameters.Add(new NpgsqlParameter("workflow_version", NpgsqlDbType.Integer) { Value = instance.WorkflowVersion });
         AddNullableVarchar(command, "business_key", instance.BusinessKey);
+        AddNullableUuid(command, "operation_execution_id", instance.OperationExecutionId);
         AddNullableVarchar(command, "target_entity_id", instance.TargetEntityId);
         AddNullableUuid(command, "target_record_id", instance.TargetRecordId);
         command.Parameters.Add(new NpgsqlParameter("status", NpgsqlDbType.Varchar) { Value = instance.Status });
@@ -205,7 +206,8 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         const string sql = """
             SELECT id, application_id, workflow_id, workflow_version, business_key, target_entity_id,
                    target_record_id, status, current_step_id, context::text, principal_id,
-                   active_department_id, correlation_id, created_at, updated_at, completed_at
+                   active_department_id, correlation_id, created_at, updated_at, completed_at,
+                   operation_execution_id
             FROM workflow.instance
             WHERE id = @id
             LIMIT 1
@@ -213,6 +215,31 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = instanceId });
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        return ReadInstance(reader);
+    }
+
+    public async Task<WorkflowInstance?> GetInstanceByOperationExecutionIdAsync(
+        Guid operationExecutionId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT id, application_id, workflow_id, workflow_version, business_key, target_entity_id,
+                   target_record_id, status, current_step_id, context::text, principal_id,
+                   active_department_id, correlation_id, created_at, updated_at, completed_at,
+                   operation_execution_id
+            FROM workflow.instance
+            WHERE operation_execution_id = @operation_execution_id
+            LIMIT 1
+            """;
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("operation_execution_id", NpgsqlDbType.Uuid) { Value = operationExecutionId });
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -1010,7 +1037,8 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         CorrelationId = reader.GetString(12),
         CreatedAt = reader.GetFieldValue<DateTimeOffset>(13),
         UpdatedAt = reader.GetFieldValue<DateTimeOffset>(14),
-        CompletedAt = reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15)
+        CompletedAt = reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15),
+        OperationExecutionId = reader.IsDBNull(16) ? null : reader.GetGuid(16)
     };
 
     private static HumanTask ReadHumanTask(NpgsqlDataReader reader) => new()
