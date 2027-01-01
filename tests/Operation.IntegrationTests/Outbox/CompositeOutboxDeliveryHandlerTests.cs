@@ -1,0 +1,84 @@
+using System.Text.Json;
+using LowCodePlatform.Operation.Application.Abstractions;
+using Xunit;
+
+namespace LowCodePlatform.Operation.IntegrationTests.Outbox;
+
+public sealed class CompositeOutboxDeliveryHandlerTests
+{
+    [Fact]
+    public async Task DeliverAsync_RoutesToExactlyOneMatchingModuleHandler()
+    {
+        var expected = OutboxDeliveryResult.Success();
+        var handler = new FakeEventHandler(["workflow.start.requested"], expected);
+        var router = new CompositeOutboxDeliveryHandler([handler]);
+
+        var result = await router.DeliverAsync(CreateEvent("workflow.start.requested"));
+
+        Assert.Equal(expected, result);
+        Assert.Equal(1, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task DeliverAsync_PreservesLegacyNoOpForUnclaimedEventTypes()
+    {
+        var handler = new FakeEventHandler(["workflow.start.requested"], OutboxDeliveryResult.Success());
+        var router = new CompositeOutboxDeliveryHandler([handler]);
+
+        var result = await router.DeliverAsync(CreateEvent("domain.order.created"));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(0, handler.CallCount);
+    }
+
+    [Fact]
+    public async Task DeliverAsync_DeadLettersAmbiguousHandlerRegistrationWithoutCallingEitherHandler()
+    {
+        var first = new FakeEventHandler(["workflow.start.requested"], OutboxDeliveryResult.Success());
+        var second = new FakeEventHandler(["workflow.start.requested"], OutboxDeliveryResult.Success());
+        var router = new CompositeOutboxDeliveryHandler([first, second]);
+
+        var result = await router.DeliverAsync(CreateEvent("workflow.start.requested"));
+
+        Assert.Equal(OutboxDeliveryOutcome.NonRetryableFailure, result.Outcome);
+        Assert.Equal(0, first.CallCount);
+        Assert.Equal(0, second.CallCount);
+    }
+
+    private static OutboxEvent CreateEvent(string eventType) =>
+        new(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            eventType,
+            "operation",
+            Guid.NewGuid(),
+            JsonDocument.Parse("{}").RootElement.Clone(),
+            OutboxStatuses.Pending,
+            0,
+            5,
+            DateTimeOffset.UtcNow,
+            null,
+            null,
+            null,
+            "correlation",
+            DateTimeOffset.UtcNow,
+            null);
+
+    private sealed class FakeEventHandler(
+        IReadOnlySet<string> eventTypes,
+        OutboxDeliveryResult result) : IOutboxEventTypeHandler
+    {
+        public IReadOnlySet<string> EventTypes { get; } = eventTypes;
+        public int CallCount { get; private set; }
+
+        public Task<OutboxDeliveryResult> HandleAsync(
+            OutboxEvent evt,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            CallCount++;
+            return Task.FromResult(result);
+        }
+    }
+}
