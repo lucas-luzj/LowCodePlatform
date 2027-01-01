@@ -1098,6 +1098,63 @@ public sealed class OperationRuntime : IOperationRuntime
                     "The workflow task's associated record entity is unavailable.",
                     404);
             }
+
+            if (string.Equals(binding.Action, "transfer", StringComparison.Ordinal)
+                && (!input.TryGetProperty("to_principal_id", out var transferTarget)
+                    || transferTarget.ValueKind != JsonValueKind.String
+                    || !Guid.TryParse(transferTarget.GetString(), out _)))
+            {
+                throw new OperationException(
+                    OperationErrorCodes.InputInvalid,
+                    "Workflow task transfer requires a valid to_principal_id.",
+                    400);
+            }
+
+            if (input.TryGetProperty("reason", out var taskReason)
+                && taskReason.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+            {
+                throw new OperationException(
+                    OperationErrorCodes.InputInvalid,
+                    "Workflow task reason must be a string or null.",
+                    400);
+            }
+
+            if (input.TryGetProperty("to_principal_id", out var taskTransferTarget)
+                && taskTransferTarget.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+            {
+                throw new OperationException(
+                    OperationErrorCodes.InputInvalid,
+                    "Workflow task to_principal_id must be a string or null.",
+                    400);
+            }
+        }
+
+        if (targetRecordId is { } precheckTargetRecordId)
+        {
+            var precheckSnapshot = await _transactions.ExecuteAsync(
+                (tx, token) => tx.GetRecordSnapshotAsync(
+                    applicationId,
+                    entity.EntityDbId,
+                    precheckTargetRecordId,
+                    token),
+                cancellationToken).ConfigureAwait(false);
+            if (precheckSnapshot is null)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.TargetNotFound,
+                    "The workflow action's associated business record was not found.",
+                    404);
+            }
+
+            var precheckAuthorization = EvaluateRecordAuthorization(
+                principal,
+                authorizationDecision,
+                precheckSnapshot,
+                fieldsToWrite: null);
+            if (!precheckAuthorization.Allowed)
+            {
+                throw BuildRecordAuthorizationException(precheckAuthorization);
+            }
         }
 
         var requestFingerprint = OperationInputHasher.ComputeRequestFingerprint(
