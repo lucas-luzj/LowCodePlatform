@@ -100,14 +100,14 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 
 实现 View Definition → 标准 UiDefinition → 既有唯一 Compiler → RenderPlan → C Runtime 的确定性适配；预览/生产共享 Compiler/Registry/RenderPlan/条件语义；生产不读管理草稿；条件错误 fail-closed。仅实施 REM-UI-001/002/003/006；REM-UI-004/005 属 Batch B。若 REM-UI-006 必须依赖未冻结 REM-BDM-011，则暂停该子能力并记录依赖，不得发明第二版本轴。
 
-当前源码映射与阻塞项见 [R2-4-SOURCE-MAP.md](R2-4-SOURCE-MAP.md)。已修复后端 `CompilePreview` 将 Schema/Semantic Validation 冒充真实预览的问题：无效定义返回 `preview=false/mock=false`，有效定义仅报告验证成功并给出 `UI_PREVIEW_NOT_COMPILED`，不再伪称生成 RenderPlan。真实服务端 RenderPlan 编译、View Adapter、业务语义组件、预览/生产共享编译器，以及 RuntimePageHost 的双渲染路径收敛仍未完成。
+当前源码映射与阻塞项见 [R2-4-SOURCE-MAP.md](R2-4-SOURCE-MAP.md)。已修复后端 `CompilePreview` 将 Schema/Semantic Validation 冒充真实预览的问题：无效定义返回 `preview=false/mock=false`，有效定义仅报告验证成功并给出 `UI_PREVIEW_NOT_COMPILED`，不再伪称生成 RenderPlan。真实服务端 RenderPlan 编译、BusinessModule Published 工件到 View Adapter 的生产接线，以及预览/生产共享服务端编译器仍未完成；RuntimePageHost 的生产双渲染分支已删除，当前页面只挂载 RenderPlanRenderer。
 
 #### R2-4 开发增量（2027-01-01）
 
 - 已新增 `data.business_list` 内置 Manifest，复用现有 `DataList.vue` 与相同 props ABI，并加入 Registry 白名单解析测试。
 - RenderPlan binding projection、PreviewPanel 测试数据注入、唯一 Interaction row_action dispatch 已支持 `data.business_list`；该组件显式绕过旧 DataView 推断，RuntimePageHost 测试覆盖新组件走 RenderPlan 而非 ListRenderer。 移动端 cards 降级与设计器表格风险提示也已同步覆盖。
 - 已新增 `form.form` 与 `detail.detail` 内置组件/Manifest，并补齐 RenderPlan 绑定状态投影；表单 submit 经宿主唯一 Interaction 匹配、page.interact 授权后才调用 Operation。新增纯函数 `toBusinessModuleUiDefinition`，对实体/字段/Operation 精确引用进行校验，支持业务列表与 create-only 表单适配。详情记录定位、表单编辑 query 参数、workspace、字段权限状态通道因当前冻结 View/Query/UI 协议缺口保持 fail-closed。
-- 该组件与适配器增量不代表 REM-UI-003 完成；RuntimePageHost 的 `hasActiveDataView` 与 ListRenderer/FormRenderer/DetailView 双渲染生产分支尚未删除，唯一 RenderPlan 渲染链仍未完成。
+- 该组件与适配器增量不代表 REM-UI-003 完成；当时 RuntimePageHost 的双渲染生产分支尚未删除，后续已在 §5.12 收敛为唯一 RenderPlanRenderer 路径。
 - PreviewPanel 和 RuntimePageHost 已确认复用 `compileRuntimePlan`；后端 Preview API 现为 validation-only，不再伪称生成 RenderPlan。
 - `visible_when` 已由 LayoutNodeRenderer/PreviewPanel 使用同一 `evaluateCondition` 求值，RuntimePageHost 与 PreviewPanel 可注入 `conditionResolver`，缺失/失败 fail-closed；`presentation.display_rules` 与 C2 Form/List 私有可见性规则尚未统一，需明确 target/effect 语义后实施。
 - 新增 Business Form/Detail 组件、View Adapter、绑定投影和 RenderPlan 表单授权提交测试；本次前端测试未执行，进入 R2-5 集中回归。
