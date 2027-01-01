@@ -2696,7 +2696,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         }
     }
 
-    private static bool IsTaskVisibleTo(PrincipalContext principal, HumanTask task)
+    internal static bool IsTaskVisibleTo(PrincipalContext principal, HumanTask task)
     {
         if (!principal.IsActive || principal.IsBootstrapCredential)
         {
