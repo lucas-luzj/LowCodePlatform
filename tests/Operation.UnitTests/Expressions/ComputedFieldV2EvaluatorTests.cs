@@ -126,6 +126,59 @@ public sealed class ComputedFieldV2EvaluatorTests
         Assert.Equal(1.3m, Assert.IsType<ExpressionValue.DecimalValue>(result).Value);
     }
 
+    [Theory]
+    [InlineData("min", 3m)]
+    [InlineData("max", 3m)]
+    public void Evaluate_SkipNullFunctionWithOneRemainingArgumentReturnsThatArgument(
+        string functionName,
+        decimal expected)
+    {
+        var registry = MinMaxRegistry(functionName);
+        var expression = new FunctionCallExpressionNode(
+            functionName,
+            new ExpressionNode[] { Literal("3"), Literal("null") });
+
+        var result = new ComputedFieldV2Evaluator().Evaluate(
+            expression, Context(), registry, Budget);
+
+        Assert.Equal(expected, Assert.IsType<ExpressionValue.DecimalValue>(result).Value);
+    }
+
+    [Theory]
+    [InlineData("min")]
+    [InlineData("max")]
+    public void Evaluate_SkipNullFunctionWithNoRemainingArgumentsReturnsNull(string functionName)
+    {
+        var expression = new FunctionCallExpressionNode(
+            functionName,
+            new ExpressionNode[] { Literal("null"), Literal("null") });
+
+        var result = new ComputedFieldV2Evaluator().Evaluate(
+            expression, Context(), MinMaxRegistry(functionName), Budget);
+
+        Assert.IsType<ExpressionValue.NullValue>(result);
+    }
+
+    private static InMemoryExpressionFunctionRegistry MinMaxRegistry(string functionName) =>
+        new(
+            1,
+            [
+                new ExpressionFunctionDefinition(
+                    Name: functionName,
+                    Version: 1,
+                    Parameters:
+                    [
+                        new ExpressionFunctionParameter("value_1", ExpressionTypeDescriptor.Number),
+                        new ExpressionFunctionParameter("value_2", ExpressionTypeDescriptor.Number),
+                        new ExpressionFunctionParameter("value_3", ExpressionTypeDescriptor.Number, Optional: true)
+                    ],
+                    ReturnType: ExpressionTypeDescriptor.Number,
+                    Deterministic: true,
+                    NullSemantics: ExpressionNullSemantics.Skip,
+                    ModeAllowlist: new HashSet<ComputedFieldMode> { ComputedFieldMode.Display },
+                    IntroducedIn: "1.0.0")
+            ]);
+
     [Fact]
     public void Evaluate_RejectsRequestContextAndUnsupportedModes()
     {
