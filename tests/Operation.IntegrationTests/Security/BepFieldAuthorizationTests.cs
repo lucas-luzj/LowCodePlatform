@@ -188,6 +188,81 @@ public sealed class BepFieldAuthorizationTests : OperationApiTestBase
         });
     }
 
+    [PostgresFact]
+    public async Task Bep_Resume_RefreshesReadAndInvalidatesDownstreamOutputsAfterPolicyTightens()
+    {
+        await SaveSalesOrderPolicyAsync(new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+        {
+            ["business_status"] = new(FieldPermissionLevel.Edit)
+        });
+        const string definition = """
+            {
+              "bep_id": "bep_resume_policy_tightened",
+              "version": 1,
+              "name": "resume policy tightened",
+              "nodes": [
+                {
+                  "node_id": "n_read",
+                  "type": "read",
+                  "outputs": [ { "name": "order", "type": "object" } ],
+                  "config": {
+                    "entity_id": "sales_order",
+                    "record_id": { "kind": "context_ref", "name": "target_record_id" }
+                  }
+                },
+                {
+                  "node_id": "n_compute",
+                  "type": "compute",
+                  "config": {
+                    "assignments": [
+                      {
+                        "name": "leaked_status",
+                        "expression": { "kind": "field_ref", "field": "business_status" }
+                      }
+                    ]
+                  }
+                },
+                { "node_id": "n_end", "type": "end" }
+              ],
+              "edges": [
+                { "from": "n_read", "to": "n_compute" },
+                { "from": "n_compute", "to": "n_end" }
+              ],
+              "output_mapping": {
+                "business_status": { "kind": "field_ref", "field": "business_status" },
+                "leaked_status": { "kind": "field_ref", "field": "leaked_status" }
+              }
+            }
+            """;
+        var contextJson = $"""{ "target_record_id": "{{OrderId:D}}" }""";
+
+        await WithBepServicesAsync(async services =>
+        {
+            await RegisterAndPublishBepAsync(services, "bep_resume_policy_tightened", definition);
+            var started = await StartBepAsync(services, "bep_resume_policy_tightened", contextJson);
+            Assert.Equal("Succeeded", started.Status);
+            Assert.Equal("draft", started.Output!.Value.GetProperty("business_status").GetString());
+
+            await SaveSalesOrderPolicyAsync(new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["business_status"] = new(FieldPermissionLevel.Hidden)
+            });
+            await Database.ExecuteSqlAsync(
+                $"UPDATE operation.bep_instance SET status = 'Running' WHERE id = '{started.InstanceId:D}'::uuid;");
+
+            var runtime = services.GetRequiredService<IBepRuntime>();
+            var resumed = await runtime.ResumeAsync(started.InstanceId, OperatorPrincipal());
+
+            Assert.Equal("Failed", resumed.Status);
+            Assert.Equal(OperationErrorCodes.FieldForbidden, resumed.Error!.Code);
+            Assert.Null(resumed.Output);
+            Assert.Null(resumed.Nodes.Single(node => node.NodeId == "n_compute").Output);
+            Assert.Null(resumed.Nodes.Single(node => node.NodeId == "n_end").Output);
+            var serialized = JsonSerializer.Serialize(resumed);
+            Assert.DoesNotContain("draft", serialized, StringComparison.Ordinal);
+        });
+    }
+
     [PostgresTheory]
     [InlineData(FieldPermissionLevel.Hidden)]
     [InlineData(FieldPermissionLevel.WriteOnly)]
