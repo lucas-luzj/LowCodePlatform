@@ -140,7 +140,17 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
             }
 
             var context = ReadOptionalElement(payload, "context");
-            if (context is not { } contextElement || contextElement.ValueKind != JsonValueKind.Object)
+            if (context is null)
+            {
+                return await RejectAndFinalizeAsync(
+                    acceptedExecution,
+                    evt,
+                    "Business Action runtime context is missing.",
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            var contextElement = context.Value;
+            if (contextElement.ValueKind != JsonValueKind.Object)
             {
                 return await RejectAndFinalizeAsync(
                     acceptedExecution,
