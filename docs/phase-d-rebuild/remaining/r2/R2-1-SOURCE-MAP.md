@@ -77,6 +77,12 @@ Contracts 不引用任何业务模块；Engine 只依赖 Contracts 和基础运�
 - 确认 BEP validator/runtime 的所有 V1 解析/执行入口均经过兼容 facade；禁止出现新建的本地 AST switch。
 - 检查所有 csproj 依赖图，确认除 Operation 兼容门面外没有业务模块反向引用 Operation.Domain。
 
+### 2.4 R2-1.3 固定 Registry 生产加载增量（2027-01-01）
+
+- `function-registry.1.0.0.json` 已作为嵌入资源进入 `Platform.Expressions.Engine` 程序集；`JsonExpressionFunctionRegistryLoader.LoadEmbeddedDefault()` 只加载仓库固定版本，不接收请求方提供的 Registry JSON。
+- `OperationApplicationServiceCollectionExtensions` 通过 `TryAddSingleton<IExpressionFunctionRegistry>` 将该固定 Registry 注册进生产 DI 容器；加载失败会使服务启动组合失败，不回退到空 Registry 或动态输入。
+- 新增 embedded artifact loader 测试；尚未执行构建/测试。V2 evaluator/TypeChecker 尚未接入 Definition/BQM/Operation 生产消费链，不能据此宣称计算字段生产能力已启用。
+
 ### 2.3 R2-1.3 V2 null-skip 回归增量（2027-01-01）
 
 - `ComputedFieldV2Evaluator` 对 Registry `null_semantics=skip` 的 `min/max` 在过滤后只剩一个有效参数时已返回该值；原始调用参数数量仍在过滤前按 Registry 签名校验，全部被跳过时返回 Null。
@@ -181,7 +187,7 @@ R2 必须在 A3 建立一个供 BQM/Operation 调用的计算依赖授权服务�
 |---|---|---|
 | R2-1.1 工程骨架 | **代码已存在**：独立 Contracts/Engine csproj 已加入 Solution；Engine 仅引用 Contracts | 依赖方向架构测试与完整 CI 证据仍需确认 |
 | R2-1.2 V1 兼容迁移 | **主要代码已存在**：Operation Rule parser/type-checker/evaluator 为共享 Engine 兼容门面；Workflow 直接调用 Engine V1 parser/evaluator；BEP 经 Operation 兼容门面消费 | 需以全部 Operation/BEP/Workflow 历史回归测试证明 1.0.0 行为不变 |
-| R2-1.3 V2 AST/Registry | **代码已存在并补齐加载器**：严格 V2 parser、Registry 元数据、类型检查、求值器；新增 JSON Registry artifact loader 与版本化 artifact | 需执行冻结 Schema/向量对照、加载器测试和函数实现一致性测试；生产 DI 尚未证明固定加载该版本化 artifact |
+| R2-1.3 V2 AST/Registry | **代码已存在并补齐生产加载**：严格 V2 parser、Registry 元数据、类型检查、求值器；Registry artifact loader 支持从 Engine 程序集加载嵌入的 1.0.0 固定 artifact；Operation Application DI 以 `TryAddSingleton<IExpressionFunctionRegistry>` 注册该固定版本 | 需执行冻结 Schema/向量对照、加载器测试和函数实现一致性测试；V2 evaluator/TypeChecker 的生产消费链尚未接入 |
 | R2-1.4 类型/依赖图/预算 | **主要代码已存在**：内部 Money/Quantity 类型、类型检查、依赖图构建、循环/深度/节点/扇出预算 | 需补齐完整类型矩阵、算术精度/舍入测试和所有边界负向测试；外部 Money/Quantity Result 受 PCR-CF-13 阻塞 |
 | R2-1.5 A3 依赖闭包授权 | **代码已存在**：A3 evaluator 按依赖字段所属实体分别调用 PDP，检查 root read + dependency read/compute，逐实体返回 record scope，并绑定策略版本/缓存身份 | 新增单测与真实 PostgreSQL 集成测试正在 CI 验证；调用方必须逐实体在读取/聚合前执行返回的 record scope |
 | R2-1.6 Definition/BQM display | **未完成** | 尚未把发布定义中的计算字段/依赖图快照接入 Definition，也尚未在 BQM 授权投影后执行 display 计算；query/stored 继续拒绝 |
