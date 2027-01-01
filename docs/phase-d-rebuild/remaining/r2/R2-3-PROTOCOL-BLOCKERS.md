@@ -66,8 +66,7 @@ REM-BDM-015 冻结动作集合：
 
 ## 4. 下一步
 
-1. 先取得本轮 backend build/test、frontend、Playwright 的完整 CI 结果。
-2. 修复所有真实 PostgreSQL 测试暴露的问题；不弱化断言。
-3. 提交并评审上述两个协议变更请求。
-4. 只有授权动作和 hash preimage 明确后，才接管理 API、授权、审计和发布 Job。
-5. 在此之前继续可独立验证的 Draft persistence、Schema vectors、并发/不可变性测试；不开放生产发布路径。
+1. 按项目负责人 2027-01-01 的开发优先、验证后置指令，继续完成 R2 中不依赖未批准协议的实现；开发期间不等待 CI。
+2. 集中测试阶段再执行 backend build/test、真实 PostgreSQL 集成测试、frontend、Playwright 与 GitHub Actions；失败修复根因，不弱化断言、不用 Mock 替代 PostgreSQL。
+3. 提交并评审上述两个协议变更请求。它们未获批准前，不得开放管理 API、逐动作授权、审计动作链或发布 Job。
+4. 继续完善允许范围内的 Draft persistence、Schema vectors、并发/不可变性和精确引用检查；生产 Published、Activation、Runtime resolution 保持 fail-closed。
