@@ -53,8 +53,8 @@ public sealed class ComputedFieldV2Evaluator : IExpressionEvaluator
         catch (ExpressionParseException exception)
         {
             throw exception.Code == ExpressionParseDiagnosticCodes.BudgetExceeded
-                ? Budget("Computed field expression exceeded its structural node/depth budget.", exception)
-                : TypeMismatch("Computed field expression contains an invalid AST.", exception);
+                ? Budget("Computed field expression exceeded its structural node/depth budget.")
+                : TypeMismatch("Computed field expression contains an invalid AST.");
         }
 
         var state = new EvaluationState(budget);
