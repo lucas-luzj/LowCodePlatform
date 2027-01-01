@@ -70,6 +70,8 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         var applicationCode = command.ApplicationCode.Trim();
         var workflowId = command.WorkflowId.Trim();
         await EnsureApplicationRuntimeAccessByCodeAsync(command.Principal, applicationCode, cancellationToken).ConfigureAwait(false);
+        var applicationRecord = await _applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false)
+            ?? throw new WorkflowException(WorkflowErrorCodes.DefinitionNotFound, "Application was not found.", 404);
 
         if (command.OperationExecutionId is not null && command.Version is null)
         {
@@ -86,7 +88,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
                 cancellationToken).ConfigureAwait(false);
             if (existing is not null)
             {
-                EnsureSameOperationStart(existing, command, applicationCode, workflowId);
+                EnsureSameOperationStart(existing, command, applicationRecord.Id, workflowId);
                 return await GetInstanceAsync(existing.Id, command.Principal, cancellationToken).ConfigureAwait(false);
             }
         }
@@ -188,10 +190,10 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
     private static void EnsureSameOperationStart(
         WorkflowInstance existing,
         WorkflowStartCommand command,
-        string applicationCode,
+        Guid applicationId,
         string workflowId)
     {
-        if (existing.ApplicationDbId != command.Principal.ApplicationId
+        if (existing.ApplicationDbId != applicationId
             || !string.Equals(existing.WorkflowId, workflowId, StringComparison.Ordinal)
             || command.Version != existing.WorkflowVersion
             || existing.PrincipalId != command.Principal.PrincipalId
