@@ -94,6 +94,58 @@ public interface IOutboxDeliveryHandler
         CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// Event-type-specific consumer port. Modules register handlers for the exact event types they
+/// own; the Operation outbox dispatcher remains the single lease/retry owner.
+/// </summary>
+public interface IOutboxEventTypeHandler
+{
+    IReadOnlySet<string> EventTypes { get; }
+
+    Task<OutboxDeliveryResult> HandleAsync(
+        OutboxEvent evt,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Routes an outbox event to exactly one owning module handler. Unclaimed event types preserve
+/// the legacy no-op delivery behavior; duplicate registrations are non-retryable configuration
+/// failures and are sent to dead letter rather than dispatched nondeterministically.
+/// </summary>
+public sealed class CompositeOutboxDeliveryHandler : IOutboxDeliveryHandler
+{
+    private readonly IReadOnlyList<IOutboxEventTypeHandler> _handlers;
+
+    public CompositeOutboxDeliveryHandler(IEnumerable<IOutboxEventTypeHandler> handlers)
+    {
+        ArgumentNullException.ThrowIfNull(handlers);
+        _handlers = Array.AsReadOnly(handlers.ToArray());
+    }
+
+    public async Task<OutboxDeliveryResult> DeliverAsync(
+        OutboxEvent evt,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(evt);
+        var matches = _handlers
+            .Where(handler => handler.EventTypes.Contains(evt.EventType))
+            .ToArray();
+        if (matches.Length == 0)
+        {
+            return OutboxDeliveryResult.Success();
+        }
+
+        if (matches.Length != 1)
+        {
+            return OutboxDeliveryResult.NonRetryable(
+                "More than one outbox handler is registered for the event type.");
+        }
+
+        return await matches[0].HandleAsync(evt, cancellationToken).ConfigureAwait(false)
+            ?? OutboxDeliveryResult.Retryable("Outbox event handler returned no delivery result.");
+    }
+}
+
 /// <summary>Default production handler: treats every delivery as successful.</summary>
 public sealed class NoOpOutboxDeliveryHandler : IOutboxDeliveryHandler
 {
