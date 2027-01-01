@@ -103,6 +103,20 @@ public sealed class BepRuntime : IBepRuntime
             ? Guid.NewGuid().ToString("N")
             : command.CorrelationId;
 
+        if (command.OperationExecutionId is { } operationExecutionId)
+        {
+            var existing = await _store.GetInstanceByOperationExecutionIdAsync(
+                operationExecutionId,
+                cancellationToken).ConfigureAwait(false);
+            if (existing is not null)
+            {
+                return await ReturnExistingOperationExecutionInstanceAsync(
+                    existing,
+                    command,
+                    cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         var definitionRecord = await _definitions
             .GetPublishedAsync(applicationCode, bepId, command.BepVersion, cancellationToken)
             .ConfigureAwait(false);
@@ -144,14 +158,52 @@ public sealed class BepRuntime : IBepRuntime
             CorrelationId: correlationId,
             CreatedAt: now,
             UpdatedAt: now,
-            CompletedAt: null);
+            CompletedAt: null,
+            OperationExecutionId: command.OperationExecutionId);
 
-        await _store.CreateInstanceAsync(instance, cancellationToken).ConfigureAwait(false);
+        var persistedInstance = await _store.CreateInstanceAsync(instance, cancellationToken).ConfigureAwait(false);
+        if (persistedInstance.Id != instance.Id)
+        {
+            return await ReturnExistingOperationExecutionInstanceAsync(
+                persistedInstance,
+                command,
+                cancellationToken).ConfigureAwait(false);
+        }
 
         var states = new Dictionary<string, NodeExecutionState>(StringComparer.Ordinal);
         var budget = new BepExecutionBudget(maxDuration, maxNodes);
         return await RunAsync(instance, document, runtimeContext, states, command.Principal, budget, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    private async Task<BepInstanceResult> ReturnExistingOperationExecutionInstanceAsync(
+        BepInstanceRecord existing,
+        BepStartCommand command,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(existing.ApplicationCode, command.ApplicationCode, StringComparison.Ordinal)
+            || !string.Equals(existing.BepId, command.BepId, StringComparison.Ordinal)
+            || (command.BepVersion is { } requestedVersion && requestedVersion != existing.BepVersion)
+            || existing.PrincipalId != command.Principal.PrincipalId
+            || existing.ActiveDepartmentId != command.Principal.ActiveDepartmentId
+            || existing.OperationExecutionId != command.OperationExecutionId)
+        {
+            throw new OperationException(
+                BepRuntimeErrorCodes.Forbidden,
+                "The Operation execution identity is already bound to a different BEP instance.",
+                403);
+        }
+
+        if (string.Equals(existing.Status, OperationContractConstants.BepStatusRunning, StringComparison.Ordinal))
+        {
+            return await ResumeAsync(existing.Id, command.Principal, cancellationToken).ConfigureAwait(false);
+        }
+
+        return await GetInstanceAsync(existing.Id, command.Principal, cancellationToken).ConfigureAwait(false)
+            ?? throw new OperationException(
+                BepRuntimeErrorCodes.InstanceNotFound,
+                "The existing BEP instance could not be loaded.",
+                404);
     }
 
     public async Task<BepInstanceResult> ResumeAsync(
