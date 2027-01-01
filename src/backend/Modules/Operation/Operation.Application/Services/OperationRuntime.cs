@@ -1251,9 +1251,6 @@ public sealed class OperationRuntime : IOperationRuntime
             || !definition.Capabilities.Contains("business_action", StringComparer.Ordinal)
             || definition.Effects.Count > 0
             || definition.StateTransitions.Count > 0
-            || definition.Preconditions.Count > 0
-            || definition.Invariants.Count > 0
-            || definition.Rules.Count > 0
             || definition.DomainEvents.Count > 0
             || definition.AggregateMutations.Count > 0
             || definition.ChildCollections.Count > 0
@@ -1448,6 +1445,39 @@ public sealed class OperationRuntime : IOperationRuntime
                                 "The Business Action target record version has changed.",
                                 409);
                         }
+                    }
+
+                    var ruleRejection = EvaluateActionRules(
+                        definition,
+                        principal,
+                        authorizationDecision,
+                        correlationId,
+                        targetRecordId,
+                        request.ExpectedVersion,
+                        targetSnapshot?.Data,
+                        input);
+                    if (ruleRejection is { } rejection)
+                    {
+                        return await CompleteAcceptedActionRejectedAsync(
+                            tx,
+                            executionId,
+                            startedAt,
+                            definition,
+                            request,
+                            principal,
+                            applicationCode,
+                            applicationId,
+                            targetRecordId,
+                            targetSnapshot?.Data,
+                            input,
+                            inputHash,
+                            idempotencyKey,
+                            requestFingerprint,
+                            correlationId,
+                            ruleVersions,
+                            rejection.ErrorCode,
+                            rejection.Message,
+                            token).ConfigureAwait(false);
                     }
 
                     var execution = new OperationExecutionRecord(
@@ -1976,6 +2006,39 @@ public sealed class OperationRuntime : IOperationRuntime
                                 "The workflow action target record version has changed.",
                                 409);
                         }
+                    }
+
+                    var ruleRejection = EvaluateActionRules(
+                        definition,
+                        principal,
+                        authorizationDecision,
+                        correlationId,
+                        targetRecordId,
+                        request.ExpectedVersion,
+                        targetSnapshot?.Data,
+                        input);
+                    if (ruleRejection is { } rejection)
+                    {
+                        return await CompleteAcceptedActionRejectedAsync(
+                            tx,
+                            executionId,
+                            startedAt,
+                            definition,
+                            request,
+                            principal,
+                            applicationCode,
+                            applicationId,
+                            targetRecordId,
+                            targetSnapshot?.Data,
+                            input,
+                            inputHash,
+                            idempotencyKey,
+                            requestFingerprint,
+                            correlationId,
+                            ruleVersions,
+                            rejection.ErrorCode,
+                            rejection.Message,
+                            token).ConfigureAwait(false);
                     }
 
                     var execution = new OperationExecutionRecord(
