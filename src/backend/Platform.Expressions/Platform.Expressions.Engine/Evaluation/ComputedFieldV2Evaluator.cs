@@ -58,7 +58,9 @@ public sealed class ComputedFieldV2Evaluator : IExpressionEvaluator
         }
 
         var state = new EvaluationState(budget);
-        return EvaluateNode(expression, context, functions, state, depth: 1);
+        var result = EvaluateNode(expression, context, functions, state, depth: 1);
+        state.EnsureWithinDuration();
+        return result;
     }
 
     private static ExpressionValue EvaluateNode(
@@ -748,6 +750,14 @@ public sealed class ComputedFieldV2Evaluator : IExpressionEvaluator
                 throw Budget("Computed field expression exceeded its execution budget.");
             }
 
+            if (_stopwatch.Elapsed > budget.MaxDuration)
+            {
+                throw Budget("Computed field expression exceeded its execution time budget.");
+            }
+        }
+
+        public void EnsureWithinDuration()
+        {
             if (_stopwatch.Elapsed > budget.MaxDuration)
             {
                 throw Budget("Computed field expression exceeded its execution time budget.");
