@@ -79,7 +79,7 @@
 ### 4.2 关键未闭环项
 | ID | 功能 | 当前断点 | 必须完成的生产闭环 |
 |---|---|---|---|
-| OP-AGG-01 | 子记录 update/delete/replace collection | 新增的 aggregate DTO/Domain/Parser/Schema 仅是定义层；Runtime 仍对这些 kind fail-closed/501 | Operation 入口 → 父记录锁与授权 → 子记录逐条授权/版本检查 → BusinessData 同事务写入 → 父子原子回滚 → 子记录独立 audit/outbox |
+| OP-AGG-01 | 子记录 update/delete/replace collection | `child_update` Runtime 首切片已提交但未验证；`child_delete`/`replace_child_collection` 仍 fail-closed | 完成 update 规则上下文/异常边界；实现 delete；核实并实现 replace 差异语义；逐子记录授权/版本、BDM 同事务、审计/Outbox 与安全重放 |
 | OP-WF-01 | Workflow Start/Task Action | Outbox consumer/WorkflowActionPort 已有，但 Operation 没有完整生产受理入口 | Operation 受理记录、principal/action/target 授权、幂等键与 execution ID、audit/outbox 原子提交；consumer 使用 execution ID 幂等消费并形成可恢复 receipt |
 | OP-BA-01 | Business Action | Parser/Schema/常量不等于执行器；无完整 production consumer | 固定版本 BEP/Operation sequence resolver、执行预算/失败策略/补偿、A3 授权、受理事务、幂等和审计/事件 |
 | OP-AUTH-01 | REM-OP-009 目标授权 | 任务/关系目标授权仍不完整；不可把 RequireBusinessPrincipalContext 当作应用/资源授权 | A3 唯一 PDP 在实际调用点裁决，目标资源/动作/记录范围均明确 |
