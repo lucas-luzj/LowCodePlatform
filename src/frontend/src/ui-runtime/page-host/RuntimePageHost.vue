@@ -608,13 +608,21 @@ function handleListPageChange(payload: ComponentEventPayload): boolean {
 }
 
 function matchSubmitInteraction(payload: ComponentEventPayload): InteractionDefinition | null {
-  if (payload.event !== 'submit') {
+  if (payload.event !== 'submit'
+    || payload.component_id !== 'form.form'
+    || !payload.node_id
+    || !plan.value) {
     return null;
   }
-  const candidates = currentInteractions.value.filter((interaction) => {
-    if (interaction.trigger?.type !== 'submit') return false;
-    return Boolean(payload.node_id) && interaction.trigger.source_node_id === payload.node_id;
-  });
+  const sourceNode = findNode(plan.value.root_layout, payload.node_id);
+  if (!sourceNode
+    || sourceNode.type !== 'component'
+    || sourceNode.component.component_id !== 'form.form') {
+    return null;
+  }
+  const candidates = currentInteractions.value.filter((interaction) =>
+    interaction.trigger?.type === 'submit'
+    && interaction.trigger.source_node_id === payload.node_id);
   return candidates.length === 1 ? candidates[0] : null;
 }
 
