@@ -181,7 +181,9 @@ public sealed class OperationRuntime : IOperationRuntime
             or OperationContractConstants.OperationKindCreate
             or OperationContractConstants.OperationKindDelete
             or OperationContractConstants.OperationKindChildUpdate
-            or OperationContractConstants.OperationKindChildDelete))
+            or OperationContractConstants.OperationKindChildDelete
+            or OperationContractConstants.OperationKindWorkflowStart
+            or OperationContractConstants.OperationKindWorkflowTaskAction))
         {
             throw new OperationException(
                 OperationErrorCodes.Unsupported,
@@ -277,6 +279,24 @@ public sealed class OperationRuntime : IOperationRuntime
             request.TargetRecordId,
             request.ExpectedVersion,
             input);
+
+        if (definition.OperationKind is OperationContractConstants.OperationKindWorkflowStart
+            or OperationContractConstants.OperationKindWorkflowTaskAction)
+        {
+            return await ExecuteWorkflowActionAsync(
+                definition,
+                request,
+                command.Principal,
+                applicationCode,
+                applicationId,
+                entity,
+                authorizationDecision,
+                input,
+                inputHash,
+                correlationId,
+                idempotencyKey,
+                cancellationToken).ConfigureAwait(false);
+        }
 
         // 6b. Record-level authorization pre-check (non-locking) before any idempotency
         //     lookup/replay. Write permissions are intentionally checked only for a new
@@ -984,6 +1004,516 @@ public sealed class OperationRuntime : IOperationRuntime
             Events = projectedEvents,
             CompletedAt = completedAt
         };
+    }
+
+    private async Task<OperationExecutionResult> ExecuteWorkflowActionAsync(
+        OperationDefinition definition,
+        OperationRequest request,
+        PrincipalContext principal,
+        string applicationCode,
+        Guid applicationId,
+        ResolvedEntityDefinition entity,
+        AuthorizationDecision authorizationDecision,
+        JsonElement input,
+        string inputHash,
+        string correlationId,
+        string? idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        if (definition.WorkflowBinding is null
+            || definition.Effects.Count > 0
+            || definition.StateTransitions.Count > 0
+            || definition.Preconditions.Count > 0
+            || definition.Invariants.Count > 0
+            || definition.Rules.Count > 0
+            || definition.DomainEvents.Count > 0
+            || definition.AggregateMutations.Count > 0
+            || definition.ChildCollections.Count > 0)
+        {
+            throw new OperationException(
+                OperationErrorCodes.Unsupported,
+                "Workflow action definitions with additional business rules, effects, child mutations or custom domain events are not enabled by this acceptance pipeline.",
+                501);
+        }
+
+        var isStart = string.Equals(
+            definition.OperationKind,
+            OperationContractConstants.OperationKindWorkflowStart,
+            StringComparison.Ordinal);
+        var binding = definition.WorkflowBinding;
+        Guid? targetRecordId = request.TargetRecordId;
+        WorkflowTaskAuthorizationTarget? taskTarget = null;
+        var taskExpectedVersion = (int?)null;
+
+        if (!isStart)
+        {
+            if (input.ValueKind != JsonValueKind.Object
+                || !input.TryGetProperty("task_id", out var taskIdElement)
+                || taskIdElement.ValueKind != JsonValueKind.String
+                || !Guid.TryParse(taskIdElement.GetString(), out var taskId)
+                || taskId == Guid.Empty
+                || !input.TryGetProperty("expected_version", out var expectedVersionElement)
+                || expectedVersionElement.ValueKind != JsonValueKind.Number
+                || !expectedVersionElement.TryGetInt32(out var parsedExpectedVersion)
+                || parsedExpectedVersion < 1)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.InputInvalid,
+                    "workflow_task_action requires task_id and a positive expected_version in input.",
+                    400);
+            }
+
+            taskExpectedVersion = parsedExpectedVersion;
+            taskTarget = await _workflowActionPort.ResolveTaskTargetAsync(
+                applicationId,
+                taskId,
+                principal,
+                cancellationToken).ConfigureAwait(false);
+            if (taskTarget is null
+                || taskTarget.ApplicationId != applicationId
+                || !string.Equals(taskTarget.WorkflowId, binding.WorkflowId, StringComparison.Ordinal)
+                || (binding.WorkflowVersion is { } requestedWorkflowVersion
+                    && requestedWorkflowVersion != taskTarget.WorkflowVersion)
+                || (taskTarget.TargetEntityId is not null
+                    && !string.Equals(taskTarget.TargetEntityId, definition.Target.EntityId, StringComparison.Ordinal)))
+            {
+                throw new OperationException(
+                    OperationErrorCodes.TargetNotFound,
+                    "The workflow task target is unavailable or does not match the pinned operation binding.",
+                    404);
+            }
+
+            targetRecordId = taskTarget.TargetRecordId;
+            if (request.TargetRecordId is { } requestedRecordId && requestedRecordId != targetRecordId)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.TargetNotFound,
+                    "target_record_id does not match the workflow task's associated record.",
+                    404);
+            }
+
+            if (targetRecordId is not null && taskTarget.TargetEntityId is null)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.TargetNotFound,
+                    "The workflow task's associated record entity is unavailable.",
+                    404);
+            }
+        }
+
+        var requestFingerprint = OperationInputHasher.ComputeRequestFingerprint(
+            applicationId,
+            definition.OperationId,
+            definition.Version,
+            principal.PrincipalId,
+            principal.ActiveDepartmentId,
+            targetRecordId,
+            request.ExpectedVersion,
+            input);
+
+        if (idempotencyKey is not null)
+        {
+            var existing = await _transactions.ExecuteAsync(
+                (tx, token) => tx.FindIdempotencyByKeyAsync(
+                    applicationId,
+                    definition.OperationId,
+                    definition.Version,
+                    principal.PrincipalId,
+                    idempotencyKey,
+                    token),
+                cancellationToken).ConfigureAwait(false);
+            if (existing is not null)
+            {
+                var decision = OperationIdempotencyEvaluator.Evaluate(
+                    ToIdempotencySnapshot(existing),
+                    definition.OperationId,
+                    definition.Version,
+                    idempotencyKey,
+                    requestFingerprint);
+                if (decision.IsConflict || existing.TargetRecordId != targetRecordId)
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.IdempotencyConflict,
+                        "The idempotency key is already bound to a different workflow action request.",
+                        409);
+                }
+
+                if (decision.Kind == IdempotencyDecisionKind.InProgress)
+                {
+                    return BuildInProgressResult(existing.ExecutionId, definition, correlationId);
+                }
+
+                if (decision.IsReplay)
+                {
+                    return await LoadWorkflowActionReplayAsync(
+                        existing,
+                        definition,
+                        principal,
+                        applicationId,
+                        targetRecordId,
+                        correlationId,
+                        cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        int workflowVersion;
+        if (isStart)
+        {
+            var resolvedVersion = await _workflowActionPort.ResolvePublishedWorkflowVersionAsync(
+                applicationCode,
+                binding.WorkflowId,
+                binding.WorkflowVersion,
+                cancellationToken).ConfigureAwait(false);
+            if (resolvedVersion is not { } version || version < 1)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.NotPublished,
+                    "The pinned published Workflow version is unavailable.",
+                    422);
+            }
+
+            workflowVersion = version;
+        }
+        else
+        {
+            workflowVersion = taskTarget!.WorkflowVersion;
+            if (taskTarget.TaskVersion != taskExpectedVersion)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.WorkflowTaskConflict,
+                    "The Workflow task version has changed.",
+                    409);
+            }
+        }
+
+        var startedAt = _timeProvider.GetUtcNow();
+        var executionId = Guid.NewGuid();
+        var ruleVersions = BuildRuleVersions(definition);
+        var eventType = isStart
+            ? OperationContractConstants.WorkflowStartRequestedEvent
+            : OperationContractConstants.WorkflowTaskActionRequestedEvent;
+        var eventPayloadNode = isStart
+            ? BuildWorkflowStartEventPayload(
+                applicationCode,
+                binding.WorkflowId,
+                workflowVersion,
+                definition.Target.EntityId,
+                targetRecordId,
+                input,
+                executionId,
+                idempotencyKey,
+                correlationId)
+            : BuildWorkflowTaskActionEventPayload(
+                binding.WorkflowId,
+                workflowVersion,
+                binding.Action!,
+                input,
+                executionId,
+                correlationId);
+        var eventPayload = JsonElementFromNode(eventPayloadNode);
+        var emittedEvent = new OperationEmittedEvent
+        {
+            EventType = eventType,
+            Payload = eventPayload
+        };
+
+        try
+        {
+            return await _transactions.ExecuteAsync(
+                async (tx, token) =>
+                {
+                    OperationRecordSnapshot? targetSnapshot = null;
+                    if (targetRecordId is { } recordId)
+                    {
+                        targetSnapshot = await tx.LockRecordAsync(
+                            applicationId,
+                            entity.EntityDbId,
+                            recordId,
+                            token).ConfigureAwait(false);
+                        if (targetSnapshot is null)
+                        {
+                            throw new OperationException(
+                                OperationErrorCodes.TargetNotFound,
+                                "The workflow action's associated business record was not found.",
+                                404);
+                        }
+
+                        var recordAuthorization = EvaluateRecordAuthorization(
+                            principal,
+                            authorizationDecision,
+                            targetSnapshot,
+                            fieldsToWrite: null);
+                        if (!recordAuthorization.Allowed)
+                        {
+                            throw BuildRecordAuthorizationException(recordAuthorization);
+                        }
+                    }
+
+                    var execution = new OperationExecutionRecord(
+                        Id: executionId,
+                        ApplicationId: applicationId,
+                        OperationId: definition.OperationId,
+                        OperationVersion: definition.Version,
+                        PrincipalId: principal.PrincipalId,
+                        ActiveDepartmentId: principal.ActiveDepartmentId,
+                        TargetEntityId: definition.Target.EntityId,
+                        TargetRecordId: targetRecordId,
+                        IdempotencyKey: idempotencyKey,
+                        InputHash: inputHash,
+                        Status: OperationContractConstants.ExecutionStatusAccepted,
+                        ResultCode: OperationContractConstants.WorkflowAcceptedResultCode,
+                        ResultMessage: "Workflow action accepted.",
+                        Output: null,
+                        CorrelationId: correlationId,
+                        StartedAt: startedAt,
+                        CompletedAt: null,
+                        RuleVersions: ruleVersions);
+                    await tx.InsertExecutionAsync(execution, token).ConfigureAwait(false);
+
+                    if (idempotencyKey is not null)
+                    {
+                        DateTimeOffset? expiresAt = definition.IdempotencyPolicy.RetentionSeconds is { } retention
+                            ? startedAt.AddSeconds(retention)
+                            : null;
+                        var idempotency = new OperationIdempotencyRecord(
+                            Id: Guid.NewGuid(),
+                            ApplicationId: applicationId,
+                            OperationId: definition.OperationId,
+                            OperationVersion: definition.Version,
+                            PrincipalId: principal.PrincipalId,
+                            IdempotencyKey: idempotencyKey,
+                            InputHash: inputHash,
+                            ActiveDepartmentId: principal.ActiveDepartmentId,
+                            TargetRecordId: targetRecordId,
+                            ExpectedVersion: request.ExpectedVersion ?? taskExpectedVersion,
+                            RequestFingerprint: requestFingerprint,
+                            Status: OperationContractConstants.IdempotencyStatusCompleted,
+                            ExecutionId: executionId,
+                            CreatedAt: startedAt,
+                            UpdatedAt: startedAt,
+                            ExpiresAt: expiresAt);
+                        await tx.InsertIdempotencyAsync(idempotency, token).ConfigureAwait(false);
+                    }
+
+                    var auditId = Guid.NewGuid();
+                    var auditPayload = BuildAuditPayload(
+                        definition,
+                        input,
+                        null,
+                        targetSnapshot?.Data,
+                        targetSnapshot?.Data,
+                        null,
+                        null,
+                        idempotencyKey);
+                    var faultContext = new OperationFaultContext(
+                        executionId,
+                        applicationCode,
+                        definition.OperationId,
+                        definition.Version,
+                        targetRecordId,
+                        principal.PrincipalId,
+                        OperationContractConstants.ExecutionStatusAccepted);
+                    await WriteAuditAsync(
+                        tx,
+                        auditId,
+                        startedAt,
+                        executionId,
+                        applicationId,
+                        definition,
+                        principal,
+                        targetRecordId ?? Guid.Empty,
+                        applicationCode,
+                        correlationId,
+                        inputHash,
+                        ruleVersions,
+                        auditPayload,
+                        OperationContractConstants.ExecutionStatusAccepted,
+                        token).ConfigureAwait(false);
+                    var outboxRecord = new OperationOutboxRecord(
+                        Guid.NewGuid(),
+                        executionId,
+                        applicationId,
+                        eventType,
+                        "workflow",
+                        executionId,
+                        eventPayload,
+                        correlationId,
+                        startedAt);
+                    await WriteOutboxAsync(tx, [outboxRecord], faultContext, token).ConfigureAwait(false);
+                    await InvokeCommitAsync(faultContext, token).ConfigureAwait(false);
+
+                    return new OperationExecutionResult
+                    {
+                        ExecutionId = executionId,
+                        Status = OperationContractConstants.ExecutionStatusAccepted,
+                        OperationId = definition.OperationId,
+                        OperationVersion = definition.Version,
+                        Output = null,
+                        Error = null,
+                        IdempotencyReplayed = false,
+                        CorrelationId = correlationId,
+                        AuditId = auditId,
+                        Events = [emittedEvent],
+                        CompletedAt = null
+                    };
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (IdempotencyClaimConflictException)
+        {
+            if (idempotencyKey is null)
+                throw;
+
+            var existing = await _transactions.ExecuteAsync(
+                (tx, token) => tx.FindIdempotencyByKeyAsync(
+                    applicationId,
+                    definition.OperationId,
+                    definition.Version,
+                    principal.PrincipalId,
+                    idempotencyKey,
+                    token),
+                cancellationToken).ConfigureAwait(false)
+                ?? throw new OperationException(
+                    OperationErrorCodes.Failed,
+                    "The workflow action idempotency claim could not be resolved.",
+                    500);
+
+            var decision = OperationIdempotencyEvaluator.Evaluate(
+                ToIdempotencySnapshot(existing),
+                definition.OperationId,
+                definition.Version,
+                idempotencyKey,
+                requestFingerprint);
+            if (decision.IsConflict || existing.TargetRecordId != targetRecordId)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.IdempotencyConflict,
+                    "The idempotency key is already bound to a different workflow action request.",
+                    409);
+            }
+
+            if (decision.Kind == IdempotencyDecisionKind.InProgress)
+                return BuildInProgressResult(existing.ExecutionId, definition, correlationId);
+
+            return await LoadWorkflowActionReplayAsync(
+                existing,
+                definition,
+                principal,
+                applicationId,
+                targetRecordId,
+                correlationId,
+                cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<OperationExecutionResult> LoadWorkflowActionReplayAsync(
+        OperationIdempotencyRecord idempotency,
+        OperationDefinition definition,
+        PrincipalContext principal,
+        Guid applicationId,
+        Guid? targetRecordId,
+        string correlationId,
+        CancellationToken cancellationToken)
+    {
+        return await _transactions.ExecuteAsync(
+            async (tx, token) =>
+            {
+                var execution = await tx.GetExecutionAsync(idempotency.ExecutionId, token).ConfigureAwait(false)
+                    ?? throw new OperationException(
+                        OperationErrorCodes.Failed,
+                        "The accepted Workflow execution record was not found.",
+                        500);
+                if (execution.ApplicationId != applicationId
+                    || execution.PrincipalId != principal.PrincipalId
+                    || execution.OperationId != definition.OperationId
+                    || execution.OperationVersion != definition.Version
+                    || execution.TargetRecordId != targetRecordId
+                    || idempotency.TargetRecordId != targetRecordId
+                    || !string.Equals(execution.Status, OperationContractConstants.ExecutionStatusAccepted, StringComparison.Ordinal)
+                    || !string.Equals(execution.ResultCode, OperationContractConstants.WorkflowAcceptedResultCode, StringComparison.Ordinal))
+                {
+                    throw UnsafeReplayException();
+                }
+
+                var auditId = await tx.GetAuditIdForExecutionAsync(execution.Id, token).ConfigureAwait(false);
+                return new OperationExecutionResult
+                {
+                    ExecutionId = execution.Id,
+                    Status = OperationContractConstants.ExecutionStatusAccepted,
+                    OperationId = definition.OperationId,
+                    OperationVersion = definition.Version,
+                    Output = null,
+                    Error = null,
+                    IdempotencyReplayed = true,
+                    CorrelationId = correlationId,
+                    AuditId = auditId,
+                    Events = [],
+                    CompletedAt = null
+                };
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private static JsonObject BuildWorkflowStartEventPayload(
+        string applicationCode,
+        string workflowId,
+        int workflowVersion,
+        string targetEntityId,
+        Guid? targetRecordId,
+        JsonElement input,
+        Guid executionId,
+        string? idempotencyKey,
+        string correlationId)
+    {
+        var payload = new JsonObject
+        {
+            ["application_code"] = applicationCode,
+            ["workflow_id"] = workflowId,
+            ["workflow_version"] = workflowVersion,
+            ["target_entity_id"] = targetEntityId,
+            ["input"] = JsonNode.Parse(input.GetRawText()),
+            ["operation_execution_id"] = executionId.ToString("D"),
+            ["correlation_id"] = correlationId
+        };
+        if (targetRecordId is { } recordId)
+            payload["target_record_id"] = recordId.ToString("D");
+        if (idempotencyKey is not null)
+            payload["idempotency_key"] = idempotencyKey;
+        if (input.ValueKind == JsonValueKind.Object
+            && input.TryGetProperty("business_key", out var businessKey)
+            && businessKey.ValueKind == JsonValueKind.String)
+            payload["business_key"] = businessKey.GetString();
+        return payload;
+    }
+
+    private static JsonObject BuildWorkflowTaskActionEventPayload(
+        string workflowId,
+        int workflowVersion,
+        string action,
+        JsonElement input,
+        Guid executionId,
+        string correlationId)
+    {
+        var taskId = input.GetProperty("task_id").GetGuid();
+        var expectedVersion = input.GetProperty("expected_version").GetInt32();
+        var payload = new JsonObject
+        {
+            ["task_id"] = taskId.ToString("D"),
+            ["action"] = action,
+            ["expected_version"] = expectedVersion,
+            ["workflow_id"] = workflowId,
+            ["workflow_version"] = workflowVersion,
+            ["operation_execution_id"] = executionId.ToString("D"),
+            ["correlation_id"] = correlationId
+        };
+        if (input.TryGetProperty("input", out var taskInput))
+            payload["input"] = JsonNode.Parse(taskInput.GetRawText());
+        if (input.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String)
+            payload["reason"] = reason.GetString();
+        if (input.TryGetProperty("to_principal_id", out var toPrincipalId) && toPrincipalId.ValueKind == JsonValueKind.String)
+            payload["to_principal_id"] = toPrincipalId.GetString();
+        return payload;
     }
 
     private async Task<OperationExecutionResult> ExecuteChildUpdateInTransactionAsync(
