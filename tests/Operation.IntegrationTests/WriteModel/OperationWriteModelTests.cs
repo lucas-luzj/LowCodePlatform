@@ -1864,8 +1864,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                     {
                         ["relationship_id"] = "w_parent_children",
                         ["input_field"] = "order_id"
-                    },
-                    ["delete_mode"] = "cascade"
+                    }
                 }
             },
             ["invariants"] = new JsonArray(),
