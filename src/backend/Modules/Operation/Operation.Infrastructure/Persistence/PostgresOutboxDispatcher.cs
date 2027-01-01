@@ -210,7 +210,7 @@ public sealed class PostgresOutboxDispatcher : IOutboxDispatcher, IOperationOutb
             }
             catch (Exception exception)
             {
-                result = OutboxDeliveryResult.Retryable(exception.Message);
+                result = OutboxDeliveryResult.Retryable("Outbox delivery handler failed unexpectedly.");
             }
 
             var completedAt = _timeProvider.GetUtcNow();
