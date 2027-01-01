@@ -26,6 +26,11 @@ public static class OperationErrorCodes
     public const string TargetNotFound = "OPERATION_TARGET_NOT_FOUND";
     public const string ReferenceInvalid = "OPERATION_REFERENCE_INVALID";
     public const string DeleteRestricted = "OPERATION_DELETE_RESTRICTED";
+    public const string ChildForbidden = "OPERATION_CHILD_FORBIDDEN";
+    public const string ChildFieldForbidden = "OPERATION_CHILD_FIELD_FORBIDDEN";
+    public const string ChildNotFound = "OPERATION_CHILD_NOT_FOUND";
+    public const string ChildVersionConflict = "OPERATION_CHILD_VERSION_CONFLICT";
+    public const string ChildCollectionInvalid = "OPERATION_CHILD_COLLECTION_INVALID";
     public const string WorkflowTaskConflict = "OPERATION_WORKFLOW_TASK_CONFLICT";
     public const string ActionFailed = "OPERATION_ACTION_FAILED";
     public const string Unsupported = "OPERATION_UNSUPPORTED";
@@ -40,8 +45,13 @@ public static class OperationErrorCodes
         ReferenceInvalid => 422,
         DeleteRestricted => 409,
         WorkflowTaskConflict => 409,
+        ChildNotFound => 404,
+        ChildVersionConflict => 409,
+        ChildCollectionInvalid => 422,
         ActionFailed => 500,
         Forbidden => 403,
+        ChildForbidden => 403,
+        ChildFieldForbidden => 403,
         FieldForbidden => 403,
         InputInvalid => 400,
         PreconditionFailed => 409,
