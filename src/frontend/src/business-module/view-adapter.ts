@@ -47,6 +47,7 @@ export interface BusinessModuleViewAdapterContext {
   publishedOperations: ReadonlySet<string>;
   publishedQueries: ReadonlySet<string>;
   publishedOperationKinds: ReadonlyMap<string, 'create' | 'update' | 'delete'>;
+  publishedOperationInputFields: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 export interface ViewAdapterDiagnostic {
@@ -119,7 +120,8 @@ export function toBusinessModuleUiDefinition(
     || !(context.publishedEntityFields && typeof context.publishedEntityFields.has === 'function')
     || !(context.publishedOperations && typeof context.publishedOperations.has === 'function')
     || !(context.publishedQueries && typeof context.publishedQueries.has === 'function')
-    || !(context.publishedOperationKinds && typeof context.publishedOperationKinds.get === 'function')) {
+    || !(context.publishedOperationKinds && typeof context.publishedOperationKinds.get === 'function')
+    || !(context.publishedOperationInputFields && typeof context.publishedOperationInputFields.get === 'function')) {
     return fail('ADAPTER_CONTEXT_INVALID', '  if (!isValidIdentifier(view.view_id) || view.view_id.length > 100) {
     return fail('ADAPTER_INVALID_PAGE_ID', '$.view_id', 'view_id 必须符合 UiDefinition page_id 的长度和标识符约束。');
   }
@@ -256,6 +258,18 @@ export function toBusinessModuleUiDefinition(
     }
     if ((submitAction.trigger ?? 'click') !== 'submit') {
       return fail('ADAPTER_SUBMIT_TRIGGER_INVALID', '$.form.submit_action_id', '表单提交动作的 trigger 必须为 submit。');
+    }
+    const acceptedInputFields = context.publishedOperationInputFields.get(
+      operationKey(submitAction.operation_id, submitAction.operation_version),
+    );
+    if (!acceptedInputFields) {
+      return fail('ADAPTER_OPERATION_INPUT_SCHEMA_UNAVAILABLE', '$.form.submit_action_id', '已发布 Operation 快照缺少精确版本的 input schema 字段集合。');
+    }
+    const unmappedOperationFields = readFields
+      .filter((field) => field.readonly !== true)
+      .filter((field) => !acceptedInputFields.has(field.field_id));
+    if (unmappedOperationFields.length > 0) {
+      return fail('ADAPTER_FORM_INPUT_FIELD_UNSUPPORTED', '$.fields', '表单包含未被提交 Operation input schema 接受的可编辑字段。');
     }
     for (const action of view.actions) {
       if (action.action_id !== submitAction.action_id || (action.trigger ?? 'click') !== 'submit') {
