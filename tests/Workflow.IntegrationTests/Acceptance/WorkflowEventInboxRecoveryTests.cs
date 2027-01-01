@@ -16,6 +16,21 @@ public sealed class WorkflowEventInboxRecoveryTests : WorkflowIntegrationTestBas
     [PostgresFact]
     public async Task ExecuteWithInstanceLock_RollsBackEveryStoreMutationWhenCallbackFails()
     {
+        await RegisterWorkflowAsync(new WorkflowDefinitionDocument
+        {
+            WorkflowId = "wf_store_atomicity",
+            Version = 1,
+            Name = "wf_store_atomicity",
+            Steps =
+            [
+                new WorkflowStep
+                {
+                    StepId = "done",
+                    Type = WorkflowContractConstants.StepTypeEnd,
+                    Transitions = []
+                }
+            ]
+        });
         var started = await StartWorkflowAsync("wf_store_atomicity");
         var store = new PostgresWorkflowStore(Database.ConnectionString);
         var original = await store.GetInstanceAsync(started.Instance.Id);
