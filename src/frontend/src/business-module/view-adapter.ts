@@ -94,13 +94,13 @@ export function toBusinessModuleUiDefinition(
   if (!isValidIdentifier(view.view_id) || view.view_id.length > 100) {
     return fail('ADAPTER_INVALID_PAGE_ID', '$.view_id', 'view_id 必须符合 UiDefinition page_id 的长度和标识符约束。');
   }
-  if (!view.entity || !/^[A-Za-z][A-Za-z0-9_]{0,149}$/.test(view.entity.entity_id) || view.entity.definition_version < 1) {
+  if (!view.entity || !/^[A-Za-z][A-Za-z0-9_]{0,149}$/.test(view.entity.entity_id) || !Number.isInteger(view.entity.definition_version) || view.entity.definition_version < 1) {
     return fail('ADAPTER_ENTITY_REFERENCE_INVALID', '$.entity', '必须提供有效且固定版本的已发布实体引用。');
   }
   if (context.entityDefinitionVersion !== view.entity.definition_version) {
     return fail('ADAPTER_ENTITY_VERSION_MISMATCH', '$.entity.definition_version', '实体快照版本与 View Definition 引用版本不一致。');
   }
-  if (!context.applicationId || !context.routePath.startsWith('/') || context.routePath.includes('..') || context.pageVersion < 1) {
+  if (!context.applicationId || !context.routePath.startsWith('/') || context.routePath.includes('..') || context.routePath.includes('?') || context.routePath.includes('#') || !Number.isInteger(context.pageVersion) || context.pageVersion < 1) {
     return fail('ADAPTER_CONTEXT_INVALID', '$', '适配器上下文必须提供 applicationId、绝对 routePath 和正整数 pageVersion。');
   }
   if (!Array.isArray(view.fields) || view.fields.length === 0) {
@@ -115,6 +115,14 @@ export function toBusinessModuleUiDefinition(
       return fail('ADAPTER_FIELD_NOT_IN_ENTITY_SNAPSHOT', `$.fields[${index}].field_id`, '字段不属于指定版本的已发布实体快照。');
     }
     seenFields.add(field.field_id);
+  }
+  if (view.query && (
+    !isValidIdentifier(view.query.query_code)
+    || !Number.isInteger(view.query.query_version)
+    || view.query.query_version < 1
+    || (view.query.page_size !== undefined && (!Number.isInteger(view.query.page_size) || view.query.page_size < 1 || view.query.page_size > 200))
+  )) {
+    return fail('ADAPTER_QUERY_REFERENCE_INVALID', '$.query', 'Query 必须引用固定的已发布版本，page_size 必须在 1 到 200 之间。');
   }
   if ((view.permissions?.field_states?.length ?? 0) > 0) {
     return fail('ADAPTER_PERMISSION_STATE_UNSUPPORTED', '$.permissions.field_states', '字段权限状态通道属于未启用的扩展能力，适配器拒绝猜测或替代服务端授权。');
