@@ -32,11 +32,18 @@ public sealed class BusinessModuleDraftServiceTests
     public async Task SaveDraft_RejectsMismatchedIdentityOrRevisionBeforePersistence()
     {
         var repository = new FakeDraftRepository();
-        var service = CreateService(repository);
+        var resolver = new CountingReferenceResolver();
+        var schemaPath = FindRepositoryFile(Path.Combine(
+            "definitions", "schemas", "remaining", "business-module-definition.schema.json"));
+        var compiler = new BusinessModuleDraftCompiler(
+            new JsonBusinessModuleSchemaValidator(schemaPath),
+            resolver);
+        var service = new BusinessModuleDraftService(repository, compiler);
         using var wrongIdentity = JsonDocument.Parse(Definition(
             applicationCode: "other_app",
             moduleCode: "order_center",
-            draftRevision: 1));
+            draftRevision: 1,
+            includeReference: true));
 
         var identityResult = await service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
             "sales", "order_center", 1, 0, wrongIdentity.RootElement,
@@ -53,6 +60,7 @@ public sealed class BusinessModuleDraftServiceTests
         Assert.False(identityResult.Saved);
         Assert.False(revisionResult.Saved);
         Assert.Equal(0, repository.SaveCount);
+        Assert.Equal(0, resolver.CallCount);
         Assert.All(identityResult.Diagnostics, d => Assert.Equal(
             BusinessModuleContractConstants.InvalidDefinition, d.Code));
     }
@@ -162,6 +170,21 @@ public sealed class BusinessModuleDraftServiceTests
         }
 
         throw new FileNotFoundException($"Repository file '{relativePath}' was not found.");
+    }
+
+    private sealed class CountingReferenceResolver : IBusinessModuleVersionReferenceResolver
+    {
+        public int CallCount { get; private set; }
+
+        public Task<BusinessModuleResolvedReference?> ResolveExactAsync(
+            string applicationCode,
+            BusinessModuleVersionReference reference,
+            CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<BusinessModuleResolvedReference?>(null);
+        }
     }
 
     private sealed class FakeReferenceResolver : IBusinessModuleVersionReferenceResolver
