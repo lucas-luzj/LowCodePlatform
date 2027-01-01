@@ -584,6 +584,17 @@ function matchClickInteractions(payload: ComponentEventPayload): InteractionDefi
   });
 }
 
+function matchSubmitInteraction(payload: ComponentEventPayload): InteractionDefinition | null {
+  if (payload.event !== 'submit') {
+    return null;
+  }
+  const candidates = currentInteractions.value.filter((interaction) => {
+    if (interaction.trigger?.type !== 'submit') return false;
+    return !interaction.trigger.source_node_id || interaction.trigger.source_node_id === payload.node_id;
+  });
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
 async function invokeInteraction(
   interaction: InteractionDefinition,
   contextOverride?: InteractionContext,
@@ -657,6 +668,25 @@ function onComponentEvent(payload: ComponentEventPayload): void {
     for (const interaction of rowAction.interactions) {
       void invokeInteraction(interaction, rowAction.context, 'row_action');
     }
+    return;
+  }
+
+  if (payload.event === 'submit') {
+    const interaction = matchSubmitInteraction(payload);
+    const submitPayload = isRecord(payload.payload) ? payload.payload : {};
+    const values = isRecord(submitPayload['values']) ? submitPayload['values'] : null;
+    if (!interaction || !values) {
+      onRenderDiagnostic({
+        severity: 'error',
+        code: 'FORM_SUBMIT_INTERACTION_UNRESOLVED',
+        message: '表单提交必须唯一匹配一个声明式 submit Interaction，且携带对象形式的 values。',
+        path: payload.node_id ? `/root_layout/${payload.node_id}` : '/interactions',
+        source: 'runtime',
+      });
+      return;
+    }
+    const context = currentContext();
+    void invokeInteraction(interaction, { ...context, form: values }, 'submit');
     return;
   }
 
