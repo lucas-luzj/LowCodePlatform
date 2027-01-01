@@ -1006,7 +1006,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         SELECT id, instance_id, step_id, title, description, assignee_principal_id,
                candidate_roles::text, candidate_departments::text, status, input_schema::text,
                input::text, result::text, due_at, priority, created_at, claimed_at, claimed_by,
-               completed_at, completed_by
+               completed_at, completed_by, version
         FROM workflow.human_task
         """;
 
