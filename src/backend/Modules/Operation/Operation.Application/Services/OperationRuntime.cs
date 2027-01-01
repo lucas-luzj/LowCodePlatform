@@ -2214,14 +2214,25 @@ public sealed class OperationRuntime : IOperationRuntime
                         OperationErrorCodes.Failed,
                         "The accepted Workflow execution record was not found.",
                         500);
+                var accepted = string.Equals(
+                    execution.Status,
+                    OperationContractConstants.ExecutionStatusAccepted,
+                    StringComparison.Ordinal)
+                    && string.Equals(execution.ResultCode, acceptedResultCode, StringComparison.Ordinal);
+                var rejected = string.Equals(
+                    execution.Status,
+                    OperationContractConstants.ExecutionStatusRejected,
+                    StringComparison.Ordinal)
+                    && execution.ResultCode is OperationErrorCodes.PreconditionFailed
+                        or OperationErrorCodes.RuleFailed
+                        or OperationErrorCodes.InvariantFailed;
                 if (execution.ApplicationId != applicationId
                     || execution.PrincipalId != principal.PrincipalId
                     || execution.OperationId != definition.OperationId
                     || execution.OperationVersion != definition.Version
                     || execution.TargetRecordId != targetRecordId
                     || idempotency.TargetRecordId != targetRecordId
-                    || !string.Equals(execution.Status, OperationContractConstants.ExecutionStatusAccepted, StringComparison.Ordinal)
-                    || !string.Equals(execution.ResultCode, acceptedResultCode, StringComparison.Ordinal))
+                    || (!accepted && !rejected))
                 {
                     throw UnsafeReplayException();
                 }
@@ -2230,16 +2241,22 @@ public sealed class OperationRuntime : IOperationRuntime
                 return new OperationExecutionResult
                 {
                     ExecutionId = execution.Id,
-                    Status = OperationContractConstants.ExecutionStatusAccepted,
+                    Status = execution.Status,
                     OperationId = definition.OperationId,
                     OperationVersion = definition.Version,
-                    Output = null,
-                    Error = null,
+                    Output = execution.Output,
+                    Error = rejected
+                        ? new OperationExecutionError
+                        {
+                            Code = execution.ResultCode!,
+                            Message = execution.ResultMessage ?? "The action was rejected by its business rules."
+                        }
+                        : null,
                     IdempotencyReplayed = true,
                     CorrelationId = correlationId,
                     AuditId = auditId,
                     Events = [],
-                    CompletedAt = null
+                    CompletedAt = execution.CompletedAt
                 };
             },
             cancellationToken).ConfigureAwait(false);
