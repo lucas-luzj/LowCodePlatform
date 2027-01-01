@@ -71,6 +71,53 @@ public sealed record BusinessModuleCompilePreviewResult(
     JsonElement? Artifact,
     IReadOnlyList<BusinessModuleDiagnostic> Diagnostics);
 
+public sealed record BusinessModuleDraftWriteRequest(
+    string ApplicationCode,
+    string ModuleCode,
+    int ModuleVersion,
+    long ExpectedDraftRevision,
+    JsonElement Content,
+    string ContentHash);
+
+public sealed record BusinessModuleDraftRecord(
+    Guid Id,
+    string ApplicationCode,
+    string ModuleCode,
+    int ModuleVersion,
+    string Status,
+    long DraftRevision,
+    JsonElement Content,
+    string ContentHash,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ModifiedAt);
+
+public sealed class BusinessModuleDraftConcurrencyException : Exception
+{
+    public BusinessModuleDraftConcurrencyException(long expectedRevision, long? actualRevision)
+        : base($"BusinessModule draft revision conflict. Expected {expectedRevision}; actual {actualRevision?.ToString() ?? "missing"}.")
+    {
+        ExpectedRevision = expectedRevision;
+        ActualRevision = actualRevision;
+    }
+
+    public long ExpectedRevision { get; }
+
+    public long? ActualRevision { get; }
+}
+
+public interface IBusinessModuleDraftRepository
+{
+    Task<BusinessModuleDraftRecord> SaveDraftAsync(
+        BusinessModuleDraftWriteRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<BusinessModuleDraftRecord?> GetDraftAsync(
+        string applicationCode,
+        string moduleCode,
+        int moduleVersion,
+        CancellationToken cancellationToken = default);
+}
+
 public interface IBusinessModuleSchemaValidator
 {
     IReadOnlyList<BusinessModuleDiagnostic> Validate(JsonElement document);
