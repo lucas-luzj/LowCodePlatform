@@ -1,6 +1,7 @@
 using System.Text.Json;
 using LowCodePlatform.Expressions.Contracts;
 using LowCodePlatform.Expressions.Engine.Parsing;
+using LowCodePlatform.Expressions.Engine.Typing;
 using LowCodePlatform.Operation.Domain.Rules;
 using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Expressions.Engine.Functions;
@@ -340,5 +341,78 @@ public sealed class OperationRuleEvaluatorFacadeTests
                 RuleExpressionParser.Parse("""{"kind":"literal","value":1}"""),
                 budget: new RuleEvaluationBudget { MaxSteps = 0 }));
         Assert.Equal(OperationErrorCodes.RuleBudgetExceeded, budgetException.Code);
+    }
+}
+
+
+public sealed class OperationRuleTypeCheckerFacadeTests
+{
+    [Fact]
+    public void ExistingRuleTypeCheckerApi_PreservesNumberAndBooleanInference()
+    {
+        var expression = RuleExpressionParser.Parse(
+            """{"kind":"binary","op":"gt","left":{"kind":"literal","value":2.5},"right":{"kind":"literal","value":1.5}}""");
+        var result = RuleTypeChecker.Check(expression);
+        Assert.True(result.IsValid);
+        Assert.Equal(RuleValueType.Bool, result.Type);
+    }
+
+    [Fact]
+    public void ExistingRuleTypeCheckerApi_PreservesFloatingPointDiagnostic()
+    {
+        var expression = new LiteralExpression(0.1d);
+        var result = RuleTypeChecker.Check(expression);
+        Assert.False(result.IsValid);
+        Assert.Equal(OperationErrorCodes.RuleInvalid, result.Diagnostics[0].Code);
+        Assert.Contains("Binary floating-point literals", result.Diagnostics[0].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TypeEnvironmentSupportsFieldPathAggregateAndServerContextContracts()
+    {
+        var engine = new TestExpressionTypeEnvironment();
+        Assert.True(engine.TryGetFieldPathType(["order_customer"], "name", out var fieldPathType));
+        Assert.Equal(ExpressionValueKind.String, fieldPathType!.Kind);
+        Assert.True(engine.TryGetAggregateType(ExpressionAggregateFunction.Count, "order_items", null, out var countType));
+        Assert.Equal(ExpressionValueKind.Number, countType!.Kind);
+        Assert.True(engine.TryGetContextType("principal_id", out var principalType));
+        Assert.Equal(ExpressionValueKind.String, principalType!.Kind);
+    }
+
+    private sealed class TestExpressionTypeEnvironment : IExpressionTypeEnvironment
+    {
+        public bool TryGetFieldType(string fieldId, out ExpressionTypeDescriptor? type)
+        {
+            type = null;
+            return false;
+        }
+
+        public bool TryGetFieldPathType(IReadOnlyList<string> relationshipPath, string fieldId, out ExpressionTypeDescriptor? type)
+        {
+            type = relationshipPath.SequenceEqual(["order_customer"]) && fieldId == "name"
+                ? ExpressionTypeDescriptor.String
+                : null;
+            return type is not null;
+        }
+
+        public bool TryGetAggregateType(ExpressionAggregateFunction function, string relationshipId, string? fieldId, out ExpressionTypeDescriptor? type)
+        {
+            type = function == ExpressionAggregateFunction.Count && relationshipId == "order_items"
+                ? ExpressionTypeDescriptor.Number
+                : null;
+            return type is not null;
+        }
+
+        public bool TryGetInputType(string path, out ExpressionTypeDescriptor? type)
+        {
+            type = null;
+            return false;
+        }
+
+        public bool TryGetContextType(string name, out ExpressionTypeDescriptor? type)
+        {
+            type = name == "principal_id" ? ExpressionTypeDescriptor.String : null;
+            return type is not null;
+        }
     }
 }

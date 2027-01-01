@@ -265,6 +265,8 @@ public interface IExpressionTypeEnvironment
         out ExpressionTypeDescriptor? type);
 
     bool TryGetInputType(string path, out ExpressionTypeDescriptor? type);
+
+    bool TryGetContextType(string name, out ExpressionTypeDescriptor? type);
 }
 
 /// <summary>Common static type-checking contract. Metadata comes from a published definition snapshot.</summary>

@@ -147,65 +147,57 @@ public static class RuleExpressionParser
         };
 
     internal static ExpressionNode ToExpressionNode(RuleExpression expression) =>
+        ToExpressionNodeCore(expression, forTypeCheck: false);
+
+    internal static ExpressionNode ToExpressionNodeForTypeCheck(RuleExpression expression) =>
+        ToExpressionNodeCore(expression, forTypeCheck: true);
+
+    private static ExpressionNode ToExpressionNodeCore(RuleExpression expression, bool forTypeCheck) =>
         expression switch
         {
-            LiteralExpression literal => new LiteralExpressionNode(ToLiteralJson(literal.Value)),
+            LiteralExpression literal => new LiteralExpressionNode(
+                forTypeCheck ? ToTypeCheckLiteralJson(literal.Value) : ToLiteralJson(literal.Value)),
             FieldRefExpression field => new FieldReferenceExpressionNode(field.FieldId),
             InputRefExpression input => new InputReferenceExpressionNode(input.Path),
             ContextRefExpression context => new LegacyContextReferenceExpressionNode(context.Name),
-            UnaryExpression unary => new UnaryExpressionNode(unary.Operator, ToExpressionNode(unary.Operand)),
+            UnaryExpression unary => new UnaryExpressionNode(unary.Operator, ToExpressionNodeCore(unary.Operand, forTypeCheck)),
             BinaryExpression binary => new BinaryExpressionNode(
                 binary.Operator,
-                ToExpressionNode(binary.Left),
-                ToExpressionNode(binary.Right)),
+                ToExpressionNodeCore(binary.Left, forTypeCheck),
+                ToExpressionNodeCore(binary.Right, forTypeCheck)),
             ConditionalExpression conditional => new ConditionalExpressionNode(
-                ToExpressionNode(conditional.Condition),
-                ToExpressionNode(conditional.Then),
-                ToExpressionNode(conditional.Else)),
+                ToExpressionNodeCore(conditional.Condition, forTypeCheck),
+                ToExpressionNodeCore(conditional.Then, forTypeCheck),
+                ToExpressionNodeCore(conditional.Else, forTypeCheck)),
             FunctionCallExpression call => new FunctionCallExpressionNode(
                 call.Function,
-                call.Arguments.Select(ToExpressionNode).ToArray()),
+                call.Arguments.Select(argument => ToExpressionNodeCore(argument, forTypeCheck)).ToArray()),
             _ => throw OperationException.RuleInvalid("Unsupported OperationV1 expression node.")
         };
 
-    private static JsonElement ToLiteralJson(object? value)
-    {
-        if (ContainsFloatingPoint(value))
-        {
-            throw OperationException.RuleInvalid(
-                "Binary floating-point literals are not allowed; rule arithmetic uses decimal only.");
-        }
+    private static JsonElement ToTypeCheckLiteralJson(object? value) =>
+        JsonSerializer.SerializeToElement(NormalizeTypeCheckLiteral(value));
 
-        return JsonSerializer.SerializeToElement(NormalizeLiteral(value));
-    }
-
-    private static object? NormalizeLiteral(object? value) => value switch
+    private static object? NormalizeTypeCheckLiteral(object? value) => value switch
     {
-        RuleValue ruleValue => NormalizeRuleValue(ruleValue),
-        IEnumerable<RuleValue> values => values.Select(NormalizeRuleValue).ToArray(),
-        IEnumerable<object?> values => values.Select(NormalizeLiteral).ToArray(),
+        double or float => new Dictionary<string, object?> { ["$binaryFloatingPoint"] = true },
+        RuleValue ruleValue => NormalizeRuleValueForTypeCheck(ruleValue),
+        IEnumerable<RuleValue> rules => rules.Select(NormalizeRuleValueForTypeCheck).ToArray(),
+        IEnumerable<object?> sequence => sequence.Select(NormalizeTypeCheckLiteral).ToArray(),
+        int or long or short or byte or uint or ulong => new Dictionary<string, object?> { ["$unknownNumericLiteral"] = true },
         _ => value
     };
 
-    private static object? NormalizeRuleValue(RuleValue value) => value.Kind switch
+    private static object? NormalizeRuleValueForTypeCheck(RuleValue value) => value.Kind switch
     {
-        RuleValueKind.Missing => new Dictionary<string, object?> { ["$missing"] = true },
+        RuleValueKind.Missing => new Dictionary<string, object?> { ["$unknownLiteral"] = true },
         RuleValueKind.Null => null,
         RuleValueKind.Bool => value.BoolValue,
         RuleValueKind.Number => value.NumberValue,
         RuleValueKind.String => value.StringValue,
-        RuleValueKind.List => value.ListValue.Select(NormalizeRuleValue).ToArray(),
-        RuleValueKind.Unknown => new Dictionary<string, object?> { ["$unknown"] = true },
-        _ => null
-    };
-
-    private static bool ContainsFloatingPoint(object? value) => value switch
-    {
-        double or float => true,
-        RuleValue { Kind: RuleValueKind.List } ruleValue => ruleValue.ListValue.Any(item => ContainsFloatingPoint(item)),
-        IEnumerable<RuleValue> rules => rules.Any(item => ContainsFloatingPoint(item)),
-        IEnumerable<object?> sequence => sequence.Any(ContainsFloatingPoint),
-        _ => false
+        RuleValueKind.List => value.ListValue.Select(NormalizeRuleValueForTypeCheck).ToArray(),
+        RuleValueKind.Unknown => new Dictionary<string, object?> { ["$unknownLiteral"] = true },
+        _ => new Dictionary<string, object?> { ["$unknownLiteral"] = true }
     };
 
     private static object? ConvertLiteral(JsonElement value) =>

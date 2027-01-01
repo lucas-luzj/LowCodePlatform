@@ -1,4 +1,6 @@
 using LowCodePlatform.Operation.Contracts;
+using LowCodePlatform.Expressions.Contracts;
+using LowCodePlatform.Expressions.Engine.Typing;
 
 namespace LowCodePlatform.Operation.Domain.Rules;
 
@@ -35,11 +37,7 @@ public sealed class RuleTypeEnvironment
 
     public RuleValueType ResolveContext(string name)
     {
-        if (Context.TryGetValue(name, out var type))
-        {
-            return type;
-        }
-
+        if (Context.TryGetValue(name, out var type)) return type;
         return name switch
         {
             RuleContextFields.ExpectedVersion => RuleValueType.Number,
@@ -57,21 +55,27 @@ public sealed class RuleTypeEnvironment
 public sealed record RuleTypeCheckResult(RuleValueType Type, IReadOnlyList<OperationDiagnostic> Diagnostics)
 {
     public bool IsValid => Diagnostics.Count == 0;
-
     public bool IsBooleanCompatible => Type is RuleValueType.Bool or RuleValueType.Unknown;
 }
 
-/// <summary>
-/// Static type checker for the restricted rule AST. Type mismatches are reported as diagnostics
-/// (and can be thrown as OPERATION_RULE_INVALID) rather than silently converted at runtime.
-/// </summary>
+/// <summary>Operation 1.0.0 compatibility facade; all rule type checking is implemented in the shared Engine.</summary>
 public static class RuleTypeChecker
 {
+    private static readonly LegacyOperationV1TypeChecker Checker = new();
+
     public static RuleTypeCheckResult Check(RuleExpression expression, RuleTypeEnvironment? environment = null)
     {
-        var diagnostics = new List<OperationDiagnostic>();
-        var type = CheckNode(expression, environment ?? RuleTypeEnvironment.Default, diagnostics, "$");
-        return new RuleTypeCheckResult(type, diagnostics);
+        ArgumentNullException.ThrowIfNull(expression);
+        var effectiveEnvironment = environment ?? RuleTypeEnvironment.Default;
+        var engineExpression = RuleExpressionParser.ToExpressionNodeForTypeCheck(expression);
+        var result = Checker.Check(engineExpression, new TypeEnvironmentAdapter(effectiveEnvironment));
+        return new RuleTypeCheckResult(
+            ToRuleValueType(result.ResultType.Kind),
+            result.Diagnostics.Select(diagnostic => new OperationDiagnostic(
+                OperationErrorCodes.RuleInvalid,
+                OperationDiagnosticSeverity.Error,
+                diagnostic.Path,
+                diagnostic.Message)).ToArray());
     }
 
     public static RuleValueType CheckOrThrow(RuleExpression expression, RuleTypeEnvironment? environment = null)
@@ -111,396 +115,73 @@ public static class RuleTypeChecker
         return result.Type;
     }
 
-    private static RuleValueType CheckNode(
-        RuleExpression expression,
-        RuleTypeEnvironment environment,
-        List<OperationDiagnostic> diagnostics,
-        string path)
+    private static RuleValueType ToRuleValueType(ExpressionValueKind kind) => kind switch
     {
-        switch (expression)
-        {
-            case LiteralExpression literal:
-                return CheckLiteral(literal, diagnostics, path);
-
-            case FieldRefExpression fieldRef:
-                return environment.Fields.TryGetValue(fieldRef.FieldId, out var fieldType)
-                    ? fieldType
-                    : RuleValueType.Unknown;
-
-            case InputRefExpression inputRef:
-                return environment.Inputs.TryGetValue(inputRef.Path, out var inputType)
-                    ? inputType
-                    : RuleValueType.Unknown;
-
-            case ContextRefExpression contextRef:
-                return environment.ResolveContext(contextRef.Name);
-
-            case UnaryExpression unary:
-            {
-                var operandType = CheckNode(unary.Operand, environment, diagnostics, path + ".operand");
-                if (!IsBoolLike(operandType))
-                {
-                    AddError(diagnostics, path, $"Operator '{unary.Operator}' requires bool operand but got {operandType}.");
-                }
-
-                return RuleValueType.Bool;
-            }
-
-            case BinaryExpression binary:
-                return CheckBinary(binary, environment, diagnostics, path);
-
-            case ConditionalExpression conditional:
-            {
-                var conditionType = CheckNode(conditional.Condition, environment, diagnostics, path + ".condition");
-                if (!IsBoolLike(conditionType))
-                {
-                    AddError(diagnostics, path, $"Conditional condition must be bool but got {conditionType}.");
-                }
-
-                var thenType = CheckNode(conditional.Then, environment, diagnostics, path + ".then");
-                var elseType = CheckNode(conditional.Else, environment, diagnostics, path + ".else");
-                if (!AreCompatible(thenType, elseType))
-                {
-                    AddError(diagnostics, path, $"Conditional branches have incompatible types {thenType} and {elseType}.");
-                }
-
-                return MergeBranchTypes(thenType, elseType);
-            }
-
-            case FunctionCallExpression call:
-                return CheckCall(call, environment, diagnostics, path);
-
-            default:
-                AddError(diagnostics, path, "Unknown expression node.");
-                return RuleValueType.Unknown;
-        }
-    }
-
-    private static RuleValueType CheckLiteral(
-        LiteralExpression literal,
-        List<OperationDiagnostic> diagnostics,
-        string path)
-    {
-        if (ContainsFloatingPointLiteral(literal.Value))
-        {
-            AddError(diagnostics, path, "Binary floating-point literals are not allowed; use decimal numbers.");
-            return RuleValueType.Unknown;
-        }
-
-        return literal.Value switch
-        {
-            null => RuleValueType.Null,
-            bool => RuleValueType.Bool,
-            decimal => RuleValueType.Number,
-            string => RuleValueType.String,
-            IReadOnlyList<object?> => RuleValueType.List,
-            _ => RuleValueType.Unknown
-        };
-    }
-
-    private static bool ContainsFloatingPointLiteral(object? value) => value switch
-    {
-        double or float => true,
-        IReadOnlyList<object?> list => list.Any(ContainsFloatingPointLiteral),
-        IEnumerable<object?> sequence => sequence.Any(ContainsFloatingPointLiteral),
-        _ => false
+        ExpressionValueKind.Null => RuleValueType.Null,
+        ExpressionValueKind.Boolean => RuleValueType.Bool,
+        ExpressionValueKind.Number => RuleValueType.Number,
+        ExpressionValueKind.String => RuleValueType.String,
+        ExpressionValueKind.List => RuleValueType.List,
+        _ => RuleValueType.Unknown
     };
 
-    private static RuleValueType CheckBinary(
-        BinaryExpression binary,
-        RuleTypeEnvironment environment,
-        List<OperationDiagnostic> diagnostics,
-        string path)
+    private static ExpressionTypeDescriptor ToExpressionType(RuleValueType type) =>
+        new(type switch
+        {
+            RuleValueType.Null => ExpressionValueKind.Null,
+            RuleValueType.Bool => ExpressionValueKind.Boolean,
+            RuleValueType.Number => ExpressionValueKind.Number,
+            RuleValueType.String => ExpressionValueKind.String,
+            RuleValueType.List => ExpressionValueKind.List,
+            _ => ExpressionValueKind.Unknown
+        });
+
+    private sealed class TypeEnvironmentAdapter(RuleTypeEnvironment inner) : IExpressionTypeEnvironment
     {
-        var left = CheckNode(binary.Left, environment, diagnostics, path + ".left");
-        var right = CheckNode(binary.Right, environment, diagnostics, path + ".right");
+        public bool TryGetFieldType(string fieldId, out ExpressionTypeDescriptor? type) =>
+            TryResolve(inner.Fields, fieldId, out type);
 
-        switch (binary.Operator)
+        public bool TryGetFieldPathType(
+            IReadOnlyList<string> relationshipPath,
+            string fieldId,
+            out ExpressionTypeDescriptor? type)
         {
-            case RuleOperators.And:
-            case RuleOperators.Or:
-                if (!IsBoolLike(left))
-                {
-                    AddError(diagnostics, path, $"Operator '{binary.Operator}' requires bool left operand but got {left}.");
-                }
-
-                if (!IsBoolLike(right))
-                {
-                    AddError(diagnostics, path, $"Operator '{binary.Operator}' requires bool right operand but got {right}.");
-                }
-
-                return RuleValueType.Bool;
-
-            case RuleOperators.Eq:
-            case RuleOperators.Ne:
-                if (!AreCompatible(left, right))
-                {
-                    AddError(diagnostics, path, $"Operator '{binary.Operator}' cannot compare {left} with {right}.");
-                }
-
-                return RuleValueType.Bool;
-
-            case RuleOperators.Gt:
-            case RuleOperators.Gte:
-            case RuleOperators.Lt:
-            case RuleOperators.Lte:
-                if (!IsOrderComparable(left) || !IsOrderComparable(right))
-                {
-                    AddError(diagnostics, path, $"Operator '{binary.Operator}' cannot compare {left} with {right}.");
-                }
-                else if (left != RuleValueType.Unknown && right != RuleValueType.Unknown
-                    && left != RuleValueType.Null && right != RuleValueType.Null && left != right)
-                {
-                    AddError(diagnostics, path, $"Operator '{binary.Operator}' cannot compare {left} with {right}.");
-                }
-
-                return RuleValueType.Bool;
-
-            case RuleOperators.Add:
-            case RuleOperators.Sub:
-            case RuleOperators.Mul:
-            case RuleOperators.Div:
-            case RuleOperators.Mod:
-                if (!IsNumberLike(left) || !IsNumberLike(right))
-                {
-                    AddError(diagnostics, path, $"Operator '{binary.Operator}' requires number operands but got {left} and {right}.");
-                }
-
-                return RuleValueType.Number;
-
-            case RuleOperators.In:
-            case RuleOperators.NotIn:
-                if (right is not (RuleValueType.List or RuleValueType.Unknown or RuleValueType.Null))
-                {
-                    AddError(diagnostics, path, $"Operator '{binary.Operator}' requires a list right operand but got {right}.");
-                }
-
-                return RuleValueType.Bool;
-
-            case RuleOperators.Coalesce:
-                if (!AreCompatible(left, right))
-                {
-                    AddError(diagnostics, path, $"Operator 'coalesce' has incompatible operand types {left} and {right}.");
-                }
-
-                if (left == RuleValueType.Unknown)
-                {
-                    return RuleValueType.Unknown;
-                }
-
-                return left == RuleValueType.Null ? right : left;
-
-            default:
-                AddError(diagnostics, path, $"Unsupported binary operator '{binary.Operator}'.");
-                return RuleValueType.Unknown;
-        }
-    }
-
-    private static RuleValueType CheckCall(
-        FunctionCallExpression call,
-        RuleTypeEnvironment environment,
-        List<OperationDiagnostic> diagnostics,
-        string path)
-    {
-        if (!RuleFunctions.Allowed.Contains(call.Function))
-        {
-            AddError(diagnostics, path, $"Function '{call.Function}' is not in the whitelist.");
-            return RuleValueType.Unknown;
-        }
-
-        var argumentTypes = call.Arguments
-            .Select((argument, index) => CheckNode(argument, environment, diagnostics, $"{path}.args[{index}]"))
-            .ToArray();
-
-        switch (call.Function)
-        {
-            case RuleFunctions.Len:
-                if (!CheckArity(call.Function, argumentTypes.Length, 1, 1, diagnostics, path))
-                {
-                    return RuleValueType.Number;
-                }
-
-                if (argumentTypes[0] is not (RuleValueType.String or RuleValueType.List or RuleValueType.Unknown))
-                {
-                    AddError(diagnostics, path, $"Function 'len' requires string or list but got {argumentTypes[0]}.");
-                }
-
-                return RuleValueType.Number;
-
-            case RuleFunctions.Lower:
-            case RuleFunctions.Upper:
-            case RuleFunctions.Trim:
-                if (!CheckArity(call.Function, argumentTypes.Length, 1, 1, diagnostics, path))
-                {
-                    return RuleValueType.String;
-                }
-
-                if (argumentTypes[0] is not (RuleValueType.String or RuleValueType.Unknown))
-                {
-                    AddError(diagnostics, path, $"Function '{call.Function}' requires string but got {argumentTypes[0]}.");
-                }
-
-                return RuleValueType.String;
-
-            case RuleFunctions.Contains:
-            case RuleFunctions.StartsWith:
-            case RuleFunctions.EndsWith:
-                if (!CheckArity(call.Function, argumentTypes.Length, 2, 2, diagnostics, path))
-                {
-                    return RuleValueType.Bool;
-                }
-
-                RequireStringArgument(call.Function, argumentTypes[0], diagnostics, path, 0);
-                RequireStringArgument(call.Function, argumentTypes[1], diagnostics, path, 1);
-                return RuleValueType.Bool;
-
-            case RuleFunctions.Abs:
-                if (!CheckArity(call.Function, argumentTypes.Length, 1, 1, diagnostics, path))
-                {
-                    return RuleValueType.Number;
-                }
-
-                RequireNumberArgument(call.Function, argumentTypes[0], diagnostics, path, 0);
-                return RuleValueType.Number;
-
-            case RuleFunctions.Min:
-            case RuleFunctions.Max:
-                if (!CheckArity(call.Function, argumentTypes.Length, 2, 16, diagnostics, path))
-                {
-                    return RuleValueType.Number;
-                }
-
-                for (var index = 0; index < argumentTypes.Length; index++)
-                {
-                    RequireNumberArgument(call.Function, argumentTypes[index], diagnostics, path, index);
-                }
-
-                return RuleValueType.Number;
-
-            case RuleFunctions.Round:
-                if (!CheckArity(call.Function, argumentTypes.Length, 1, 2, diagnostics, path))
-                {
-                    return RuleValueType.Number;
-                }
-
-                RequireNumberArgument(call.Function, argumentTypes[0], diagnostics, path, 0);
-                if (argumentTypes.Length == 2)
-                {
-                    RequireNumberArgument(call.Function, argumentTypes[1], diagnostics, path, 1);
-                }
-
-                return RuleValueType.Number;
-
-            case RuleFunctions.Coalesce:
-                if (!CheckArity(call.Function, argumentTypes.Length, 2, 16, diagnostics, path))
-                {
-                    return RuleValueType.Unknown;
-                }
-
-                var merged = RuleValueType.Null;
-                foreach (var argumentType in argumentTypes)
-                {
-                    if (!AreCompatible(merged, argumentType))
-                    {
-                        AddError(diagnostics, path, $"Function 'coalesce' has incompatible argument type {argumentType}.");
-                    }
-
-                    merged = MergeBranchTypes(merged, argumentType);
-                }
-
-                return merged;
-
-            default:
-                AddError(diagnostics, path, $"Function '{call.Function}' is not supported.");
-                return RuleValueType.Unknown;
-        }
-    }
-
-    private static bool CheckArity(
-        string function,
-        int actual,
-        int min,
-        int max,
-        List<OperationDiagnostic> diagnostics,
-        string path)
-    {
-        if (actual < min || actual > max)
-        {
-            AddError(diagnostics, path, $"Function '{function}' expects between {min} and {max} arguments but got {actual}.");
+            type = null;
             return false;
         }
 
-        return true;
-    }
-
-    private static void RequireStringArgument(
-        string function,
-        RuleValueType type,
-        List<OperationDiagnostic> diagnostics,
-        string path,
-        int index)
-    {
-        if (type is not (RuleValueType.String or RuleValueType.Unknown))
+        public bool TryGetAggregateType(
+            ExpressionAggregateFunction function,
+            string relationshipId,
+            string? fieldId,
+            out ExpressionTypeDescriptor? type)
         {
-            AddError(diagnostics, path, $"Function '{function}' argument {index} requires string but got {type}.");
+            type = null;
+            return false;
         }
-    }
 
-    private static void RequireNumberArgument(
-        string function,
-        RuleValueType type,
-        List<OperationDiagnostic> diagnostics,
-        string path,
-        int index)
-    {
-        if (type is not (RuleValueType.Number or RuleValueType.Unknown))
+        public bool TryGetInputType(string path, out ExpressionTypeDescriptor? type) =>
+            TryResolve(inner.Inputs, path, out type);
+
+        public bool TryGetContextType(string name, out ExpressionTypeDescriptor? type)
         {
-            AddError(diagnostics, path, $"Function '{function}' argument {index} requires number but got {type}.");
-        }
-    }
-
-    private static bool IsBoolLike(RuleValueType type) => type is RuleValueType.Bool or RuleValueType.Unknown;
-
-    private static bool IsNumberLike(RuleValueType type) => type is RuleValueType.Number or RuleValueType.Unknown;
-
-    private static bool IsOrderComparable(RuleValueType type) =>
-        type is RuleValueType.Number or RuleValueType.String or RuleValueType.Null or RuleValueType.Unknown;
-
-    private static bool AreCompatible(RuleValueType left, RuleValueType right)
-    {
-        if (left == RuleValueType.Unknown || right == RuleValueType.Unknown)
-        {
+            type = ToExpressionType(inner.ResolveContext(name));
             return true;
         }
 
-        if (left == RuleValueType.Null || right == RuleValueType.Null)
+        private static bool TryResolve(
+            IReadOnlyDictionary<string, RuleValueType> values,
+            string key,
+            out ExpressionTypeDescriptor? type)
         {
-            return true;
-        }
+            if (values.TryGetValue(key, out var value))
+            {
+                type = ToExpressionType(value);
+                return true;
+            }
 
-        return left == right;
+            type = null;
+            return false;
+        }
     }
-
-    private static RuleValueType MergeBranchTypes(RuleValueType left, RuleValueType right)
-    {
-        if (left == right)
-        {
-            return left;
-        }
-
-        if (left is RuleValueType.Unknown or RuleValueType.Null)
-        {
-            return right;
-        }
-
-        if (right is RuleValueType.Unknown or RuleValueType.Null)
-        {
-            return left;
-        }
-
-        return RuleValueType.Unknown;
-    }
-
-    private static void AddError(List<OperationDiagnostic> diagnostics, string path, string message) =>
-        diagnostics.Add(new OperationDiagnostic(OperationErrorCodes.RuleInvalid, OperationDiagnosticSeverity.Error, path, message));
 }
