@@ -335,7 +335,10 @@ public sealed class ComputedFieldV2Evaluator : IExpressionEvaluator
                 case "min":
                 case "max":
                 {
-                    RequireArity(name, arguments, 2, 16);
+                    // Registry validation already enforces the original call arity (2..16).
+                    // NullSemantics.Skip may reduce the effective values to one; that single
+                    // remaining value is the correct min/max result.
+                    RequireArity(name, arguments, 1, 16);
                     var values = arguments.Select(argument =>
                     {
                         if (!TryNumber(argument, out var value, out _))
