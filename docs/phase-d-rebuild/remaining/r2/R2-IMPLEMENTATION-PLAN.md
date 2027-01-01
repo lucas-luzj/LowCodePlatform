@@ -87,7 +87,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 
 实现 View Definition → 标准 UiDefinition → 既有唯一 Compiler → RenderPlan → C Runtime 的确定性适配；预览/生产共享 Compiler/Registry/RenderPlan/条件语义；生产不读管理草稿；条件错误 fail-closed。仅实施 REM-UI-001/002/003/006；REM-UI-004/005 属 Batch B。若 REM-UI-006 必须依赖未冻结 REM-BDM-011，则暂停该子能力并记录依赖，不得发明第二版本轴。
 
-当前源码映射与阻塞项见 [R2-4-SOURCE-MAP.md](R2-4-SOURCE-MAP.md)；尤其当前后端 Preview 仍返回 Mock=true，且 Registry 缺少业务语义组件，必须在声称预览/生产统一前完成整改。
+当前源码映射与阻塞项见 [R2-4-SOURCE-MAP.md](R2-4-SOURCE-MAP.md)。已修复后端 `CompilePreview` 将 Schema/Semantic Validation 冒充真实预览的问题：无效定义返回 `preview=false/mock=false`，有效定义仅报告验证成功并给出 `UI_PREVIEW_NOT_COMPILED`，不再伪称生成 RenderPlan。真实服务端 RenderPlan 编译、View Adapter、业务语义组件、预览/生产共享编译器，以及 RuntimePageHost 的双渲染路径收敛仍未完成。
 
 ### R2-5：集成、安全及出口验收
 
