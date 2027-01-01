@@ -439,10 +439,8 @@ public sealed class ComputedFieldV2TypeChecker : IExpressionTypeChecker
                 return ExpressionTypeDescriptor.Unknown;
 
             case "mod":
-                if (IsNumeric(left) && IsNumeric(right))
-                    return left.Kind == ExpressionValueKind.Integer && right.Kind == ExpressionValueKind.Integer
-                        ? ExpressionTypeDescriptor.Integer
-                        : ExpressionTypeDescriptor.Decimal;
+                if (TryNumericResult(left, right, out numeric))
+                    return numeric;
                 AddError(diagnostics, ExpressionTypeCheckDiagnosticCodes.TypeMismatch,
                     "Operator 'mod' requires numeric operands.", path);
                 return ExpressionTypeDescriptor.Unknown;
@@ -459,7 +457,7 @@ public sealed class ComputedFieldV2TypeChecker : IExpressionTypeChecker
                 return ExpressionTypeDescriptor.Unknown;
 
             case "in":
-                if (left.Kind == ExpressionValueKind.Null || right.Kind == ExpressionValueKind.Null)
+                if (right.Kind == ExpressionValueKind.Null)
                     return ExpressionTypeDescriptor.Boolean;
                 if (right.Kind == ExpressionValueKind.List
                     && right.ElementType is not null
@@ -470,7 +468,7 @@ public sealed class ComputedFieldV2TypeChecker : IExpressionTypeChecker
                 return ExpressionTypeDescriptor.Boolean;
 
             case "contains":
-                if (left.Kind == ExpressionValueKind.Null || right.Kind == ExpressionValueKind.Null)
+                if (left.Kind == ExpressionValueKind.Null)
                     return ExpressionTypeDescriptor.Boolean;
                 if (left.Kind == ExpressionValueKind.List
                     && left.ElementType is not null
