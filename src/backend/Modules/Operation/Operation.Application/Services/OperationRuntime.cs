@@ -179,7 +179,7 @@ public sealed class OperationRuntime : IOperationRuntime
         {
             throw new OperationException(
                 OperationErrorCodes.Unsupported,
-                "This action operation kind is not enabled by the current runtime composition.",
+                "This operation kind is not enabled by the current runtime composition.",
                 501);
         }
 
