@@ -25,7 +25,7 @@ public sealed class BusinessDataOperationExceptionMapperTests
 
         Assert.Equal(expectedCode, mapped.Code);
         Assert.Equal(expectedStatus, mapped.HttpStatusCode);
-        Assert.DoesNotContain("unsafe detail", mapped.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("unsafe detail", mapped.Message);
     }
 
     [Fact]
@@ -52,6 +52,6 @@ public sealed class BusinessDataOperationExceptionMapperTests
         Assert.Equal("FIELD_REQUIRED", diagnostic.Code);
         Assert.Equal("data.order_no", diagnostic.Path);
         Assert.Equal(OperationDiagnosticSeverity.Error, diagnostic.Severity);
-        Assert.DoesNotContain("raw database or value detail", mapped.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("raw database or value detail", mapped.Message);
     }
 }
