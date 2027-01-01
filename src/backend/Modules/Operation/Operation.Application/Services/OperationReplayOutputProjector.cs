@@ -139,6 +139,24 @@ public sealed class OperationReplayOutputProjector
                     throw ProjectionFailure();
                 }
 
+                if (itemObject.TryGetPropertyValue("deleted", out var deletedNode))
+                {
+                    if (itemObject.Count != 2
+                        || deletedNode is not JsonValue deletedValue
+                        || !deletedValue.TryGetValue<bool>(out var deleted)
+                        || !deleted)
+                    {
+                        throw ProjectionFailure();
+                    }
+
+                    projectedCollection.Add(new JsonObject
+                    {
+                        ["record_id"] = childRecordId.ToString("D"),
+                        ["deleted"] = true
+                    });
+                    continue;
+                }
+
                 projectedCollection.Add(ProjectRecordEnvelope(itemObject, childRecordId, policies));
             }
 
