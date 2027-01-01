@@ -200,7 +200,7 @@
 - 两种动作均在同一 Operation 事务中写 Accepted execution、Completed idempotency record、audit、Outbox；关联业务记录若存在，先做 A3 record-scope precheck，再在事务锁内复核并可选比较顶层 expected_version。Workflow 自身状态仍由既有 Outbox consumer 在独立事务执行，不宣称跨 Runtime 原子提交。
 - 幂等 replay 在重新授权后返回原 Accepted execution，不重新创建 Outbox；task action replay 不用已变化的 task version 误判原请求为新冲突。
 - 已添加 B5 集成测试源码覆盖 workflow_start 固定版本/幂等重放、workflow_task_action claim/任务版本冲突/幂等重放；未执行。
-- 当前明确未闭环：action 定义中非空 preconditions/rules/invariants/custom domain_events 仍 fail-closed；complete 的 task input 已按 task 实例携带的 pinned InputSchema 验证，但 A3 字段用途策略与任务输入字段映射仍未冻结；consumer 的 non-retryable failure 尚未回写 Operation execution 状态。上述问题不能标记为完整 REM-OP-004 验收。
+- 当前明确未闭环：action effects/state_transitions/custom domain_events 仍 fail-closed；preconditions/rules/invariants 已通过 A3-filtered compute view 在受理事务内执行，拒绝结果写入 execution/idempotency/audit 并支持幂等重放；complete 的 task input 已按 pinned InputSchema 验证，但 A3 字段用途策略与任务输入字段映射仍未冻结；consumer 的 non-retryable failure 尚未回写 Operation execution 状态。上述问题不能标记为完整 REM-OP-004 验收。
 - 代码提交：`9f16569f`（注入 port）、`b9220b9d`（Workflow acceptance/outbox）、`3a38ab36`（nullable audit target）、`d0fb5212`（replay 前目标授权）、`ac8991b7`/`3713eb5e`（输入/版本校验）、`d118dc5f`/`0e16f04a`/`61a8d3db`/`73dfe2b9`/`085998f7`（B5/构造注入测试源码）、`75a17d61`/`29522276`/`4d9dba9f`（pinned task input schema 接线与校验）、`be114186`（unsupported compensation fail-closed）。
 
 
@@ -210,4 +210,5 @@
 - Outbox consumer `BusinessActionOutboxEventHandler` 重新加载精确 published Operation definition，核对 BEP binding、application、execution id、input hash 和 server-built target context，重建 active principal 后调用 `IBepRuntime.StartAsync`。
 - `operation.bep_instance.operation_execution_id` 新增唯一部分索引；BepRuntime 在重投时读取/恢复同一实例，存储层 `ON CONFLICT` 防止并发重复创建。BEP 的 API/manual start 使用 NULL，不改变原行为。
 - 新增 migration `015_bep_operation_execution_idempotency.sql`，Operation integration database 已纳入该迁移；新增 BepRuntime 重复 start 测试源码及 B5 Business Action outbox delivery 测试源码，**均未执行**。
+- BEP action 的 preconditions/rules/invariants 已在 A3-filtered compute view 上执行，拒绝结果与 idempotency/audit 同事务落地并可重放。
 - 当前明确未闭环：`operation_sequence` binding 仍 fail-closed；现有 steps 只有 Operation id/version，没有冻结每步 input mapping、output→next-step dataflow、失败后的部分成功处理和补偿顺序，不能擅自假设所有步骤复用同一 input；`reject`/`compensate` failure policy 未实现（当前只允许 `fail`/未指定）；BEP 终态尚未投影回 Operation execution/audit（BEP 自身实例状态可通过 `operation_execution_id` 关联）。
