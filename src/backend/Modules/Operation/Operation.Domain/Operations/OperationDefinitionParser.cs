@@ -109,17 +109,7 @@ public static class OperationDefinitionParser
         var operationKind = string.IsNullOrWhiteSpace(document.OperationKind)
             ? OperationContractConstants.OperationKindUpdate
             : document.OperationKind;
-        if (!IsOneOf(
-                operationKind,
-                OperationContractConstants.OperationKindUpdate,
-                OperationContractConstants.OperationKindCreate,
-                OperationContractConstants.OperationKindDelete,
-                OperationContractConstants.OperationKindChildUpdate,
-                OperationContractConstants.OperationKindChildDelete,
-                OperationContractConstants.OperationKindReplaceChildCollection,
-                OperationContractConstants.OperationKindBusinessAction,
-                OperationContractConstants.OperationKindWorkflowStart,
-                OperationContractConstants.OperationKindWorkflowTaskAction))
+        if (!OperationContractConstants.OperationKinds.Contains(operationKind, StringComparer.Ordinal))
         {
             AddError(diagnostics, "$.operation_kind", "operation_kind is not supported by the frozen Operation contract.");
         }
