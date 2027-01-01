@@ -122,7 +122,7 @@ public sealed class PostgresBusinessModuleDraftRepository : IBusinessModuleDraft
         if (!await updateReader.ReadAsync(cancellationToken).ConfigureAwait(false))
             throw new BusinessModuleDraftConcurrencyException(request.ExpectedDraftRevision, existing.DraftRevision);
         var updatedId = updateReader.GetGuid(0);
-        var updatedRevision = updateReader.GetInt64(1);
+        var updatedRevision = updateReader.GetInt32(1);
         var createdAt = updateReader.GetFieldValue<DateTimeOffset>(2);
         var modifiedAt = updateReader.GetFieldValue<DateTimeOffset>(3);
         await updateReader.DisposeAsync().ConfigureAwait(false);
@@ -224,7 +224,7 @@ public sealed class PostgresBusinessModuleDraftRepository : IBusinessModuleDraft
         using var document = JsonDocument.Parse(reader.GetString(6));
         return new BusinessModuleDraftRecord(
             reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3),
-            reader.GetString(4), reader.GetInt64(5), document.RootElement.Clone(),
+            reader.GetString(4), reader.GetInt32(5), document.RootElement.Clone(),
             reader.GetString(7), reader.GetFieldValue<DateTimeOffset>(8), reader.GetFieldValue<DateTimeOffset>(9));
     }
 
