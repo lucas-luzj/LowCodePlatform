@@ -1,0 +1,16 @@
+{
+  "solution": {
+    "path": "LowCodePlatform.sln",
+    "projects": [
+      "tests/Authorization.UnitTests/Authorization.UnitTests.csproj",
+      "tests/BusinessData.UnitTests/BusinessData.UnitTests.csproj",
+      "tests/BusinessModule.UnitTests/BusinessModule.UnitTests.csproj",
+      "tests/Definition.ContractTests/Definition.ContractTests.csproj",
+      "tests/Definition.UnitTests/Definition.UnitTests.csproj",
+      "tests/Operation.UnitTests/Operation.UnitTests.csproj",
+      "tests/Protocol.ContractTests/Protocol.ContractTests.csproj",
+      "tests/Query.UnitTests/Query.UnitTests.csproj",
+      "tests/Workflow.UnitTests/Workflow.UnitTests.csproj"
+    ]
+  }
+}
