@@ -733,4 +733,131 @@ describe('C7 RuntimePageHost 加载、状态与渲染', () => {
     expect(calls.some((call) => call.url.includes('/operations/') && call.method === 'POST')).toBe(false);
     wrapper.unmount();
   });
+  it('表单提交必须先通过 page.interact 授权，403 时不调用 Operation Runtime', async () => {
+    const doc = createBlankDocument({ page_id: 'sales_order_form', title: '销售订单表单' });
+    const view = doc.views[0];
+    if (!view) {
+      throw new Error('missing default view');
+    }
+    view.data_source = {
+      binding_id: 'sales_order_form_binding',
+      source: { type: 'bqm_query', query_id: 'sales_order_form_query', query_version: 1 },
+      parameters: [
+        { name: 'entity_id', source: 'literal', value: 'sales_order' },
+        {
+          name: 'entity_fields',
+          source: 'literal',
+          value: JSON.stringify([{ field_id: 'customer_name', name: '客户名称', type: 'string' }]),
+        },
+        {
+          name: 'fields',
+          source: 'literal',
+          value: JSON.stringify([{ field_id: 'customer_name', label: '客户名称' }]),
+        },
+        { name: 'submit_interaction_id', source: 'literal', value: 'save_sales_order' },
+      ],
+    };
+    doc.interactions = [
+      {
+        interaction_id: 'save_sales_order',
+        trigger: { type: 'submit' },
+        input_mapping: [{ target: 'customer_name', source: 'form_value', path: 'form.customer_name' }],
+        action: {
+          type: 'command',
+          command: {
+            operation_id: 'save_sales_order',
+            operation_version: 1,
+            target: { entity_id: 'sales_order' },
+          },
+        },
+      },
+    ];
+
+    const { apiClient, uiClient, calls } = makeHostSetup(doc, { pageInteractStatus: 403 });
+    const wrapper = mount(RuntimePageHost, {
+      props: {
+        appCode: 'sales_demo',
+        pageId: 'sales_order_form',
+        apiClient,
+        uiDefinitionApiClient: uiClient,
+      },
+    });
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.find('.f9-form').exists()).toBe(true);
+    await wrapper.find('.f9-form__submit').trigger('click');
+    await flushPromises();
+
+    const interactCalls = calls.filter((call) => call.url.endsWith('/interact/authorize'));
+    expect(interactCalls).toHaveLength(1);
+    expect(interactCalls[0]?.method).toBe('POST');
+    expect(calls.some((call) => call.url.includes('/operations/') && call.method === 'POST')).toBe(false);
+    expect(wrapper.find('[data-form-state="forbidden"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('表单提交通过 page.interact 授权后才调用精确 Operation', async () => {
+    const doc = createBlankDocument({ page_id: 'authorized_sales_order_form', title: '授权销售订单表单' });
+    const view = doc.views[0];
+    if (!view) {
+      throw new Error('missing default view');
+    }
+    view.data_source = {
+      binding_id: 'authorized_sales_order_form_binding',
+      source: { type: 'bqm_query', query_id: 'authorized_sales_order_form_query', query_version: 1 },
+      parameters: [
+        { name: 'entity_id', source: 'literal', value: 'sales_order' },
+        {
+          name: 'entity_fields',
+          source: 'literal',
+          value: JSON.stringify([{ field_id: 'customer_name', name: '客户名称', type: 'string' }]),
+        },
+        {
+          name: 'fields',
+          source: 'literal',
+          value: JSON.stringify([{ field_id: 'customer_name', label: '客户名称' }]),
+        },
+        { name: 'submit_interaction_id', source: 'literal', value: 'save_authorized_sales_order' },
+      ],
+    };
+    doc.interactions = [
+      {
+        interaction_id: 'save_authorized_sales_order',
+        trigger: { type: 'submit' },
+        action: {
+          type: 'command',
+          command: {
+            operation_id: 'save_authorized_sales_order',
+            operation_version: 3,
+            target: { entity_id: 'sales_order' },
+          },
+        },
+      },
+    ];
+
+    const { apiClient, uiClient, calls } = makeHostSetup(doc);
+    const wrapper = mount(RuntimePageHost, {
+      props: {
+        appCode: 'sales_demo',
+        pageId: 'authorized_sales_order_form',
+        apiClient,
+        uiDefinitionApiClient: uiClient,
+      },
+    });
+    await flushPromises();
+    await nextTick();
+
+    await wrapper.find('.f9-form__submit').trigger('click');
+    await flushPromises();
+
+    const interactIndex = calls.findIndex((call) => call.url.endsWith('/interact/authorize'));
+    const executeIndex = calls.findIndex((call) => call.url.includes('/operations/') && call.method === 'POST');
+    expect(interactIndex).toBeGreaterThanOrEqual(0);
+    expect(executeIndex).toBeGreaterThan(interactIndex);
+    expect(calls[executeIndex]?.url).toContain('/operations/save_authorized_sales_order/execute');
+    expect(calls[executeIndex]?.body).toMatchObject({ operation_version: 3 });
+    wrapper.unmount();
+  });
+
 });
