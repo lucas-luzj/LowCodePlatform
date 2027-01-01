@@ -42,6 +42,20 @@ describe('RenderPlan component row-action dispatch', () => {
     expect(result?.context.page).toEqual({ id: 'orders' });
   });
 
+  it('accepts the registered business list component using the same row-action contract', () => {
+    const payload: ComponentEventPayload = {
+      event: 'row-action',
+      component_id: 'data.business_list',
+      node_id: 'orders_list',
+      payload: { action: 'open_order', row: { id: 'order-10', version: 2 }, index: 0 },
+    };
+
+    const result = resolveRowActionDispatch(payload, [rowActionInteraction()], {});
+
+    expect(result?.interactions.map((item) => item.interaction_id)).toEqual(['open_order']);
+    expect(result?.context.selection?.primary).toMatchObject({ id: 'order-10', version: 2 });
+  });
+
   it('fails closed for unknown action ids, wrong source nodes and non-row events', () => {
     const payload: ComponentEventPayload = {
       event: 'row-action',
