@@ -716,6 +716,79 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     }
 
     [PostgresFact]
+    public async Task ChildUpdate_CannotMutateAChildOwnedByAnotherParent()
+    {
+        await SeedWriteApplicationAsync();
+        await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.All());
+        await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.All());
+        await GrantApplicationAccessAsync(WriteApplication, ViewerRole);
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_child_ownership",
+            BuildCreateParentDefinition("create_w_parent_for_child_ownership", withChildren: true));
+
+        async Task<(Guid ParentId, Guid ChildId)> CreateParentWithChildAsync(string title, string key)
+        {
+            using var response = await ExecuteForAppAsync(
+                WriteApplication,
+                "create_w_parent_for_child_ownership",
+                BuildCreateExecuteBody(
+                    JsonSerializer.Serialize(new { title, items = new[] { new { label = title + "-child" } } }),
+                    key));
+            Assert.Equal(200, (int)response.StatusCode);
+            var json = await ReadJsonAsync(response);
+            var output = json.GetProperty("output");
+            return (
+                output.GetProperty("record_id").GetGuid(),
+                output.GetProperty("children").GetProperty("w_parent_children")[0].GetProperty("record_id").GetGuid());
+        }
+
+        var first = await CreateParentWithChildAsync("P-OWNER-1", "child-owner-parent-1");
+        var second = await CreateParentWithChildAsync("P-OWNER-2", "child-owner-parent-2");
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "update_w_parent_children_ownership",
+            BuildChildUpdateDefinition("update_w_parent_children_ownership"));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = second.ParentId.ToString("D"),
+            ["expected_version"] = 1,
+            ["idempotency_key"] = "child-update-cross-parent",
+            ["input"] = new JsonObject
+            {
+                ["order_id"] = second.ParentId.ToString("D"),
+                ["lines"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["id"] = first.ChildId.ToString("D"),
+                        ["version"] = 1,
+                        ["label"] = "forged-parent"
+                    }
+                }
+            }
+        };
+
+        using var response = await ExecuteForAppAsync(
+            WriteApplication,
+            "update_w_parent_children_ownership",
+            request.ToJsonString());
+        await AssertErrorAsync(response, 404, "OPERATION_CHILD_NOT_FOUND");
+
+        var childState = await Database.GetRecordStateAsync(first.ChildId);
+        Assert.NotNull(childState);
+        Assert.Equal(1, childState!.Version);
+        using var childData = JsonDocument.Parse(childState.DataJson);
+        Assert.Equal("P-OWNER-1-child", childData.RootElement.GetProperty("label").GetString());
+        Assert.Equal(first.ParentId, childData.RootElement.GetProperty("parent_id").GetGuid());
+        Assert.Equal(2, await Database.CountExecutionAsync());
+        Assert.Equal(2, await Database.CountIdempotencyAsync());
+        Assert.Equal(2, await Database.CountAuditAsync());
+        Assert.Equal(2, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
     public async Task ParentBinding_RequiresAuthorizedVisibleParent_AndInjectsForeignKey()
     {
         await SeedWriteApplicationAsync();
