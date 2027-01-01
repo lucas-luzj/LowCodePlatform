@@ -11,7 +11,7 @@
 | BusinessModuleViewDefinition Schema | definitions/schemas/remaining/business-module-view-definition.schema.json | 有冻结 Schema 与 vectors；没有 TypeScript adapter 实现。 |
 | 标准 UiDefinition Schema | definitions/schemas/ui/ui-definition.schema.json | 1.0.0；包含 View、Layout、Interaction、Binding。 |
 | 前端唯一运行时编译入口 | src/frontend/src/ui-runtime/page-host/compile.ts | compileRuntimePlan 校验 UiDefinition、Registry、Interaction，并生成 RenderPlan。 |
-| 组件 Registry | src/frontend/src/ui-runtime/component-registry/* | 当前有 core.*、data.data_list、data.field_display 等；尚未看到 data.business_list、form.form、detail.detail。 |
+| 组件 Registry | src/frontend/src/ui-runtime/component-registry/* | 已新增 `data.business_list` manifest，并复用完整 `DataList.vue` 实现及其既有 props ABI；`form.form`、`detail.detail` 仍未实现。 |
 | 前端 RenderPlan Runtime | src/frontend/src/ui-runtime/renderer/RenderPlanRenderer.vue 与 RuntimePageHost.vue | 现有生产渲染链路；应确认预览和生产都走同一 compileRuntimePlan。 |
 | 后端 UI 验证 | Platform.Infrastructure.Ui/UiDefinitionValidator.cs | Schema + 语义校验。 |
 | 后端 UI 草稿存储 | Platform.Infrastructure.Ui/UiDefinitionStore.cs | PostgreSQL 草稿、revision、content hash。 |
@@ -133,6 +133,12 @@ REM-UI-002 要求 visible_when 与 display_rules 共用 condition resolver，预
 - C8 一致性测试增加同一个 resolver 同时注入预览与生产宿主的正反条件断言。
 - D 层权威表达式注册来源仍需接入调用方；本次完成的是 C 层统一注入契约，不宣称已实现 D 表达式注册服务。
 - `presentation.display_rules` 的 target 语法/匹配规则、多个规则冲突优先级及 effect 到组件 ABI 的映射尚未在现有冻结材料中细化；在明确这些语义前不得自行猜测并落地。
+
+### 5.10 业务列表组件首个增量（2027-01-01）
+
+- 新增 `data.business_list` 内置 Manifest，props_schema/capabilities/permissions 复用既有 `data.data_list` 合同；组件注册表将其绑定到已实现的 `DataList.vue`，不创建空壳组件或第二套列表实现。
+- 注册表测试已增加白名单解析断言；组件行为仍由既有 DataList 组件测试覆盖。
+- 这只是 REM-UI-003 的列表组件基础，不代表 View Adapter、数据绑定投影、`form.form`、`detail.detail` 或双渲染路径迁移完成；本次未执行测试，进入 R2-5 集中回归。
 
 ### 5.9 后端验证响应不再冒充预览（2027-01-01）
 
