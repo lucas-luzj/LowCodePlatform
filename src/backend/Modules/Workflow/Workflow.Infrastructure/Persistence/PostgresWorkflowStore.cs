@@ -201,6 +201,49 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<bool> TryCreateInstanceAsync(
+        WorkflowInstance instance,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        if (instance.OperationExecutionId is null)
+        {
+            throw new ArgumentException("Operation execution id is required for idempotent workflow acceptance.", nameof(instance));
+        }
+
+        const string sql = """
+            INSERT INTO workflow.instance
+                (id, application_id, workflow_id, workflow_version, business_key, operation_execution_id, target_entity_id,
+                 target_record_id, status, current_step_id, context, principal_id, active_department_id,
+                 correlation_id, created_at, updated_at, completed_at)
+            VALUES
+                (@id, @application_id, @workflow_id, @workflow_version, @business_key, @operation_execution_id, @target_entity_id,
+                 @target_record_id, @status, @current_step_id, @context, @principal_id, @active_department_id,
+                 @correlation_id, @created_at, @updated_at, @completed_at)
+            ON CONFLICT (operation_execution_id) WHERE operation_execution_id IS NOT NULL DO NOTHING
+            """;
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = instance.Id });
+        command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = instance.ApplicationDbId });
+        command.Parameters.Add(new NpgsqlParameter("workflow_id", NpgsqlDbType.Varchar) { Value = instance.WorkflowId });
+        command.Parameters.Add(new NpgsqlParameter("workflow_version", NpgsqlDbType.Integer) { Value = instance.WorkflowVersion });
+        AddNullableVarchar(command, "business_key", instance.BusinessKey);
+        AddNullableUuid(command, "operation_execution_id", instance.OperationExecutionId);
+        AddNullableVarchar(command, "target_entity_id", instance.TargetEntityId);
+        AddNullableUuid(command, "target_record_id", instance.TargetRecordId);
+        command.Parameters.Add(new NpgsqlParameter("status", NpgsqlDbType.Varchar) { Value = instance.Status });
+        AddNullableVarchar(command, "current_step_id", instance.CurrentStepId);
+        AddJson(command, "context", instance.Context ?? EmptyObject());
+        command.Parameters.Add(new NpgsqlParameter("principal_id", NpgsqlDbType.Uuid) { Value = instance.PrincipalId });
+        AddNullableUuid(command, "active_department_id", instance.ActiveDepartmentId);
+        command.Parameters.Add(new NpgsqlParameter("correlation_id", NpgsqlDbType.Varchar) { Value = instance.CorrelationId });
+        command.Parameters.Add(new NpgsqlParameter("created_at", NpgsqlDbType.TimestampTz) { Value = instance.CreatedAt });
+        command.Parameters.Add(new NpgsqlParameter("updated_at", NpgsqlDbType.TimestampTz) { Value = instance.UpdatedAt });
+        AddNullableTimestamp(command, "completed_at", instance.CompletedAt);
+        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1;
+    }
+
     public async Task<WorkflowInstance?> GetInstanceAsync(Guid instanceId, CancellationToken cancellationToken = default)
     {
         const string sql = """
