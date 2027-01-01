@@ -1,5 +1,6 @@
 using System.Text.Json;
 using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.Operation.Contracts;
 
 namespace LowCodePlatform.Operation.Application.Abstractions;
@@ -146,7 +147,7 @@ public sealed record OperationOutboxRecord(
 /// Atomic persistence operations available inside a single PostgreSQL transaction.
 /// Implementations live in Operation.Infrastructure; the application layer never touches Npgsql.
 /// </summary>
-public interface IOperationTransaction
+public interface IOperationTransaction : IBusinessDataTransactionScope
 {
     /// <summary>
     /// Non-locking snapshot of a non-deleted business record, used for record-authorization
