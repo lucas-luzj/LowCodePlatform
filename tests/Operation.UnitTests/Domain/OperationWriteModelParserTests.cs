@@ -326,6 +326,22 @@ public sealed class OperationWriteModelParserTests
     }
 
     [Fact]
+    public void Parse_RejectsAggregateAuthorizationDeclarationsOutsideSupportedKinds()
+    {
+        var parentAuthorization = BaseDefinition(null);
+        parentAuthorization["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
+        var parentException = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(parentAuthorization.ToJsonString()));
+        Assert.Contains(parentException.Diagnostics, d => d.Path == "$.parent_authorization");
+
+        var relationshipAuthorization = BaseDefinition(null);
+        relationshipAuthorization["relationship_authorization"] = new JsonObject { ["action"] = "order.link" };
+        var relationshipException = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(relationshipAuthorization.ToJsonString()));
+        Assert.Contains(relationshipException.Diagnostics, d => d.Path == "$.relationship_authorization");
+    }
+
+    [Fact]
     public void Parse_AcceptsFrozenAggregateChildUpdateDefinition()
     {
         var node = BaseDefinition(null);
