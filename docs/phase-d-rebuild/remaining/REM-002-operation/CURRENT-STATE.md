@@ -35,7 +35,7 @@
 7. **审计/Outbox 只覆盖 Operation 成功/业务拒绝路径**：Operation 成功与 `Rejected` 在事务内写 audit（`OperationRuntime.cs:856, 1249, 1515, 1913`），成功路径写 outbox（`:874, 1266, 1532`）；技术失败/校验失败回滚不落审计。BEP、Workflow、旧 CRUD、关系端点均不写 `operation.audit_event`/`operation.outbox_event`；全局 `AuditMiddleware` 只记录 HTTP 请求级 `http.request` 审计（`Middleware/AuditMiddleware.cs:15-62`），不是业务写入审计。
 8. **Operation 与 BusinessData 写入语义已通过 REM-OP-003 收敛**：Operation 只通过 `IBusinessDataWritePort` 在自己持有的 transaction scope 中调用 BusinessData；BusinessData 统一负责引用完整性校验/规范化、值校验、StorageMapping resolve/compile/save、restrict/cascade/soft_delete/set_null 与 many-to-many 删除清理。Operation 仅保留事务内记录读取/锁定用于 A3 授权和 expected_version，不再复制业务写入 SQL 或校验规则。
 9. **幂等与并发按入口不一致**：Operation 有 principal 作用域幂等键 + 请求指纹 + 唯一索引并发抢占 + `expected_version`/`FOR UPDATE`（`OperationRuntime.cs:255-362, 2006-2133`、`PostgresOperationTransactionRunner.cs:113-181, 238-305`、`008_bc_fix_operation_idempotency.sql`）；旧 CRUD 仅 update/delete 的 If-Match 乐观锁（`RuntimeRecordEndpoints.cs:136, 176`、`BusinessDataRuntime.cs:201-204, 267-270`）；Workflow 任务有条件 UPDATE 状态机并发（`PostgresWorkflowStore.cs:345-480`），但 Workflow Start 无幂等、`business_key` 仅普通索引非唯一（`006_operation_workflow_runtime.sql:317-318`）；BEP Start 无幂等，仅节点 Operation 用确定性幂等键 `bep:{instanceId}:{nodeId}`（`BepRuntime.cs:999`）。
-10. **Workflow/BEP 的“实例锁事务”不覆盖实际写入**：`PostgresWorkflowStore.ExecuteWithInstanceLockAsync` 在连接 A 上开事务并持有 advisory xact lock（`PostgresWorkflowStore.cs:42-90`），但 `CreateInstanceAsync/UpdateInstanceAsync/CreateHumanTaskAsync/Try*` 等方法各自 `_openConnection` 新开连接自动提交（`PostgresWorkflowStore.cs:169-215, 225-255, 257-...`）；锁提供互斥，但回滚不会撤销这些写入。BEP 存储同样无跨方法事务（`PostgresBepStore.cs:377/417/460`）。
+10. **Workflow 实例锁现已升级为真正的单事务边界；BEP 仍未完成**：`PostgresWorkflowStore.ExecuteWithInstanceLockAsync` 在同一连接/事务中取得 advisory xact lock，并通过 store-local `AsyncLocal` transaction context 将回调内 `CreateInstanceAsync/UpdateInstanceAsync/CreateHumanTaskAsync/Try*` 等所有 store 操作 enlist 到该连接；回调异常统一回滚。`TryCompleteWaitForEventAsync` 在实例锁事务内复用 ambient transaction，在锁外仍保留自身事务。新增 PostgreSQL 回归测试验证回调中已执行的实例更新在后续异常时整体回滚（测试未执行）。BEP 存储仍是独立调用连接/无跨方法事务（`PostgresBepStore.cs:377/417/460`）。
 
 ---
 
@@ -68,7 +68,7 @@ flowchart TB
     subgraph TX["数据层与事务"]
         OPTX["PostgresOperationTransactionRunner<br/>单 NpgsqlConnection + 单事务<br/>business.business_record + operation.*<br/>PostgresOperationTransactionRunner.cs:40-70"]
         BDSTORE["PostgresBepStore<br/>每次调用独立连接，无跨方法事务<br/>PostgresBepStore.cs:377,417,460"]
-        WFSTORE["PostgresWorkflowStore<br/>advisory lock 事务只锁不包写入<br/>实际写入各自新连接自动提交<br/>PostgresWorkflowStore.cs:42-90,169-255"]
+        WFSTORE["PostgresWorkflowStore<br/>advisory lock + AsyncLocal ambient transaction<br/>实例锁回调内所有 store 写入共享事务<br/>PostgresWorkflowStore.cs:ExecuteWithInstanceLockAsync + ConnectionLease"]
         BDRT["BusinessDataRuntime<br/>Create/Update/Delete/Relation<br/>独立事务，无 PDP/字段策略<br/>BusinessDataRuntime.cs:55-356"]
     end
 
@@ -119,7 +119,7 @@ flowchart TB
 - **Operation 事务外**：已发布定义解析、输入 Schema 校验、幂等策略校验、实体级 PDP、记录级非锁预检、幂等查重/重放（`OperationRuntime.cs`）。StorageMapping 不再在事务外独立 provision；写端口将 mapping resolve/compile/save 与 record write 放入同一个 Operation transaction scope。
 - **主从创建**：主记录先调用 `IBusinessDataWritePort.CreateInTransactionAsync`，随后同事务逐关系 `ProcessChildCollectionAsync` 对子记录调用同一端口；父/子均由 BusinessData 负责值校验、引用规范化与物理写入。任一子记录校验/字段策略/关系失败抛错，整个 Operation transaction 回滚（真实 PostgreSQL 回归进入 R2-5）。
 - **父记录绑定**：`ApplyParentBindingAsync` 在同一事务内 `LockRecordAsync` 锁父记录（`FOR UPDATE`，`deleted_at IS NULL`），父不存在/已删分别 404/409，父实体 PDP `update` + 记录级授权通过后才注入外键（`OperationRuntime.cs:1743-1792`、`PostgresOperationTransactionRunner.cs:113-141`）。
-- **Workflow**：`ExecuteWithInstanceLockAsync` 开事务并取 `pg_try_advisory_xact_lock`（`PostgresWorkflowStore.cs:42-90`），但 store 写方法用独立连接自动提交（`:169-255,345-480`）；Operation 步骤在 `OperationRuntime` 独立事务中提交，与 Workflow 状态更新**不是同一事务**（`WorkflowRuntime.cs:121-133,1544-1581`），靠确定性幂等键重试恢复。
+- **Workflow**：`ExecuteWithInstanceLockAsync` 在同一连接事务内取 `pg_try_advisory_xact_lock`，并通过 ambient connection lease 让锁回调中的实例/任务/等待状态/检查点读写共享同一事务；异常回滚全部 Workflow store mutations。事件 Inbox 的 `TryCompleteWaitForEventAsync` 在锁外保留自己的原子事务，在锁内则复用 ambient transaction。Operation 步骤仍在 `OperationRuntime` 独立事务提交，与 Workflow 状态更新**不是同一跨模块事务**，继续靠确定性幂等键重试恢复。
 - **BEP**：实例/节点检查点写各自独立连接（`PostgresBepStore.cs:377/417/460`），operation 节点独立事务提交（`BepRuntime.cs:1024-1030`），靠 `bep:{instanceId}:{nodeId}` 幂等键恢复（测试 `BepAcceptanceTests.cs:882`）。
 - **BusinessDataRuntime（旧入口）**：`CreateAsync` 主+子在一个 `IBusinessTransactionManager` 事务（`BusinessDataRuntime.cs:101-123`）；`UpdateAsync`/`DeleteAsync` 各一个事务（`:228-230,273-300`）；关系写入一个事务（`:316-326,341-349`）。
 
