@@ -178,9 +178,9 @@ public sealed class OperationRuntime : IOperationRuntime
             or OperationContractConstants.OperationKindDelete))
         {
             throw new OperationException(
-                OperationErrorCodes.DefinitionInvalid,
+                OperationErrorCodes.Unsupported,
                 "This action operation kind is not enabled by the current runtime composition.",
-                422);
+                501);
         }
 
         // 2. Validate input schema.
