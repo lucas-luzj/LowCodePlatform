@@ -242,7 +242,8 @@ internal sealed class InMemoryStorageMappingRepository : IStorageMappingReposito
     public Task<int> GetNextMappingVersionAsync(
         Guid applicationId,
         Guid entityId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null)
     {
         var max = _mappings
             .Where(mapping => mapping.ApplicationId == applicationId && mapping.EntityId == entityId)
@@ -255,7 +256,8 @@ internal sealed class InMemoryStorageMappingRepository : IStorageMappingReposito
     public Task<StorageMapping> SaveAsync(
         StorageMapping mapping,
         Guid createdBy,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null)
     {
         ArgumentNullException.ThrowIfNull(mapping);
         SaveCallCount++;
@@ -286,7 +288,7 @@ internal sealed class InMemoryStorageMappingRepository : IStorageMappingReposito
         return Task.FromResult(mapping);
     }
 
-    public Task DeprecateAsync(Guid mappingId, CancellationToken cancellationToken = default)
+    public Task DeprecateAsync(Guid mappingId, CancellationToken cancellationToken = default, IBusinessDataTransactionScope? transaction = null)
     {
         var index = _mappings.FindIndex(mapping => mapping.MappingId == mappingId);
         if (index < 0)
