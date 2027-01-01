@@ -131,3 +131,11 @@ REM-UI-002 要求 visible_when 与 display_rules 共用 condition resolver，预
 - C8 一致性测试增加同一个 resolver 同时注入预览与生产宿主的正反条件断言。
 - D 层权威表达式注册来源仍需接入调用方；本次完成的是 C 层统一注入契约，不宣称已实现 D 表达式注册服务。
 - `presentation.display_rules` 的 target 语法/匹配规则、多个规则冲突优先级及 effect 到组件 ABI 的映射尚未在现有冻结材料中细化；在明确这些语义前不得自行猜测并落地。
+
+### 5.9 后端验证响应不再冒充预览（2027-01-01）
+
+- `UiDefinitionStore.CompilePreview` 当前仅执行 Schema/语义验证，不能生成 RenderPlan。此前成功分支返回 `preview=true, mock=true`，容易被调用方误认为已有真实预览。
+- 现改为 `preview=false, mock=false`，并在验证成功时附加 `UI_PREVIEW_NOT_COMPILED` warning；验证失败仍返回原有错误诊断。
+- 该改动只消除错误能力声明，**不等于真实服务端 RenderPlan 编译已经实现**。R2-4 仍须完成唯一 View Adapter、正式业务组件、预览/生产同源编译与双渲染路径删除后，才能宣称 UI Runtime 闭环。
+- 本次代码变更尚未执行测试；进入 R2-5 集中回归。
+
