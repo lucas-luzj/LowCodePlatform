@@ -153,6 +153,7 @@ export function toBusinessModuleUiDefinition(
   const queryBinding = view.query ? {
     binding_id: bindingId(view.view_id),
     source: { type: 'bqm_query' as const, query_id: view.query.query_code, query_version: view.query.query_version },
+    parameters: [{ name: 'entity_id', source: 'literal' as const, value: view.entity.entity_id }],
     pagination: { mode: 'offset' as const, page_size: view.query.page_size ?? 20 },
   } : undefined;
 
