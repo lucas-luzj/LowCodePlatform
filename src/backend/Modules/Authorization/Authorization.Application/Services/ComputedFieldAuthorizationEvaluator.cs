@@ -17,6 +17,7 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
     private const string UsageForbidden = "COMPUTED_FIELD_USAGE_FORBIDDEN";
     private const string InvalidRequest = "COMPUTED_FIELD_DEPENDENCY_INVALID";
     private const int MaximumDependencies = 64;
+    private const int MaximumDependencyTargets = 32;
     private static readonly Regex IdentifierPattern = new(
         "^[a-z][a-z0-9_]{0,149}$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -65,7 +66,12 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
         // and field checks cannot drift if a caller supplied a mutable collection.
         request = request with
         {
-            DependencyClosureFieldIds = Array.AsReadOnly(request.DependencyClosureFieldIds.ToArray())
+            DependencyTargets = Array.AsReadOnly(request.DependencyTargets
+                .Select(target => target with
+                {
+                    FieldIds = Array.AsReadOnly(target.FieldIds.ToArray())
+                })
+                .ToArray())
         };
 
         var principal = request.Principal;
@@ -161,26 +167,79 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
             }
         }
 
-        AuthorizationDecision entityDecision;
-        try
+        var targets = request.DependencyTargets.ToDictionary(
+            static target => target.EntityCode,
+            StringComparer.Ordinal);
+        if (!targets.ContainsKey(request.EntityCode))
         {
-            entityDecision = await _pdp.EvaluateAsync(
-                new AuthorizationRequest(
-                    principal,
-                    request.ApplicationId,
-                    request.ApplicationCode,
+            targets.Add(
+                request.EntityCode,
+                new ComputedFieldDependencyAuthorizationTarget(
                     request.EntityCode,
-                    AuthorizationContractConstants.ActionRead,
-                    request.RequiresAggregate),
-                cancellationToken).ConfigureAwait(false);
+                    Array.Empty<string>()));
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+        var entityScopes = new List<ComputedFieldEntityRecordScope>(targets.Count);
+        foreach (var target in targets.Values.OrderBy(static target => target.EntityCode, StringComparer.Ordinal))
         {
-            throw;
-        }
-        catch (Exception)
-        {
-            return ComputedFieldAuthorizationDecision.Deny(DependencyForbidden, initialRevision);
+            AuthorizationDecision entityDecision;
+            try
+            {
+                entityDecision = await _pdp.EvaluateAsync(
+                    new AuthorizationRequest(
+                        principal,
+                        request.ApplicationId,
+                        request.ApplicationCode,
+                        target.EntityCode,
+                        AuthorizationContractConstants.ActionRead,
+                        target.RequiresAggregate),
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                return ComputedFieldAuthorizationDecision.Deny(DependencyForbidden, initialRevision);
+            }
+
+            if (entityDecision.Decision != AuthorizationDecisionType.Permit)
+            {
+                return ComputedFieldAuthorizationDecision.Deny(DependencyForbidden, initialRevision);
+            }
+
+            if (string.Equals(target.EntityCode, request.EntityCode, StringComparison.Ordinal)
+                && !_fieldAccessEvaluator.IsFieldAllowed(
+                    entityDecision.FieldPolicies,
+                    request.ComputedFieldId,
+                    FieldAccessPurpose.Read))
+            {
+                return ComputedFieldAuthorizationDecision.Deny(UsageForbidden, initialRevision);
+            }
+
+            // The target entity may differ for field_path_ref or aggregate_ref. Its own PDP and
+            // field policy map must authorize every transitive dependency; root-entity policies
+            // are never reused for related-entity fields.
+            foreach (var dependencyFieldId in target.FieldIds)
+            {
+                if (!_fieldAccessEvaluator.IsFieldAllowed(
+                        entityDecision.FieldPolicies,
+                        dependencyFieldId,
+                        FieldAccessPurpose.Read)
+                    || !_fieldAccessEvaluator.IsFieldAllowed(
+                        entityDecision.FieldPolicies,
+                        dependencyFieldId,
+                        FieldAccessPurpose.Compute))
+                {
+                    return ComputedFieldAuthorizationDecision.Deny(UsageForbidden, initialRevision);
+                }
+            }
+
+            entityScopes.Add(new ComputedFieldEntityRecordScope(
+                target.EntityCode,
+                entityDecision.RecordScope ?? RecordScopeAst.None(),
+                target.RequiresAggregate));
         }
 
         // The revision must be stable across policy evaluation. This closes the gap between
@@ -240,7 +299,7 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
 
         var allowed = ComputedFieldAuthorizationDecision.Permit(
             finalRevision,
-            entityDecision.RecordScope ?? RecordScopeAst.None());
+            Array.AsReadOnly(entityScopes.ToArray()));
         _cache.Set(key, allowed);
         return allowed;
     }
@@ -256,20 +315,36 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
             || !IdentifierPattern.IsMatch(request.ComputedFieldId ?? string.Empty)
             || !SemanticVersionPattern.IsMatch(request.EngineSemanticVersion ?? string.Empty)
             || string.IsNullOrWhiteSpace(request.CorrelationId)
-            || request.DependencyClosureFieldIds is null
-            || request.DependencyClosureFieldIds.Count > MaximumDependencies)
+            || request.DependencyTargets is null
+            || request.DependencyTargets.Count > MaximumDependencyTargets)
         {
             return false;
         }
 
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var fieldId in request.DependencyClosureFieldIds)
+        var seenTargets = new HashSet<string>(StringComparer.Ordinal);
+        var totalDependencies = 0;
+        foreach (var target in request.DependencyTargets)
         {
-            if (!IdentifierPattern.IsMatch(fieldId ?? string.Empty)
-                || string.Equals(fieldId, request.ComputedFieldId, StringComparison.Ordinal)
-                || !seen.Add(fieldId))
+            if (target is null
+                || !IdentifierPattern.IsMatch(target.EntityCode ?? string.Empty)
+                || target.FieldIds is null
+                || !seenTargets.Add(target.EntityCode))
             {
                 return false;
+            }
+
+            var seenFields = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var fieldId in target.FieldIds)
+            {
+                totalDependencies++;
+                if (totalDependencies > MaximumDependencies
+                    || !IdentifierPattern.IsMatch(fieldId ?? string.Empty)
+                    || (string.Equals(target.EntityCode, request.EntityCode, StringComparison.Ordinal)
+                        && string.Equals(fieldId, request.ComputedFieldId, StringComparison.Ordinal))
+                    || !seenFields.Add(fieldId))
+                {
+                    return false;
+                }
             }
         }
 
@@ -291,9 +366,22 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
             request.DefinitionVersion,
             request.ExpressionVersion,
             request.EngineSemanticVersion,
-            HashStrings(request.DependencyClosureFieldIds.OrderBy(static field => field, StringComparer.Ordinal).ToArray()),
-            request.RequiresAggregate,
+            HashDependencyTargets(request.DependencyTargets),
             policyRevision);
+
+    private static string HashDependencyTargets(
+        IReadOnlyCollection<ComputedFieldDependencyAuthorizationTarget> targets)
+    {
+        var values = new List<string>();
+        foreach (var target in targets.OrderBy(static target => target.EntityCode, StringComparer.Ordinal))
+        {
+            values.Add(target.EntityCode);
+            values.Add(target.RequiresAggregate ? "aggregate" : "non_aggregate");
+            values.AddRange(target.FieldIds.OrderBy(static field => field, StringComparer.Ordinal));
+        }
+
+        return HashStrings(values);
+    }
 
     private static string HashStrings(IEnumerable<string> values)
     {
