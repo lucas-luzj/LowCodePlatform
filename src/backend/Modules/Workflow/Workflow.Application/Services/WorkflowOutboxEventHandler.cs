@@ -169,44 +169,21 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         if (action is not ("claim" or "complete" or "reject" or "transfer"))
             return OutboxDeliveryResult.NonRetryable("Workflow task action is not supported.");
 
-        var initialTarget = await _actionPort.ResolveTaskTargetAsync(
-            evt.ApplicationId,
-            taskId,
-            principal,
-            cancellationToken).ConfigureAwait(false);
-        if (initialTarget is null)
+        // The task row supplies only a lock locator. It is not an authorization decision.
+        var taskSnapshot = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false);
+        if (taskSnapshot is null)
             return OutboxDeliveryResult.NonRetryable("Workflow task action target is unavailable or not authorized.");
-
-        var workflowId = ReadOptionalString(payload, "workflow_id");
-        var workflowVersion = ReadOptionalInt32(payload, "workflow_version");
-        if ((workflowId is not null && !string.Equals(workflowId, initialTarget.WorkflowId, StringComparison.Ordinal))
-            || (workflowVersion is not null && workflowVersion != initialTarget.WorkflowVersion))
-        {
-            return OutboxDeliveryResult.NonRetryable("Workflow task action target does not match the pinned workflow binding.");
-        }
 
         var fingerprint = Convert.ToHexString(
             SHA256.HashData(Encoding.UTF8.GetBytes(payload.GetRawText()))).ToLowerInvariant();
 
         return await _store.ExecuteWithInstanceLockAsync(
-            initialTarget.InstanceId,
+            taskSnapshot.InstanceId,
             async token =>
             {
-                // Re-resolve under the same Workflow instance transaction/lock. The pre-lock
-                // lookup is only used to choose the lock key, never as the final authorization.
-                var target = await _actionPort.ResolveTaskTargetAsync(
-                    evt.ApplicationId,
-                    taskId,
-                    principal,
-                    token).ConfigureAwait(false);
-                if (target is null
-                    || target.InstanceId != initialTarget.InstanceId
-                    || target.TaskId != taskId
-                    || target.TaskVersion != expectedVersion)
-                {
-                    return OutboxDeliveryResult.NonRetryable("Workflow task action target changed or is no longer authorized.");
-                }
-
+                // Check the durable receipt before checking the current task version/assignee:
+                // a completed action necessarily changed one or both, and redelivery must replay
+                // the stored success rather than being misclassified as a fresh conflict.
                 var existing = await _store.GetOperationActionReceiptAsync(executionId, token).ConfigureAwait(false);
                 if (existing is not null)
                 {
@@ -221,6 +198,29 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                     return string.Equals(existing.Status, "Completed", StringComparison.Ordinal)
                         ? OutboxDeliveryResult.Success()
                         : OutboxDeliveryResult.Retryable("Workflow Operation action receipt is not in a completed state.");
+                }
+
+                // Resolve the target again under the instance lock. The initial task read above
+                // only selected the lock key; all authorization and version checks happen here.
+                var target = await _actionPort.ResolveTaskTargetAsync(
+                    evt.ApplicationId,
+                    taskId,
+                    principal,
+                    token).ConfigureAwait(false);
+                if (target is null
+                    || target.InstanceId != taskSnapshot.InstanceId
+                    || target.TaskId != taskId
+                    || target.TaskVersion != expectedVersion)
+                {
+                    return OutboxDeliveryResult.NonRetryable("Workflow task action target changed or is no longer authorized.");
+                }
+
+                var workflowId = ReadOptionalString(payload, "workflow_id");
+                var workflowVersion = ReadOptionalInt32(payload, "workflow_version");
+                if ((workflowId is not null && !string.Equals(workflowId, target.WorkflowId, StringComparison.Ordinal))
+                    || (workflowVersion is not null && workflowVersion != target.WorkflowVersion))
+                {
+                    return OutboxDeliveryResult.NonRetryable("Workflow task action target does not match the pinned workflow binding.");
                 }
 
                 var now = DateTimeOffset.UtcNow;
