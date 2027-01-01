@@ -6,19 +6,20 @@ namespace LowCodePlatform.Workflow.Application.Services;
 
 /// <summary>
 /// Workflow-side implementation of the Operation-owned action port. It resolves published
-/// workflow versions and authorizes task visibility through the existing Workflow runtime.
+/// workflow versions and resolves task authorization targets from the Workflow store without
+/// depending on IWorkflowRuntime (which itself depends on OperationRuntime).
 /// </summary>
 public sealed class WorkflowActionPort : IWorkflowActionPort
 {
     private readonly IWorkflowDefinitionRepository _definitions;
-    private readonly IWorkflowRuntime _runtime;
+    private readonly IWorkflowStore _store;
 
     public WorkflowActionPort(
         IWorkflowDefinitionRepository definitions,
-        IWorkflowRuntime runtime)
+        IWorkflowStore store)
     {
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
-        _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
+        _store = store ?? throw new ArgumentNullException(nameof(store));
     }
 
     public async Task<bool> IsPublishedWorkflowVersionAsync(
@@ -49,13 +50,13 @@ public sealed class WorkflowActionPort : IWorkflowActionPort
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(principal);
-        var task = await _runtime.GetTaskAsync(taskId, principal, cancellationToken).ConfigureAwait(false);
-        var detail = await _runtime.GetInstanceAsync(task.InstanceId, principal, cancellationToken).ConfigureAwait(false);
-        var instance = detail.Instance;
-        if (instance.ApplicationDbId != applicationId)
-        {
+        var task = await _store.GetHumanTaskAsync(taskId, cancellationToken).ConfigureAwait(false);
+        if (task is null || !WorkflowRuntime.IsTaskVisibleTo(principal, task))
             return null;
-        }
+
+        var instance = await _store.GetInstanceAsync(task.InstanceId, cancellationToken).ConfigureAwait(false);
+        if (instance is null || instance.ApplicationDbId != applicationId)
+            return null;
 
         return new WorkflowTaskAuthorizationTarget(
             instance.ApplicationDbId,
