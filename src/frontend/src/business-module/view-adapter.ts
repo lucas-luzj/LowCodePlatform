@@ -134,6 +134,9 @@ export function toBusinessModuleUiDefinition(
     || !(context.publishedOperationRequiredInputFields && typeof context.publishedOperationRequiredInputFields.get === 'function')) {
     return fail('ADAPTER_CONTEXT_INVALID', '$', '适配器上下文或已发布快照索引缺失。');
   }
+  if (view.title !== undefined && (typeof view.title !== 'string' || view.title.trim().length === 0 || view.title.length > 200)) {
+    return fail('ADAPTER_TITLE_INVALID', '$.title', '视图标题必须为 1 到 200 个字符。');
+  }
   if (!isValidIdentifier(view.view_id) || view.view_id.length > 100) {
     return fail('ADAPTER_INVALID_PAGE_ID', '$.view_id', 'view_id 必须符合 UiDefinition page_id 的长度和标识符约束。');
   }
@@ -157,6 +160,9 @@ export function toBusinessModuleUiDefinition(
   }
   const seenFieldIds = new Set<string>();
   for (const [index, field] of view.fields.entries()) {
+    if (field.label !== undefined && (typeof field.label !== 'string' || field.label.length > 200)) {
+      return fail('ADAPTER_FIELD_LABEL_INVALID', `$.fields[${index}].label`, '字段标签不能超过 200 个字符。');
+    }
     if (!field || typeof field !== 'object' || !isValidIdentifier(field.field_id)) {
       return fail('ADAPTER_FIELD_INVALID', `$.fields[${index}]`, '字段引用无效。');
     }
@@ -167,6 +173,9 @@ export function toBusinessModuleUiDefinition(
   }
   const seenActionIds = new Set<string>();
   for (const [index, action] of view.actions.entries()) {
+    if (action.label !== undefined && (typeof action.label !== 'string' || action.label.length > 200)) {
+      return fail('ADAPTER_ACTION_LABEL_INVALID', `$.actions[${index}].label`, '动作标签不能超过 200 个字符。');
+    }
     if (!action || typeof action !== 'object' || !isValidIdentifier(action.action_id)) {
       return fail('ADAPTER_ACTION_INVALID', `$.actions[${index}]`, '视图动作引用无效。');
     }
