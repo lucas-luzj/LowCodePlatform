@@ -51,7 +51,9 @@ export function resolveRowActionDispatch(
       ? interaction.trigger.event_key === actionId
       : interaction.interaction_id === actionId;
   });
-  if (matched.length === 0) {
+  // An action key must resolve to exactly one declared interaction. Dispatching
+  // several matches would turn an ambiguous UI event into multiple commands.
+  if (matched.length !== 1) {
     return null;
   }
 
