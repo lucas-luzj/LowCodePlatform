@@ -61,6 +61,38 @@
         "input_field": { "$ref": "#/$defs/field_id" }
       }
     },
+    "authorization_action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action"],
+      "properties": {
+        "action": { "type": "string", "minLength": 1, "maxLength": 150 }
+      }
+    },
+    "child_authorization": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["create_action", "update_action", "delete_action"],
+      "properties": {
+        "create_action": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "update_action": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "delete_action": { "type": "string", "minLength": 1, "maxLength": 150 }
+      }
+    },
+    "aggregate_mutation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relationship_id", "input_field", "operation"],
+      "properties": {
+        "relationship_id": { "$ref": "#/$defs/relationship_id" },
+        "input_field": { "$ref": "#/$defs/field_id" },
+        "operation": { "type": "string", "enum": ["create", "update", "delete"] },
+        "id_field": { "$ref": "#/$defs/field_id" },
+        "expected_version_field": { "$ref": "#/$defs/field_id" },
+        "parent_binding": { "$ref": "#/$defs/parent_binding" },
+        "delete_mode": { "type": "string", "enum": ["soft_delete", "restrict", "cascade"] }
+      }
+    },
     "condition": {
       "type": "object",
       "additionalProperties": false,
@@ -166,7 +198,7 @@
     "operation_id": { "$ref": "#/$defs/operation_id" },
     "operation_kind": {
       "type": "string",
-      "enum": ["update", "create", "delete", "business_action", "workflow_start", "workflow_task_action"],
+      "enum": ["update", "create", "delete", "child_update", "child_delete", "replace_child_collection", "business_action", "workflow_start", "workflow_task_action"],
       "default": "update",
       "description": "Operation write kind. Omitted means 'update' (legacy single-target update semantics)."
     },
@@ -238,6 +270,13 @@
       "$ref": "#/$defs/parent_binding",
       "description": "Optional create-time binding of a child record to an existing authorized parent record."
     },
+    "aggregate_mutations": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/aggregate_mutation" }
+    },
+    "parent_authorization": { "$ref": "#/$defs/authorization_action" },
+    "child_authorization": { "$ref": "#/$defs/child_authorization" },
     "version": { "type": "integer", "minimum": 1 },
     "name": { "type": "string", "minLength": 1, "maxLength": 200 },
     "description": { "type": ["string", "null"], "maxLength": 2000 },
@@ -362,6 +401,23 @@
       "then": {
         "properties": {
           "effects": { "maxItems": 0 }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation_kind": {
+            "enum": ["child_update", "child_delete", "replace_child_collection"]
+          }
+        },
+        "required": ["operation_kind"]
+      },
+      "then": {
+        "required": ["schema_version", "capabilities", "aggregate_mutations", "parent_authorization", "child_authorization", "idempotency_policy"],
+        "properties": {
+          "capabilities": { "contains": { "const": "aggregate_mutations" } },
+          "idempotency_policy": { "properties": { "required": { "const": true } } }
         }
       }
     },
