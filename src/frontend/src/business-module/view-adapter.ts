@@ -104,7 +104,7 @@ export function toBusinessModuleUiDefinition(
   if (context.entityDefinitionVersion !== view.entity.definition_version) {
     return fail('ADAPTER_ENTITY_VERSION_MISMATCH', '$.entity.definition_version', '实体快照版本与 View Definition 引用版本不一致。');
   }
-  if (!context.applicationCode || !context.applicationId || !isValidIdentifier(context.moduleCode) || !Number.isInteger(context.moduleVersion) || context.moduleVersion < 1 || !context.routePath.startsWith('/') || context.routePath.includes('..') || context.routePath.includes('?') || context.routePath.includes('#') || !Number.isInteger(context.pageVersion) || context.pageVersion < 1) {
+  if (!isValidIdentifier(context.applicationCode) || !context.applicationId || !isValidIdentifier(context.moduleCode) || !Number.isInteger(context.moduleVersion) || context.moduleVersion < 1 || !context.routePath.startsWith('/') || context.routePath.includes('..') || context.routePath.includes('?') || context.routePath.includes('#') || !Number.isInteger(context.pageVersion) || context.pageVersion < 1) {
     return fail('ADAPTER_CONTEXT_INVALID', '$', '适配器上下文必须提供 applicationId、绝对 routePath 和正整数 pageVersion。');
   }
   if (view.module_code && view.module_code !== context.moduleCode) {
@@ -228,7 +228,7 @@ export function toBusinessModuleUiDefinition(
         description: action.label,
         trigger: { type: action.trigger === 'submit' ? 'submit' : 'click', source_node_id: nodeId, event_key: action.action_id },
         ...(action.action_id === submitAction.action_id ? {
-          input_mapping: readFields.map((field) => ({
+          input_mapping: readFields.filter((field) => field.readonly !== true).map((field) => ({
             target: field.field_id,
             source: 'form_value' as const,
             path: `form.${field.field_id}`,
