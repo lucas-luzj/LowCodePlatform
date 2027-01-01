@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Workflow.Application.Services;
 using LowCodePlatform.Workflow.Contracts;
 using Xunit;
@@ -91,11 +92,11 @@ public sealed class WorkflowExpressionEvaluatorTests
             }
         };
 
-        var exception = Assert.Throws<WorkflowException>(() =>
+        var exception = Assert.Throws<OperationException>(() =>
             WorkflowExpressionEvaluator.BuildOperationInput(step, Parse("{}"), Parse("{}")));
 
-        Assert.Equal(WorkflowErrorCodes.Failed, exception.Code);
-        Assert.Equal(500, exception.HttpStatusCode);
+        Assert.Equal(OperationErrorCodes.RuleEvaluationFailed, exception.Code);
+        Assert.Equal(422, exception.HttpStatusCode);
         Assert.NotEmpty(exception.Diagnostics);
     }
 
