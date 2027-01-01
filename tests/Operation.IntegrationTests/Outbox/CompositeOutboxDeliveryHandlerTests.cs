@@ -10,7 +10,7 @@ public sealed class CompositeOutboxDeliveryHandlerTests
     public async Task DeliverAsync_RoutesToExactlyOneMatchingModuleHandler()
     {
         var expected = OutboxDeliveryResult.Success();
-        var handler = new FakeEventHandler(["workflow.start.requested"], expected);
+        var handler = new FakeEventHandler(new HashSet<string>(StringComparer.Ordinal) { "workflow.start.requested" }, expected);
         var router = new CompositeOutboxDeliveryHandler([handler]);
 
         var result = await router.DeliverAsync(CreateEvent("workflow.start.requested"));
@@ -22,7 +22,7 @@ public sealed class CompositeOutboxDeliveryHandlerTests
     [Fact]
     public async Task DeliverAsync_PreservesLegacyNoOpForUnclaimedEventTypes()
     {
-        var handler = new FakeEventHandler(["workflow.start.requested"], OutboxDeliveryResult.Success());
+        var handler = new FakeEventHandler(new HashSet<string>(StringComparer.Ordinal) { "workflow.start.requested" }, OutboxDeliveryResult.Success());
         var router = new CompositeOutboxDeliveryHandler([handler]);
 
         var result = await router.DeliverAsync(CreateEvent("domain.order.created"));
@@ -45,15 +45,17 @@ public sealed class CompositeOutboxDeliveryHandlerTests
         Assert.Equal(0, second.CallCount);
     }
 
-    private static OutboxEvent CreateEvent(string eventType) =>
-        new(
+    private static OutboxEvent CreateEvent(string eventType)
+    {
+        using var payload = JsonDocument.Parse("{}");
+        return new OutboxEvent(
             Guid.NewGuid(),
             Guid.NewGuid(),
             Guid.NewGuid(),
             eventType,
             "operation",
             Guid.NewGuid(),
-            JsonDocument.Parse("{}").RootElement.Clone(),
+            payload.RootElement.Clone(),
             OutboxStatuses.Pending,
             0,
             5,
@@ -64,6 +66,7 @@ public sealed class CompositeOutboxDeliveryHandlerTests
             "correlation",
             DateTimeOffset.UtcNow,
             null);
+    }
 
     private sealed class FakeEventHandler(
         IReadOnlySet<string> eventTypes,
