@@ -181,6 +181,9 @@ describe('BusinessModule View Definition adapter', () => {
     }), context);
     expect(form.ok).toBe(true);
     if (!form.ok) return;
+    const formLayoutJson = JSON.stringify(form.definition.layout);
+    expect(formLayoutJson).toContain('"field_id":"order_no","label":"订单号","visible":true,"readonly":false,"required":true');
+    expect(formLayoutJson).toContain('"field_id":"status","label":"状态","visible":true,"readonly":true,"required":false');
     const formPlan = compileRuntimePlan(form.definition, { revision: 4 });
     expect(formPlan.ok).toBe(true);
   });
