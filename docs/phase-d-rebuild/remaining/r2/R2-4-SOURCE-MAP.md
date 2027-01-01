@@ -122,3 +122,11 @@ REM-UI-002 要求 visible_when 与 display_rules 共用 condition resolver，预
 - 递归的 stack/grid/flex/component children 均传递同一 evaluator。
 - 已增加 renderer 测试覆盖 true/false 显示行为和无 resolver 时 fail-closed。
 - 本增量只完成布局节点 `visible_when`。`presentation.display_rules` 的 target 解析、effect 叠加优先级、enable/disable/require/readonly 组件 ABI 投影仍未实现；不得将 REM-UI-002 标记为完成。
+
+### 5.8 预览与生产共用 ConditionRef 求值入口
+
+- `PreviewPanel` 新增可注入 `conditionResolver` 与 `conditionContext`；节点条件通过与 `RuntimePageHost` 相同的 `evaluateCondition` 执行，不再只透传表达式引用。
+- 两侧均不内置表达式定义或默认“真”结果；缺失 resolver、版本不可用或解析异常均由 `evaluateCondition`/渲染器 fail-closed。
+- C8 一致性测试增加同一个 resolver 同时注入预览与生产宿主的正反条件断言。
+- D 层权威表达式注册来源仍需接入调用方；本次完成的是 C 层统一注入契约，不宣称已实现 D 表达式注册服务。
+- `presentation.display_rules` 的 target 语法/匹配规则、多个规则冲突优先级及 effect 到组件 ABI 的映射尚未在现有冻结材料中细化；在明确这些语义前不得自行猜测并落地。
