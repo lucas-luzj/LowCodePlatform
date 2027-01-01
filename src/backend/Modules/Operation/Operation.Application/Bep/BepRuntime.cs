@@ -297,6 +297,40 @@ public sealed class BepRuntime : IBepRuntime
                         StringComparison.Ordinal))
                     .Select(static node => node.NodeId)));
 
+        // If a prior read node succeeded before an interrupted run, all later checkpoints
+        // may contain values derived from data authorized under an older policy/ownership state.
+        // Re-run the downstream subgraph after refreshing that read; Operation node idempotency
+        // prevents duplicate writes when a downstream operation had already committed.
+        var firstCompletedReadIndex = -1;
+        for (var index = 0; index < order.Count; index++)
+        {
+            var candidate = states[order[index]];
+            if (string.Equals(candidate.Status, OperationContractConstants.BepNodeStatusSucceeded, StringComparison.Ordinal)
+                && string.Equals(nodeById[order[index]].Type, OperationContractConstants.BepNodeTypeRead, StringComparison.Ordinal))
+            {
+                firstCompletedReadIndex = index;
+                break;
+            }
+        }
+
+        if (firstCompletedReadIndex >= 0)
+        {
+            for (var index = firstCompletedReadIndex + 1; index < order.Count; index++)
+            {
+                var downstream = states[order[index]];
+                downstream.Status = OperationContractConstants.BepNodeStatusPending;
+                downstream.Output = null;
+                downstream.ErrorCode = null;
+                downstream.ErrorMessage = null;
+                downstream.StartedAt = null;
+                downstream.CompletedAt = null;
+                runtimeContext.Remove(downstream.NodeId);
+                await PersistNodeAsync(instance.Id, downstream, cancellationToken).ConfigureAwait(false);
+            }
+
+            await PersistCheckpointAsync(instance.Id, runtimeContext, cancellationToken).ConfigureAwait(false);
+        }
+
         var executedNodeCount = states.Values.Count(static state => state.Attempt > 0);
         var instanceStatus = OperationContractConstants.BepStatusRunning;
         string? errorCode = null;
