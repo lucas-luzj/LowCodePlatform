@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using LowCodePlatform.Expressions.Contracts;
 using LowCodePlatform.Expressions.Engine.Parsing;
+using LowCodePlatform.Expressions.Engine.Traversal;
 
 namespace LowCodePlatform.Expressions.Engine.Evaluation;
 
@@ -39,6 +40,21 @@ public sealed class ComputedFieldV2Evaluator : IExpressionEvaluator
             || budget.MaxDuration <= TimeSpan.Zero)
         {
             throw Budget("Expression evaluation budget is invalid.");
+        }
+
+        try
+        {
+            // MaxNodes is a structural AST budget, not a count of nodes reached after
+            // short-circuit evaluation. Enforce it before executing any branch.
+            ExpressionNodeReferenceVisitor.Visit(
+                expression,
+                new ExpressionNodeTraversalBudget(budget.MaxDepth, budget.MaxNodes));
+        }
+        catch (ExpressionParseException exception)
+        {
+            throw exception.Code == ExpressionParseDiagnosticCodes.BudgetExceeded
+                ? Budget("Computed field expression exceeded its structural node/depth budget.", exception)
+                : TypeMismatch("Computed field expression contains an invalid AST.", exception);
         }
 
         var state = new EvaluationState(budget);
@@ -727,7 +743,7 @@ public sealed class ComputedFieldV2Evaluator : IExpressionEvaluator
         public void Step(int depth)
         {
             _steps++;
-            if (depth > budget.MaxDepth || _steps > budget.MaxSteps || _steps > budget.MaxNodes)
+            if (depth > budget.MaxDepth || _steps > budget.MaxSteps)
             {
                 throw Budget("Computed field expression exceeded its execution budget.");
             }
