@@ -206,6 +206,8 @@ internal sealed class InMemoryStorageMappingRepository : IStorageMappingReposito
 
     public int SaveCallCount { get; private set; }
 
+    public IBusinessDataTransactionScope? LastProvisioningScope { get; private set; }
+
     public bool ConflictOnNextSave { get; set; }
 
     public Guid? ConcurrentWinnerMappingId { get; set; }
@@ -216,7 +218,11 @@ internal sealed class InMemoryStorageMappingRepository : IStorageMappingReposito
         Guid applicationId,
         Guid entityId,
         IBusinessDataTransactionScope transaction,
-        CancellationToken cancellationToken = default) => Task.CompletedTask;
+        CancellationToken cancellationToken = default)
+    {
+        LastProvisioningScope = transaction;
+        return Task.CompletedTask;
+    }
 
     public Task<StorageMapping?> GetByEntityAndDefinitionVersionAsync(
         Guid applicationId,
@@ -321,6 +327,8 @@ internal sealed class InMemoryBusinessRecordRepository : IBusinessRecordReposito
 
     public IReadOnlyList<BusinessRecordEntity> All => _records.Values.ToList();
 
+    public IBusinessDataTransactionScope? LastWriteScope { get; private set; }
+
     public Action TakeSnapshot()
     {
         var copy = new Dictionary<RecordKey, BusinessRecordEntity>(_records);
@@ -368,6 +376,7 @@ internal sealed class InMemoryBusinessRecordRepository : IBusinessRecordReposito
     {
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(transaction);
+        LastWriteScope = transaction;
 
         var key = new RecordKey(record.ApplicationId, record.EntityId, record.Id);
         if (!_records.TryAdd(key, record))
@@ -582,6 +591,8 @@ internal sealed class InMemoryTransactionManager : IBusinessTransactionManager
 
     public int RollbackCount { get; private set; }
 
+    public IBusinessTransaction? LastTransaction { get; private set; }
+
     public void Register(Func<Action> snapshotFactory) => _snapshotFactories.Add(snapshotFactory);
 
     public async Task<T> ExecuteAsync<T>(
@@ -592,6 +603,7 @@ internal sealed class InMemoryTransactionManager : IBusinessTransactionManager
         ExecuteCount++;
         var restores = _snapshotFactories.Select(factory => factory()).ToList();
         var transaction = new InMemoryBusinessTransaction();
+        LastTransaction = transaction;
         try
         {
             var result = await operation(transaction, cancellationToken).ConfigureAwait(false);
