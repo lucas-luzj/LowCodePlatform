@@ -258,9 +258,9 @@ public static class OperationDefinitionParser
 
             if ((operationKind is OperationContractConstants.OperationKindCreate
                 or OperationContractConstants.OperationKindDelete
-                or "child_update"
-                or "child_delete"
-                or "replace_child_collection"
+                or OperationContractConstants.OperationKindChildUpdate
+                or OperationContractConstants.OperationKindChildDelete
+                or OperationContractConstants.OperationKindReplaceChildCollection
                 or OperationContractConstants.OperationKindBusinessAction
                 or OperationContractConstants.OperationKindWorkflowStart
                 or OperationContractConstants.OperationKindWorkflowTaskAction)
@@ -370,9 +370,9 @@ public static class OperationDefinitionParser
 
         var aggregateKind = IsOneOf(
             operationKind,
-            "child_update",
-            "child_delete",
-            "replace_child_collection");
+            OperationContractConstants.OperationKindChildUpdate,
+            OperationContractConstants.OperationKindChildDelete,
+            OperationContractConstants.OperationKindReplaceChildCollection);
         if (aggregateKind && !capabilities.Contains("aggregate_mutations", StringComparer.Ordinal))
         {
             AddError(diagnostics, "$.capabilities", "Aggregate child operations require the aggregate_mutations capability.");
