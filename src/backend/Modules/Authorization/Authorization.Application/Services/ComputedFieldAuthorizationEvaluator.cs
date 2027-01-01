@@ -310,7 +310,8 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
         foreach (var target in request.DependencyTargets)
         {
             if (target is null
-                || !IdentifierPattern.IsMatch(target.EntityCode ?? string.Empty)
+                || target.EntityCode is null
+                || !IdentifierPattern.IsMatch(target.EntityCode)
                 || target.FieldIds is null
                 || !seenTargets.Add(target.EntityCode))
             {
