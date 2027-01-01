@@ -80,11 +80,11 @@
 ### 4.2 关键未闭环项
 | ID | 功能 | 当前断点 | 必须完成的生产闭环 |
 |---|---|---|---|
-| OP-AGG-01 | 子记录 update/delete/replace collection | `child_update` 与 `child_delete` Runtime 首切片已提交但未验证；`replace_child_collection` 仍 fail-closed | 完成 update/delete 规则上下文/异常边界；核实并实现 replace 差异语义；逐子记录授权/版本、BDM 同事务、审计/Outbox 与安全重放 |
-| OP-WF-01 | Workflow Start/Task Action | Operation 受理 Runtime 已提交：精确 Workflow 版本、Task target 解析、A3 entity/record scope、idempotency、execution/audit/outbox 原子提交；Workflow consumer 与 WorkflowActionPort 已有 | workflow_task_action 的 task input schema/field policy 同步验证；consumer 非重试失败与 Operation execution 状态闭环；真实 PG + outbox consumer E2E 验收 |
-| OP-BA-01 | Business Action | Parser/Schema/常量不等于执行器；无完整 production consumer | 固定版本 BEP/Operation sequence resolver、执行预算/失败策略/补偿、A3 授权、受理事务、幂等和审计/事件 |
-| OP-AUTH-01 | REM-OP-009 目标授权 | 任务/关系目标授权仍不完整；不可把 RequireBusinessPrincipalContext 当作应用/资源授权 | A3 唯一 PDP 在实际调用点裁决，目标资源/动作/记录范围均明确 |
-| OP-AUDIT-01 | 子记录/动作事件完整性 | 父记录 CRUD 的 audit/outbox 不能代表子记录或 Workflow/Business Action 完整审计 | 逐对象、逐动作、稳定事件类型与事务原子性；失败不得部分落库 |
+| OP-AGG-01 | 子记录 update/delete/replace collection | `child_update` 与 `child_delete` 已有独立 Runtime 执行路径；`replace_child_collection` 仍因集合替换协议语义缺口 fail-closed | 集中验收逐子记录授权/版本、BDM 同事务、整批回滚、审计/Outbox 与安全重放；replace 等待协议澄清，不得自行实现差异/删除语义 |
+| OP-WF-01 | Workflow Start/Task Action | 精确 Workflow/Task target、A3 entity/record scope、pinned task InputSchema、action rules、受理/幂等/审计/Outbox、consumer durable receipt 与 Operation execution 终态回写均有源码实现 | A3 field-usage policy 到 task input 字段映射仍未冻结；真实 PG + outbox consumer E2E 验收未执行 |
+| OP-BA-01 | Business Action | pinned BEP binding 已有固定版本受理/Outbox consumer；BEP instance 以 Operation execution id 唯一去重；成功启动后 Operation execution 终结并记录 BEP instance id/status | operation_sequence 的 input/output/target/version mapping 与 step receipt 未冻结；reject/compensate 语义未闭环；BEP 后续运行终态仍独立于 Operation execution；真实 PG 验收未执行 |
+| OP-AUTH-01 | REM-OP-009 目标授权 | Workflow Task Action 与 Business Action 已在 Operation acceptance 对目标实体/记录执行 A3；Workflow consumer 重新检查任务/实例访问；旧关系写入口固定拒绝 | 关系 link 写入尚无 Operation 替代类型；剩余目标类型/动作需按冻结 REM-OP-009 逐项验收，不得以 principal context 代替 PDP |
+| OP-AUDIT-01 | 子记录/动作事件完整性 | Workflow/Business Action 受理与 consumer 完成/失败已有 Operation audit；child update/delete 已有子事件输出路径 | 集中验收子记录逐对象审计、关系写入替代路径、consumer retry/dead-letter 及跨模块事件原子性；不得把源码存在标记为通过 |
 
 ### 4.3 特别澄清：主从创建与聚合变更不能混为一谈
 历史 REM-002 `CURRENT-STATE.md` 明确记录：主记录 + 子记录创建已实现；子记录 update/delete/replace collection 未实现。2027-01-02 R2 实施计划记录新增 aggregate_mutations DTO/Domain/Parser/Schema；随后已提交 `child_update` 首切片，但尚未验证。**create child collection 是已有窄能力，child_update 与 child_delete 已有未验证 Runtime 初版，replace 仍未实现。** 后续不得再次为已存在的主从创建重复造模型。
