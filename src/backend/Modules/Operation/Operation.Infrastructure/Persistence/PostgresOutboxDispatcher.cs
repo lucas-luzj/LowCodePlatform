@@ -208,6 +208,10 @@ public sealed class PostgresOutboxDispatcher : IOutboxDispatcher, IOperationOutb
                 // Simulated crash/abort: leave the lease in place so it expires and is reclaimed.
                 throw;
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception)
             {
                 result = OutboxDeliveryResult.Retryable("Outbox delivery handler failed unexpectedly.");
