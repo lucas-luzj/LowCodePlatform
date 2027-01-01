@@ -74,6 +74,132 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task WorkflowStartOperation_AcceptsPinnedVersionAndReplaysIdempotently()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-WF-OP-01", "name": "Workflow Operation", "contact_phone": "13800138001", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-WF-OP-01", customerId, RepId);
+        await RegisterAndPublishWorkflowAsync(WorkflowId, BuildSalesOrderApprovalWorkflow());
+        const string operationId = "start_sales_order_approval";
+        await RegisterAndPublishOperationAsync(operationId, BuildWorkflowStartOperationDefinition(operationId));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = orderId.ToString("D"),
+            ["idempotency_key"] = "workflow-start-operation-acceptance",
+            ["input"] = new JsonObject
+            {
+                ["business_key"] = "SO-WF-OP-01",
+                ["note"] = "please approve"
+            }
+        };
+
+        Guid executionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var result = await ReadJsonAsync(response);
+            Assert.Equal("Accepted", result.GetProperty("status").GetString());
+            Assert.False(result.GetProperty("idempotency_replayed").GetBoolean());
+            executionId = result.GetProperty("execution_id").GetGuid();
+            var events = result.GetProperty("events");
+            Assert.Single(events.EnumerateArray());
+            Assert.Equal(
+                "workflow.start.requested",
+                events[0].GetProperty("event_type").GetString());
+            Assert.Equal(
+                1,
+                events[0].GetProperty("payload").GetProperty("workflow_version").GetInt32());
+        }
+
+        using (var replay = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)replay.StatusCode);
+            var result = await ReadJsonAsync(replay);
+            Assert.Equal("Accepted", result.GetProperty("status").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
+            Assert.Empty(result.GetProperty("events").EnumerateArray());
+        }
+
+        var outbox = (await Database.ListOutboxAsync()).Where(row => row.ExecutionId == executionId).ToArray();
+        var outboxEvent = Assert.Single(outbox);
+        Assert.Equal("workflow.start.requested", outboxEvent.EventType);
+        Assert.Equal("workflow", outboxEvent.AggregateType);
+        var audit = Assert.Single((await Database.ListAuditsAsync()).Where(row => row.ExecutionId == executionId));
+        Assert.Equal("Accepted", audit.Result);
+    }
+
+    [PostgresFact]
+    public async Task WorkflowTaskActionOperation_AcceptsAndReplaysClaimIdempotently()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-WF-OP-02", "name": "Workflow Task Operation", "contact_phone": "13800138002", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-WF-OP-02", customerId, RepId);
+        await RegisterAndPublishWorkflowAsync(WorkflowId, BuildSalesOrderApprovalWorkflow());
+
+        Guid taskId;
+        using (var started = await StartWorkflowAsync(orderId, RepApiKey))
+        {
+            Assert.Equal(200, (int)started.StatusCode);
+            var detail = await ReadJsonAsync(started);
+            taskId = GetPropertyIgnoreCase(detail, "humanTasks")[0].GetProperty("id").GetGuid();
+        }
+
+        const string operationId = "claim_sales_order_approval_task";
+        await RegisterAndPublishOperationAsync(
+            operationId,
+            BuildWorkflowTaskActionOperationDefinition(operationId, "claim"));
+
+        var request = new JsonObject
+        {
+            ["idempotency_key"] = "workflow-task-claim-operation",
+            ["input"] = new JsonObject
+            {
+                ["task_id"] = taskId.ToString("D"),
+                ["expected_version"] = 1
+            }
+        };
+
+        Guid executionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), ManagerApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var result = await ReadJsonAsync(response);
+            Assert.Equal("Accepted", result.GetProperty("status").GetString());
+            Assert.False(result.GetProperty("idempotency_replayed").GetBoolean());
+            executionId = result.GetProperty("execution_id").GetGuid();
+            Assert.Equal(
+                "workflow.task.action.requested",
+                result.GetProperty("events")[0].GetProperty("event_type").GetString());
+        }
+
+        using (var replay = await ExecuteOperationAsync(operationId, request.ToJsonString(), ManagerApiKey))
+        {
+            Assert.Equal(200, (int)replay.StatusCode);
+            var result = await ReadJsonAsync(replay);
+            Assert.Equal("Accepted", result.GetProperty("status").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
+        }
+
+        var outbox = (await Database.ListOutboxAsync()).Where(row => row.ExecutionId == executionId).ToArray();
+        var outboxEvent = Assert.Single(outbox);
+        Assert.Equal("workflow.task.action.requested", outboxEvent.EventType);
+        Assert.Equal("workflow", outboxEvent.AggregateType);
+        var audit = Assert.Single((await Database.ListAuditsAsync()).Where(row => row.ExecutionId == executionId));
+        Assert.Equal("Accepted", audit.Result);
+    }
+
+    [PostgresFact]
     public async Task B5_SalesOrder_EndToEnd_Import_Records_Operation_Bep_Workflow_And_Guards()
     {
         // (a) Admin imports and publishes the sales-demo definition package.
@@ -824,6 +950,107 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
 
         return node.ToJsonString();
     }
+
+    private static JsonObject BuildWorkflowStartOperationDefinition(string operationId) =>
+        new()
+        {
+            ["operation_id"] = operationId,
+            ["operation_kind"] = "workflow_start",
+            ["schema_version"] = "1.0.0",
+            ["capabilities"] = new JsonArray("workflow_actions"),
+            ["version"] = 1,
+            ["name"] = "启动销售订单审批",
+            ["description"] = "通过 Operation 受理并异步启动固定版本审批流程",
+            ["target"] = new JsonObject { ["entity_id"] = "sales_order" },
+            ["input_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["properties"] = new JsonObject
+                {
+                    ["business_key"] = new JsonObject { ["type"] = "string" },
+                    ["note"] = new JsonObject { ["type"] = "string" }
+                }
+            },
+            ["output_schema"] = new JsonObject { ["type"] = "object" },
+            ["preconditions"] = new JsonArray(),
+            ["authorization"] = new JsonObject { ["action"] = "sales_order.submit" },
+            ["workflow_binding"] = new JsonObject
+            {
+                ["workflow_id"] = WorkflowId,
+                ["workflow_version"] = 1
+            },
+            ["invariants"] = new JsonArray(),
+            ["rules"] = new JsonArray(),
+            ["state_transitions"] = new JsonArray(),
+            ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
+            ["concurrency_policy"] = new JsonObject { ["mode"] = "none" },
+            ["idempotency_policy"] = new JsonObject { ["required"] = true, ["retention_seconds"] = 86400 },
+            ["effects"] = new JsonArray(),
+            ["domain_events"] = new JsonArray(),
+            ["audit_policy"] = new JsonObject { ["strong"] = true, ["sensitive_fields"] = new JsonArray() },
+            ["failure_policy"] = new JsonObject
+            {
+                ["business_rejection"] = "Rejected",
+                ["technical_failure"] = "Failed",
+                ["outcome_unknown"] = "OutcomeUnknown",
+                ["retry_on_unknown"] = false
+            },
+            ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
+        };
+
+    private static JsonObject BuildWorkflowTaskActionOperationDefinition(string operationId, string action) =>
+        new()
+        {
+            ["operation_id"] = operationId,
+            ["operation_kind"] = "workflow_task_action",
+            ["schema_version"] = "1.0.0",
+            ["capabilities"] = new JsonArray("workflow_actions"),
+            ["version"] = 1,
+            ["name"] = "销售订单审批任务动作",
+            ["description"] = "通过 Operation 受理审批任务动作",
+            ["target"] = new JsonObject { ["entity_id"] = "sales_order" },
+            ["input_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("task_id", "expected_version"),
+                ["properties"] = new JsonObject
+                {
+                    ["task_id"] = new JsonObject { ["type"] = "string", ["minLength"] = 1 },
+                    ["expected_version"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 },
+                    ["input"] = new JsonObject { ["type"] = "object" },
+                    ["reason"] = new JsonObject { ["type"] = "string" },
+                    ["to_principal_id"] = new JsonObject { ["type"] = "string" }
+                }
+            },
+            ["output_schema"] = new JsonObject { ["type"] = "object" },
+            ["preconditions"] = new JsonArray(),
+            ["authorization"] = new JsonObject { ["action"] = "sales_order.approve" },
+            ["workflow_binding"] = new JsonObject
+            {
+                ["workflow_id"] = WorkflowId,
+                ["workflow_version"] = 1,
+                ["action"] = action
+            },
+            ["invariants"] = new JsonArray(),
+            ["rules"] = new JsonArray(),
+            ["state_transitions"] = new JsonArray(),
+            ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
+            ["concurrency_policy"] = new JsonObject { ["mode"] = "none" },
+            ["idempotency_policy"] = new JsonObject { ["required"] = true, ["retention_seconds"] = 86400 },
+            ["effects"] = new JsonArray(),
+            ["domain_events"] = new JsonArray(),
+            ["audit_policy"] = new JsonObject { ["strong"] = true, ["sensitive_fields"] = new JsonArray() },
+            ["failure_policy"] = new JsonObject
+            {
+                ["business_rejection"] = "Rejected",
+                ["technical_failure"] = "Failed",
+                ["outcome_unknown"] = "OutcomeUnknown",
+                ["retry_on_unknown"] = false
+            },
+            ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
+        };
 
     private static JsonObject BuildSubmitSalesOrderDefinition() =>
         new()
