@@ -1064,7 +1064,7 @@ public sealed class OperationRuntime : IOperationRuntime
                 EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, rule.Expression);
                 var evaluation = new RuleEvaluationContext(computeSnapshot, input, ruleContext);
                 if (!RuleEvaluator.EvaluateCondition(rule.Expression, evaluation))
-                    return (OperationErrorCodes.RuleFailed, $"Rule '{rule.RuleId}' failed.");
+                    return (OperationErrorCodes.RuleEvaluationFailed, $"Rule '{rule.RuleId}' failed.");
             }
         }
 
@@ -1077,7 +1077,7 @@ public sealed class OperationRuntime : IOperationRuntime
                 var message = string.IsNullOrWhiteSpace(invariant.Message)
                     ? $"Invariant '{invariant.InvariantId}' failed."
                     : invariant.Message;
-                return (OperationErrorCodes.InvariantFailed, message);
+                return (OperationErrorCodes.InvariantViolated, message);
             }
         }
 
@@ -1088,7 +1088,7 @@ public sealed class OperationRuntime : IOperationRuntime
                 EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, rule.Expression);
                 var evaluation = new RuleEvaluationContext(computeSnapshot, input, ruleContext);
                 if (!RuleEvaluator.EvaluateCondition(rule.Expression, evaluation))
-                    return (OperationErrorCodes.RuleFailed, $"Rule '{rule.RuleId}' failed.");
+                    return (OperationErrorCodes.RuleEvaluationFailed, $"Rule '{rule.RuleId}' failed.");
             }
         }
 
@@ -2224,8 +2224,8 @@ public sealed class OperationRuntime : IOperationRuntime
                     OperationContractConstants.ExecutionStatusRejected,
                     StringComparison.Ordinal)
                     && execution.ResultCode is OperationErrorCodes.PreconditionFailed
-                        or OperationErrorCodes.RuleFailed
-                        or OperationErrorCodes.InvariantFailed;
+                        or OperationErrorCodes.RuleEvaluationFailed
+                        or OperationErrorCodes.InvariantViolated;
                 if (execution.ApplicationId != applicationId
                     || execution.PrincipalId != principal.PrincipalId
                     || execution.OperationId != definition.OperationId
