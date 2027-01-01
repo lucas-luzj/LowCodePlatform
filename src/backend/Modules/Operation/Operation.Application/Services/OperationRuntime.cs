@@ -410,6 +410,14 @@ public sealed class OperationRuntime : IOperationRuntime
         {
             throw;
         }
+        catch (BusinessDataException exception)
+        {
+            throw new OperationException(
+                exception.Code,
+                exception.Message,
+                exception.HttpStatusCode,
+                innerException: exception);
+        }
         catch (Exception exception)
         {
             throw new OperationException(
