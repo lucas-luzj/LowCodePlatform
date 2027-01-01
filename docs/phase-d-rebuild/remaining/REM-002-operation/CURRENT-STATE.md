@@ -158,7 +158,7 @@ flowchart TB
 - 内部直接调用 `IBusinessDataRuntime` 写方法：仅 `RuntimeRecordEndpoints`、`RuntimeRelationEndpoints`（grep 全仓：`RuntimeRecordEndpoints.cs:91/148/178`、`RuntimeRelationEndpoints.cs:79/126`）；`BepRuntime` 仅调用读方法 `GetAsync`（`BepRuntime.cs:793`）；`OperationRuntime` 不注入 `IBusinessDataRuntime`，而是通过 `IOperationTransaction` 直接写 `business.business_record`（`OperationRuntime.cs:36-74`、`PostgresOperationTransactionRunner.cs:206-305`）。
 
 ### Q8. 审计、Outbox、事件是否覆盖所有写入路径？
-- Operation：同事务 audit + outbox（成功/Rejected）；outbox 使用 `CompositeOutboxDeliveryHandler`（`OperationApplicationServiceCollectionExtensions.cs`、`OutboxAbstractions.cs`）按 event_type 唯一路由；任何未注册 event_type 均 retryable；无消费者不会被静默确认，Workflow/BEP 正式消费者和 operation_execution_id 幂等受理记录仍待实现，后台分发需 `Operation:Outbox:BackgroundEnabled=true`（`Program.cs:55-62`）；`domain_events` 为空时不产生 outbox。
+- Operation：同事务 audit + outbox（成功/Rejected）；outbox 使用 `CompositeOutboxDeliveryHandler`（`OperationApplicationServiceCollectionExtensions.cs`、`OutboxAbstractions.cs`）按 event_type 唯一路由；构造时校验并快照注册集合，任何未注册 event_type 均 retryable；无消费者不会被静默确认，Workflow/BEP 正式消费者和 operation_execution_id 幂等受理记录仍待实现，后台分发需 `Operation:Outbox:BackgroundEnabled=true`（`Program.cs:55-62`）；`domain_events` 为空时不产生 outbox。
 - BEP：无 audit/outbox（实例/节点表仅运行检查点）；operation 节点由 Operation 产生。
 - Workflow：无 audit/outbox；operation 步骤由 Operation 产生；Workflow 上下文记录 `operation_executions`（含 execution/audit/events，`WorkflowContext.cs:119-130`）。
 - 旧 CRUD/关系：无业务 audit/outbox；仅 HTTP `AuditMiddleware`（`AuditMiddleware.cs:15-62`，`http.request`，失败仅日志不阻断）。
