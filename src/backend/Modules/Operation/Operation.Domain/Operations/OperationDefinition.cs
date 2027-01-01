@@ -26,6 +26,14 @@ public sealed record OperationDefinition
 
     public string OperationKind { get; init; } = OperationContractConstants.OperationKindUpdate;
 
+    public string? SchemaVersion { get; init; }
+
+    public IReadOnlyList<string> Capabilities { get; init; } = [];
+
+    public OperationBusinessAction? BusinessAction { get; init; }
+
+    public OperationWorkflowBinding? WorkflowBinding { get; init; }
+
     public IReadOnlyList<OperationChildCollectionDefinition> ChildCollections { get; init; } = [];
 
     public OperationParentBindingDefinition? ParentBinding { get; init; }
