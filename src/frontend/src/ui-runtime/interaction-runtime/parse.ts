@@ -443,7 +443,7 @@ function validateInputMapping(raw: unknown, path: string, v: InteractionValidato
     const target = requireString(item, 'target', itemPath, v, { pattern: INPUT_TARGET });
     if (target !== undefined) {
       const segments = target.split('.');
-      if (segments.some((segment) => !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(segment))) {
+      if (segments.some((segment) => !/^(?:[a-zA-Z_][a-zA-Z0-9_]*|[0-9]{1,3})$/.test(segment))) {
         v.error('INVALID_INPUT_TARGET', '输入映射 target 必须由非空标识符路径段组成', `${itemPath}/target`);
       }
       const previousIndex = seenTargets.get(target);
