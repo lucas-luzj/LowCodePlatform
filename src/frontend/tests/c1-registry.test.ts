@@ -209,10 +209,10 @@ describe('Component Registry 注册与解析', () => {
   it('内置 L1/L2 组件通过 Manifest 注册且可解析', () => {
     registerBuiltinComponents();
     const entries = listComponents();
-    expect(entries.length).toBeGreaterThanOrEqual(17);
+    expect(entries.length).toBeGreaterThanOrEqual(18);
     expect(entries.every((entry) => isAbiCompatible(entry.manifest.supported_runtime_abi))).toBe(true);
 
-    for (const id of ['core.text', 'core.button', 'core.input', 'core.tabs', 'core.dialog', 'data.data_list', 'data.pagination']) {
+    for (const id of ['core.text', 'core.button', 'core.input', 'core.tabs', 'core.dialog', 'data.data_list', 'data.business_list', 'data.pagination']) {
       const resolved = resolveComponent(id, '1.0.0', '1.0');
       expect(resolved.ok, `${id} 应可解析`).toBe(true);
     }
