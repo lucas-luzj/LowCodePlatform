@@ -102,6 +102,20 @@ describe('BusinessModule View Definition adapter', () => {
     });
   });
 
+  it('rejects a view whose fields are all hidden', () => {
+    const result = toBusinessModuleUiDefinition(view({
+      fields: [
+        { field_id: 'order_no', visible: false },
+        { field_id: 'status', visible: false },
+      ],
+    }), context);
+
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_NO_VISIBLE_FIELDS' }],
+    });
+  });
+
   it('emits list and create-form definitions accepted by the one shared Runtime Compiler', () => {
     const list = toBusinessModuleUiDefinition(view(), context);
     expect(list.ok).toBe(true);
