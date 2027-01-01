@@ -4,5 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Platform.Expressions.Contracts\Platform.Expressions.Contracts.csproj" />
+    <EmbeddedResource
+      Include="..\..\..\..\definitions\registries\computation\function-registry.1.0.0.json"
+      LogicalName="LowCodePlatform.Expressions.Engine.function-registry.1.0.0.json" />
   </ItemGroup>
 </Project>
