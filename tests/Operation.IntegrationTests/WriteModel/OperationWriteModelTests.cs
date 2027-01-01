@@ -36,7 +36,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                 """{ "customer_code": "C-WORKFLOW-BLOCKED", "name": "不得进入 CRUD" }""",
                 "workflow-start-blocked-key"));
 
-        await AssertErrorAsync(response, 422, "OPERATION_DEFINITION_INVALID");
+        await AssertErrorAsync(response, 501, "OPERATION_UNSUPPORTED");
         Assert.Equal(1, await Database.CountBusinessRecordsAsync(SalesDemoApplication, "customer"));
         Assert.Equal(0, await Database.CountExecutionAsync());
         Assert.Equal(0, await Database.CountIdempotencyAsync());
