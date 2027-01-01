@@ -34,13 +34,13 @@ public sealed class BusinessModuleDraftService
             return Invalid("Expected draft revision is outside the supported range.");
         }
 
-        var validation = await _compiler.ValidateDraftAsync(request.Content, cancellationToken)
-            .ConfigureAwait(false);
-        if (!validation.IsValid)
+        if (request.Content.ValueKind != JsonValueKind.Object)
         {
-            return new BusinessModuleDraftSaveResult(false, null, validation.Diagnostics);
+            return Invalid("BusinessModule draft content must be a JSON object.");
         }
 
+        // Reject identity/revision mismatches before resolving any upstream artifact references.
+        // This prevents a malformed save request from probing references in another application.
         BusinessModuleDefinition? definition;
         try
         {
@@ -60,6 +60,13 @@ public sealed class BusinessModuleDraftService
             || !string.Equals(definition.ContentHash, request.ContentHash, StringComparison.Ordinal))
         {
             return Invalid("Draft metadata, expected revision or content hash does not match the save request.");
+        }
+
+        var validation = await _compiler.ValidateDraftAsync(request.Content, cancellationToken)
+            .ConfigureAwait(false);
+        if (!validation.IsValid)
+        {
+            return new BusinessModuleDraftSaveResult(false, null, validation.Diagnostics);
         }
 
         var draft = await _repository.SaveDraftAsync(request, cancellationToken).ConfigureAwait(false);
