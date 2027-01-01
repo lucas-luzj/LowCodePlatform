@@ -98,6 +98,16 @@ public sealed class JsonExpressionFunctionRegistryLoaderTests
     }
 
     [Fact]
+    public void LoadEmbeddedDefault_UsesThePinnedVersionedArtifact()
+    {
+        var registry = JsonExpressionFunctionRegistryLoader.LoadEmbeddedDefault();
+
+        Assert.Equal(1, registry.RegistryVersion);
+        Assert.Contains(registry.GetAll(), function => function.Name == "min" && function.Version == 1);
+        Assert.Contains(registry.GetAll(), function => function.Name == "max" && function.Version == 1);
+    }
+
+    [Fact]
     public void Load_RejectsMalformedJsonWithoutReturningParserDetails()
     {
         var exception = Assert.Throws<ArgumentException>(() =>
