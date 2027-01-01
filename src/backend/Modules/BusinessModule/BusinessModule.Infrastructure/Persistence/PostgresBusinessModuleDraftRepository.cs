@@ -48,7 +48,22 @@ public sealed class PostgresBusinessModuleDraftRepository : IBusinessModuleDraft
         await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
+        var candidateModuleId = Guid.NewGuid();
+        await using (var ensureModule = new NpgsqlCommand(
+            """
+            INSERT INTO business_module.module (id, application_code, module_code, current_version)
+            VALUES (@id, @application_code, @module_code, 1)
+            ON CONFLICT (application_code, module_code) DO NOTHING
+            """, connection, transaction))
+        {
+            ensureModule.Parameters.AddWithValue("id", candidateModuleId);
+            ensureModule.Parameters.AddWithValue("application_code", request.ApplicationCode);
+            ensureModule.Parameters.AddWithValue("module_code", request.ModuleCode);
+            await ensureModule.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         Guid moduleId;
+        int currentVersion;
         await using (var moduleLock = new NpgsqlCommand(
             """
             SELECT id, current_version
@@ -60,40 +75,28 @@ public sealed class PostgresBusinessModuleDraftRepository : IBusinessModuleDraft
             moduleLock.Parameters.AddWithValue("application_code", request.ApplicationCode);
             moduleLock.Parameters.AddWithValue("module_code", request.ModuleCode);
             await using var reader = await moduleLock.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                moduleId = reader.GetGuid(0);
-                var currentVersion = reader.GetInt32(1);
-                await reader.DisposeAsync().ConfigureAwait(false);
-                if (currentVersion != request.ModuleVersion)
-                    throw new BusinessModuleDraftConcurrencyException(request.ExpectedDraftRevision, null);
-            }
-            else
-            {
-                await reader.DisposeAsync().ConfigureAwait(false);
-                if (request.ModuleVersion != 1 || request.ExpectedDraftRevision != 0)
-                    throw new BusinessModuleDraftConcurrencyException(request.ExpectedDraftRevision, null);
-
-                moduleId = Guid.NewGuid();
-                await using var insertModule = new NpgsqlCommand(
-                    """
-                    INSERT INTO business_module.module (id, application_code, module_code, current_version)
-                    VALUES (@id, @application_code, @module_code, 1)
-                    """, connection, transaction);
-                insertModule.Parameters.AddWithValue("id", moduleId);
-                insertModule.Parameters.AddWithValue("application_code", request.ApplicationCode);
-                insertModule.Parameters.AddWithValue("module_code", request.ModuleCode);
-                await insertModule.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-
-                var created = await InsertInitialDraftAsync(connection, transaction, moduleId, request, cancellationToken)
-                    .ConfigureAwait(false);
-                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-                return created;
-            }
+            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                throw new InvalidOperationException("BusinessModule identity row disappeared during draft save.");
+            moduleId = reader.GetGuid(0);
+            currentVersion = reader.GetInt32(1);
         }
+
+        if (currentVersion != request.ModuleVersion)
+            throw new BusinessModuleDraftConcurrencyException(request.ExpectedDraftRevision, null);
 
         var existing = await ReadDraftForUpdateAsync(connection, transaction, moduleId, request.ModuleVersion, cancellationToken)
             .ConfigureAwait(false);
+        if (existing is null)
+        {
+            if (request.ModuleVersion != 1 || request.ExpectedDraftRevision != 0)
+                throw new BusinessModuleDraftConcurrencyException(request.ExpectedDraftRevision, null);
+
+            var created = await InsertInitialDraftAsync(connection, transaction, moduleId, request, cancellationToken)
+                .ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return created;
+        }
+
         if (existing is null || !string.Equals(existing.Value.Status, "Draft", StringComparison.Ordinal))
             throw new BusinessModuleDraftConcurrencyException(request.ExpectedDraftRevision, existing?.Revision);
 
