@@ -13,6 +13,38 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     private const string WriteApplication = "write_app";
 
     [PostgresFact]
+    public async Task WorkflowActionKind_FailsClosedBeforeTheCrudExecutionPipeline()
+    {
+        await SavePolicyAsync(SalesDemoApplication, "customer", SalesOperatorRole, RecordScopeAst.All());
+        var definition = BuildCreateCustomerDefinition("workflow_start_blocked");
+        definition["operation_kind"] = "workflow_start";
+        definition["schema_version"] = "1.0.0";
+        definition["capabilities"] = new JsonArray("workflow_actions");
+        definition["workflow_binding"] = new JsonObject
+        {
+            ["workflow_id"] = "sales_approval",
+            ["workflow_version"] = 1
+        };
+        definition["effects"] = new JsonArray();
+        definition["domain_events"] = new JsonArray();
+        await RegisterAndPublishForAppAsync(SalesDemoApplication, "workflow_start_blocked", definition);
+
+        using var response = await ExecuteForAppAsync(
+            SalesDemoApplication,
+            "workflow_start_blocked",
+            BuildCreateExecuteBody(
+                """{ "customer_code": "C-WORKFLOW-BLOCKED", "name": "不得进入 CRUD" }""",
+                "workflow-start-blocked-key"));
+
+        await AssertErrorAsync(response, 422, "OPERATION_DEFINITION_INVALID");
+        Assert.Equal(1, await Database.CountBusinessRecordsAsync(SalesDemoApplication, "customer"));
+        Assert.Equal(0, await Database.CountExecutionAsync());
+        Assert.Equal(0, await Database.CountIdempotencyAsync());
+        Assert.Equal(0, await Database.CountAuditAsync());
+        Assert.Equal(0, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
     public async Task Create_ViaOperation_PersistsRecordWithAuditOutboxAndIdempotentReplay()
     {
         await SavePolicyAsync(SalesDemoApplication, "customer", SalesOperatorRole, RecordScopeAst.All());
