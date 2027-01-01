@@ -434,6 +434,72 @@ public sealed class OperationWriteModelParserTests
     }
 
     [Fact]
+    public void Parse_RejectsOptionalOrNonArrayAggregateInputField()
+    {
+        var optionalInput = BaseDefinition(null);
+        optionalInput["operation_kind"] = "child_update";
+        optionalInput["schema_version"] = OperationContractConstants.SchemaVersion;
+        optionalInput["capabilities"] = new JsonArray("aggregate_mutations");
+        optionalInput["idempotency_policy"]!["required"] = true;
+        optionalInput["effects"] = new JsonArray();
+        optionalInput["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
+        optionalInput["child_authorization"] = new JsonObject
+        {
+            ["create_action"] = "line.create",
+            ["update_action"] = "line.update",
+            ["delete_action"] = "line.delete"
+        };
+        ConfigureAggregateInputSchema(optionalInput);
+        ((JsonArray)optionalInput["input_schema"]!["required"]!).Remove("items");
+        optionalInput["aggregate_mutations"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["relationship_id"] = "order_lines",
+                ["input_field"] = "items",
+                ["operation"] = "update",
+                ["id_field"] = "item_id",
+                ["expected_version_field"] = "item_version"
+            }
+        };
+
+        var optionalException = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(optionalInput.ToJsonString()));
+        Assert.Contains(optionalException.Diagnostics, d => d.Path == "$.input_schema.required");
+
+        var nonArrayInput = BaseDefinition(null);
+        nonArrayInput["operation_kind"] = "child_update";
+        nonArrayInput["schema_version"] = OperationContractConstants.SchemaVersion;
+        nonArrayInput["capabilities"] = new JsonArray("aggregate_mutations");
+        nonArrayInput["idempotency_policy"]!["required"] = true;
+        nonArrayInput["effects"] = new JsonArray();
+        nonArrayInput["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
+        nonArrayInput["child_authorization"] = new JsonObject
+        {
+            ["create_action"] = "line.create",
+            ["update_action"] = "line.update",
+            ["delete_action"] = "line.delete"
+        };
+        ConfigureAggregateInputSchema(nonArrayInput);
+        ((JsonObject)((JsonObject)nonArrayInput["input_schema"]!["properties"]!)["items"]!)["type"] = "string";
+        nonArrayInput["aggregate_mutations"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["relationship_id"] = "order_lines",
+                ["input_field"] = "items",
+                ["operation"] = "update",
+                ["id_field"] = "item_id",
+                ["expected_version_field"] = "item_version"
+            }
+        };
+
+        var nonArrayException = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(nonArrayInput.ToJsonString()));
+        Assert.Contains(nonArrayException.Diagnostics, d => d.Path == "$.input_schema.properties.items");
+    }
+
+    [Fact]
     public void Parse_RejectsAggregateItemVersionWithWrongInputSchemaType()
     {
         var node = BaseDefinition(null);
