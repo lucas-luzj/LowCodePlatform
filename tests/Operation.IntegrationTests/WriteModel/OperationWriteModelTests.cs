@@ -591,6 +591,11 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
             "after-1",
             replayJson.GetProperty("output").GetProperty("children").GetProperty("w_parent_children")[0]
                 .GetProperty("data").GetProperty("label").GetString());
+        var replayEvents = replayJson.GetProperty("events");
+        Assert.Equal(2, replayEvents.GetArrayLength());
+        Assert.Equal(
+            firstChildId,
+            replayEvents[0].GetProperty("payload").GetProperty("record_id").GetGuid());
         Assert.Equal(2, await Database.CountExecutionAsync());
         Assert.Equal(2, await Database.CountIdempotencyAsync());
         Assert.Equal(2, await Database.CountAuditAsync());
