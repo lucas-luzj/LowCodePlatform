@@ -173,7 +173,7 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
         {
             ["sales_order"] = RootPolicies()
         });
-        pdp.OnEvaluate = () => store.Revision = 8;
+        pdp.OnEvaluate = () => store.Revision++;
         var evaluator = CreateEvaluator(store, pdp, new ComputedFieldAuthorizationCache());
 
         var result = await evaluator.EvaluateAsync(CreateRequest());
@@ -181,7 +181,9 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
         Assert.False(result.Allowed);
         Assert.Equal("COMPUTED_FIELD_DEPENDENCY_FORBIDDEN", result.ErrorCode);
         Assert.Equal(8, result.PolicyRevision);
-        Assert.False((await evaluator.EvaluateAsync(CreateRequest())).Allowed);
+        var secondResult = await evaluator.EvaluateAsync(CreateRequest());
+        Assert.False(secondResult.Allowed);
+        Assert.Equal(9, secondResult.PolicyRevision);
         Assert.Equal(2, pdp.CallCount);
     }
 
