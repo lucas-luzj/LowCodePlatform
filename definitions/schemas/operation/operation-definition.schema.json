@@ -91,7 +91,50 @@
         "expected_version_field": { "$ref": "#/$defs/field_id" },
         "parent_binding": { "$ref": "#/$defs/parent_binding" },
         "delete_mode": { "type": "string", "enum": ["soft_delete", "restrict", "cascade"] }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "operation": { "enum": ["update", "delete"] } },
+            "required": ["operation"]
+          },
+          "then": {
+            "required": ["id_field", "expected_version_field"]
+          }
+        },
+        {
+          "if": {
+            "properties": { "operation": { "const": "create" } },
+            "required": ["operation"]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                { "required": ["id_field"] },
+                { "required": ["expected_version_field"] }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "operation": { "const": "delete" } },
+            "required": ["operation"]
+          },
+          "else": {
+            "not": { "required": ["delete_mode"] }
+          }
+        },
+        {
+          "if": {
+            "properties": { "operation": { "const": "create" } },
+            "required": ["operation"]
+          },
+          "else": {
+            "not": { "required": ["parent_binding"] }
+          }
+        }
+      ]
     },
     "condition": {
       "type": "object",
@@ -418,6 +461,32 @@
         "properties": {
           "capabilities": { "contains": { "const": "aggregate_mutations" } },
           "idempotency_policy": { "properties": { "required": { "const": true } } }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "operation_kind": { "const": "child_update" } },
+        "required": ["operation_kind"]
+      },
+      "then": {
+        "properties": {
+          "aggregate_mutations": {
+            "items": { "properties": { "operation": { "const": "update" } } }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "operation_kind": { "const": "child_delete" } },
+        "required": ["operation_kind"]
+      },
+      "then": {
+        "properties": {
+          "aggregate_mutations": {
+            "items": { "properties": { "operation": { "const": "delete" } } }
+          }
         }
       }
     },
