@@ -1672,6 +1672,7 @@ public sealed class OperationRuntime : IOperationRuntime
                         principal,
                         applicationId,
                         targetRecordId,
+                        OperationContractConstants.WorkflowAcceptedResultCode,
                         correlationId,
                         cancellationToken).ConfigureAwait(false);
                 }
@@ -1943,6 +1944,7 @@ public sealed class OperationRuntime : IOperationRuntime
         PrincipalContext principal,
         Guid applicationId,
         Guid? targetRecordId,
+        string acceptedResultCode,
         string correlationId,
         CancellationToken cancellationToken)
     {
@@ -1961,7 +1963,7 @@ public sealed class OperationRuntime : IOperationRuntime
                     || execution.TargetRecordId != targetRecordId
                     || idempotency.TargetRecordId != targetRecordId
                     || !string.Equals(execution.Status, OperationContractConstants.ExecutionStatusAccepted, StringComparison.Ordinal)
-                    || !string.Equals(execution.ResultCode, OperationContractConstants.WorkflowAcceptedResultCode, StringComparison.Ordinal))
+                    || !string.Equals(execution.ResultCode, acceptedResultCode, StringComparison.Ordinal))
                 {
                     throw UnsafeReplayException();
                 }
