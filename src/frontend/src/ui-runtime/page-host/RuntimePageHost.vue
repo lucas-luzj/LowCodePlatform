@@ -397,10 +397,10 @@ async function loadBindings(): Promise<void> {
           const request = resolveListBindingRequest(binding);
           if (!request) {
             throw new Error(`绑定 ${binding.binding_id} 缺少 entity_id 参数，无法通过 ListDataSource 加载`);
-          } else {
-          throw new Error(`DATA_BINDING_UNSUPPORTED: binding ${binding.binding_id} uses unsupported kind ${binding.kind}`);
-        }
+          }
           data = await listSource.list(request);
+        } else {
+          throw new Error(`DATA_BINDING_UNSUPPORTED: binding ${binding.binding_id} uses unsupported kind ${binding.kind}`);
         }
         const status: BindingLoadState['status'] = isEmptyBindingData(data) ? 'empty' : 'success';
         bindingStates.value = {
