@@ -197,8 +197,8 @@ public static class OperationDefinitionParser
                 AddError(diagnostics, "$.idempotency_policy.retention_seconds", "idempotency_policy.retention_seconds must be >= 1.");
             }
 
-            if (document.OperationKind is OperationContractConstants.OperationKindCreate
-                or OperationContractConstants.OperationKindDelete
+            if ((document.OperationKind is OperationContractConstants.OperationKindCreate
+                or OperationContractConstants.OperationKindDelete)
                 && !document.IdempotencyPolicy.Required)
             {
                 AddError(
