@@ -383,7 +383,7 @@ export function toBusinessModuleUiDefinition(
         label: field.label ?? field.field_id,
         visible: true,
         readonly: field.readonly ?? false,
-        required: field.readonly !== true && context.publishedEntityRequiredFields.has(field.field_id),
+        required: field.readonly !== true && (context.publishedEntityRequiredFields.has(field.field_id) || requiredInputFields.has(field.field_id)),
       })),
       submit_label: submitAction.label ?? '提交',
     });
