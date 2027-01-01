@@ -58,26 +58,17 @@ jobs:
             ${{ runner.os }}-nuget-
       - name: Build backend
         run: dotnet build LowCodePlatform.sln --no-incremental -v q
-      - name: Run backend test projects (max 2 in parallel)
+      - name: Run backend test projects serially
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p TestResults
-          mapfile -t projects < <(
-            find tests -mindepth 2 -maxdepth 2 -name '*.csproj' \
-              ! -path 'tests/IntegrationTestSupport/*' -print | sort
-          )
-          printf 'Discovered %s test projects.\n' "${#projects[@]}"
-          printf '%s\0' "${projects[@]}" | xargs -0 -r -n 1 -P 2 bash -c '
-            set -euo pipefail
-            csproj="$1"
+          for csproj in tests/*/*.csproj; do
             project="$(basename "$csproj" .csproj)"
-            echo "::group::dotnet test $project"
             dotnet test "$csproj" --no-build \
               --logger trx \
               --results-directory "TestResults/$project"
-            echo "::endgroup::"
-          ' _
+          done
       - name: Upload backend test results
         if: always()
         uses: actions/upload-artifact@v4
