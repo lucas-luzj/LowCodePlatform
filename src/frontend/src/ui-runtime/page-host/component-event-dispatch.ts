@@ -13,7 +13,7 @@ export function resolveRowActionDispatch(
   interactions: InteractionDefinition[],
   baseContext: InteractionContext,
 ): RowActionDispatch | null {
-  // Only the registered data list component may originate row actions. Do not let an
+  // Only registered list components may originate row actions. Do not let an
   // arbitrary/custom component forge a row-action payload for a node with an interaction.
   if (payload.event !== 'row-action'
     || !['data.data_list', 'data.business_list'].includes(payload.component_id)
