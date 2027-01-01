@@ -90,22 +90,13 @@ public sealed class BusinessModuleDraftCompiler
                 continue;
             }
 
-            BusinessModuleResolvedReference? resolved;
-            try
-            {
-                resolved = await _referenceResolver.ResolveExactAsync(
-                    definition.ApplicationCode,
-                    reference,
-                    cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception)
-            {
-                resolved = null;
-            }
+            // Resolver failures are infrastructure failures, not proof that the requested
+            // reference is absent. Preserve cancellation and operational errors for the caller;
+            // only an explicit null/mismatched result is a validation diagnostic.
+            var resolved = await _referenceResolver.ResolveExactAsync(
+                definition.ApplicationCode,
+                reference,
+                cancellationToken).ConfigureAwait(false);
 
             if (resolved is null
                 || !resolved.IsPublished
