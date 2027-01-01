@@ -41,6 +41,9 @@ jobs:
       - name: Check clean baseline
         shell: pwsh
         run: ./scripts/check-clean-baseline.ps1
+      - name: Enforce permanent legacy runtime write deny
+        shell: pwsh
+        run: ./scripts/check-legacy-runtime-writes.ps1
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
