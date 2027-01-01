@@ -266,7 +266,7 @@ public sealed class BusinessDataSecurityTests : RuntimeApiTestBase
         await ExecuteSqlAsync(
             $$"""
             UPDATE business.business_record
-            SET deleted_at = now()
+            SET deleted_at = now(), deleted_by = '{{DefaultOperatorId:D}}'
             WHERE id = '{{id:D}}';
             """);
 

@@ -109,15 +109,11 @@ public sealed class RuntimeApiOpenApiAndAuthTests
         await using var factory = CreateFactory();
         using var client = factory.CreateClient();
 
+        // Use an active read endpoint so authentication middleware—not the permanent
+        // legacy-write 403 handler—must reject the bootstrap administrator credential.
         using var request = new HttpRequestMessage(
-            HttpMethod.Post,
-            "/api/v1/runtime/applications/sales_demo/entities/customer/records")
-        {
-            Content = new StringContent(
-                """{ "data": { "customer_code": "C0001", "name": "引导凭据拒绝" } }""",
-                Encoding.UTF8,
-                "application/json")
-        };
+            HttpMethod.Get,
+            "/api/v1/runtime/applications/sales_demo/entities/customer/records");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "runtime-openapi-test-key");
 
         using var response = await client.SendAsync(request);

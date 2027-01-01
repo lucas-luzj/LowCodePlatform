@@ -162,7 +162,7 @@ public sealed class SalesDemoEndToEndTests : RuntimeApiTestBase
             """{ "customer_code": "C-5001", "name": "已删除客户" }""");
         await ExecuteSqlAsync(
             $$"""
-            UPDATE business.business_record SET deleted_at = now()
+            UPDATE business.business_record SET deleted_at = now(), deleted_by = '{{DefaultOperatorId:D}}'
             WHERE id = '{{id:D}}';
             """);
 
