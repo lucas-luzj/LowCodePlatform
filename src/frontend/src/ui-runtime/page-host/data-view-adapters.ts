@@ -162,12 +162,17 @@ const INPUT_COMPONENT_IDS = new Set([
 ]);
 
 function detectViewKind(view: ViewDefinition): DataViewKind | null {
+  const nodes = componentNodes(view);
+  // New business semantic components belong exclusively to the RenderPlan path.
+  // Never infer a legacy data-view renderer from a matching view_id or private parameters.
+  if (nodes.some((node) => node.component.component_id === 'data.business_list')) {
+    return null;
+  }
   const params = literalParameters(view);
   const explicit = readStringParam(params, 'view_kind');
   if (explicit === 'list' || explicit === 'form' || explicit === 'detail') {
     return explicit;
   }
-  const nodes = componentNodes(view);
   if (nodes.some((node) => node.component.component_id === 'data.data_list')) {
     return 'list';
   }
