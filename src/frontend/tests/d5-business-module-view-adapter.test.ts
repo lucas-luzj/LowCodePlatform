@@ -58,6 +58,13 @@ describe('BusinessModule View Definition adapter', () => {
     expect(result.definition.page_id).toBe('sales_order_list');
     expect(result.definition.application_id).toBe('application-1');
     expect(result.definition.route.path).toBe('/sales/orders');
+    expect(toBusinessModuleUiDefinition(view({
+      query: { query_code: 'sales_order_list', query_version: 3, page_size: 30 },
+    }), context)).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_QUERY_NOT_PUBLISHED' }],
+    });
+
     expect(result.definition.views[0]?.data_source).toMatchObject({
       source: { type: 'bqm_query', query_id: 'sales_order_list', query_version: 2 },
       parameters: [{ name: 'entity_id', source: 'literal', value: 'SalesOrder' }],
