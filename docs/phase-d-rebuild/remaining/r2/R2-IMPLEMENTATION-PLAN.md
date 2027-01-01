@@ -67,6 +67,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - 新增 BusinessData 单测断言 StorageMapping provisioning 与 record insert 收到同一个 transaction scope。真实 PostgreSQL 下 Operation+BDM+audit/outbox 故障回滚仍待 R2-5；本次未执行测试。
 - Operation 已移除对 `IBusinessValueValidator` 的重复调用；父记录与子记录原始数据/patch 直接进入 BDM write port，由 BusinessData 在同一事务内执行值校验、Reference 规范化/完整性检查、mapping 与物理写入。Delete 同样委托 BDM 删除策略；Operation 对 BDM 失败按冻结错误码映射 `OPERATION_REFERENCE_INVALID` / `OPERATION_DELETE_RESTRICTED` 等稳定错误。真实 PostgreSQL 错误映射与回滚测试仍待 R2-5。
 - 新增集中式 `BusinessDataOperationExceptionMapper`，将 BusinessData 的引用、删除限制、并发、字段策略、定义/映射、验证、数据库不可用、回滚失败等错误映射为稳定 Operation 错误码和通用消息；保留结构化诊断但不复制原始异常/字段消息。Runtime 的定义解析、关系解析、实体解析、create/update/delete 写入口统一使用该 mapper。新增全错误码映射单测（未执行）。
+- `OperationRuntime.ExecuteAsync` 对调用方取消显式传播 `OperationCanceledException`，不再将请求取消误报为内部 500；事务取消仍由事务 runner 回滚。尚未执行取消路径集成回归。
 - R2-2 新增事件类型 Outbox Router：`IOutboxEventTypeHandler` 按事件类型唯一匹配模块消费者，重复注册进入 non-retryable/dead-letter；任何未注册 event_type 均保持 retryable，不会被静默确认；只有显式注册的消费者才能返回成功。Operation DI 已注册 scoped Composite Router，增加路由/歧义/未注册事件 retryable 测试（未执行）。
 - Outbox dispatcher 对消费者意外抛出的异常不再将原始 `Exception.Message` 写入 `last_error`，改用通用错误描述，避免连接串/凭据等异常细节进入持久化运维数据；新增真实 PostgreSQL 集成测试（未执行）。
 - Composite Outbox Router 在构造时校验并快照每个 handler 的事件类型集合（精确 ordinal 匹配），避免运行期可变 `IReadOnlySet` 导致事件所有权漂移；非法事件类型注册在启动装配时拒绝，重复 handler 仍以 non-retryable/dead-letter 处理。新增快照/非法注册测试（未执行）。
