@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import type { InteractionDefinition } from '../src/shared/contracts';
+import { resolveRowActionDispatch } from '../src/ui-runtime/page-host/component-event-dispatch';
+import type { ComponentEventPayload } from '../src/ui-runtime/renderer';
+
+function rowActionInteraction(overrides: Partial<InteractionDefinition> = {}): InteractionDefinition {
+  return {
+    interaction_id: 'open_order',
+    trigger: { type: 'row_action', source_node_id: 'orders_list', event_key: 'open_order' },
+    input_mapping: [
+      { target: 'order_id', source: 'context', path: 'selection.primary.id' },
+      { target: 'expected_version', source: 'context', path: 'selection.primary.version' },
+    ],
+    action: {
+      type: 'command',
+      command: { operation_id: 'open_sales_order', operation_version: 2, target: { entity_id: 'sales_order' } },
+    },
+    ...overrides,
+  };
+}
+
+describe('RenderPlan component row-action dispatch', () => {
+  it('matches the declared row action and supplies the selected record to InteractionContext', () => {
+    const payload: ComponentEventPayload = {
+      event: 'row-action',
+      component_id: 'data.data_list',
+      node_id: 'orders_list',
+      payload: {
+        action: 'open_order',
+        index: 0,
+        row: { id: 'order-7', version: 4, data: { order_no: 'SO-007', total: 88 } },
+      },
+    };
+    const base = { page: { id: 'orders' }, selection: { ids: ['order-7'] } };
+    const result = resolveRowActionDispatch(payload, [rowActionInteraction()], base);
+
+    expect(result?.interactions.map((item) => item.interaction_id)).toEqual(['open_order']);
+    expect(result?.context.selection).toEqual({
+      ids: ['order-7'],
+      primary: { order_no: 'SO-007', total: 88, id: 'order-7', version: 4 },
+    });
+    expect(result?.context.page).toEqual({ id: 'orders' });
+  });
+
+  it('fails closed for unknown action ids, wrong source nodes and non-row events', () => {
+    const payload: ComponentEventPayload = {
+      event: 'row-action',
+      component_id: 'data.data_list',
+      node_id: 'orders_list',
+      payload: { action: 'delete_order', row: { id: 'order-7' }, index: 0 },
+    };
+    expect(resolveRowActionDispatch(payload, [rowActionInteraction()], {})).toBeNull();
+    expect(resolveRowActionDispatch(
+      { ...payload, payload: { action: 'open_order', row: { id: 'order-7' }, index: 0 } },
+      [rowActionInteraction({ trigger: { type: 'row_action', source_node_id: 'other_list' } })],
+      {},
+    )).toBeNull();
+    expect(resolveRowActionDispatch({ ...payload, event: 'click' }, [rowActionInteraction()], {})).toBeNull();
+  });
+
+  it('does not invent a record id or version when the event payload omits them', () => {
+    const payload: ComponentEventPayload = {
+      event: 'row-action',
+      component_id: 'data.data_list',
+      node_id: 'orders_list',
+      payload: { action: 'open_order', row: { order_no: 'SO-007' }, index: 0 },
+    };
+    const result = resolveRowActionDispatch(payload, [rowActionInteraction()], {});
+    expect(result?.context.selection?.['primary']).toEqual({ order_no: 'SO-007' });
+  });
+});
