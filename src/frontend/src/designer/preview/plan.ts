@@ -48,7 +48,7 @@ export interface PreviewResponsiveResult {
 
 function injectPreviewData(node: LayoutNode, testData: Record<string, unknown>): void {
   if (node.type === 'component') {
-    if (node.component.component_id === 'data.data_list') {
+    if (['data.data_list', 'data.business_list'].includes(node.component.component_id)) {
       const props = { ...(node.component.props ?? {}) };
       if (props['rows'] === undefined) {
         const rows = testData['rows'];
