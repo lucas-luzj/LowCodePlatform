@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { Diagnostic, InteractionDefinition, LayoutNode, RenderPlan, ResolvedBinding, UiDefinition } from '../../shared/contracts';
 import { ApiError, UiDefinitionApiClient } from '../../shared/api-client';
 import type { ApiClient } from '../../shared/api-client';
@@ -761,6 +761,12 @@ watch(
 
 onMounted(() => {
   void load();
+});
+
+onBeforeUnmount(() => {
+  loadToken++;
+  bindingLoadToken++;
+  runtime = null;
 });
 
 defineExpose({
