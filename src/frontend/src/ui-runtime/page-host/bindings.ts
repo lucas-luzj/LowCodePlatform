@@ -44,7 +44,7 @@ export function normalizeBindingRows(data: unknown): Array<Record<string, unknow
 }
 
 /**
- * 将注入数据源加载结果投影到绑定组件属性（当前支持 data.data_list）。
+ * 将注入数据源加载结果投影到绑定组件属性（当前支持 data.data_list 与 data.business_list）。
  * 仅补充展示数据，不修改页面定义、绑定语义或 Operation 调用。
  */
 export function applyBindingDataToPlan(
@@ -61,7 +61,7 @@ export function applyBindingDataToPlan(
       const bindingId = props['binding_id'];
       if (
         typeof bindingId === 'string' &&
-        node.component.component_id === 'data.data_list' &&
+        ['data.data_list', 'data.business_list'].includes(node.component.component_id) &&
         states[bindingId]
       ) {
         const state = states[bindingId];
