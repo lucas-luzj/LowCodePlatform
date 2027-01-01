@@ -32,7 +32,7 @@ interface MutableNode {
 
 const RESERVED_OVERRIDE_KEYS = new Set(['hidden', 'visible', 'priority', 'span']);
 const LAYOUT_RESERVED_KEYS = new Set(['hidden', 'visible', 'priority', 'span', 'interaction_id']);
-const MOBILE_CARD_COMPONENTS = new Set(['data.data_list']);
+const MOBILE_CARD_COMPONENTS = new Set(['data.data_list', 'data.business_list']);
 
 function clonePlan<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
