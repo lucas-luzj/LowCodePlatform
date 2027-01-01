@@ -210,6 +210,29 @@ describe('C5-01/C5-02 响应式断点与响应式解析', () => {
     expect(validateRenderPlan(pc.plan).valid).toBe(true);
   });
 
+  it('business_list 在移动端同样自动降级为卡片视图', () => {
+    const list = createComponentNode(
+      'data.business_list',
+      '1.0.0',
+      {
+        binding_id: 'business_orders',
+        columns: [{ field_id: 'order_no', title: '订单号' }],
+        view_mode: 'auto',
+      },
+      { id: 'business_orders_list' },
+    );
+    const plan = compile(docWithRoot([list]));
+    const mobile = resolveResponsivePlanDetailed(plan, 375, { cascade: true });
+    const mobileList = findNode(mobile.plan.root_layout, 'business_orders_list');
+
+    expect(mobileList?.type).toBe('component');
+    if (mobileList?.type === 'component') {
+      expect(mobileList.component.component_id).toBe('data.business_list');
+      expect(mobileList.component.props?.['view_mode']).toBe('cards');
+    }
+    expect(mobile.info.tableStrategies['business_orders_list']).toBe('cards');
+  });
+
   it('响应式覆盖支持级联开关、span/交互属性变化与显式表格降级策略', () => {
     const text = createComponentNode('core.text', '1.0.0', { text: '内容' }, { id: 'cascade_text' });
     text.responsive = [
