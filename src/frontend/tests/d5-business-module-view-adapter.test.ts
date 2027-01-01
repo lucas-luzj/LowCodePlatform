@@ -102,6 +102,16 @@ describe('BusinessModule View Definition adapter', () => {
     });
   });
 
+  it('returns diagnostics instead of throwing for malformed runtime adapter context', () => {
+    expect(toBusinessModuleUiDefinition(
+      view(),
+      null as unknown as BusinessModuleViewAdapterContext,
+    )).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_CONTEXT_INVALID' }],
+    });
+  });
+
   it('rejects a view whose fields are all hidden', () => {
     const result = toBusinessModuleUiDefinition(view({
       fields: [
