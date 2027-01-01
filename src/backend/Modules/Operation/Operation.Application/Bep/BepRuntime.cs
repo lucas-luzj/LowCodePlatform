@@ -331,7 +331,10 @@ public sealed class BepRuntime : IBepRuntime
             await PersistCheckpointAsync(instance.Id, runtimeContext, cancellationToken).ConfigureAwait(false);
         }
 
-        var executedNodeCount = states.Values.Count(static state => state.Attempt > 0);
+        var executedNodeIds = new HashSet<string>(
+            states.Values.Where(static state => state.Attempt > 0).Select(static state => state.NodeId),
+            StringComparer.Ordinal);
+        var executedNodeCount = executedNodeIds.Count;
         var instanceStatus = OperationContractConstants.BepStatusRunning;
         string? errorCode = null;
         string? errorMessage = null;
@@ -466,7 +469,10 @@ public sealed class BepRuntime : IBepRuntime
                 scope,
                 budget,
                 cancellationToken).ConfigureAwait(false);
-            executedNodeCount++;
+            if (executedNodeIds.Add(nodeId))
+            {
+                executedNodeCount++;
+            }
 
             if (outcome.Kind == NodeOutcomeKind.Succeeded)
             {
