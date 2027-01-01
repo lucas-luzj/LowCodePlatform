@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Expressions.Engine.Parsing;
 using LowCodePlatform.Workflow.Contracts;
 
@@ -293,7 +294,7 @@ public static class WorkflowDefinitionValidator
     {
         try
         {
-            _ = new LegacyOperationV1ExpressionParser().Parse(element, maxDepth: 32);
+            _ = new LegacyOperationV1ExpressionParser().Parse(element, maxDepth: OperationContractConstants.MaxExpressionDepth);
         }
         catch (ExpressionParseException exception) when (exception.Code == ExpressionParseDiagnosticCodes.InvalidExpression)
         {
