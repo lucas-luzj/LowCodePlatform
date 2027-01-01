@@ -895,11 +895,17 @@ function onListViewRowAction(
       ? ({
           interaction_id: `row_action_${payload.action.action_id}`,
           trigger: { type: 'row_action' },
+          input_mapping: [
+            { target: 'target_record_id', source: 'context', path: 'selection.primary.id' },
+            { target: 'expected_version', source: 'context', path: 'selection.primary.version' },
+          ],
           action: {
             type: 'command',
             command: {
               operation_id: payload.action.operation.operation_id,
               operation_version: payload.action.operation.operation_version,
+              target: { entity_id: view.list?.definition.entity_id },
+              idempotency: { mode: 'auto', required: true },
             },
           },
         } satisfies InteractionDefinition)
