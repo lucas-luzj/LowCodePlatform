@@ -792,7 +792,7 @@ public sealed class OperationRuntime : IOperationRuntime
         // 11. Delegate normalization, reference validation, mapping binding and the physical
         // update to BusinessData while reusing this exact Operation transaction.
         var businessContext = BuildBusinessContext(executionId, principal, correlationId);
-        var updated = await _businessDataWritePort.UpdateInTransactionAsync(
+        var updated = await UpdateBusinessRecordInTransactionAsync(
             entity,
             new UpdateRecordCommand(
                 applicationCode,
@@ -1138,7 +1138,7 @@ public sealed class OperationRuntime : IOperationRuntime
         }
 
         var businessContext = BuildBusinessContext(executionId, principal, correlationId);
-        var createdRecord = await _businessDataWritePort.CreateInTransactionAsync(
+        var createdRecord = await CreateBusinessRecordInTransactionAsync(
             entity,
             new CreateRecordCommand(
                 applicationCode,
@@ -1437,7 +1437,7 @@ public sealed class OperationRuntime : IOperationRuntime
             }
         }
 
-        await _businessDataWritePort.DeleteInTransactionAsync(
+        await DeleteBusinessRecordInTransactionAsync(
             entity,
             new DeleteRecordCommand(
                 applicationCode,
@@ -2736,6 +2736,61 @@ public sealed class OperationRuntime : IOperationRuntime
             .Where(static fieldId => !string.IsNullOrWhiteSpace(fieldId))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
+
+    private async Task<BusinessRecordResult> CreateBusinessRecordInTransactionAsync(
+        ResolvedEntityDefinition entity,
+        CreateRecordCommand command,
+        Guid recordId,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _businessDataWritePort
+                .CreateInTransactionAsync(entity, command, recordId, transaction, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (BusinessDataException exception)
+        {
+            throw MapBusinessDataException(exception);
+        }
+    }
+
+    private async Task<BusinessRecordResult> UpdateBusinessRecordInTransactionAsync(
+        ResolvedEntityDefinition entity,
+        UpdateRecordCommand command,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _businessDataWritePort
+                .UpdateInTransactionAsync(entity, command, transaction, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (BusinessDataException exception)
+        {
+            throw MapBusinessDataException(exception);
+        }
+    }
+
+    private async Task DeleteBusinessRecordInTransactionAsync(
+        ResolvedEntityDefinition entity,
+        DeleteRecordCommand command,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _businessDataWritePort
+                .DeleteInTransactionAsync(entity, command, transaction, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (BusinessDataException exception)
+        {
+            throw MapBusinessDataException(exception);
+        }
+    }
 
     private static OperationException MapBusinessDataException(BusinessDataException exception)
     {
