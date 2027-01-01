@@ -29,10 +29,10 @@ public sealed record WorkflowTaskAuthorizationTarget(
 /// </summary>
 public interface IWorkflowActionPort
 {
-    Task<bool> IsPublishedWorkflowVersionAsync(
+    Task<int?> ResolvePublishedWorkflowVersionAsync(
         string applicationCode,
         string workflowId,
-        int workflowVersion,
+        int? requestedVersion,
         CancellationToken cancellationToken = default);
 
     Task<WorkflowTaskAuthorizationTarget?> ResolveTaskTargetAsync(
