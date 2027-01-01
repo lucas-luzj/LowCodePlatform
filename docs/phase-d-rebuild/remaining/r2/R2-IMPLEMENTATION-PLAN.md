@@ -86,7 +86,14 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - 关系 link/unlink 若超出冻结 REM-OP 范围必须继续拒绝，不得私自引入 Batch B 的 REM-OP-006。
 - 验收：真实 PostgreSQL + HTTP 覆盖 CRUD、一层主从原子性、行/字段范围、跨应用、幂等、并发、故障回滚、审计/Outbox 和 Workflow 受理。
 
-##### R2-2 action-kind runtime safety increment（2027-01-01）
+##### Workflow store transaction-boundary fix（2027-01-01）
+
+- `PostgresWorkflowStore.ExecuteWithInstanceLockAsync` 原先只在连接 A 持有 advisory xact lock，而回调中的每个 store 方法另开连接自动提交，导致异常不能回滚前序实例/任务/等待状态写入。
+- 已增加 scoped store-local `AsyncLocal` transaction context + connection lease；实例锁回调内所有 store methods 复用同一 NpgsqlConnection/NpgsqlTransaction，所有命令显式 enlist；嵌套同实例锁复用 ambient scope，跨实例嵌套 fail-fast。
+- `TryCompleteWaitForEventAsync` 在 ambient scope 中复用外层事务，在锁外仍保留本地事务；若等待状态已更新但 inbox 状态无法推进，会抛出异常迫使外层事务回滚，避免半完成。
+- 新增 PostgreSQL 集成测试：在锁回调中先更新实例、随后注入异常，验证数据库仍保留原状态。未执行测试；事件 inbox 原有阶段恢复测试也需统一回归。
+- Workflow 与 Operation 节点仍是两个独立事务；此修复只保证 Workflow 自身实例锁回调原子性，不宣称跨 Workflow/Operation 原子提交。BEP store 的跨方法事务缺口仍待修复。
+#### R2-2 action-kind runtime safety increment（2027-01-01）
 
 - Operation parser/schema 已具备 `business_action`、`workflow_start`、`workflow_task_action` 的定义形状，但 Runtime 尚无完整的异步 acceptance + idempotent module consumer pipeline。为避免这些定义误入同步 CRUD 路径，`OperationRuntime.ExecuteAsync` 在解析后、输入处理/幂等读取/业务写入前对非 CRUD kind 返回 `OPERATION_UNSUPPORTED`（501）。
 - Parser 进一步拒绝 action kind 声明直接业务字段 effects/state transitions；Business Action 选择 `failure_policy=compensate` 时必须声明非 none compensation policy。
