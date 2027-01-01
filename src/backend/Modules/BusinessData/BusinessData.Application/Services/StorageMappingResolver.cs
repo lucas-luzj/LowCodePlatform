@@ -29,25 +29,27 @@ public sealed class StorageMappingResolver : IStorageMappingResolver
 
     public async Task<StorageMapping?> ResolveExistingAsync(
         ResolvedEntityDefinition entity,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
         return await _mappings
-            .GetByEntityAndDefinitionVersionAsync(entity.ApplicationDbId, entity.EntityDbId, entity.DefinitionVersion, cancellationToken)
+            .GetByEntityAndDefinitionVersionAsync(entity.ApplicationDbId, entity.EntityDbId, entity.DefinitionVersion, cancellationToken, transaction)
             .ConfigureAwait(false);
     }
 
     public async Task<StorageMapping> ResolveOrCompileAsync(
         ResolvedEntityDefinition entity,
         IBusinessExecutionContext context,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IBusinessDataTransactionScope? transaction = null)
     {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(context);
 
         var existing = await _mappings
-            .GetByEntityAndDefinitionVersionAsync(entity.ApplicationDbId, entity.EntityDbId, entity.DefinitionVersion, cancellationToken)
+            .GetByEntityAndDefinitionVersionAsync(entity.ApplicationDbId, entity.EntityDbId, entity.DefinitionVersion, cancellationToken, transaction)
             .ConfigureAwait(false);
         if (existing is not null)
         {
@@ -55,10 +57,10 @@ public sealed class StorageMappingResolver : IStorageMappingResolver
         }
 
         var previous = await _mappings
-            .GetActiveByEntityAsync(entity.ApplicationDbId, entity.EntityDbId, cancellationToken)
+            .GetActiveByEntityAsync(entity.ApplicationDbId, entity.EntityDbId, cancellationToken, transaction)
             .ConfigureAwait(false);
         var mappingVersion = await _mappings
-            .GetNextMappingVersionAsync(entity.ApplicationDbId, entity.EntityDbId, cancellationToken)
+            .GetNextMappingVersionAsync(entity.ApplicationDbId, entity.EntityDbId, cancellationToken, transaction)
             .ConfigureAwait(false);
 
         var compilationContext = new StorageMappingCompilationContext(
@@ -102,12 +104,12 @@ public sealed class StorageMappingResolver : IStorageMappingResolver
 
         try
         {
-            return await _mappings.SaveAsync(compiled, context.PrincipalId, cancellationToken).ConfigureAwait(false);
+            return await _mappings.SaveAsync(compiled, context.PrincipalId, cancellationToken, transaction).ConfigureAwait(false);
         }
-        catch (BusinessDataException exception) when (exception.HttpStatusCode == 409)
+        catch (BusinessDataException exception) when (transaction is null && exception.HttpStatusCode == 409)
         {
             var concurrent = await _mappings
-                .GetByEntityAndDefinitionVersionAsync(entity.ApplicationDbId, entity.EntityDbId, entity.DefinitionVersion, cancellationToken)
+                .GetByEntityAndDefinitionVersionAsync(entity.ApplicationDbId, entity.EntityDbId, entity.DefinitionVersion, cancellationToken, transaction)
                 .ConfigureAwait(false);
             if (concurrent is not null)
             {
