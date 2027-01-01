@@ -92,6 +92,20 @@ public sealed class NoopWorkflowEventFaultInjector : IWorkflowEventFaultInjector
         Task.CompletedTask;
 }
 
+/// <summary>Durable idempotency receipt for an Operation-triggered Workflow task action.</summary>
+public sealed record WorkflowOperationActionReceipt(
+    Guid OperationExecutionId,
+    Guid ApplicationId,
+    Guid TaskId,
+    string Action,
+    string RequestFingerprint,
+    string Status,
+    JsonElement? Result,
+    string? ErrorCode,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? CompletedAt);
+
 /// <summary>
 /// Persistence abstraction over <c>workflow.instance</c>, <c>workflow.human_task</c>,
 /// <c>workflow.wait_state</c> and <c>workflow.event_inbox</c>. PostgreSQL is always the
@@ -123,6 +137,20 @@ public interface IWorkflowStore
     Task CreateHumanTaskAsync(HumanTask task, CancellationToken cancellationToken = default);
 
     Task<HumanTask?> GetHumanTaskAsync(Guid taskId, CancellationToken cancellationToken = default);
+
+    Task<WorkflowOperationActionReceipt?> GetOperationActionReceiptAsync(
+        Guid operationExecutionId,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> TryCreateOperationActionReceiptAsync(
+        WorkflowOperationActionReceipt receipt,
+        CancellationToken cancellationToken = default);
+
+    Task CompleteOperationActionReceiptAsync(
+        Guid operationExecutionId,
+        JsonElement? result,
+        DateTimeOffset completedAt,
+        CancellationToken cancellationToken = default);
 
     Task<HumanTask?> GetHumanTaskByStepAsync(
         Guid instanceId,
