@@ -431,6 +431,7 @@ function validateInputMapping(raw: unknown, path: string, v: InteractionValidato
   if (raw.length > 100) {
     v.error('VALUE_OUT_OF_RANGE', 'input_mapping 数量不能超过 100', path);
   }
+  const seenTargets = new Map<string, number>();
   for (let index = 0; index < raw.length; index += 1) {
     const item = raw[index];
     const itemPath = `${path}/${index}`;
@@ -439,7 +440,24 @@ function validateInputMapping(raw: unknown, path: string, v: InteractionValidato
       continue;
     }
     checkAllowedKeys(item, ['target', 'source', 'path', 'value'], itemPath, v);
-    requireString(item, 'target', itemPath, v, { pattern: INPUT_TARGET });
+    const target = requireString(item, 'target', itemPath, v, { pattern: INPUT_TARGET });
+    if (target !== undefined) {
+      const segments = target.split('.');
+      if (segments.some((segment) => !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(segment))) {
+        v.error('INVALID_INPUT_TARGET', '输入映射 target 必须由非空标识符路径段组成', `${itemPath}/target`);
+      }
+      const previousIndex = seenTargets.get(target);
+      if (previousIndex !== undefined) {
+        v.error('DUPLICATE_INPUT_TARGET', '同一 Operation 输入目标不能重复映射', `${itemPath}/target`);
+      } else {
+        const conflicting = [...seenTargets.keys()].find((existing) =>
+          existing.startsWith(`${target}.`) || target.startsWith(`${existing}.`));
+        if (conflicting) {
+          v.error('CONFLICTING_INPUT_TARGET', '输入映射目标不能互为父子路径', `${itemPath}/target`);
+        }
+        seenTargets.set(target, index);
+      }
+    }
     const source = requireString(item, 'source', itemPath, v, {
       enum: ['context', 'literal', 'form_value', 'selection'],
     });
