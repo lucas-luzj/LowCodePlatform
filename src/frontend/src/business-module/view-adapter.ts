@@ -89,7 +89,7 @@ function isValidIdentifier(value: string): boolean {
 }
 
 function isValidOpaqueId(value: string): boolean {
-  return value.length > 0 && value.length <= 128 && !/[\\u0000-\\u0020\\u007f]/.test(value);
+  return value.length > 0 && value.length <= 128 && !/[\u0000-\u0020\u007f]/.test(value);
 }
 
 function operationKey(operationId: string, version: number): string {
