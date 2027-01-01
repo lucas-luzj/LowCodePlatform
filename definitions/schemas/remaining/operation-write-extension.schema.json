@@ -142,13 +142,6 @@
           },
           "else": { "not": { "required": ["delete_mode"] } }
         },
-        {
-          "if": {
-            "properties": { "operation": { "const": "create" } },
-            "required": ["operation"]
-          },
-          "else": { "not": { "required": ["parent_binding"] } }
-        }
       ]
     },
     "business_action": {
