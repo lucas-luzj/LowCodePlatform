@@ -233,6 +233,11 @@ public sealed class FieldUsageAuthorizationTests
             _policies = policies;
         }
 
+        public Task<long> GetPolicyRevisionAsync(
+            Guid applicationId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(1L);
+
         public Task<IReadOnlyList<EntityAccessPolicy>> ListPoliciesAsync(
             Guid applicationId,
             string entityCode,
