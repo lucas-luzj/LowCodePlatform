@@ -531,6 +531,27 @@ function matchClickInteractions(payload: ComponentEventPayload): InteractionDefi
   });
 }
 
+function handleBindingRetry(payload: ComponentEventPayload): boolean {
+  if (payload.event !== 'retry' || !payload.node_id) return false;
+  if (!['data.data_list', 'data.business_list', 'form.form', 'detail.detail'].includes(payload.component_id)) return false;
+  const node = plan.value ? findNode(plan.value.root_layout, payload.node_id) : undefined;
+  if (!node || node.type !== 'component' || node.component.component_id !== payload.component_id) return false;
+  const bindingId = node.component.props?.['binding_id'];
+  const result = compiled.value;
+  if (typeof bindingId !== 'string' || !result?.ok || !result.plan.bindings.some((binding) => binding.binding_id === bindingId)) {
+    onRenderDiagnostic({
+      severity: 'error',
+      code: 'BINDING_RETRY_UNRESOLVED',
+      message: '重试事件引用了未声明的数据绑定。',
+      path: `/root_layout/${payload.node_id}`,
+      source: 'runtime',
+    });
+    return true;
+  }
+  void loadBindings();
+  return true;
+}
+
 function handleListPageChange(payload: ComponentEventPayload): boolean {
   if (payload.event !== 'page-change' || !payload.node_id) return false;
   if (!['data.data_list', 'data.business_list'].includes(payload.component_id)) return false;
@@ -657,6 +678,7 @@ async function invokeInteraction(
 }
 
 function onComponentEvent(payload: ComponentEventPayload): void {
+  if (handleBindingRetry(payload)) return;
   if (handleListPageChange(payload)) return;
   const rowAction = resolveRowActionDispatch(payload, currentInteractions.value, currentContext());
   if (rowAction) {
