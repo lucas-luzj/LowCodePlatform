@@ -159,7 +159,7 @@ public sealed record ExpressionDependencyBudget(
     int MaxExpressionDepth,
     int MaxExpressionNodes)
 {
-    public static ExpressionDependencyBudget ComputedFieldV1 { get; } =
+    public static ExpressionDependencyBudget ComputedFieldV2 { get; } =
         new(8, 64, 32, 16, 128);
 }
 

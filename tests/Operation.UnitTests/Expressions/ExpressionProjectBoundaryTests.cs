@@ -1,4 +1,6 @@
+using System.Text.Json;
 using LowCodePlatform.Expressions.Contracts;
+using LowCodePlatform.Expressions.Engine.Parsing;
 using LowCodePlatform.Expressions.Engine;
 using Xunit;
 
@@ -49,7 +51,7 @@ public sealed class ExpressionProjectBoundaryTests
         Assert.Equal(8, options.MaxRelationshipPathLength);
         Assert.Equal(256, options.MaxLiteralListItems);
 
-        var budget = ExpressionDependencyBudget.ComputedFieldV1;
+        var budget = ExpressionDependencyBudget.ComputedFieldV2;
         Assert.Equal(8, budget.MaxDependencyDepth);
         Assert.Equal(64, budget.MaxDependencyNodes);
         Assert.Equal(32, budget.MaxFanout);
@@ -63,5 +65,104 @@ public sealed class ExpressionProjectBoundaryTests
         Assert.Equal(
             new[] { ComputedFieldMode.Display, ComputedFieldMode.Query, ComputedFieldMode.Business, ComputedFieldMode.Stored },
             Enum.GetValues<ComputedFieldMode>());
+    }
+}
+
+
+public sealed class ComputedFieldV2ExpressionParserTests
+{
+    private static ExpressionNode Parse(string json, ComputedFieldMode mode = ComputedFieldMode.Display)
+    {
+        using var document = JsonDocument.Parse(json);
+        return new ComputedFieldV2ExpressionParser().Parse(
+            document.RootElement,
+            ExpressionParseOptions.ForComputedField(mode));
+    }
+
+    [Fact]
+    public void Parser_AcceptsAllFrozenV2NodeKinds()
+    {
+        Assert.IsType<LiteralExpressionNode>(Parse("""{"kind":"literal","value":12.5}"""));
+        Assert.IsType<FieldReferenceExpressionNode>(Parse("""{"kind":"field_ref","field":"total_amount"}"""));
+        Assert.IsType<FieldPathReferenceExpressionNode>(Parse("""{"kind":"field_path_ref","field":"name","relationship_path":["order_customer"]}"""));
+        Assert.IsType<AggregateReferenceExpressionNode>(Parse("""{"kind":"aggregate_ref","function":"count","relationship_id":"order_items"}"""));
+        Assert.IsType<InputReferenceExpressionNode>(Parse("""{"kind":"input_ref","path":"request.quantity"}"""));
+        Assert.IsType<UnaryExpressionNode>(Parse("""{"kind":"unary","op":"not","operand":{"kind":"literal","value":true}}"""));
+        Assert.IsType<BinaryExpressionNode>(Parse("""{"kind":"binary","op":"mul","left":{"kind":"field_ref","field":"quantity"},"right":{"kind":"field_ref","field":"unit_price"}}"""));
+        Assert.IsType<FunctionCallExpressionNode>(Parse("""{"kind":"call","function":"coalesce","args":[{"kind":"field_ref","field":"score"},{"kind":"literal","value":0}]}"""));
+        Assert.IsType<ConditionalExpressionNode>(Parse("""{"kind":"conditional","condition":{"kind":"literal","value":true},"then":{"kind":"literal","value":1},"else":{"kind":"literal","value":0}}"""));
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"context_ref","name":"principal_id"}""")]
+    [InlineData("""{"kind":"unknown_node","value":1}""")]
+    [InlineData("""{"kind":"literal","value":1,"injected":true}""")]
+    [InlineData("""{"kind":"binary","op":"regex_match","left":{"kind":"literal","value":"a"},"right":{"kind":"literal","value":"a"}}""")]
+    [InlineData("""{"kind":"unary","op":"delete","operand":{"kind":"literal","value":true}}""")]
+    public void Parser_RejectsNodesOutsideFrozenV2Contract(string json)
+    {
+        var error = Assert.Throws<ExpressionParseException>(() => Parse(json));
+        Assert.Equal(ExpressionParseDiagnosticCodes.InvalidExpression, error.Code);
+        Assert.DoesNotContain("principal_id", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(ComputedFieldMode.Query)]
+    [InlineData(ComputedFieldMode.Stored)]
+    public void Parser_RejectsUnapprovedComputationModes(ComputedFieldMode mode)
+    {
+        using var document = JsonDocument.Parse("""{"kind":"literal","value":1}""");
+        var error = Assert.Throws<ExpressionParseException>(() =>
+            new ComputedFieldV2ExpressionParser().Parse(document.RootElement, ExpressionParseOptions.ForComputedField(mode)));
+        Assert.Equal(ExpressionParseDiagnosticCodes.UnsupportedMode, error.Code);
+    }
+
+    [Fact]
+    public void Parser_RejectsAggregateReferencesInBusinessMode()
+    {
+        using var document = JsonDocument.Parse("""{"kind":"aggregate_ref","function":"count","relationship_id":"order_items"}""");
+        var error = Assert.Throws<ExpressionParseException>(() =>
+            new ComputedFieldV2ExpressionParser().Parse(document.RootElement, ExpressionParseOptions.ForComputedField(ComputedFieldMode.Business)));
+        Assert.Equal(ExpressionParseDiagnosticCodes.UnsupportedMode, error.Code);
+    }
+
+    [Fact]
+    public void Parser_RejectsDepthAndNodeBudgetOverflow()
+    {
+        var nested = """{"kind":"literal","value":true}""";
+        for (var i = 0; i < 16; i++)
+        {
+            nested = $$"""{"kind":"unary","op":"not","operand":{{nested}}}""";
+        }
+
+        using var depthDocument = JsonDocument.Parse(nested);
+        var depthError = Assert.Throws<ExpressionParseException>(() =>
+            new ComputedFieldV2ExpressionParser().Parse(depthDocument.RootElement, ExpressionParseOptions.ForComputedField(ComputedFieldMode.Display)));
+        Assert.Equal(ExpressionParseDiagnosticCodes.BudgetExceeded, depthError.Code);
+
+        static string Balanced(int depth) =>
+            depth == 0
+                ? """{"kind":"literal","value":true}"""
+                : $$"""{"kind":"binary","op":"and","left":{{Balanced(depth - 1)}},"right":{{Balanced(depth - 1)}}}""";
+
+        using var nodeDocument = JsonDocument.Parse(Balanced(7));
+        var nodeError = Assert.Throws<ExpressionParseException>(() =>
+            new ComputedFieldV2ExpressionParser().Parse(nodeDocument.RootElement, ExpressionParseOptions.ForComputedField(ComputedFieldMode.Display)));
+        Assert.Equal(ExpressionParseDiagnosticCodes.BudgetExceeded, nodeError.Code);
+    }
+
+    [Fact]
+    public void Parser_ClonesLiteralJsonSoReturnedAstOutlivesSourceDocument()
+    {
+        LiteralExpressionNode parsed;
+        using (var document = JsonDocument.Parse("""{"kind":"literal","value":"immutable"}"""))
+        {
+            parsed = Assert.IsType<LiteralExpressionNode>(
+                new ComputedFieldV2ExpressionParser().Parse(
+                    document.RootElement,
+                    ExpressionParseOptions.ForComputedField(ComputedFieldMode.Display)));
+        }
+
+        Assert.Equal("immutable", parsed.Value.GetString());
     }
 }
