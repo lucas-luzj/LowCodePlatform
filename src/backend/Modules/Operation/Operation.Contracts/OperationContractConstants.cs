@@ -21,6 +21,7 @@ public static class OperationContractConstants
     public const string ExecutionStatusFailed = "Failed";
     public const string ExecutionStatusOutcomeUnknown = "OutcomeUnknown";
     public const string ExecutionStatusInProgress = "InProgress";
+    public const string ExecutionStatusAccepted = "Accepted";
 
     // Operation definition lifecycle (operation.definition_version.status).
     public const string LifecycleDraft = "draft";
@@ -58,6 +59,12 @@ public static class OperationContractConstants
     public const string OperationKindUpdate = "update";
     public const string OperationKindCreate = "create";
     public const string OperationKindDelete = "delete";
+    public const string OperationKindBusinessAction = "business_action";
+    public const string OperationKindWorkflowStart = "workflow_start";
+    public const string OperationKindWorkflowTaskAction = "workflow_task_action";
+    public const string WorkflowStartRequestedEvent = "workflow.start.requested";
+    public const string WorkflowTaskActionRequestedEvent = "workflow.task.action.requested";
+    public const string BusinessActionExecuteRequestedEvent = "business_action.execute.requested";
 
     // PDP actions used for aggregate child creation and parent binding authorization.
     public const string ChildPdpActionCreate = "create";
@@ -117,7 +124,8 @@ public static class OperationContractConstants
         ExecutionStatusRejected,
         ExecutionStatusFailed,
         ExecutionStatusOutcomeUnknown,
-        ExecutionStatusInProgress
+        ExecutionStatusInProgress,
+        ExecutionStatusAccepted
     ];
 
     public static readonly IReadOnlyList<string> DefinitionLifecycleStatuses =
@@ -152,7 +160,10 @@ public static class OperationContractConstants
     [
         OperationKindUpdate,
         OperationKindCreate,
-        OperationKindDelete
+        OperationKindDelete,
+        OperationKindBusinessAction,
+        OperationKindWorkflowStart,
+        OperationKindWorkflowTaskAction
     ];
 
     public static readonly IReadOnlyList<string> BepPortTypes =
