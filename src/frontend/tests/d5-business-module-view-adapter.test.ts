@@ -188,6 +188,25 @@ describe('BusinessModule View Definition adapter', () => {
       ok: false,
       diagnostics: [{ code: 'ADAPTER_FORM_INPUT_FIELD_UNSUPPORTED' }],
     });
+    expect(toBusinessModuleUiDefinition(view({
+      view_id: 'sales_order_form',
+      view_type: 'form',
+      fields: [{ field_id: 'order_no', label: '订单号' }],
+      query: undefined,
+      form: { submit_action_id: 'create_order' },
+      actions: [{
+        action_id: 'create_order',
+        operation_id: 'create_order',
+        operation_version: 2,
+        trigger: 'submit',
+      }],
+    }), {
+      ...context,
+      publishedOperationRequiredInputFields: new Map([['create_order@2', new Set(['order_no', 'status'])]]),
+    })).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_FORM_REQUIRED_INPUT_MISSING' }],
+    });
   });
 
   it('maps a form submit only when it resolves to an exact published Operation version', () => {
