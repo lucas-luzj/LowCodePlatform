@@ -294,6 +294,9 @@ export function toBusinessModuleUiDefinition(
     if (editableFormFields.some((field) => context.publishedEntityFieldTypes.get(field.field_id) !== 'string')) {
       return fail('ADAPTER_FORM_FIELD_TYPE_UNSUPPORTED', '$.fields', '当前 BusinessForm 仅支持 string 类型的可编辑字段；其他字段类型必须等待对应控件与校验 ABI。');
     }
+    if (editableFormFields.some((field) => !operationInputFieldTypes.has(field.field_id))) {
+      return fail('ADAPTER_OPERATION_INPUT_SCHEMA_UNAVAILABLE', '$.form.submit_action_id', '已发布 Operation 快照缺少表单字段的 input schema 类型。');
+    }
     if (editableFormFields.some((field) => operationInputFieldTypes.get(field.field_id) !== 'string')) {
       return fail('ADAPTER_OPERATION_INPUT_TYPE_MISMATCH', '$.form.submit_action_id', 'BusinessForm 的 string 输入必须与精确 Operation input schema 的字段类型一致。');
     }
