@@ -1,0 +1,67 @@
+import type { InteractionDefinition } from '../../shared/contracts';
+import type { InteractionContext } from '../interaction-runtime/types';
+import type { ComponentEventPayload } from '../renderer';
+
+export interface RowActionDispatch {
+  interactions: InteractionDefinition[];
+  context: InteractionContext;
+}
+
+/** Resolve a DataList row-action event into existing, declared Interaction commands. */
+export function resolveRowActionDispatch(
+  payload: ComponentEventPayload,
+  interactions: InteractionDefinition[],
+  baseContext: InteractionContext,
+): RowActionDispatch | null {
+  if (payload.event !== 'row-action' || !isRecord(payload.payload)) {
+    return null;
+  }
+  const actionId = payload.payload['action'];
+  if (typeof actionId !== 'string' || actionId.length === 0) {
+    return null;
+  }
+
+  const row = isRecord(payload.payload['row']) ? payload.payload['row'] : {};
+  const rowData = isRecord(row['data']) ? row['data'] : row;
+  const recordId = typeof row['id'] === 'string' || typeof row['id'] === 'number'
+    ? row['id']
+    : undefined;
+  const recordVersion = typeof row['version'] === 'number' && Number.isInteger(row['version'])
+    ? row['version']
+    : undefined;
+
+  const matched = interactions.filter((interaction) => {
+    if (interaction.trigger?.type !== 'row_action') {
+      return false;
+    }
+    if (interaction.trigger.source_node_id && interaction.trigger.source_node_id !== payload.node_id) {
+      return false;
+    }
+    if (interaction.trigger.event_key && interaction.trigger.event_key !== actionId) {
+      return false;
+    }
+    return interaction.interaction_id === actionId;
+  });
+  if (matched.length === 0) {
+    return null;
+  }
+
+  return {
+    interactions: matched,
+    context: {
+      ...baseContext,
+      selection: {
+        ...(baseContext.selection ?? {}),
+        primary: {
+          ...rowData,
+          ...(recordId !== undefined ? { id: recordId } : {}),
+          ...(recordVersion !== undefined ? { version: recordVersion } : {}),
+        },
+      },
+    },
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
