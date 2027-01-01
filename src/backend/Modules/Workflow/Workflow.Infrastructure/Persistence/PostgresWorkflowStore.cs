@@ -984,7 +984,17 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
     {
         await using var lease = await OpenConnectionLeaseAsync(cancellationToken).ConfigureAwait(false);
         var connection = lease.Connection;
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var ownsTransaction = _ambientTransaction.Value is null;
+        var transaction = _ambientTransaction.Value?.Transaction;
+        if (transaction is null)
+            transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        async Task RollbackIfOwnedAsync()
+        {
+            if (ownsTransaction)
+                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         try
         {
             await using var eventLock = CreateCommand(
@@ -1001,7 +1011,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
                 || eventOwner != owner
                 || eventStatus == WorkflowContractConstants.EventInboxStatusCompleted)
             {
-                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                await RollbackIfOwnedAsync().ConfigureAwait(false);
                 return false;
             }
 
@@ -1017,7 +1027,7 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             await waitReader.DisposeAsync();
             if (!hasWait)
             {
-                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                await RollbackIfOwnedAsync().ConfigureAwait(false);
                 return false;
             }
 
@@ -1038,13 +1048,13 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
                 completeWait.Parameters.Add(new NpgsqlParameter("id", NpgsqlDbType.Uuid) { Value = waitId });
                 if (await completeWait.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
                 {
-                    await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                    await RollbackIfOwnedAsync().ConfigureAwait(false);
                     return false;
                 }
             }
             else if (waitStatus != WorkflowContractConstants.WaitStatusCompleted || completedBy != eventRecordId)
             {
-                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                await RollbackIfOwnedAsync().ConfigureAwait(false);
                 return false;
             }
 
@@ -1061,17 +1071,24 @@ public sealed class PostgresWorkflowStore : IWorkflowStore
             updateEvent.Parameters.Add(new NpgsqlParameter("owner", NpgsqlDbType.Varchar) { Value = owner });
             if (await updateEvent.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
             {
-                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                await RollbackIfOwnedAsync().ConfigureAwait(false);
                 return false;
             }
 
-            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            if (ownsTransaction)
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             return true;
         }
         catch
         {
-            await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+            if (ownsTransaction)
+                await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
             throw;
+        }
+        finally
+        {
+            if (ownsTransaction)
+                await transaction.DisposeAsync().ConfigureAwait(false);
         }
     }
 
