@@ -179,6 +179,7 @@
 | `R2-3-PROTOCOL-BLOCKERS.md` | BusinessModule 协议阻塞 | 作为 R2-3 阻塞权威 |
 | `R2-4-SOURCE-MAP.md` | UI Adapter/Runtime 源码映射 | 作为 R2-4 技术细节权威 |
 | `R2-2-BUSINESS-ACTION-SEQUENCE-BLOCKERS.md` | Business Action operation_sequence 语义缺口 | 未获协议澄清前保持 fail-closed |
+| `R2-PROTOCOL-GATE.md` | R2 跨工作包协议决策总表 | 统一登记未批准协议门禁，防止跨层猜测 |
 | `REM-002-operation/CURRENT-STATE.md` | Operation 历史基线及主从创建能力 | 需结合 R2-IMPLEMENTATION-PLAN 2027-01-02 增量阅读；历史基线不覆盖后续新增代码 |
 | `R1-PROTOCOL-REGISTER.md` + 已批准 PCR/DEC | 冻结协议权威 | 优先于任何实现注释/临时方案 |
 
