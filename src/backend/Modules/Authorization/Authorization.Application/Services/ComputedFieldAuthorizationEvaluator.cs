@@ -24,21 +24,25 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
         "^[0-9]+\\.[0-9]+\\.[0-9]+$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+    private readonly IApplicationAccessEvaluator _applicationAccessEvaluator;
     private readonly IAuthorizationPdp _pdp;
     private readonly IAuthorizationPolicyStore _policyStore;
     private readonly IFieldAccessEvaluator _fieldAccessEvaluator;
     private readonly IComputedFieldAuthorizationCache _cache;
 
     public ComputedFieldAuthorizationEvaluator(
+        IApplicationAccessEvaluator applicationAccessEvaluator,
         IAuthorizationPdp pdp,
         IAuthorizationPolicyStore policyStore,
         IFieldAccessEvaluator fieldAccessEvaluator,
         IComputedFieldAuthorizationCache cache)
     {
+        ArgumentNullException.ThrowIfNull(applicationAccessEvaluator);
         ArgumentNullException.ThrowIfNull(pdp);
         ArgumentNullException.ThrowIfNull(policyStore);
         ArgumentNullException.ThrowIfNull(fieldAccessEvaluator);
         ArgumentNullException.ThrowIfNull(cache);
+        _applicationAccessEvaluator = applicationAccessEvaluator;
         _pdp = pdp;
         _policyStore = policyStore;
         _fieldAccessEvaluator = fieldAccessEvaluator;
@@ -103,6 +107,29 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
         if (_cache.TryGet(key, out var cached) && cached is not null)
         {
             return cached;
+        }
+
+        ApplicationAccessDecision applicationDecision;
+        try
+        {
+            applicationDecision = await _applicationAccessEvaluator.EvaluateAsync(
+                principal,
+                request.ApplicationId,
+                request.ApplicationCode,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return ComputedFieldAuthorizationDecision.Deny(DependencyForbidden, initialRevision);
+        }
+
+        if (!applicationDecision.Allowed)
+        {
+            return ComputedFieldAuthorizationDecision.Deny(DependencyForbidden, initialRevision);
         }
 
         AuthorizationDecision entityDecision;
