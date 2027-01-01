@@ -94,6 +94,16 @@ function makeHostSetup(
       }
       return mockResponse({ body: uiRecord(definition.page_id, definition) });
     }
+    if (/\/ui-definitions\/[^/]+\/interact\/authorize$/.test(pathname) && method === 'POST') {
+      return mockResponse({
+        body: {
+          permitted: true,
+          application_code: 'sales_demo',
+          page_id: definition?.page_id ?? 'missing',
+          action: 'interact',
+        },
+      });
+    }
     return mockResponse({ status: 404, body: { code: 'NOT_FOUND', message: `unexpected ${method} ${url}` } });
   });
   const apiClient = createApiClient({
@@ -501,6 +511,10 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     await nextTick();
 
     expect(operationBodies).toHaveLength(1);
+    const authorizationIndex = backend.calls.findIndex((call) => call.url.endsWith('/interact/authorize'));
+    const operationIndex = backend.calls.findIndex((call) => call.url.endsWith('/operations/submit_sales_order/execute'));
+    expect(authorizationIndex).toBeGreaterThanOrEqual(0);
+    expect(operationIndex).toBeGreaterThan(authorizationIndex);
     expect(operationBodies[0]?.['operation_version']).toBe(1);
     expect(operationBodies[0]?.['input']).toEqual({
       order_no: 'SO-001',
