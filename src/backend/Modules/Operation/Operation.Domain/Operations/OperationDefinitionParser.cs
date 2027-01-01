@@ -197,6 +197,16 @@ public static class OperationDefinitionParser
                 AddError(diagnostics, "$.idempotency_policy.retention_seconds", "idempotency_policy.retention_seconds must be >= 1.");
             }
 
+            if (document.OperationKind is OperationContractConstants.OperationKindCreate
+                or OperationContractConstants.OperationKindDelete
+                && !document.IdempotencyPolicy.Required)
+            {
+                AddError(
+                    diagnostics,
+                    "$.idempotency_policy.required",
+                    "Create and delete operations must require an idempotency key.");
+            }
+
             if (!string.Equals(document.IdempotencyPolicy.Scope, OperationContractConstants.IdempotencyScopePrincipal, StringComparison.Ordinal))
             {
                 AddError(diagnostics, "$.idempotency_policy.scope", $"idempotency_policy.scope must be '{OperationContractConstants.IdempotencyScopePrincipal}'.");
