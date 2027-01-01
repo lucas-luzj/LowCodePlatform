@@ -70,6 +70,27 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         var applicationCode = command.ApplicationCode.Trim();
         var workflowId = command.WorkflowId.Trim();
         await EnsureApplicationRuntimeAccessByCodeAsync(command.Principal, applicationCode, cancellationToken).ConfigureAwait(false);
+
+        if (command.OperationExecutionId is not null && command.Version is null)
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.InvalidRequest,
+                "Operation-triggered workflow starts require an exact workflow version.",
+                400);
+        }
+
+        if (command.OperationExecutionId is { } existingExecutionId)
+        {
+            var existing = await _store.GetInstanceByOperationExecutionIdAsync(
+                existingExecutionId,
+                cancellationToken).ConfigureAwait(false);
+            if (existing is not null)
+            {
+                EnsureSameOperationStart(existing, command, applicationCode, workflowId);
+                return await GetInstanceAsync(existing.Id, command.Principal, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         var record = await _definitions
             .GetPublishedAsync(applicationCode, workflowId, command.Version, cancellationToken)
             .ConfigureAwait(false);
@@ -114,6 +135,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
             WorkflowId = versionLock.WorkflowId,
             WorkflowVersion = versionLock.Version,
             BusinessKey = command.BusinessKey,
+            OperationExecutionId = command.OperationExecutionId,
             TargetEntityId = command.TargetEntityId,
             TargetRecordId = command.TargetRecordId,
             Status = WorkflowContractConstants.InstanceStatusRunning,
@@ -131,7 +153,27 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
                 instance.Id,
                 async token =>
                 {
-                    await _store.CreateInstanceAsync(instance, token).ConfigureAwait(false);
+                    if (command.OperationExecutionId is null)
+                    {
+                        await _store.CreateInstanceAsync(instance, token).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        var created = await _store.TryCreateInstanceAsync(instance, token).ConfigureAwait(false);
+                        if (!created)
+                        {
+                            var existing = await _store.GetInstanceByOperationExecutionIdAsync(
+                                command.OperationExecutionId.Value,
+                                token).ConfigureAwait(false)
+                                ?? throw new WorkflowException(
+                                    WorkflowErrorCodes.Failed,
+                                    "The idempotent workflow acceptance record could not be loaded.",
+                                    500);
+                            EnsureSameOperationStart(existing, command, applicationCode, workflowId);
+                            return await GetInstanceAsync(existing.Id, command.Principal, token).ConfigureAwait(false);
+                        }
+                    }
+
                     return await ContinueAsync(
                         instance,
                         definition,
@@ -141,6 +183,26 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
                 },
                 cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    private static void EnsureSameOperationStart(
+        WorkflowInstance existing,
+        WorkflowStartCommand command,
+        string applicationCode,
+        string workflowId)
+    {
+        if (existing.ApplicationDbId != command.Principal.ApplicationId
+            || !string.Equals(existing.WorkflowId, workflowId, StringComparison.Ordinal)
+            || command.Version != existing.WorkflowVersion
+            || existing.PrincipalId != command.Principal.PrincipalId
+            || existing.TargetRecordId != command.TargetRecordId
+            || !string.Equals(existing.TargetEntityId, command.TargetEntityId, StringComparison.Ordinal))
+        {
+            throw new WorkflowException(
+                WorkflowErrorCodes.IdempotencyConflict,
+                "The operation execution id is already bound to a different workflow start request.",
+                409);
+        }
     }
 
     public async Task<WorkflowInstanceDetail> ResumeAsync(
