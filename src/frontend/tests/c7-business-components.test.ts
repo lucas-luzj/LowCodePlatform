@@ -56,6 +56,29 @@ describe('RenderPlan business form/detail components', () => {
     expect(resolveComponent('detail.detail', '1.0.0').ok).toBe(true);
   });
 
+  it('projects BQM pagination metadata without inferring missing values', () => {
+    const plan = applyBindingDataToPlan(planWith('data.business_list'), {
+      business_binding: {
+        status: 'success',
+        data: {
+          items: [{ id: 'row-1', data: { name: 'Alice' } }],
+          page: 2,
+          page_size: 25,
+          total_count: 51,
+          has_more: true,
+        },
+      },
+    });
+    if (plan.root_layout.type !== 'component') throw new Error('expected component root');
+    expect(plan.root_layout.component.props).toMatchObject({
+      page: 2,
+      page_size: 25,
+      total_count: 51,
+      has_more: true,
+      rows: [{ id: 'row-1', name: 'Alice' }],
+    });
+  });
+
   it('projects a single BQM row into form initial_values without creating a write request', () => {
     const plan = applyBindingDataToPlan(planWith('form.form'), {
       business_binding: {
