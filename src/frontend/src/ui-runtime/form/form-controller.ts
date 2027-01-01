@@ -356,20 +356,13 @@ export function createFormController(options: FormControllerOptions): FormContro
       let result: FormSubmitResult | BusinessRecordResult | void;
       if (options.onSubmit) {
         result = await options.onSubmit(payload, context);
-      } else if (options.dataSource) {
-        if (mode.value === 'edit') {
-          if (!options.dataSource.update || !recordId.value || expectedVersion === undefined) {
-            throw createClientValidationError('FORM_UPDATE_UNAVAILABLE', '数据源不支持更新或缺少记录标识');
-          }
-          result = await options.dataSource.update(entityCode, recordId.value, payload.data, expectedVersion, {});
-        } else {
-          if (!options.dataSource.create) {
-            throw createClientValidationError('FORM_CREATE_UNAVAILABLE', '数据源不支持创建');
-          }
-          result = await options.dataSource.create(entityCode, payload, {});
-        }
       } else {
-        throw createClientValidationError('FORM_SUBMIT_UNAVAILABLE', '未注入 onSubmit 或 dataSource');
+        // FormDataSource is a read-only loading dependency. All business writes must
+        // be explicitly bound to an Operation by the host; never fall back to records CRUD.
+        throw createClientValidationError(
+          'FORM_SUBMIT_UNBOUND',
+          '表单未绑定已发布的 Operation，已拒绝提交；禁止通过 FormDataSource 直接写入业务记录。',
+        );
       }
       const record = extractRecord(result);
       if (record) {
