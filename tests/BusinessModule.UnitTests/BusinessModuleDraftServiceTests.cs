@@ -119,7 +119,7 @@ public sealed class BusinessModuleDraftServiceTests
           "module_version": 1,
           "status": "Draft",
           "draft_revision": {{draftRevision}},
-          "version_reference": {{(includeReference ? "[{\\\"target_type\\\":\\\"entity\\\",\\\"target_code\\\":\\\"customer\\\",\\\"target_version\\\":1,\\\"mapping_version\\\":1,\\\"target_artifact_hash\\\":\\\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\"}]" : "[]")}},
+          "version_reference": {{(includeReference ? "[{\"target_type\":\"entity\",\"target_code\":\"customer\",\"target_version\":1,\"mapping_version\":1,\"target_artifact_hash\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]" : "[]")}},
           "content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "updated_at": "2027-01-01T00:00:00Z"
         }
