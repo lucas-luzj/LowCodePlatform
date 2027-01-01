@@ -1149,7 +1149,7 @@ public sealed class OperationRuntime : IOperationRuntime
             newRecordId,
             tx,
             cancellationToken).ConfigureAwait(false);
-        normalizedData = createdRecord.Data;
+        var normalizedData = createdRecord.Data;
         var completedAt = _timeProvider.GetUtcNow();
 
         // Optional child collections: inserted inside the same transaction after the parent row.
