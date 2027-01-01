@@ -74,6 +74,7 @@ public sealed class ComputedFieldAuthorizationCacheTests
             null,
             "role-hash",
             applicationId ?? ApplicationId,
+            "sales_demo",
             "sales_order",
             "order_total",
             1,
