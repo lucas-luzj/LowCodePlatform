@@ -31,8 +31,8 @@
                 "type": "object",
                 "required": ["id", "version"],
                 "properties": {
-                  "id": { "type": "string" },
-                  "version": { "type": "integer" }
+                  "id": { "type": "string", "minLength": 1 },
+                  "version": { "type": "integer", "minimum": 1 }
                 }
               }
             },
