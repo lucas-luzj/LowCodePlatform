@@ -49,6 +49,7 @@ public sealed class OperationRuntime : IOperationRuntime
     private readonly IFieldAccessEvaluator _fieldAccessEvaluator;
     private readonly IRecordIdentityResolver _identityResolver;
     private readonly IBusinessDataWritePort _businessDataWritePort;
+    private readonly IWorkflowActionPort _workflowActionPort;
     private readonly OperationDefinitionValidator _validator;
     private readonly OperationReplayOutputProjector _replayOutputProjector;
     private readonly IOperationFaultInjector _faultInjector;
@@ -64,6 +65,7 @@ public sealed class OperationRuntime : IOperationRuntime
         IFieldAccessEvaluator fieldAccessEvaluator,
         IRecordIdentityResolver identityResolver,
         IBusinessDataWritePort businessDataWritePort,
+        IWorkflowActionPort workflowActionPort,
         OperationDefinitionValidator validator,
         OperationReplayOutputProjector replayOutputProjector,
         IOperationFaultInjector faultInjector,
@@ -82,6 +84,7 @@ public sealed class OperationRuntime : IOperationRuntime
         _identityResolver = identityResolver ?? throw new ArgumentNullException(nameof(identityResolver));
         _businessDataWritePort = businessDataWritePort
             ?? throw new ArgumentNullException(nameof(businessDataWritePort));
+        _workflowActionPort = workflowActionPort ?? throw new ArgumentNullException(nameof(workflowActionPort));
         _validator = validator ?? throw new ArgumentNullException(nameof(validator));
         _replayOutputProjector = replayOutputProjector
             ?? throw new ArgumentNullException(nameof(replayOutputProjector));
