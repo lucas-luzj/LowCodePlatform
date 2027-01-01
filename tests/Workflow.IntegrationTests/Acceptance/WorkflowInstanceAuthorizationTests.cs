@@ -1,8 +1,10 @@
 using System.Text.Json;
 using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Workflow.Application.Abstractions;
 using LowCodePlatform.Workflow.Contracts;
 using LowCodePlatform.Workflow.IntegrationTests.Support;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace LowCodePlatform.Workflow.IntegrationTests.Acceptance;
@@ -114,6 +116,73 @@ public sealed class WorkflowInstanceAuthorizationTests : WorkflowIntegrationTest
         Assert.Equal(expectedStatus, (int)response.StatusCode);
         var body = await ReadJsonAsync(response);
         Assert.Equal(expectedCode, body.GetProperty("code").GetString());
+    }
+
+    [PostgresFact]
+    public async Task WorkflowActionPort_ResolvesPinnedPublishedVersionAndAuthorizedTaskTarget()
+    {
+        const string workflowId = "wf_operation_action_port";
+        await RegisterWorkflowAsync(new WorkflowDefinitionDocument
+        {
+            WorkflowId = workflowId,
+            Version = 1,
+            Name = workflowId,
+            Steps =
+            [
+                new WorkflowStep
+                {
+                    StepId = "review",
+                    Type = WorkflowContractConstants.StepTypeHumanTask,
+                    Task = new WorkflowTaskDefinition
+                    {
+                        Title = "Operation action port review",
+                        CandidateRoles = [SalesOperatorRole],
+                        CandidateDepartments = [],
+                        DueSeconds = 3600,
+                        Priority = 100
+                    },
+                    Transitions = [new WorkflowTransition { To = "done" }]
+                },
+                new WorkflowStep
+                {
+                    StepId = "done",
+                    Type = WorkflowContractConstants.StepTypeEnd,
+                    Transitions = []
+                }
+            ]
+        });
+        var started = await StartWorkflowAsync(workflowId);
+        var task = Assert.Single(started.HumanTasks);
+        var principal = await GetPrincipalAsync(OperatorId);
+        var outsider = await GetPrincipalAsync(OutsiderId);
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var port = scope.ServiceProvider.GetRequiredService<IWorkflowActionPort>();
+
+        Assert.Equal(
+            1,
+            await port.ResolvePublishedWorkflowVersionAsync(SalesDemoApplication, workflowId, null));
+        Assert.Null(await port.ResolvePublishedWorkflowVersionAsync(SalesDemoApplication, workflowId, 2));
+
+        var target = await port.ResolveTaskTargetAsync(
+            started.Instance.ApplicationDbId,
+            task.Id,
+            principal);
+        Assert.NotNull(target);
+        Assert.Equal(started.Instance.Id, target!.WorkflowInstanceId);
+        Assert.Equal(task.Id, target.TaskId);
+        Assert.Equal("sales_order", target.TargetEntityId);
+        Assert.Equal(OrderId, target.TargetRecordId);
+        Assert.Equal(1, target.WorkflowVersion);
+
+        Assert.Null(await port.ResolveTaskTargetAsync(
+            started.Instance.ApplicationDbId,
+            task.Id,
+            outsider));
+        Assert.Null(await port.ResolveTaskTargetAsync(
+            Guid.NewGuid(),
+            task.Id,
+            principal));
     }
 
     [PostgresFact]
