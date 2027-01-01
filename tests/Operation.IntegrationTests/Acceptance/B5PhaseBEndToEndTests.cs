@@ -83,6 +83,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             """{ "customer_code": "C-WF-OP-01", "name": "Workflow Operation", "contact_phone": "13800138001", "address": "Test" }""",
             RepId);
         var orderId = await CreateOrderAsync("SO-WF-OP-01", customerId, RepId);
+        await RegisterAndPublishOperationAsync(ApproveOperationId, BuildApproveSalesOrderDefinition());
         await RegisterAndPublishWorkflowAsync(WorkflowId, BuildSalesOrderApprovalWorkflow());
         const string operationId = "start_sales_order_approval";
         await RegisterAndPublishOperationAsync(operationId, BuildWorkflowStartOperationDefinition(operationId));
@@ -144,6 +145,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             """{ "customer_code": "C-WF-OP-02", "name": "Workflow Task Operation", "contact_phone": "13800138002", "address": "Test" }""",
             RepId);
         var orderId = await CreateOrderAsync("SO-WF-OP-02", customerId, RepId);
+        await RegisterAndPublishOperationAsync(ApproveOperationId, BuildApproveSalesOrderDefinition());
         await RegisterAndPublishWorkflowAsync(WorkflowId, BuildSalesOrderApprovalWorkflow());
 
         Guid taskId;
