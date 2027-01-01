@@ -49,6 +49,26 @@ public sealed class InMemoryAuthorizationPolicyStoreTests
     }
 
     [Fact]
+    public async Task GetPolicyRevisionAsync_IncrementsPerApplicationOnEveryMutation()
+    {
+        var store = new InMemoryAuthorizationPolicyStore();
+        Assert.Equal(0L, await store.GetPolicyRevisionAsync(AppId));
+        Assert.Equal(0L, await store.GetPolicyRevisionAsync(OtherAppId));
+
+        var first = CreatePolicy("sales", "permit");
+        await store.SavePolicyAsync(first);
+        Assert.Equal(1L, await store.GetPolicyRevisionAsync(AppId));
+        Assert.Equal(0L, await store.GetPolicyRevisionAsync(OtherAppId));
+
+        await store.SavePolicyAsync(first with { Effect = "deny" });
+        Assert.Equal(2L, await store.GetPolicyRevisionAsync(AppId));
+
+        await store.SavePolicyAsync(CreatePolicy("manager", "permit", applicationId: OtherAppId));
+        Assert.Equal(2L, await store.GetPolicyRevisionAsync(AppId));
+        Assert.Equal(1L, await store.GetPolicyRevisionAsync(OtherAppId));
+    }
+
+    [Fact]
     public async Task SavePolicyAsync_SameId_Upserts()
     {
         var store = new InMemoryAuthorizationPolicyStore();
