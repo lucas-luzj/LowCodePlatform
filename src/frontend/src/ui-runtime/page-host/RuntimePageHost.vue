@@ -88,6 +88,7 @@ const loadError = ref<LoadErrorInfo | null>(null);
 const loadDiagnostics = ref<Diagnostic[]>([]);
 const runtimeDiagnostics = ref<Diagnostic[]>([]);
 const bindingStates = ref<Record<string, BindingLoadState>>({});
+const bindingPages = ref<Record<string, number>>({});
 const feedbackMap = ref<Record<string, InteractionExecutionResult>>({});
 const busy = new Set<string>();
 
@@ -327,6 +328,7 @@ function resolveListBindingRequest(binding: ResolvedBinding): BqmQueryRequest | 
   if (binding.pagination) {
     request.pagination = {
       mode: binding.pagination.mode,
+      page: bindingPages.value[binding.binding_id] ?? 1,
       page_size: binding.pagination.page_size,
     };
   }
@@ -506,6 +508,40 @@ function matchClickInteractions(payload: ComponentEventPayload): InteractionDefi
   });
 }
 
+function handleListPageChange(payload: ComponentEventPayload): boolean {
+  if (payload.event !== 'page-change' || !payload.node_id) return false;
+  if (!['data.data_list', 'data.business_list'].includes(payload.component_id)) return false;
+  const node = plan.value ? findNode(plan.value.root_layout, payload.node_id) : undefined;
+  if (!node || node.type !== 'component' || node.component.component_id !== payload.component_id) return false;
+  const bindingId = node.component.props?.['binding_id'];
+  const requestedPage = payload.payload;
+  if (typeof bindingId !== 'string' || !Number.isInteger(requestedPage) || (requestedPage as number) < 1) {
+    onRenderDiagnostic({
+      severity: 'error',
+      code: 'LIST_PAGE_CHANGE_INVALID',
+      message: '列表分页事件缺少有效 binding_id 或正整数 page。',
+      path: `/root_layout/${payload.node_id}`,
+      source: 'runtime',
+    });
+    return true;
+  }
+  const result = compiled.value;
+  if (!result || !result.ok || !result.plan.bindings.some((binding) => binding.binding_id === bindingId && binding.kind === 'bqm_query')) {
+    onRenderDiagnostic({
+      severity: 'error',
+      code: 'LIST_PAGE_BINDING_UNRESOLVED',
+      message: '列表分页事件引用了未声明的 BQM Query binding。',
+      path: `/root_layout/${payload.node_id}`,
+      source: 'runtime',
+    });
+    return true;
+  }
+  if (bindingPages.value[bindingId] === requestedPage) return true;
+  bindingPages.value = { ...bindingPages.value, [bindingId]: requestedPage as number };
+  void loadBindings();
+  return true;
+}
+
 function matchSubmitInteraction(payload: ComponentEventPayload): InteractionDefinition | null {
   if (payload.event !== 'submit') {
     return null;
@@ -585,6 +621,7 @@ async function invokeInteraction(
 }
 
 function onComponentEvent(payload: ComponentEventPayload): void {
+  if (handleListPageChange(payload)) return;
   const rowAction = resolveRowActionDispatch(payload, currentInteractions.value, currentContext());
   if (rowAction) {
     for (const interaction of rowAction.interactions) {
