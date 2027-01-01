@@ -65,7 +65,7 @@ public sealed record ResolvedRelationshipDefinition(
 /// Opaque transaction scope managed by <see cref="IBusinessTransactionManager"/>.
 /// Upper layers never access NpgsqlConnection or NpgsqlTransaction directly.
 /// </summary>
-public interface IBusinessTransaction : IAsyncDisposable
+public interface IBusinessTransaction : IBusinessDataTransactionScope, IAsyncDisposable
 {
 }
 
@@ -168,12 +168,12 @@ public interface IBusinessRecordRepository
     Task<BusinessRecordEntity?> GetAsync(
         RecordIdentity identity,
         bool includeDeleted = false,
-        IBusinessTransaction? transaction = null,
+        IBusinessDataTransactionScope? transaction = null,
         CancellationToken cancellationToken = default);
 
     Task InsertAsync(
         BusinessRecordEntity record,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default);
 
     Task<bool> UpdateAsync(
