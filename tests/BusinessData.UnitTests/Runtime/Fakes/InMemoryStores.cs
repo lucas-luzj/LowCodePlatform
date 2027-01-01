@@ -330,7 +330,7 @@ internal sealed class InMemoryBusinessRecordRepository : IBusinessRecordReposito
     public Task<BusinessRecordEntity?> GetAsync(
         RecordIdentity identity,
         bool includeDeleted = false,
-        IBusinessTransaction? transaction = null,
+        IBusinessDataTransactionScope? transaction = null,
         CancellationToken cancellationToken = default)
     {
         BusinessRecordEntity? record;
@@ -353,7 +353,7 @@ internal sealed class InMemoryBusinessRecordRepository : IBusinessRecordReposito
 
     public Task InsertAsync(
         BusinessRecordEntity record,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(record);
@@ -373,7 +373,7 @@ internal sealed class InMemoryBusinessRecordRepository : IBusinessRecordReposito
     public Task<bool> UpdateAsync(
         BusinessRecordEntity record,
         long expectedVersion,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(record);
@@ -397,7 +397,7 @@ internal sealed class InMemoryBusinessRecordRepository : IBusinessRecordReposito
         long expectedVersion,
         Guid deletedBy,
         DateTimeOffset deletedAt,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(identity);
@@ -428,7 +428,7 @@ internal sealed class InMemoryBusinessRecordRepository : IBusinessRecordReposito
         Guid targetEntityId,
         string targetFieldId,
         Guid referencedRecordId,
-        IBusinessTransaction? transaction = null,
+        IBusinessDataTransactionScope? transaction = null,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(_records.Values.Count(record => IsActiveReference(record, applicationId, targetEntityId, targetFieldId, referencedRecordId)));
 
@@ -437,7 +437,7 @@ internal sealed class InMemoryBusinessRecordRepository : IBusinessRecordReposito
         Guid targetEntityId,
         string targetFieldId,
         Guid referencedRecordId,
-        IBusinessTransaction? transaction = null,
+        IBusinessDataTransactionScope? transaction = null,
         CancellationToken cancellationToken = default)
     {
         var matches = _records.Values
@@ -486,7 +486,7 @@ internal sealed class InMemoryRecordRelationRepository : IRecordRelationReposito
         Guid targetRecordId,
         Guid createdBy,
         DateTimeOffset createdAt,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(transaction);
@@ -516,7 +516,7 @@ internal sealed class InMemoryRecordRelationRepository : IRecordRelationReposito
         Guid relationshipId,
         Guid sourceRecordId,
         Guid targetRecordId,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(transaction);
@@ -531,7 +531,7 @@ internal sealed class InMemoryRecordRelationRepository : IRecordRelationReposito
         Guid applicationId,
         Guid relationshipId,
         Guid sourceRecordId,
-        IBusinessTransaction? transaction = null,
+        IBusinessDataTransactionScope? transaction = null,
         CancellationToken cancellationToken = default)
     {
         var results = _relations
@@ -548,7 +548,7 @@ internal sealed class InMemoryRecordRelationRepository : IRecordRelationReposito
         Guid applicationId,
         Guid relationshipId,
         Guid targetRecordId,
-        IBusinessTransaction? transaction = null,
+        IBusinessDataTransactionScope? transaction = null,
         CancellationToken cancellationToken = default)
     {
         var results = _relations
