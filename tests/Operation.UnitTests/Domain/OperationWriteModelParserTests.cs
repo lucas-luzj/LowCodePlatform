@@ -434,6 +434,46 @@ public sealed class OperationWriteModelParserTests
     }
 
     [Fact]
+    public void Parse_RejectsAggregateItemVersionWithWrongInputSchemaType()
+    {
+        var node = BaseDefinition(null);
+        node["operation_kind"] = "child_update";
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["capabilities"] = new JsonArray("aggregate_mutations");
+        node["idempotency_policy"]!["required"] = true;
+        node["effects"] = new JsonArray();
+        node["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
+        node["child_authorization"] = new JsonObject
+        {
+            ["create_action"] = "line.create",
+            ["update_action"] = "line.update",
+            ["delete_action"] = "line.delete"
+        };
+        ConfigureAggregateInputSchema(node);
+        var inputProperties = (JsonObject)node["input_schema"]!["properties"]!;
+        var items = (JsonObject)inputProperties["items"]!;
+        var itemProperties = (JsonObject)items["items"]!["properties"]!;
+        ((JsonObject)itemProperties["item_version"]!)["type"] = "string";
+        node["aggregate_mutations"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["relationship_id"] = "order_lines",
+                ["input_field"] = "items",
+                ["operation"] = "update",
+                ["id_field"] = "item_id",
+                ["expected_version_field"] = "item_version"
+            }
+        };
+
+        var exception = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(node.ToJsonString()));
+
+        Assert.Contains(exception.Diagnostics, d =>
+            d.Path == "$.input_schema.properties.items.items.properties.item_version");
+    }
+
+    [Fact]
     public void Parse_RejectsAggregateParentBindingForDifferentRelationship()
     {
         var node = BaseDefinition(null);
