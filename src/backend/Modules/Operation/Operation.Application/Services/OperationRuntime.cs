@@ -1205,7 +1205,6 @@ public sealed class OperationRuntime : IOperationRuntime
                     newRecordId,
                     executionId,
                     correlationId,
-                    completedAt,
                     childFieldPolicies,
                     cancellationToken).ConfigureAwait(false);
                 childrenOutput[collection.RelationshipId] = childRecords;
@@ -1619,7 +1618,6 @@ public sealed class OperationRuntime : IOperationRuntime
         Guid parentRecordId,
         Guid executionId,
         string correlationId,
-        DateTimeOffset createdAt,
         Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>> childFieldPolicies,
         CancellationToken cancellationToken)
     {
@@ -1657,9 +1655,6 @@ public sealed class OperationRuntime : IOperationRuntime
         }
 
         var childEntity = await ResolveEntityForWriteAsync(applicationCode, relationship.TargetEntityCode, cancellationToken)
-            .ConfigureAwait(false);
-        var childMapping = await _storageMappingResolver
-            .ResolveOrCompileAsync(childEntity, BuildBusinessContext(executionId, principal, correlationId), cancellationToken)
             .ConfigureAwait(false);
         var childDecision = await _pdp
             .EvaluateAsync(
@@ -1733,27 +1728,23 @@ public sealed class OperationRuntime : IOperationRuntime
                 throw BuildRecordAuthorizationException(childAuthorization);
             }
 
-            await tx.InsertRecordAsync(
-                new OperationRecordInsert(
-                    Id: childRecordId,
-                    ApplicationId: applicationId,
-                    EntityId: childEntity.EntityDbId,
-                    DefinitionVersion: childEntity.DefinitionVersion,
-                    MappingVersion: childMapping.MappingVersion,
-                    OwnerDepartmentId: principal.ActiveDepartmentId,
-                    OwnerUserId: principal.PrincipalId,
-                    CreatedBy: principal.PrincipalId,
-                    CreatedAt: createdAt,
-                    ModifiedBy: principal.PrincipalId,
-                    ModifiedAt: createdAt,
-                    Data: normalizedChild),
+            var childRecord = await _businessDataWritePort.CreateInTransactionAsync(
+                childEntity,
+                new CreateRecordCommand(
+                    applicationCode,
+                    childEntity.EntityCode,
+                    normalizedChild,
+                    Children: null,
+                    Context: BuildBusinessContext(executionId, principal, correlationId)),
+                childRecordId,
+                tx,
                 cancellationToken).ConfigureAwait(false);
 
             recordsOutput.Add(new JsonObject
             {
-                ["record_id"] = childRecordId.ToString("D"),
-                ["version"] = 1,
-                ["data"] = JsonNode.Parse(normalizedChild.GetRawText())
+                ["record_id"] = childRecord.Id.ToString("D"),
+                ["version"] = childRecord.Version,
+                ["data"] = JsonNode.Parse(childRecord.Data.GetRawText())
             });
         }
 
