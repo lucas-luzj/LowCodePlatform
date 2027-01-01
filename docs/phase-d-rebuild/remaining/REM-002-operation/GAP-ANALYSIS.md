@@ -1,6 +1,6 @@
 # REM-002 缺口分析（GAP-ANALYSIS）
 
-- 状态：`PLAN_SUBMITTED`（调查完成；实施受 `BLOCKED: CONTRACT_UNDEFINED` 阻塞）
+- 状态：`PARTIALLY_IMPLEMENTED_PENDING_R2-5`（单记录 CRUD 的 BusinessData 事务协作/引用与删除策略已接线；聚合子更新删除、Workflow/BEP/Business Action 仍受协议与实现缺口阻塞）
 - 基线：`remediation/remaining-r0` HEAD `20270ec`
 - 依据：`CURRENT-STATE.md` 的证据索引；所有结论以实际代码/测试为准，未以文件名或 Mock 推断能力。
 
