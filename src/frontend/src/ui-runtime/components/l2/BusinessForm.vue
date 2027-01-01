@@ -40,10 +40,18 @@ const emit = defineEmits<{
 const values = reactive<Record<string, unknown>>({ ...props.initial_values });
 const requiredError = ref('');
 
-watch(() => props.initial_values, (next) => {
+function applyInitialValues(next: Record<string, unknown>): void {
   for (const key of Object.keys(values)) delete values[key];
   Object.assign(values, next);
-}, { deep: true });
+  for (const field of props.fields) {
+    if (field.type === 'boolean' && values[field.field_id] === undefined) {
+      values[field.field_id] = false;
+    }
+  }
+}
+
+applyInitialValues(props.initial_values);
+watch(() => props.initial_values, applyInitialValues, { deep: true });
 
 function isEmpty(field: FormField, value: unknown): boolean {
   if (field.type === 'boolean') return value === undefined || value === null;
@@ -126,7 +134,7 @@ function submit(): void {
         :checked="field.type === 'boolean' ? values[field.field_id] === true : undefined"
         :step="field.type === 'integer' ? '1' : field.type === 'decimal' ? 'any' : undefined"
         :placeholder="field.placeholder"
-        :required="field.required"
+        :required="field.required && field.type !== 'boolean'"
         :readonly="field.type !== 'boolean' && field.readonly"
         :disabled="disabled || loading || (field.type === 'boolean' && field.readonly === true)"
         @input="field.type !== 'boolean' && onInput(field, $event)"
