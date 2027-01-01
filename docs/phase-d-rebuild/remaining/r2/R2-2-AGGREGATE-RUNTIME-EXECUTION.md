@@ -3,7 +3,7 @@
 - 日期：2027-01-02
 - 对应冻结协议：REM-OP-002、REM-OP-003、REM-OP-007、REM-OP-009
 - 目标：把现有 aggregate DTO/Domain/Parser/Schema 接入真实 Operation Runtime；本文不修改协议，不代表功能已经实现。
-- 当前状态：`DESIGN_BASELINE / IMPLEMENTATION_NOT_STARTED`
+- 当前状态：`CHILD_UPDATE_IMPLEMENTED_IN_SOURCE / NOT_VERIFIED`
 
 ## 1. 已核实事实
 
