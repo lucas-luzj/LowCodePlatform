@@ -66,7 +66,9 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - Operation 的 create/update/delete 与子记录写入现通过 BDM port 执行；`IOperationTransaction` 暴露同一事务 scope，Operation.Infrastructure 已移除 business record INSERT/UPDATE/DELETE SQL；BusinessData mapping lookup/compile/save、reference validation、normalization、delete policies 和 record persistence 全部使用调用方事务。Mapping 首次创建在事务内取得 entity advisory xact lock，避免并发首建产生事务中断后的重试查询。
 - 新增 BusinessData 单测断言 StorageMapping provisioning 与 record insert 收到同一个 transaction scope。真实 PostgreSQL 下 Operation+BDM+audit/outbox 故障回滚仍待 R2-5；本次未执行测试。
 - Operation 已移除对 `IBusinessValueValidator` 的重复调用；父记录与子记录原始数据/patch 直接进入 BDM write port，由 BusinessData 在同一事务内执行值校验、Reference 规范化/完整性检查、mapping 与物理写入。Delete 同样委托 BDM 删除策略；Operation 对 BDM 失败按冻结错误码映射 `OPERATION_REFERENCE_INVALID` / `OPERATION_DELETE_RESTRICTED` 等稳定错误。真实 PostgreSQL 错误映射与回滚测试仍待 R2-5。
+- 新增集中式 `BusinessDataOperationExceptionMapper`，将 BusinessData 的引用、删除限制、并发、字段策略、定义/映射、验证、数据库不可用、回滚失败等错误映射为稳定 Operation 错误码和通用消息；保留结构化诊断但不复制原始异常/字段消息。Runtime 的定义解析、关系解析、实体解析、create/update/delete 写入口统一使用该 mapper。新增全错误码映射单测（未执行）。
 - R2-2 新增事件类型 Outbox Router：`IOutboxEventTypeHandler` 按事件类型唯一匹配模块消费者，重复注册进入 non-retryable/dead-letter；任何未注册 event_type 均保持 retryable，不会被静默确认；只有显式注册的消费者才能返回成功。Operation DI 已注册 scoped Composite Router，增加路由/歧义/未注册事件 retryable 测试（未执行）。
+- Outbox dispatcher 对消费者意外抛出的异常不再将原始 `Exception.Message` 写入 `last_error`，改用通用错误描述，避免连接串/凭据等异常细节进入持久化运维数据；新增真实 PostgreSQL 集成测试（未执行）。
 - R2-2 剩余 Batch A 缺口：REM-OP-002 的受限聚合更新/删除语义、REM-OP-004 Workflow 动作受理与具备 `operation_execution_id` 幂等受理记录的 Workflow 消费适配器、REM-OP-005 Business Action 固定版本执行/受理，以及 REM-OP-007/009 的完整错误码/幂等/审计和父子授权接线。当前 Operation parser/runtime 仍只接受 update/create/delete，不能将事务端口或 Router 提交误报为 R2-2 完成。
 
 
