@@ -1,12 +1,54 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { CSSProperties } from 'vue';
-import type { LayoutNode } from '../../shared/contracts';
+import type { ConditionRef, LayoutNode } from '../../shared/contracts';
 import ComponentHost from './ComponentHost.vue';
 import type { ComponentEventPayload } from './types';
+import { createRuntimeDiagnostic, injectDiagnosticsReporter } from './diagnostics';
 
-const props = defineProps<{ node: LayoutNode }>();
+const props = defineProps<{
+  node: LayoutNode;
+  conditionEvaluator?: (condition: ConditionRef) => boolean;
+}>();
 const emit = defineEmits<{ 'component-event': [payload: ComponentEventPayload] }>();
+
+const diagnostics = injectDiagnosticsReporter();
+const visibilityErrorReported = ref(false);
+const visible = computed(() => {
+  const condition = props.node.visible_when;
+  visibilityErrorReported.value = false;
+  if (!condition) {
+    return true;
+  }
+  if (!props.conditionEvaluator) {
+    visibilityErrorReported.value = true;
+    diagnostics?.report(
+      createRuntimeDiagnostic(
+        'CONDITION_UNRESOLVED',
+        '节点可见性条件没有注册解析器，节点已隐藏',
+        props.node.id ? `/root_layout/${props.node.id}/visible_when` : '/root_layout/visible_when',
+      ),
+    );
+    return false;
+  }
+  try {
+    return props.conditionEvaluator(condition);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+        ? error.code
+        : 'CONDITION_EVALUATION_FAILED';
+    diagnostics?.report(
+      createRuntimeDiagnostic(
+        code,
+        `节点可见性条件求值失败，节点已隐藏：${message}`,
+        props.node.id ? `/root_layout/${props.node.id}/visible_when` : '/root_layout/visible_when',
+      ),
+    );
+    return false;
+  }
+});
 
 const ALIGN_MAP: Record<string, string> = {
   start: 'flex-start',
@@ -102,11 +144,13 @@ function childKey(child: LayoutNode, index: number): string {
 </script>
 
 <template>
+  <template v-if="visible">
   <div v-if="node.type === 'stack'" class="f9-layout-stack" :style="stackStyle">
     <LayoutNodeRenderer
       v-for="(child, index) in node.children"
       :key="childKey(child, index)"
       :node="child"
+      :condition-evaluator="conditionEvaluator"
       @component-event="emit('component-event', $event)"
     />
   </div>
@@ -117,7 +161,7 @@ function childKey(child: LayoutNode, index: number): string {
       class="f9-layout-grid__cell"
       :style="cellStyle(child)"
     >
-      <LayoutNodeRenderer :node="child" @component-event="emit('component-event', $event)" />
+      <LayoutNodeRenderer :node="child" :condition-evaluator="conditionEvaluator" @component-event="emit('component-event', $event)" />
     </div>
   </div>
   <div v-else-if="node.type === 'flex'" class="f9-layout-flex" :style="flexStyle">
@@ -139,11 +183,13 @@ function childKey(child: LayoutNode, index: number): string {
         v-for="(child, index) in node.component.children"
         :key="childKey(child, index)"
         :node="child"
+        :condition-evaluator="conditionEvaluator"
         @component-event="emit('component-event', $event)"
       />
     </template>
   </ComponentHost>
   <div v-else class="f9-layout-unknown" role="alert">未知布局节点类型</div>
+  </template>
 </template>
 
 <style scoped>
