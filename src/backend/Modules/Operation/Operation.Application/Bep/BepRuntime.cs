@@ -291,7 +291,7 @@ public sealed class BepRuntime : IBepRuntime
             order,
             new FieldAuthorizationScope(
                 _fieldAccessEvaluator,
-                nodes.Where(static node => string.Equals(
+                nodes.Where(static node => node is not null && string.Equals(
                         node.Type,
                         OperationContractConstants.BepNodeTypeRead,
                         StringComparison.Ordinal))
