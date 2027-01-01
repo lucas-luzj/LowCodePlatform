@@ -189,12 +189,37 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             Assert.Empty(result.GetProperty("events").EnumerateArray());
         }
 
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
+            var dispatch = await dispatcher.DispatchAsync(10, "b5-workflow-start-consumer");
+            Assert.Equal(1, dispatch.Succeeded);
+
+            var operationTransactions = scope.ServiceProvider.GetRequiredService<IOperationTransactionRunner>();
+            var completed = await operationTransactions.ExecuteAsync(
+                (transaction, token) => transaction.GetExecutionAsync(executionId, token));
+            Assert.NotNull(completed);
+            Assert.Equal("Succeeded", completed!.Status);
+            Assert.Equal("OPERATION_WORKFLOW_ACTION_SUCCEEDED", completed.ResultCode);
+        }
+
+        using (var completedReplay = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)completedReplay.StatusCode);
+            var result = await ReadJsonAsync(completedReplay);
+            Assert.Equal("Succeeded", result.GetProperty("status").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
+        }
+
         var outbox = (await Database.ListOutboxAsync()).Where(row => row.ExecutionId == executionId).ToArray();
         var outboxEvent = Assert.Single(outbox);
         Assert.Equal("workflow.start.requested", outboxEvent.EventType);
         Assert.Equal("workflow", outboxEvent.AggregateType);
-        var audit = Assert.Single((await Database.ListAuditsAsync()).Where(row => row.ExecutionId == executionId));
-        Assert.Equal("Accepted", audit.Result);
+        var audits = (await Database.ListAuditsAsync()).Where(row => row.ExecutionId == executionId).ToArray();
+        Assert.Equal(2, audits.Length);
+        Assert.Contains(audits, row => row.Result == "Accepted");
+        Assert.Contains(audits, row => row.Action == "workflow.action.completed" && row.Result == "Succeeded");
     }
 
     [PostgresFact]
