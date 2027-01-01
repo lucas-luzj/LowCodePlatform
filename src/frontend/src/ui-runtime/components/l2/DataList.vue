@@ -30,6 +30,9 @@ const props = withDefaults(
     empty_text?: string;
     loading_text?: string;
     page_size?: number;
+    page?: number;
+    total_count?: number;
+    has_more?: boolean;
     view_mode?: 'auto' | 'table' | 'cards';
     row_key?: string;
     row_actions?: DataListRowAction[];
@@ -42,6 +45,9 @@ const props = withDefaults(
     empty_text: '暂无数据',
     loading_text: '加载中…',
     page_size: 20,
+    page: 1,
+    total_count: 0,
+    has_more: false,
     view_mode: 'auto',
     row_key: 'id',
     row_actions: () => [],
@@ -52,6 +58,7 @@ const emit = defineEmits<{
   'row-click': [payload: { row: Record<string, unknown>; index: number }];
   'row-action': [payload: { action: string; row: Record<string, unknown>; index: number }];
   retry: [];
+  'page-change': [page: number];
 }>();
 
 const normalizedColumns = computed<DataListColumn[]>(() => {
@@ -78,6 +85,14 @@ function rowKey(row: Record<string, unknown>, index: number): string {
   return String(index);
 }
 
+const canGoPrevious = computed(() => props.page > 1);
+const canGoNext = computed(() => props.has_more);
+
+function onPageChange(page: number): void {
+  if (page < 1 || page === props.page) return;
+  emit('page-change', page);
+}
+
 function onRowClick(row: Record<string, unknown>, index: number): void {
   emit('row-click', { row, index });
 }
@@ -96,6 +111,8 @@ function onRowAction(action: DataListRowAction, row: Record<string, unknown>, in
     :class="`f9-datalist--${props.view_mode}`"
     :data-binding-id="props.binding_id"
     :data-page-size="props.page_size"
+    :data-page="props.page"
+    :data-total-count="props.total_count"
   >
     <header v-if="props.title" class="f9-datalist__header">
       <h3 class="f9-datalist__title">{{ props.title }}</h3>
@@ -220,8 +237,12 @@ function onRowAction(action: DataListRowAction, row: Record<string, unknown>, in
       </ul>
     </template>
 
-    <footer v-if="$slots.pagination" class="f9-datalist__footer">
-      <slot name="pagination" />
+    <footer v-if="props.page > 1 || props.has_more || $slots.pagination" class="f9-datalist__footer">
+      <slot name="pagination">
+        <button type="button" :disabled="!canGoPrevious || props.loading" @click="onPageChange(props.page - 1)">上一页</button>
+        <span>第 {{ props.page }} 页<span v-if="props.total_count > 0"> · 共 {{ props.total_count }} 条</span></span>
+        <button type="button" :disabled="!canGoNext || props.loading" @click="onPageChange(props.page + 1)">下一页</button>
+      </slot>
     </footer>
   </section>
 </template>
