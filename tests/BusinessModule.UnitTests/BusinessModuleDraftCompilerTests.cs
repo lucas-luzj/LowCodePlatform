@@ -9,6 +9,29 @@ namespace LowCodePlatform.BusinessModule.UnitTests;
 public sealed class BusinessModuleDraftCompilerTests
 {
     [Fact]
+    public void SchemaValidator_AcceptsAndRejectsEveryFrozenDefinitionVector()
+    {
+        var vectorsPath = FindRepositoryFile(Path.Combine(
+            "definitions", "schemas", "remaining", "vectors", "business-module-definition.vectors.json"));
+        using var vectorsDocument = JsonDocument.Parse(File.ReadAllText(vectorsPath));
+        var validator = CreateSchemaValidator();
+
+        foreach (var vector in vectorsDocument.RootElement.GetProperty("vectors").EnumerateArray())
+        {
+            var name = vector.GetProperty("name").GetString();
+            var expected = vector.GetProperty("expected").GetString();
+            var instance = vector.GetProperty("instance");
+            var diagnostics = validator.Validate(instance);
+
+            Assert.True(
+                string.Equals(expected, "valid", StringComparison.Ordinal)
+                    ? diagnostics.Count == 0
+                    : diagnostics.Count > 0,
+                $"Frozen BusinessModuleDefinition vector '{name}' did not match expected '{expected}'.");
+        }
+    }
+
+    [Fact]
     public async Task CompilePreview_ValidatesExactPublishedBindingsAndReturnsDeterministicArtifact()
     {
         var reference = new BusinessModuleVersionReference(
@@ -138,27 +161,25 @@ public sealed class BusinessModuleDraftCompilerTests
     private static BusinessModuleDraftCompiler CreateCompiler(FakeReferenceResolver resolver) =>
         new(CreateSchemaValidator(), resolver);
 
-    private static JsonBusinessModuleSchemaValidator CreateSchemaValidator()
+    private static JsonBusinessModuleSchemaValidator CreateSchemaValidator() =>
+        new(FindRepositoryFile(Path.Combine(
+            "definitions", "schemas", "remaining", "business-module-definition.schema.json")));
+
+    private static string FindRepositoryFile(string relativePath)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null
-            && !File.Exists(Path.Combine(
-                directory.FullName,
-                "definitions",
-                "schemas",
-                "remaining",
-                "business-module-definition.schema.json")))
+        while (directory is not null)
         {
+            var candidate = Path.Combine(directory.FullName, relativePath);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
             directory = directory.Parent;
         }
 
-        Assert.NotNull(directory);
-        return new JsonBusinessModuleSchemaValidator(Path.Combine(
-            directory!.FullName,
-            "definitions",
-            "schemas",
-            "remaining",
-            "business-module-definition.schema.json"));
+        throw new FileNotFoundException($"Repository file '{relativePath}' was not found from the test output directory.");
     }
 
     private static string Draft(
