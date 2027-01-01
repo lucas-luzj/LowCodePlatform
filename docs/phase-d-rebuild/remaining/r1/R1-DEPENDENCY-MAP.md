@@ -71,6 +71,15 @@ Operation.Infrastructure ──► BusinessData.Infrastructure（引用校验/�
 - 端口定义在 `BusinessData.Contracts/Application`；依赖方向 **Operation → BusinessData**（Contracts），BusinessData.Infrastructure 实现端口；Platform.Api 组合根接线。
 - Operation.Application 不接触 Npgsql；禁止 Operation 复制 BDM 引用校验/删除策略语义；`ResolveOrCompileMappingAsync` 在事务作用域内对齐（REM-BDM-007 发布期供给另走幂等端口）。
 
+### 4.1 REM-OP-003 实现状态（2027-01-01）
+
+- 新增 `IBusinessDataTransactionScope`（Contracts，暴露 provider-neutral `DbConnection/DbTransaction`，scope 不负责 commit/dispose）与 `IBusinessDataWritePort`（Application）。
+- `BusinessDataRuntime` 同时实现 public Runtime 与 write port；create/update/delete/relationship link/unlink 均有 ambient-transaction 入口。引用校验、引用值规范化、delete policies、mapping resolve/compile/save 与 record/relation repository 操作均接受同一 scope。
+- `PostgresOperationTransaction` 实现同一 scope；OperationRuntime 的 entity create/update/delete 与 child create 改走 BDM port。Operation.Infrastructure 已移除 business record INSERT/UPDATE/DELETE SQL；Operation 仍保留读取/锁定用于 A3 授权与 expected_version 预检。
+- `StorageMappingResolver` 在 ambient transaction 内先取得 entity 级 `pg_advisory_xact_lock`，再读取/创建 mapping，避免并发首次创建在事务中触发 unique violation 后无法恢复；mapping 元数据与业务记录、Operation execution、idempotency、audit、outbox 共用调用方事务。
+- 新增 BusinessData 单测断言 mapping provisioning 与 record insert 收到同一 transaction scope。该测试及真实 PostgreSQL Operation 故障回滚测试尚未执行，进入 R2-5 集中回归。
+- `REM-OP-006` 关系动作仍属 Batch B；虽然 BDM port 已提供 relation link/unlink 原子方法，Operation 不得提前暴露未冻结的关系动作类型。
+
 ## 5. RenderPlan 单一渲染路径（DEC-03）
 
 ```text
