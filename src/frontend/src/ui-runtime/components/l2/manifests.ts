@@ -145,7 +145,7 @@ const BUSINESS_DETAIL_MANIFEST = createBuiltinManifest({
           required: ['field_id'],
         },
       },
-      record: { type: 'object', properties: {}, nullable: true },
+      record: { type: 'object', properties: {}, nullable: true, default: null },
       loading: { type: 'boolean', default: false },
       error: { type: 'string', max_length: 1000, nullable: true },
       empty_text: { type: 'string', max_length: 200 },
