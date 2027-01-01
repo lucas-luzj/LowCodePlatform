@@ -81,7 +81,6 @@ public sealed class ComputedFieldAuthorizationCacheTests
             2,
             "2.0.0",
             "dependency-hash",
-            false,
             1);
 
     private sealed class MutableTimeProvider(DateTimeOffset now) : TimeProvider
