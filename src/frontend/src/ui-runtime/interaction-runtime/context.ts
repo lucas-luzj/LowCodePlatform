@@ -208,8 +208,21 @@ export function resolveInputMapping(
   context: InteractionContext,
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {};
+  const mappedTargets = new Set<string>();
   for (const entry of mapping) {
     const targetParts = assertTargetPath(entry.target);
+    const targetPath = targetParts.join('.');
+    if ([...mappedTargets].some((existing) =>
+      existing === targetPath
+      || existing.startsWith(`${targetPath}.`)
+      || targetPath.startsWith(`${existing}.`))) {
+      throw new InteractionError({
+        code: 'CONFLICTING_INPUT_TARGET',
+        message: '输入映射目标重复或存在父子路径冲突',
+        path: targetPath,
+      });
+    }
+    mappedTargets.add(targetPath);
     let value: unknown;
     if (entry.source === 'literal') {
       if (!hasOwn(entry, 'value')) {
