@@ -33,7 +33,9 @@ try {
     }
 
     # 2) tracked BusinessModule artifacts (stale Phase D binaries)
-    $trackedBusinessModule = @(git ls-files | Where-Object { $_ -match 'BusinessModule' })
+    $trackedBusinessModule = @(git ls-files | Where-Object {
+            $_ -match '(^|/)(bin|obj)/' -and $_ -match 'BusinessModule'
+        })
     if ($trackedBusinessModule.Count -gt 0) {
         $failures.Add("Tracked BusinessModule artifacts ($($trackedBusinessModule.Count)): $($trackedBusinessModule[0..([Math]::Min(4, $trackedBusinessModule.Count - 1))] -join ', ')")
     }
