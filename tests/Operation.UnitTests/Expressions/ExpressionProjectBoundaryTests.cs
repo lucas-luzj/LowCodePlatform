@@ -2,6 +2,7 @@ using System.Text.Json;
 using LowCodePlatform.Expressions.Contracts;
 using LowCodePlatform.Expressions.Engine.Parsing;
 using LowCodePlatform.Operation.Domain.Rules;
+using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Expressions.Engine.Functions;
 using LowCodePlatform.Expressions.Engine;
 using Xunit;
