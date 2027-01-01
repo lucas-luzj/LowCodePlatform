@@ -197,6 +197,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
             || !string.Equals(existing.WorkflowId, workflowId, StringComparison.Ordinal)
             || command.Version != existing.WorkflowVersion
             || existing.PrincipalId != command.Principal.PrincipalId
+            || !string.Equals(existing.BusinessKey, command.BusinessKey, StringComparison.Ordinal)
             || existing.TargetRecordId != command.TargetRecordId
             || !string.Equals(existing.TargetEntityId, command.TargetEntityId, StringComparison.Ordinal))
         {
