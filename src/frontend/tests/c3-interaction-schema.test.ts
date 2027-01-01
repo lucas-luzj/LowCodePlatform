@@ -454,7 +454,8 @@ describe('resolveInputMapping 白名单上下文', () => {
     }
   });
 
-  it('不沿原型链读取上下文', () => {
+  it('不沿原型链读取上下文，且畸形空上下文不抛出原生异常', () => {
+    expect(resolveContextPath('record.id', null as unknown as InteractionContext)).toBeUndefined();
     const inheritedContext = Object.create({ record: { id: 'leaked' } }) as InteractionContext;
     expect(resolveContextPath('record.id', inheritedContext)).toBeUndefined();
     const ownContext: InteractionContext = {
