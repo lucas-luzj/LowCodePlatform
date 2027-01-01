@@ -200,6 +200,48 @@ public static class RuleExpressionParser
         _ => new Dictionary<string, object?> { ["$unknownLiteral"] = true }
     };
 
+    // Operation 1.0.0 runtime compatibility conversion. Keep the original decimal-only
+    // literal guard and the Missing/Unknown sentinels consumed by the shared Engine evaluator.
+    private static JsonElement ToLiteralJson(object? value)
+    {
+        if (ContainsFloatingPoint(value))
+        {
+            throw OperationException.RuleInvalid(
+                "Binary floating-point literals are not allowed; rule arithmetic uses decimal only.");
+        }
+
+        return JsonSerializer.SerializeToElement(NormalizeLiteral(value));
+    }
+
+    private static object? NormalizeLiteral(object? value) => value switch
+    {
+        RuleValue ruleValue => NormalizeRuleValue(ruleValue),
+        IEnumerable<RuleValue> values => values.Select(NormalizeRuleValue).ToArray(),
+        IEnumerable<object?> values => values.Select(NormalizeLiteral).ToArray(),
+        _ => value
+    };
+
+    private static object? NormalizeRuleValue(RuleValue value) => value.Kind switch
+    {
+        RuleValueKind.Missing => new Dictionary<string, object?> { ["$missing"] = true },
+        RuleValueKind.Null => null,
+        RuleValueKind.Bool => value.BoolValue,
+        RuleValueKind.Number => value.NumberValue,
+        RuleValueKind.String => value.StringValue,
+        RuleValueKind.List => value.ListValue.Select(NormalizeRuleValue).ToArray(),
+        RuleValueKind.Unknown => new Dictionary<string, object?> { ["$unknown"] = true },
+        _ => null
+    };
+
+    private static bool ContainsFloatingPoint(object? value) => value switch
+    {
+        double or float => true,
+        RuleValue { Kind: RuleValueKind.List } ruleValue => ruleValue.ListValue.Any(item => ContainsFloatingPoint(item)),
+        IEnumerable<RuleValue> rules => rules.Any(item => ContainsFloatingPoint(item)),
+        IEnumerable<object?> sequence => sequence.Any(ContainsFloatingPoint),
+        _ => false
+    };
+
     private static object? ConvertLiteral(JsonElement value) =>
         value.ValueKind switch
         {
