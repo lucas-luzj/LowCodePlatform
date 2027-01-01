@@ -56,6 +56,22 @@ describe('RenderPlan business form/detail components', () => {
     wrapper.unmount();
   });
 
+  it('does not render or submit a form when its binding is in error and exposes retry', async () => {
+    const wrapper = mount(BusinessForm, {
+      props: {
+        fields: [{ field_id: 'order_no', label: '订单号' }],
+        error: 'SINGLE_RECORD_BINDING_REQUIRED',
+      },
+    });
+
+    expect(wrapper.find('form').exists()).toBe(false);
+    expect(wrapper.text()).toContain('SINGLE_RECORD_BINDING_REQUIRED');
+    await wrapper.find('button').trigger('click');
+    expect(wrapper.emitted('retry')).toHaveLength(1);
+    expect(wrapper.emitted('submit')).toBeUndefined();
+    wrapper.unmount();
+  });
+
   it('renders business detail values as read-only text', () => {
     const wrapper = mount(BusinessDetail, {
       props: {
@@ -136,6 +152,20 @@ describe('RenderPlan business form/detail components', () => {
       error: null,
       initial_values: { id: 'record-1', version: 3, name: 'Alice', amount: 12 },
     });
+  });
+
+  it('exposes retry for detail binding errors', async () => {
+    const wrapper = mount(BusinessDetail, {
+      props: {
+        fields: [{ field_id: 'order_no', label: '订单号' }],
+        error: 'SINGLE_RECORD_BINDING_REQUIRED',
+      },
+    });
+
+    expect(wrapper.text()).toContain('SINGLE_RECORD_BINDING_REQUIRED');
+    await wrapper.find('button').trigger('click');
+    expect(wrapper.emitted('retry')).toHaveLength(1);
+    wrapper.unmount();
   });
 
   it('does not select an arbitrary row for single-record form/detail bindings', () => {
