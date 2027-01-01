@@ -207,6 +207,27 @@ describe('C3 Interaction Schema 与样例', () => {
 });
 
 describe('parseInteractionDefinition 校验与拒绝', () => {
+  it('拒绝重复或父子重叠的 input_mapping target', () => {
+    for (const mapping of [
+      [
+        { target: 'order_id', source: 'literal', value: 'one' },
+        { target: 'order_id', source: 'literal', value: 'two' },
+      ],
+      [
+        { target: 'order', source: 'literal', value: 'one' },
+        { target: 'order.id', source: 'literal', value: 'two' },
+      ],
+    ]) {
+      const raw = validRawInteraction();
+      raw['input_mapping'] = mapping;
+      const parsed = parseInteractionDefinition(raw);
+      expect(parsed.ok).toBe(false);
+      expect(parsed.diagnostics.map((item) => item.code)).toContain(
+        mapping[0]?.target === 'order_id' ? 'DUPLICATE_INPUT_TARGET' : 'CONFLICTING_INPUT_TARGET',
+      );
+    }
+  });
+
   it('解析合法 command 交互', () => {
     const result = parseInteractionDefinition(validRawInteraction());
     expect(result.ok).toBe(true);
@@ -415,6 +436,22 @@ describe('resolveInputMapping 白名单上下文', () => {
     expect(() =>
       resolveInputMapping([{ target: 'x', source: 'selection', path: 'record.id' }], CONTEXT),
     ).toThrow(InteractionError);
+  });
+
+  it('拒绝重复或父子重叠的输入目标，防止映射覆盖', () => {
+    const conflicting = [
+      [
+        { target: 'order_id', source: 'literal' as const, value: 'one' },
+        { target: 'order_id', source: 'literal' as const, value: 'two' },
+      ],
+      [
+        { target: 'order', source: 'literal' as const, value: 'one' },
+        { target: 'order.id', source: 'literal' as const, value: 'two' },
+      ],
+    ];
+    for (const mapping of conflicting) {
+      expect(() => resolveInputMapping(mapping, CONTEXT)).toThrow(InteractionError);
+    }
   });
 
   it('不沿原型链读取上下文', () => {
