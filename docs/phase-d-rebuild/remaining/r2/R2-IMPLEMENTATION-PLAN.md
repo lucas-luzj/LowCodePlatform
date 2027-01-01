@@ -112,6 +112,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 #### R2-2 Workflow consumer identity hardening（2027-01-02，代码已接线；回归未执行）
 
 - Workflow Outbox consumer 已加入 Workflow Application DI 的事件类型注册；消费者仅处理 `workflow.start.requested` 与 `workflow.task.action.requested`。Task action 现通过 Workflow store ambient instance transaction 写入 durable receipt，receipt 与 task 状态/流程推进同事务；redelivery 先核对 receipt 再检查已变化的 task version/assignee，避免把已成功动作误报为冲突。
+- 本轮静态复核发现 Task Action 分支调用缺少 `operation_execution_id` 参数，与 handler 方法签名不一致；已修复调用点传递服务端已核验的 executionId（提交 `e5e387b`）。未运行编译或测试，仍进入 R2-5 集中回归。
 - 消费者不再从 Outbox payload 反序列化 `PrincipalContext`。它先以 `OutboxEvent.ExecutionId` 读取 Operation execution，校验 execution id、application id 与 `Accepted` 状态，再通过 Authorization 的 `IPrincipalDirectory.GetByIdAsync(principal_id, active_department_id)` 重建当前服务端主体。主体已停用、部门成员资格失效或 bootstrap 主体均拒绝执行。
 - Workflow Start 的 Operation execution 幂等查重已复核：先按 `operation_execution_id` 查已有实例，再由实例锁内的唯一键插入收敛并发重复消费；重复命中会校验应用、Workflow ID/固定版本、主体、目标实体/记录。进一步收紧 `EnsureSameOperationStart`，将 `business_key` 纳入请求一致性校验，避免同一 execution ID 被不同业务键请求误判为同一启动。提交：`5b6297d`；测试未执行，仍纳入 R2-5。
 - 此设计使用冻结事件信封和 Operation execution 持久记录作为主体身份来源，不新增未冻结的 principal/roles payload 字段；角色、部门成员关系不由事件生产方或客户端声明。
