@@ -22,25 +22,25 @@ public sealed class WorkflowActionPort : IWorkflowActionPort
         _store = store ?? throw new ArgumentNullException(nameof(store));
     }
 
-    public async Task<bool> IsPublishedWorkflowVersionAsync(
+    public async Task<int?> ResolvePublishedWorkflowVersionAsync(
         string applicationCode,
         string workflowId,
-        int workflowVersion,
+        int? requestedVersion,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(applicationCode)
             || string.IsNullOrWhiteSpace(workflowId)
-            || workflowVersion < 1)
+            || requestedVersion is < 1)
         {
-            return false;
+            return null;
         }
 
         var record = await _definitions.GetPublishedAsync(
             applicationCode,
             workflowId,
-            workflowVersion,
+            requestedVersion,
             cancellationToken).ConfigureAwait(false);
-        return record?.Document is not null;
+        return record?.Document is null ? null : record.Version;
     }
 
     public async Task<WorkflowTaskAuthorizationTarget?> ResolveTaskTargetAsync(
