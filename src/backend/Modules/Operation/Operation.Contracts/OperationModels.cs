@@ -123,6 +123,26 @@ public sealed record OperationEffect
     public JsonElement? Value { get; init; }
 }
 
+/// <summary>Explicit A3 action for a parent or child resource (REM-OP-002).</summary>
+public sealed record OperationAuthorizationAction
+{
+    [JsonPropertyName("action")]
+    public string Action { get; init; } = string.Empty;
+}
+
+/// <summary>Explicit A3 actions for each child mutation class (REM-OP-002).</summary>
+public sealed record OperationChildAuthorization
+{
+    [JsonPropertyName("create_action")]
+    public string CreateAction { get; init; } = string.Empty;
+
+    [JsonPropertyName("update_action")]
+    public string UpdateAction { get; init; } = string.Empty;
+
+    [JsonPropertyName("delete_action")]
+    public string DeleteAction { get; init; } = string.Empty;
+}
+
 /// <summary>Frozen aggregate child mutation declaration (REM-OP-002).</summary>
 public sealed record OperationAggregateMutation
 {
@@ -289,6 +309,15 @@ public sealed record OperationDefinitionDocument
 
     [JsonPropertyName("aggregate_mutations")]
     public IReadOnlyList<OperationAggregateMutation>? AggregateMutations { get; init; }
+
+    [JsonPropertyName("parent_authorization")]
+    public OperationAuthorizationAction? ParentAuthorization { get; init; }
+
+    [JsonPropertyName("child_authorization")]
+    public OperationChildAuthorization? ChildAuthorization { get; init; }
+
+    [JsonPropertyName("relationship_authorization")]
+    public OperationAuthorizationAction? RelationshipAuthorization { get; init; }
 
     [JsonPropertyName("parent_binding")]
     public OperationParentBinding? ParentBinding { get; init; }
