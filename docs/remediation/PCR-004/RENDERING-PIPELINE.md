@@ -48,7 +48,7 @@ RenderPlanRenderer（LayoutNodeRenderer / ComponentHost / ComponentErrorBoundary
 
 ## 4. 预览路径：`designer/preview/plan.ts`
 
-- `preparePreviewDocument`（`plan.ts:73`）：克隆 UiDefinition（原文档不被修改）→ 在活动视图布局上为 `data.data_list`
+- `preparePreviewDocument`（`plan.ts:73`）：克隆 UiDefinition（原文档不被修改）→ 在活动视图布局上为 `data.data_list` / `data.business_list`
   注入测试数据（`props.rows`，已有 `rows` 时不覆盖）→ 交由 `compileToRenderPlan` → `compileRuntimePlan` 统一校验/编译。
 - 不再在编译后的 `RenderPlan.root_layout` 上二次注入，注入结果同样经过 props/RenderPlan 校验。
 - 新增显式选项 `injectTestData?: boolean`（默认 `true`；`false` 用于预览/生产一致性验证）。
