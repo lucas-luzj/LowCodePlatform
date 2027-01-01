@@ -3227,11 +3227,36 @@ public sealed class OperationRuntime : IOperationRuntime
                                     "A persisted aggregate output has an invalid child record identity.");
                             }
 
-                            var childSnapshot = await tx.GetRecordSnapshotAsync(
-                                applicationId,
-                                target.EntityId,
-                                childRecordId,
-                                cancellationToken).ConfigureAwait(false);
+                            OperationRecordSnapshot? childSnapshot;
+                            if (string.Equals(mutation.Operation, "delete", StringComparison.Ordinal))
+                            {
+                                // A successful child-delete replay must not expose a still-active
+                                // row; authorize the retained soft-deleted snapshot by its owner scope.
+                                var activeChild = await tx.GetRecordSnapshotAsync(
+                                    applicationId,
+                                    target.EntityId,
+                                    childRecordId,
+                                    cancellationToken).ConfigureAwait(false);
+                                if (activeChild is not null)
+                                {
+                                    throw UnsafeReplayException();
+                                }
+
+                                childSnapshot = await tx.LockRecordIncludingDeletedAsync(
+                                    applicationId,
+                                    target.EntityId,
+                                    childRecordId,
+                                    cancellationToken).ConfigureAwait(false);
+                            }
+                            else
+                            {
+                                childSnapshot = await tx.GetRecordSnapshotAsync(
+                                    applicationId,
+                                    target.EntityId,
+                                    childRecordId,
+                                    cancellationToken).ConfigureAwait(false);
+                            }
+
                             if (childSnapshot is null
                                 || !EvaluateRecordAuthorization(
                                     principal,
