@@ -62,9 +62,10 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - Operation/BusinessData/Query 测试夹具已采用数据库直接播种或只读授权准备，不再通过打开旧写入开关恢复 API 直写；Query 集成夹具已改为通过 `IRecordIdentityResolver` 与 `IStorageMappingResolver` 获取实际发布定义版本和映射版本，不再硬编码 `1/1`。E2E seed 通过 `create_customer` Operation 创建客户；订单金额对象暂由隔离测试数据库播种，原因是当前 Operation effects 不支持对象值写入；订单夹具现从已发布 Definition 与 Storage Mapping 元数据解析实际 `definition_version/mapping_version`，缺少映射时按供给端的 next-version 规则计算，不再固定写入 `1/1`。E2E 对旧入口保留专门的固定拒绝负向断言。
 - `scripts/check-legacy-runtime-writes.ps1` 已加入仓库防回归检查，覆盖配置开关、服务端固定拒绝、前端适配器与 E2E 旧写调用。
 - 以上是源码状态，不代表本轮集成回归已通过；尚未执行测试。关系 link/unlink 因冻结范围没有对应 Operation 写入类型，继续固定拒绝，不扩展 REM-OP-006。
-- REM-OP-003 冻结事务端口已完成首轮实现：新增 `IBusinessDataTransactionScope`（ADO.NET provider-neutral connection/transaction handle）与 `IBusinessDataWritePort`；BusinessData Runtime 将 create/update/delete/关系 link/unlink 的 ambient-transaction 入口集中在同一实现中。
+- REM-OP-003 冻结事务端口已完成首轮实现：新增 `IBusinessDataTransactionScope`（ADO.NET provider-neutral connection/transaction handle）与 `IBusinessDataWritePort`；当前 Operation 可调用的写端口仅含 create/update/delete。BusinessDataRuntime 内部 relation 方法不暴露给 Operation，REM-OP-006 relation_link/unlink 仍属于 Batch B 并固定拒绝。
 - Operation 的 create/update/delete 与子记录写入现通过 BDM port 执行；`IOperationTransaction` 暴露同一事务 scope，Operation.Infrastructure 已移除 business record INSERT/UPDATE/DELETE SQL；BusinessData mapping lookup/compile/save、reference validation、normalization、delete policies 和 record persistence 全部使用调用方事务。Mapping 首次创建在事务内取得 entity advisory xact lock，避免并发首建产生事务中断后的重试查询。
 - 新增 BusinessData 单测断言 StorageMapping provisioning 与 record insert 收到同一个 transaction scope。真实 PostgreSQL 下 Operation+BDM+audit/outbox 故障回滚仍待 R2-5；本次未执行测试。
+- R2-2 剩余 Batch A 缺口：REM-OP-002 的受限聚合更新/删除语义、REM-OP-004 Workflow 动作受理与 Workflow 消费适配器、REM-OP-005 Business Action 固定版本执行/受理，以及 REM-OP-007/009 的完整错误码/幂等/审计和父子授权接线。当前 Operation parser/runtime 仍只接受 update/create/delete，不能将事务端口提交误报为 R2-2 完成。
 
 
 ### R2-2：Operation 统一写入（REM-002）
@@ -100,10 +101,11 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 
 - 已新增 `data.business_list` 内置 Manifest，复用现有 `DataList.vue` 与相同 props ABI，并加入 Registry 白名单解析测试。
 - RenderPlan binding projection、PreviewPanel 测试数据注入、唯一 Interaction row_action dispatch 已支持 `data.business_list`；该组件显式绕过旧 DataView 推断，RuntimePageHost 测试覆盖新组件走 RenderPlan 而非 ListRenderer。 移动端 cards 降级与设计器表格风险提示也已同步覆盖。
-- 该组件增量不代表 REM-UI-003 完成；`form.form`、`detail.detail`、纯函数 View Adapter、RenderPlan 绑定投影与 RuntimePageHost 双渲染路径迁移仍待实现。
+- 已新增 `form.form` 与 `detail.detail` 内置组件/Manifest，并补齐 RenderPlan 绑定状态投影；表单 submit 经宿主唯一 Interaction 匹配、page.interact 授权后才调用 Operation。新增纯函数 `toBusinessModuleUiDefinition`，对实体/字段/Operation 精确引用进行校验，支持业务列表与 create-only 表单适配。详情记录定位、表单编辑 query 参数、workspace、字段权限状态通道因当前冻结 View/Query/UI 协议缺口保持 fail-closed。
+- 该组件与适配器增量不代表 REM-UI-003 完成；RuntimePageHost 的 `hasActiveDataView` 与 ListRenderer/FormRenderer/DetailView 双渲染生产分支尚未删除，唯一 RenderPlan 渲染链仍未完成。
 - PreviewPanel 和 RuntimePageHost 已确认复用 `compileRuntimePlan`；后端 Preview API 现为 validation-only，不再伪称生成 RenderPlan。
 - `visible_when` 已由 LayoutNodeRenderer/PreviewPanel 使用同一 `evaluateCondition` 求值，RuntimePageHost 与 PreviewPanel 可注入 `conditionResolver`，缺失/失败 fail-closed；`presentation.display_rules` 与 C2 Form/List 私有可见性规则尚未统一，需明确 target/effect 语义后实施。
-- 本次前端测试未执行，进入 R2-5 集中回归。
+- 新增 Business Form/Detail 组件、View Adapter、绑定投影和 RenderPlan 表单授权提交测试；本次前端测试未执行，进入 R2-5 集中回归。
 
 ### R2-5：集成、安全及出口验收
 
