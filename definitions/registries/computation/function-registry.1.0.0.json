@@ -1,0 +1,250 @@
+{
+  "schema_version": "1.0.0",
+  "registry_version": 1,
+  "functions": [
+    {
+      "name": "abs",
+      "version": 1,
+      "signature": {
+        "parameters": [{ "name": "value", "type": "number" }],
+        "return_type": "number"
+      },
+      "deterministic": true,
+      "null_semantics": "propagate",
+      "mode_allowlist": ["display", "business"],
+      "introduced_in": "2.0.0",
+      "description": "Absolute value of a numeric value."
+    },
+    {
+      "name": "ceil",
+      "version": 1,
+      "signature": {
+        "parameters": [{ "name": "value", "type": "number" }],
+        "return_type": "decimal"
+      },
+      "deterministic": true,
+      "null_semantics": "propagate",
+      "mode_allowlist": ["display", "business"],
+      "introduced_in": "2.0.0",
+      "description": "Round a numeric value toward positive infinity."
+    },
+    {
+      "name": "coalesce",
+      "version": 1,
+      "signature": {
+        "parameters": [
+          { "name": "value", "type": "any" },
+          { "name": "fallback", "type": "any", "optional": true }
+        ],
+        "return_type": "any"
+      },
+      "deterministic": true,
+      "null_semantics": "coalesce",
+      "mode_allowlist": ["display", "business"],
+      "introduced_in": "2.0.0",
+      "description": "Return the first non-null, non-missing and non-unknown value."
+    },
+    {
+      "name": "contains",
+      "version": 1,
+      "signature": {
+        "parameters": [
+          { "name": "text", "type": "string" },
+          { "name": "part", "type": "string" }
+        ],
+        "return_type": "boolean"
+      },
+      "deterministic": true,
+      "null_semantics": "propagate",
+      "mode_allowlist": ["display", "business"],
+      "introduced_in": "2.0.0",
+      "description": "Test whether text contains a substring using ordinal comparison."
+    },
+    {
+      "name": "ends_with",
+      "version": 1,
+      "signature": {
+        "parameters": [
+          { "name": "text", "type": "string" },
+          { "name": "part", "type": "string" }
+        ],
+        "return_type": "boolean"
+      },
+      "deterministic": true,
+      "null_semantics": "propagate",
+      "mode_allowlist": ["display", "business"],
+      "introduced_in": "2.0.0",
+      "description": "Test whether text ends with a substring using ordinal comparison."
+    },
+    {
+      "name": "floor",
+      "version": 1,
+      "signature": {
+        "parameters": [{ "name": "value", "type": "number" }],
+        "return_type": "decimal"
+      },
+      "deterministic": true,
+      "null_semantics": "propagate",
+      "mode_allowlist": ["display", "business"],
+      "introduced_in": "2.0.0",
+      "description": "Round a numeric value toward negative infinity."
+    },
+    {
+      "name": "len",
+      "version": 1,
+      "signature": {
+        "parameters": [{ "name": "value", "type": "any" }],
+        "return_type": "integer"
+      },
+      "deterministic": true,
+      "null_semantics": "propagate",
+      "mode_allowlist": ["display", "business"],
+      "introduced_in": "2.0.0",
+      "description": "Return the length of a string or list."
+    },
+    {
+      "name": "lower",
+      "version": 1,
+      "signature": {
+        "parameters": [{ "name": "value", "type": "string" }],
+        "return_type": "string"
+      },
+      "deterministic": true,
+      "null_semantics": "propagate",
+      "mode_allowlist": ["display", "business"],
+      "introduced_in": "2.0.0",
+      "description": "Convert a string to invariant lowercase."
+    },
+    {
+      "name": "max",
+      "version": 1,
+      "signature": {
+        "parameters": [
+          { "name": "value_1", "type": "number" },
+          { "name": "value_2", "type": "number" },
+          { "name": "value_3", "type": "number", "optional": true },
+          { "name": "value_4", "type": "number", "optional": true },
+          { "name": "value_5", "type": "number", "optional": true },
+          { "name": "value_6", "type": "number", "optional": true },
+          { "name": "value_7", "type": "number", "optional": true },
+          { "name": "value_8", "type": "number", "optional": true },
+          { "name": "value_9", "type": "number", "optional": true },
+          { "name": "value_10", "type": "number", "optional": true },
+          { "name": "value_11", "type": "number", "optional": true },
+          { "name": "value_12", "type": "number", "optional": true },
+          { "name": "value_13", "type": "number", "optional": true },
+          { "name": "value_14", "type": "number", "optional": true },
+          { "name": "value_15", "type": "number", "optional": true },
+          { "name": "value_16", "type": "number", "optional": true }
+        ],
+        "return_type": "number"
+      },
+      "deterministic": true,
+      "null_semantics": "skip",
+      "mode_allowlist": ["display", "business"],
+      "introduced_in": "2.0.0",
+      "description": "Return the maximum of two to sixteen numeric values."
+    },
+    {
+      "name": "min",
+      "version": 1,
+      "signature": {
+        "parameters": [
+          { "name": "value_1", "type": "number" },
+          { "name": "value_2", "type": "number" },
+          { "name": "value_3", "type": "number", "optional": true },
+          { "name": "value_4", "type": "number", "optional": true },
+          { "name": "value_5", "type": "number", "optional": true },
+          { "name": "value_6", "type": "number", "optional": true },
+          { "name": "value_7", "type": "number", "optional": true },
+          { "name": "value_8", "type": "number", "optional": true },
+          { "name": "value_9", "type": "number", "optional": true },
+          { "name": "value_10", "type": "number", "optional": true },
+          { "name": "value_11", "type": "number", "optional": true },
+          { "name": "value_12", "type": "number", "optional": true },
+          { "name": "value_13", "type": "number", "optional": true },
+          { "name": "value_14", "type": "number", "optional": true },
+          { "name": "value_15", "type": "number", "optional": true },
+          { "name": "value_16", "type": "number", "optional": true }
+        ],
+        "return_type": "number"
+      },
+      "deterministic": true,
+      "null_semantics": "skip",
+      "mode_allowlist": ["display", "business"],
+      "introduced_in": "2.0.0",
+      "description": "Return the minimum of two to sixteen numeric values."
+    },
+    {
+      "name": "round",
+      "version": 1,
+      "signature": {
+        "parameters": [
+          { "name": "value", "type": "decimal" },
+          { "name": "scale", "type": "integer", "optional": true }
+        ],
+        "return_type": "decimal"
+      },
+      "deterministic": true,
+      "null_semantics": "propagate",
+      "mode_allowlist": ["display", "business"],
+      "introduced_in": "2.0.0",
+      "description": "Round a decimal using midpoint away-from-zero semantics."
+    },
+    {
+      "name": "starts_with",
+      "version": 1,
+      "signature": {
+        "parameters": [
+          { "name": "text", "type": "string" },
+          { "name": "part", "type": "string" }
+        ],
+        "return_type": "boolean"
+      },
+      "deterministic": true,
+      "null_semantics": "propagate",
+      "mode_allowlist": ["display", "business"],
+      "introduced_in": "2.0.0",
+      "description": "Test whether text starts with a substring using ordinal comparison."
+    },
+    {
+      "name": "trim",
+      "version": 1,
+      "signature": {
+        "parameters": [{ "name": "value", "type": "string" }],
+        "return_type": "string"
+      },
+      "deterministic": true,
+      "null_semantics": "propagate",
+      "mode_allowlist": ["display", "business"],
+      "introduced_in": "2.0.0",
+      "description": "Trim leading and trailing whitespace from a string."
+    },
+    {
+      "name": "trunc",
+      "version": 1,
+      "signature": {
+        "parameters": [{ "name": "value", "type": "number" }],
+        "return_type": "decimal"
+      },
+      "deterministic": true,
+      "null_semantics": "propagate",
+      "mode_allowlist": ["display", "business"],
+      "introduced_in": "2.0.0",
+      "description": "Truncate a numeric value toward zero."
+    },
+    {
+      "name": "upper",
+      "version": 1,
+      "signature": {
+        "parameters": [{ "name": "value", "type": "string" }],
+        "return_type": "string"
+      },
+      "deterministic": true,
+      "null_semantics": "propagate",
+      "mode_allowlist": ["display", "business"],
+      "introduced_in": "2.0.0",
+      "description": "Convert a string to invariant uppercase."
+    }
+  ]
+}
