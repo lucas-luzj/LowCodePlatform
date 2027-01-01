@@ -358,17 +358,6 @@ public interface IBusinessDataWritePort
         IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default);
 
-    Task<RecordRelationResult> CreateRelationInTransactionAsync(
-        ResolvedRelationshipDefinition relationship,
-        CreateRelationCommand command,
-        IBusinessDataTransactionScope transaction,
-        CancellationToken cancellationToken = default);
-
-    Task DeleteRelationInTransactionAsync(
-        ResolvedRelationshipDefinition relationship,
-        DeleteRelationCommand command,
-        IBusinessDataTransactionScope transaction,
-        CancellationToken cancellationToken = default);
 }
 
 public interface IBusinessDataRuntime
