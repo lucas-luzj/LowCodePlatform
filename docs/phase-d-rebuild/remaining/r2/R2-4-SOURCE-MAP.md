@@ -134,12 +134,6 @@ REM-UI-002 要求 visible_when 与 display_rules 共用 condition resolver，预
 - D 层权威表达式注册来源仍需接入调用方；本次完成的是 C 层统一注入契约，不宣称已实现 D 表达式注册服务。
 - `presentation.display_rules` 的 target 语法/匹配规则、多个规则冲突优先级及 effect 到组件 ABI 的映射尚未在现有冻结材料中细化；在明确这些语义前不得自行猜测并落地。
 
-### 5.10 业务列表组件首个增量（2027-01-01）
-
-- 新增 `data.business_list` 内置 Manifest，props_schema/capabilities/permissions 复用既有 `data.data_list` 合同；组件注册表将其绑定到已实现的 `DataList.vue`，不创建空壳组件或第二套列表实现。
-- 注册表测试已增加白名单解析断言；组件行为仍由既有 DataList 组件测试覆盖。
-- 这只是 REM-UI-003 的列表组件基础，不代表 View Adapter、数据绑定投影、`form.form`、`detail.detail` 或双渲染路径迁移完成；本次未执行测试，进入 R2-5 集中回归。
-
 ### 5.9 后端验证响应不再冒充预览（2027-01-01）
 
 - `UiDefinitionStore.CompilePreview` 当前仅执行 Schema/语义验证，不能生成 RenderPlan。此前成功分支返回 `preview=true, mock=true`，容易被调用方误认为已有真实预览。
@@ -147,3 +141,10 @@ REM-UI-002 要求 visible_when 与 display_rules 共用 condition resolver，预
 - 该改动只消除错误能力声明，**不等于真实服务端 RenderPlan 编译已经实现**。R2-4 仍须完成唯一 View Adapter、正式业务组件、预览/生产同源编译与双渲染路径删除后，才能宣称 UI Runtime 闭环。
 - 本次代码变更尚未执行测试；进入 R2-5 集中回归。
 
+
+
+### 5.10 业务列表组件首个增量（2027-01-01）
+
+- 新增 `data.business_list` 内置 Manifest，props_schema/capabilities/permissions 复用既有 `data.data_list` 合同；组件注册表将其绑定到已实现的 `DataList.vue`，不创建空壳组件或第二套列表实现。
+- 注册表测试已增加白名单解析断言；组件行为仍由既有 DataList 组件测试覆盖。
+- 这只是 REM-UI-003 的列表组件基础，不代表 View Adapter、数据绑定投影、`form.form`、`detail.detail` 或双渲染路径迁移完成；本次未执行测试，进入 R2-5 集中回归。
