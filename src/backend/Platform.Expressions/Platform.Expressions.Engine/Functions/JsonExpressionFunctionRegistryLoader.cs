@@ -25,7 +25,13 @@ public static class JsonExpressionFunctionRegistryLoader
             .GetManifestResourceStream(EmbeddedDefaultResource)
             ?? throw new InvalidOperationException("The pinned expression function registry resource is missing.");
         using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        return Load(reader.ReadToEnd());
+        var registry = Load(reader.ReadToEnd());
+        if (registry.RegistryVersion != 1)
+        {
+            throw new InvalidOperationException("The embedded expression function registry version is not the pinned version.");
+        }
+
+        return registry;
     }
 
     public static InMemoryExpressionFunctionRegistry Load(string json)
