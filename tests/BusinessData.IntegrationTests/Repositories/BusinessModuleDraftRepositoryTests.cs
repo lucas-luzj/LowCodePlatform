@@ -185,14 +185,14 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
             connection);
         drift.Parameters.AddWithValue("application_code", applicationCode);
         var driftException = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => drift.ExecuteNonQueryAsync());
-        Assert.Equal("23514", driftException.SqlState);
+        Assert.Equal("23000", driftException.SqlState);
 
         await using var delete = new Npgsql.NpgsqlCommand(
             "DELETE FROM business_module.module_version WHERE id = @id",
             connection);
         delete.Parameters.AddWithValue("id", draft.Id);
         var deleteException = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => delete.ExecuteNonQueryAsync());
-        Assert.Equal("23514", deleteException.SqlState);
+        Assert.Equal("23000", deleteException.SqlState);
     }
 
     private static async Task<bool> TryCreateAsync(
