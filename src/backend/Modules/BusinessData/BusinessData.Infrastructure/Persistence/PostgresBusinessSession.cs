@@ -53,8 +53,8 @@ internal sealed class PostgresBusinessSession : IAsyncDisposable
     {
         if (transaction is null)
         {
-            var connection = await provider.OpenAsync(cancellationToken).ConfigureAwait(false);
-            return new PostgresBusinessSession(connection, null, ownsConnection: true);
+            var openedConnection = await provider.OpenAsync(cancellationToken).ConfigureAwait(false);
+            return new PostgresBusinessSession(openedConnection, null, ownsConnection: true);
         }
 
         if (transaction.Connection is not NpgsqlConnection connection
