@@ -18,7 +18,7 @@
   - `stack` 横向 → 纵向；
   - `grid` 多列 → 单列，移除超过视口宽度的 `min_column_width`；
   - `flex` 行布局 `nowrap` → `wrap`；
-  - `data.data_list` 默认 `view_mode` → `cards`（`table` 保持并采用容器内横向滚动，`noForcedHorizontalScroll=true`）；
+  - `data.data_list` / `data.business_list` 默认 `view_mode` → `cards`（`table` 保持并采用容器内横向滚动，`noForcedHorizontalScroll=true`）；
   - 触控目标最小 44px（`--f9-touch-target-min`），焦点可见样式。
 - 断点/设备信息写入 `ResponsiveResolutionInfo`（`breakpoint`、`device`、`isMobile/isTablet/isDesktop`、`appliedOverrides`、
   `hiddenNodeIds`、`tableStrategies`、`noForcedHorizontalScroll`），供宿主/预览的 `data-*` 属性与测试断言使用。
