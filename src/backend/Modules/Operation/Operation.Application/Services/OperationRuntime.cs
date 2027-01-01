@@ -1172,26 +1172,19 @@ public sealed class OperationRuntime : IOperationRuntime
         }
 
         var businessContext = BuildBusinessContext(executionId, principal, correlationId);
-        var mapping = await _storageMappingResolver
-            .ResolveOrCompileAsync(entity, businessContext, cancellationToken)
-            .ConfigureAwait(false);
-
-        var completedAt = _timeProvider.GetUtcNow();
-        await tx.InsertRecordAsync(
-            new OperationRecordInsert(
-                Id: newRecordId,
-                ApplicationId: applicationId,
-                EntityId: entity.EntityDbId,
-                DefinitionVersion: entity.DefinitionVersion,
-                MappingVersion: mapping.MappingVersion,
-                OwnerDepartmentId: principal.ActiveDepartmentId,
-                OwnerUserId: principal.PrincipalId,
-                CreatedBy: principal.PrincipalId,
-                CreatedAt: completedAt,
-                ModifiedBy: principal.PrincipalId,
-                ModifiedAt: completedAt,
-                Data: normalizedData),
+        var createdRecord = await _businessDataWritePort.CreateInTransactionAsync(
+            entity,
+            new CreateRecordCommand(
+                applicationCode,
+                entity.EntityCode,
+                normalizedData,
+                Children: null,
+                businessContext),
+            newRecordId,
+            tx,
             cancellationToken).ConfigureAwait(false);
+        normalizedData = createdRecord.Data;
+        var completedAt = _timeProvider.GetUtcNow();
 
         // Optional child collections: inserted inside the same transaction after the parent row.
         JsonObject? childrenOutput = null;
