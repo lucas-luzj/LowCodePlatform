@@ -39,7 +39,8 @@ public sealed class PostgresBusinessModuleDraftRepository : IBusinessModuleDraft
         ArgumentException.ThrowIfNullOrWhiteSpace(request.ApplicationCode);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.ModuleCode);
         if (request.ModuleVersion < 1) throw new ArgumentOutOfRangeException(nameof(request.ModuleVersion));
-        if (request.ExpectedDraftRevision < 0) throw new ArgumentOutOfRangeException(nameof(request.ExpectedDraftRevision));
+        if (request.ExpectedDraftRevision < 0 || request.ExpectedDraftRevision >= int.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(request.ExpectedDraftRevision));
         if (request.Content.ValueKind != JsonValueKind.Object)
             throw new ArgumentException("BusinessModule draft content must be a JSON object.", nameof(request));
         if (!IsSha256(request.ContentHash))
