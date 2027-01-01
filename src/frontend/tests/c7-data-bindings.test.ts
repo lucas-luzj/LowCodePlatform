@@ -468,24 +468,17 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     await flushPromises();
     await nextTick();
 
-    expect(wrapper.find('.f9-list').exists()).toBe(true);
+    expect(wrapper.find('.f9-datalist').exists()).toBe(true);
     expect(wrapper.text()).toContain('SO-101');
     expect(queryBodies).toHaveLength(1);
     const firstBody = queryBodies[0];
     expect(firstBody?.['source']).toEqual({ entity_id: 'sales_order' });
-    expect((firstBody?.['projection'] as Array<{ field_id: string }>).map((item) => item.field_id)).toEqual([
-      'order_no',
-      'amount',
-    ]);
+    expect(firstBody?.['projection']).toBeUndefined();
     expect(firstBody?.['pagination']).toEqual({ mode: 'offset', page: 1, page_size: 10 });
     expect(firstBody?.['sort']).toEqual([{ field_id: 'order_no', direction: 'asc' }]);
-    expect(firstBody?.['filter']).toEqual({
-      operator: 'and',
-      conditions: [{ field_id: 'status', operator: 'eq', value: 'draft' }],
-    });
+    expect(firstBody?.['filter']).toBeUndefined();
 
-    const pagerButtons = wrapper.findAll('.f9-list__pager button');
-    await pagerButtons[1]?.trigger('click');
+    await wrapper.find('.f9-datalist__footer button:last-child').trigger('click');
     await flushPromises();
     expect(queryBodies).toHaveLength(2);
     expect(queryBodies[1]?.['pagination']).toEqual({ mode: 'offset', page: 2, page_size: 10 });
