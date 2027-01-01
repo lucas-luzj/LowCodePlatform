@@ -212,4 +212,4 @@
 - `operation.bep_instance.operation_execution_id` 新增唯一部分索引；BepRuntime 在重投时读取/恢复同一实例，存储层 `ON CONFLICT` 防止并发重复创建。BEP 的 API/manual start 使用 NULL，不改变原行为。
 - 新增 migration `015_bep_operation_execution_idempotency.sql`，Operation integration database 已纳入该迁移；新增 BepRuntime 重复 start 测试源码及 B5 Business Action outbox delivery 测试源码，**均未执行**。
 - BEP action 的 preconditions/rules/invariants 已在 A3-filtered compute view 上执行，拒绝结果与 idempotency/audit 同事务落地并可重放。
-- 当前明确未闭环：`operation_sequence` binding 仍 fail-closed；现有 steps 只有 Operation id/version，没有冻结每步 input mapping、output→next-step dataflow、失败后的部分成功处理和补偿顺序，不能擅自假设所有步骤复用同一 input；`reject`/`compensate` failure policy 未实现（当前只允许 `fail`/未指定）；BEP 终态尚未投影回 Operation execution/audit（BEP 自身实例状态可通过 `operation_execution_id` 关联）。
+- 当前明确未闭环：`operation_sequence` binding 仍 fail-closed；现有 steps 只有 Operation id/version，没有冻结每步 input mapping、output→next-step dataflow、失败后的部分成功处理和补偿顺序，不能擅自假设所有步骤复用同一 input；`reject`/`compensate` failure policy 未实现（当前只允许 `fail`/未指定）；Operation execution 在 BEP instance 成功创建/启动后已终结为 Succeeded 并记录 instance id/status，BEP 后续运行中的最终终态仍由 BEP instance 自身记录，尚未回写 Operation execution/audit。
