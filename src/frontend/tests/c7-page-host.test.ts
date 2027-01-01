@@ -758,6 +758,14 @@ describe('C7 RuntimePageHost 加载、状态与渲染', () => {
         { name: 'submit_interaction_id', source: 'literal', value: 'save_sales_order' },
       ],
     };
+    view.layout.children = [
+      createComponentNode(
+        'core.input',
+        '1.0.0',
+        { name: 'customer_name', label: '客户名称', type: 'text' },
+        { id: 'customer_name_input' },
+      ),
+    ];
     doc.interactions = [
       {
         interaction_id: 'save_sales_order',
@@ -823,6 +831,14 @@ describe('C7 RuntimePageHost 加载、状态与渲染', () => {
         { name: 'submit_interaction_id', source: 'literal', value: 'save_authorized_sales_order' },
       ],
     };
+    view.layout.children = [
+      createComponentNode(
+        'core.input',
+        '1.0.0',
+        { name: 'customer_name', label: '客户名称', type: 'text' },
+        { id: 'customer_name_input' },
+      ),
+    ];
     doc.interactions = [
       {
         interaction_id: 'save_authorized_sales_order',
