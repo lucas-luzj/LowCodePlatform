@@ -13,15 +13,12 @@ const props = defineProps<{
 const emit = defineEmits<{ 'component-event': [payload: ComponentEventPayload] }>();
 
 const diagnostics = injectDiagnosticsReporter();
-const visibilityErrorReported = ref(false);
 const visible = computed(() => {
   const condition = props.node.visible_when;
-  visibilityErrorReported.value = false;
   if (!condition) {
     return true;
   }
   if (!props.conditionEvaluator) {
-    visibilityErrorReported.value = true;
     diagnostics?.report(
       createRuntimeDiagnostic(
         'CONDITION_UNRESOLVED',
@@ -169,6 +166,7 @@ function childKey(child: LayoutNode, index: number): string {
       v-for="(child, index) in node.children"
       :key="childKey(child, index)"
       :node="child"
+      :condition-evaluator="conditionEvaluator"
       @component-event="emit('component-event', $event)"
     />
   </div>
