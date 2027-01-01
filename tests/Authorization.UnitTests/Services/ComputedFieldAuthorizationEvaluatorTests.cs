@@ -12,25 +12,39 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     private static readonly Guid ActiveDepartmentId = Guid.Parse("33333333-3333-4333-8333-333333333333");
 
     [Fact]
-    public async Task EvaluateAsync_AllowsOnlyWhenRootIsReadableAndEveryDependencyIsReadableAndComputable()
+    public async Task EvaluateAsync_AllowsRootReadAndDependencyReadComputeForEachEntity()
     {
-        var fieldPolicies = new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
-        {
-            ["order_total"] = new(FieldPermissionLevel.Read, Usages: ["read"]),
-            ["quantity"] = new(FieldPermissionLevel.Read, Usages: ["read", "compute"]),
-            ["unit_price"] = new(FieldPermissionLevel.Edit, Usages: ["read", "compute"])
-        };
-        var fixture = CreateFixture(fieldPolicies);
+        var fixture = CreateFixture(
+            RootPolicies(),
+            new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["customer_level"] = new(FieldPermissionLevel.Read, Usages: ["read", "compute"])
+            });
 
-        var result = await fixture.Evaluator.EvaluateAsync(CreateRequest());
+        var request = CreateRequest() with
+        {
+            DependencyTargets =
+            [
+                new("sales_order", ["quantity", "unit_price"]),
+                new("customer", ["customer_level"])
+            ]
+        };
+
+        var result = await fixture.Evaluator.EvaluateAsync(request);
 
         Assert.True(result.Allowed);
         Assert.Null(result.ErrorCode);
         Assert.Equal(7, result.PolicyRevision);
-        Assert.Equal(RecordScopeAst.KindCurrentDepartment, result.RecordScope.Kind);
-        Assert.Equal(1, fixture.Pdp.CallCount);
-        Assert.Equal(AuthorizationContractConstants.ActionRead, fixture.Pdp.LastRequest?.Action);
-        Assert.False(fixture.Pdp.LastRequest?.RequireAggregate);
+        Assert.Equal(2, result.EntityRecordScopes.Count);
+        Assert.Equal(new[] { "customer", "sales_order" },
+            result.EntityRecordScopes.Select(scope => scope.EntityCode));
+        Assert.All(result.EntityRecordScopes, scope =>
+            Assert.Equal(RecordScopeAst.KindCurrentDepartment, scope.RecordScope.Kind));
+        Assert.Equal(2, fixture.Pdp.CallCount);
+        Assert.Contains(fixture.Pdp.Requests, item => item.EntityCode == "sales_order");
+        Assert.Contains(fixture.Pdp.Requests, item => item.EntityCode == "customer");
+        Assert.All(fixture.Pdp.Requests, item =>
+            Assert.Equal(AuthorizationContractConstants.ActionRead, item.Action));
     }
 
     [Theory]
@@ -39,35 +53,27 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     [InlineData(FieldPermissionLevel.Masked)]
     public async Task EvaluateAsync_RejectsNonComputableDependencyLevels(FieldPermissionLevel level)
     {
-        var fixture = CreateFixture(new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
-        {
-            ["order_total"] = new(FieldPermissionLevel.Read, Usages: ["read"]),
-            ["quantity"] = new(level, Usages: ["read", "compute"])
-        });
+        var policies = RootPolicies();
+        policies["quantity"] = new(level, Usages: ["read", "compute"]);
+        var fixture = CreateFixture(policies);
 
         var result = await fixture.Evaluator.EvaluateAsync(CreateRequest());
 
         Assert.False(result.Allowed);
         Assert.Equal("COMPUTED_FIELD_USAGE_FORBIDDEN", result.ErrorCode);
-        Assert.Empty(result.RecordScope.DepartmentIds ?? []);
+        Assert.Empty(result.EntityRecordScopes);
     }
 
     [Fact]
     public async Task EvaluateAsync_RequiresReadAndComputeAsIndependentUsages()
     {
-        var noRead = CreateFixture(new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
-        {
-            ["order_total"] = new(FieldPermissionLevel.Read, Usages: ["read"]),
-            ["quantity"] = new(FieldPermissionLevel.Read, Usages: ["compute"])
-        });
-        var noCompute = CreateFixture(new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
-        {
-            ["order_total"] = new(FieldPermissionLevel.Read, Usages: ["read"]),
-            ["quantity"] = new(FieldPermissionLevel.Read, Usages: ["read"])
-        });
+        var noRead = RootPolicies();
+        noRead["quantity"] = new(FieldPermissionLevel.Read, Usages: ["compute"]);
+        var noCompute = RootPolicies();
+        noCompute["quantity"] = new(FieldPermissionLevel.Read, Usages: ["read"]);
 
-        var readDenied = await noRead.Evaluator.EvaluateAsync(CreateRequest());
-        var computeDenied = await noCompute.Evaluator.EvaluateAsync(CreateRequest());
+        var readDenied = await CreateFixture(noRead).Evaluator.EvaluateAsync(CreateRequest());
+        var computeDenied = await CreateFixture(noCompute).Evaluator.EvaluateAsync(CreateRequest());
 
         Assert.False(readDenied.Allowed);
         Assert.False(computeDenied.Allowed);
@@ -78,13 +84,9 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     [Fact]
     public async Task EvaluateAsync_RequiresRootFieldReadPermission()
     {
-        var fixture = CreateFixture(new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
-        {
-            ["order_total"] = new(FieldPermissionLevel.Read, Usages: ["compute"]),
-            ["quantity"] = new(FieldPermissionLevel.Read, Usages: ["read", "compute"])
-        });
-
-        var result = await fixture.Evaluator.EvaluateAsync(CreateRequest());
+        var policies = RootPolicies();
+        policies["order_total"] = new(FieldPermissionLevel.Read, Usages: ["compute"]);
+        var result = await CreateFixture(policies).Evaluator.EvaluateAsync(CreateRequest());
 
         Assert.False(result.Allowed);
         Assert.Equal("COMPUTED_FIELD_USAGE_FORBIDDEN", result.ErrorCode);
@@ -106,33 +108,42 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     }
 
     [Fact]
-    public async Task EvaluateAsync_AggregateRequiresPdpAggregatePermissionAndReturnsRecordScope()
+    public async Task EvaluateAsync_AggregateTargetRequiresPdpAggregatePermissionAndReturnsItsOwnScope()
     {
-        var scope = RecordScopeAst.SpecificDepartments([ActiveDepartmentId]);
+        var aggregateScope = RecordScopeAst.SpecificDepartments([ActiveDepartmentId]);
+        var targets = new[]
+        {
+            new ComputedFieldDependencyAuthorizationTarget("sales_order", ["quantity"]),
+            new ComputedFieldDependencyAuthorizationTarget("order_lines", ["line_amount"], RequiresAggregate: true)
+        };
         var fixture = CreateFixture(
+            RootPolicies(),
             new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
             {
-                ["order_total"] = new(FieldPermissionLevel.Read, Usages: ["read"]),
-                ["quantity"] = new(FieldPermissionLevel.Read, Usages: ["read", "compute"])
+                ["line_amount"] = new(FieldPermissionLevel.Read, Usages: ["read", "compute"])
             },
-            allowAggregate: true,
-            recordScope: scope);
+            aggregateScope: aggregateScope);
 
-        var allowed = await fixture.Evaluator.EvaluateAsync(CreateRequest(requiresAggregate: true));
+        var request = CreateRequest() with { DependencyTargets = targets };
+        var allowed = await fixture.Evaluator.EvaluateAsync(request);
 
         Assert.True(allowed.Allowed);
-        Assert.True(fixture.Pdp.LastRequest?.RequireAggregate);
-        Assert.Equal(RecordScopeAst.KindSpecificDepartments, allowed.RecordScope.Kind);
-        Assert.Equal(new[] { ActiveDepartmentId }, allowed.RecordScope.DepartmentIds);
+        Assert.Contains(fixture.Pdp.Requests, item =>
+            item.EntityCode == "order_lines" && item.RequireAggregate);
+        var aggregateTarget = Assert.Single(
+            allowed.EntityRecordScopes.Where(scope => scope.EntityCode == "order_lines"));
+        Assert.True(aggregateTarget.RequiresAggregate);
+        Assert.Equal(RecordScopeAst.KindSpecificDepartments, aggregateTarget.RecordScope.Kind);
+        Assert.Equal(new[] { ActiveDepartmentId }, aggregateTarget.RecordScope.DepartmentIds);
 
         var deniedFixture = CreateFixture(
+            RootPolicies(),
             new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
             {
-                ["order_total"] = new(FieldPermissionLevel.Read, Usages: ["read"]),
-                ["quantity"] = new(FieldPermissionLevel.Read, Usages: ["read", "compute"])
+                ["line_amount"] = new(FieldPermissionLevel.Read, Usages: ["read", "compute"])
             },
-            allowAggregate: false);
-        var denied = await deniedFixture.Evaluator.EvaluateAsync(CreateRequest(requiresAggregate: true));
+            denyAggregate: true);
+        var denied = await deniedFixture.Evaluator.EvaluateAsync(request);
 
         Assert.False(denied.Allowed);
         Assert.Equal("COMPUTED_FIELD_DEPENDENCY_FORBIDDEN", denied.ErrorCode);
@@ -142,7 +153,7 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     public async Task EvaluateAsync_RequiresApplicationAccessBeforeEntityAndFieldPolicyChecks()
     {
         var store = new FakePolicyStore(7);
-        var pdp = new FakePdp(CreatePermitDecision());
+        var pdp = new FakePdp(RootPolicies());
         var evaluator = CreateEvaluator(store, pdp, new ComputedFieldAuthorizationCache(), applicationAllowed: false);
 
         var result = await evaluator.EvaluateAsync(CreateRequest());
@@ -156,7 +167,7 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     public async Task EvaluateAsync_FailsClosedWhenPolicyRevisionChangesDuringEvaluation()
     {
         var store = new FakePolicyStore(7);
-        var pdp = new FakePdp(CreatePermitDecision());
+        var pdp = new FakePdp(RootPolicies());
         pdp.OnEvaluate = () => store.Revision = 8;
         var evaluator = CreateEvaluator(store, pdp, new ComputedFieldAuthorizationCache());
 
@@ -170,10 +181,13 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     }
 
     [Fact]
-    public async Task EvaluateAsync_CachesOnlyByCompleteIdentityAndCurrentPolicyRevision()
+    public async Task EvaluateAsync_CachesOnlyByCompleteMultiEntityIdentityAndCurrentPolicyRevision()
     {
         var store = new FakePolicyStore(7);
-        var pdp = new FakePdp(CreatePermitDecision());
+        var pdp = new FakePdp(RootPolicies(), new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+        {
+            ["customer_level"] = new(FieldPermissionLevel.Read, Usages: ["read", "compute"])
+        });
         var evaluator = CreateEvaluator(store, pdp, new ComputedFieldAuthorizationCache());
         var request = CreateRequest();
 
@@ -190,7 +204,15 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
         var otherDefinition = await evaluator.EvaluateAsync(request with { DefinitionVersion = 2 });
         var otherClosure = await evaluator.EvaluateAsync(request with
         {
-            DependencyClosureFieldIds = ["quantity", "discount_rate"]
+            DependencyTargets = [new("sales_order", ["quantity", "discount_rate"])]
+        });
+        var otherDependencyEntity = await evaluator.EvaluateAsync(request with
+        {
+            DependencyTargets =
+            [
+                new("sales_order", ["quantity"]),
+                new("customer", ["customer_level"])
+            ]
         });
         var otherApplicationCode = await evaluator.EvaluateAsync(request with
         {
@@ -210,17 +232,18 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
         Assert.True(otherDepartment.Allowed);
         Assert.True(otherDefinition.Allowed);
         Assert.True(otherClosure.Allowed);
+        Assert.True(otherDependencyEntity.Allowed);
         Assert.True(otherApplicationCode.Allowed);
         Assert.True(roleCaseVariant.Allowed);
         Assert.True(afterPolicyChange.Allowed);
-        Assert.Equal(8, pdp.CallCount);
+        Assert.Equal(10, pdp.CallCount);
     }
 
     [Fact]
     public async Task EvaluateAsync_RevokesCacheHitWhenPolicyRevisionChangesBetweenReads()
     {
         var store = new FakePolicyStore(7);
-        var pdp = new FakePdp(CreatePermitDecision());
+        var pdp = new FakePdp(RootPolicies());
         var evaluator = CreateEvaluator(store, pdp, new ComputedFieldAuthorizationCache());
         var request = CreateRequest();
 
@@ -228,7 +251,6 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
         Assert.True(warm.Allowed);
         Assert.Equal(1, pdp.CallCount);
 
-        // The next request sees revision 7 before cache lookup and revision 8 immediately after it.
         store.RevisionProvider = readNumber => readNumber == 3 ? 7 : 8;
         var staleHit = await evaluator.EvaluateAsync(request);
 
@@ -241,30 +263,61 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     [Fact]
     public async Task EvaluateAsync_RejectsMalformedOrUntrustedClosureInputWithoutCallingPdp()
     {
-        var fixture = CreateFixture(new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal));
+        var fixture = CreateFixture(RootPolicies());
 
         var duplicate = await fixture.Evaluator.EvaluateAsync(
-            CreateRequest() with { DependencyClosureFieldIds = ["quantity", "quantity"] });
+            CreateRequest() with
+            {
+                DependencyTargets = [new("sales_order", ["quantity", "quantity"])]
+            });
         var rootInClosure = await fixture.Evaluator.EvaluateAsync(
-            CreateRequest() with { DependencyClosureFieldIds = ["order_total"] });
+            CreateRequest() with
+            {
+                DependencyTargets = [new("sales_order", ["order_total"])]
+            });
+        var duplicateEntity = await fixture.Evaluator.EvaluateAsync(
+            CreateRequest() with
+            {
+                DependencyTargets = [new("customer", ["customer_level"]), new("customer", ["contact_name"])]
+            });
         var unsupportedVersion = await fixture.Evaluator.EvaluateAsync(
             CreateRequest() with { ExpressionVersion = 1 });
         var bootstrap = await fixture.Evaluator.EvaluateAsync(
             CreateRequest() with { Principal = CreatePrincipal(isBootstrap: true) });
 
         Assert.All(
-            new[] { duplicate, rootInClosure, unsupportedVersion },
+            new[] { duplicate, rootInClosure, duplicateEntity, unsupportedVersion },
             result => Assert.Equal("COMPUTED_FIELD_DEPENDENCY_INVALID", result.ErrorCode));
         Assert.False(bootstrap.Allowed);
         Assert.Equal(0, fixture.Pdp.CallCount);
     }
 
+    private static Dictionary<string, FieldPolicyRule> RootPolicies() =>
+        new(StringComparer.Ordinal)
+        {
+            ["order_total"] = new(FieldPermissionLevel.Read, Usages: ["read"]),
+            ["quantity"] = new(FieldPermissionLevel.Read, Usages: ["read", "compute"]),
+            ["unit_price"] = new(FieldPermissionLevel.Edit, Usages: ["read", "compute"])
+        };
+
     private static Fixture CreateFixture(
-        IReadOnlyDictionary<string, FieldPolicyRule> fieldPolicies,
-        bool allowAggregate = false,
-        RecordScopeAst? recordScope = null)
+        IReadOnlyDictionary<string, FieldPolicyRule> rootFields,
+        IReadOnlyDictionary<string, FieldPolicyRule>? relatedFields = null,
+        bool denyAggregate = false,
+        RecordScopeAst? aggregateScope = null)
     {
-        var pdp = new FakePdp(CreatePermitDecision(fieldPolicies, allowAggregate, recordScope));
+        var related = relatedFields is null
+            ? new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            : new Dictionary<string, FieldPolicyRule>(relatedFields, StringComparer.Ordinal);
+        var pdp = new FakePdp(
+            new Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>(StringComparer.Ordinal)
+            {
+                ["sales_order"] = rootFields,
+                ["customer"] = related,
+                ["order_lines"] = related
+            },
+            denyAggregate,
+            aggregateScope);
         var store = new FakePolicyStore(7);
         return new Fixture(CreateEvaluator(store, pdp, new ComputedFieldAuthorizationCache()), pdp, store);
     }
@@ -281,19 +334,7 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
             new DefaultFieldAccessEvaluator(new DefaultFieldMasker()),
             cache);
 
-    private static AuthorizationDecision CreatePermitDecision(
-        IReadOnlyDictionary<string, FieldPolicyRule>? fields = null,
-        bool allowAggregate = false,
-        RecordScopeAst? recordScope = null) =>
-        new(
-            AuthorizationDecisionType.Permit,
-            recordScope ?? RecordScopeAst.CurrentDepartment(),
-            fields ?? new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal),
-            allowAggregate,
-            [AuthorizationContractConstants.EffectPermit],
-            [Guid.NewGuid()]);
-
-    private static ComputedFieldAuthorizationRequest CreateRequest(bool requiresAggregate = false) =>
+    private static ComputedFieldAuthorizationRequest CreateRequest() =>
         new(
             CreatePrincipal(),
             ApplicationId,
@@ -303,8 +344,7 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
             DefinitionVersion: 1,
             ExpressionVersion: 2,
             EngineSemanticVersion: "2.0.0",
-            DependencyClosureFieldIds: ["quantity", "unit_price"],
-            RequiresAggregate: requiresAggregate,
+            DependencyTargets: [new("sales_order", ["quantity", "unit_price"])],
             CorrelationId: "corr-computed-auth-001");
 
     private static PrincipalContext CreatePrincipal(bool isBootstrap = false) =>
@@ -338,10 +378,13 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
         }
     }
 
-    private sealed class FakePdp(AuthorizationDecision decision) : IAuthorizationPdp
+    private sealed class FakePdp(
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>> policiesByEntity,
+        bool denyAggregate = false,
+        RecordScopeAst? aggregateScope = null) : IAuthorizationPdp
     {
         public int CallCount { get; private set; }
-        public AuthorizationRequest? LastRequest { get; private set; }
+        public List<AuthorizationRequest> Requests { get; } = [];
         public Action? OnEvaluate { get; set; }
 
         public Task<AuthorizationDecision> EvaluateAsync(
@@ -350,9 +393,27 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             CallCount++;
-            LastRequest = request;
+            Requests.Add(request);
             OnEvaluate?.Invoke();
-            return Task.FromResult(decision);
+
+            if (denyAggregate && request.RequireAggregate)
+            {
+                return Task.FromResult(AuthorizationDecision.Deny(AuthorizationErrorCodes.AggregateForbidden));
+            }
+
+            var fields = policiesByEntity.TryGetValue(request.EntityCode, out var value)
+                ? value
+                : new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal);
+            var scope = request.RequireAggregate
+                ? aggregateScope ?? RecordScopeAst.SpecificDepartments([ActiveDepartmentId])
+                : RecordScopeAst.CurrentDepartment();
+            return Task.FromResult(new AuthorizationDecision(
+                AuthorizationDecisionType.Permit,
+                scope,
+                fields,
+                AllowAggregate: true,
+                ReasonCodes: [AuthorizationContractConstants.EffectPermit],
+                MatchedPolicyIds: [Guid.NewGuid()]));
         }
     }
 
