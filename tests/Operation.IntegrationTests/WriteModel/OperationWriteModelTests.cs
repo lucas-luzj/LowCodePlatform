@@ -598,6 +598,81 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     }
 
     [PostgresFact]
+    public async Task ChildUpdate_StaleSecondChildVersionRollsBackTheWholeAggregate()
+    {
+        await SeedWriteApplicationAsync();
+        await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.All());
+        await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.All());
+        await GrantApplicationAccessAsync(WriteApplication, ViewerRole);
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_child_update_rollback",
+            BuildCreateParentDefinition("create_w_parent_for_child_update_rollback", withChildren: true));
+
+        using var created = await ExecuteForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_child_update_rollback",
+            BuildCreateExecuteBody(
+                """{ "title": "P-CHILD-ROLLBACK", "items": [ { "label": "before-1" }, { "label": "before-2" } ] }""",
+                "child-update-rollback-parent"));
+        Assert.Equal(200, (int)created.StatusCode);
+        var createdJson = await ReadJsonAsync(created);
+        var parentId = createdJson.GetProperty("output").GetProperty("record_id").GetGuid();
+        var children = createdJson.GetProperty("output").GetProperty("children").GetProperty("w_parent_children");
+        var firstChildId = children[0].GetProperty("record_id").GetGuid();
+        var secondChildId = children[1].GetProperty("record_id").GetGuid();
+
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "update_w_parent_children_rollback",
+            BuildChildUpdateDefinition("update_w_parent_children_rollback"));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = parentId.ToString("D"),
+            ["expected_version"] = 1,
+            ["idempotency_key"] = "child-update-stale-child",
+            ["input"] = new JsonObject
+            {
+                ["order_id"] = parentId.ToString("D"),
+                ["lines"] = new JsonArray
+                {
+                    new JsonObject { ["id"] = firstChildId.ToString("D"), ["version"] = 1, ["label"] = "must-rollback" },
+                    new JsonObject { ["id"] = secondChildId.ToString("D"), ["version"] = 99, ["label"] = "stale" }
+                }
+            }
+        };
+
+        using var response = await ExecuteForAppAsync(
+            WriteApplication,
+            "update_w_parent_children_rollback",
+            request.ToJsonString());
+        await AssertErrorAsync(response, 409, "OPERATION_CHILD_VERSION_CONFLICT");
+
+        var firstState = await Database.GetRecordStateAsync(firstChildId);
+        var secondState = await Database.GetRecordStateAsync(secondChildId);
+        Assert.NotNull(firstState);
+        Assert.NotNull(secondState);
+        Assert.Equal(1, firstState!.Version);
+        Assert.Equal(1, secondState!.Version);
+        using (var firstData = JsonDocument.Parse(firstState.DataJson))
+        {
+            Assert.Equal("before-1", firstData.RootElement.GetProperty("label").GetString());
+        }
+        using (var secondData = JsonDocument.Parse(secondState.DataJson))
+        {
+            Assert.Equal("before-2", secondData.RootElement.GetProperty("label").GetString());
+        }
+
+        // Only the parent-create operation is persisted; failed aggregate execution rolls back
+        // its execution, idempotency, audit, outbox and the first child's update.
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
     public async Task ParentBinding_RequiresAuthorizedVisibleParent_AndInjectsForeignKey()
     {
         await SeedWriteApplicationAsync();
