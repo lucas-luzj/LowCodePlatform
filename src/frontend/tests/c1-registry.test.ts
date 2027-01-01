@@ -217,6 +217,14 @@ describe('Component Registry 注册与解析', () => {
       expect(resolved.ok, `${id} 应可解析`).toBe(true);
     }
 
+    const dataList = resolveComponent('data.data_list', '1.0.0', '1.0');
+    const businessList = resolveComponent('data.business_list', '1.0.0', '1.0');
+    expect(dataList.ok && businessList.ok).toBe(true);
+    if (dataList.ok && businessList.ok) {
+      expect(businessList.entry.component).toBe(dataList.entry.component);
+      expect(businessList.entry.manifest.props_schema).toEqual(dataList.entry.manifest.props_schema);
+    }
+
     clearRegistry();
     expect(listComponents()).toHaveLength(0);
   });
