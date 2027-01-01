@@ -40,7 +40,7 @@
 - **现有接口面**：
   - 读/解析：`IRecordIdentityResolver.ResolvePublishedEntityAsync/ResolvePublishedRelationshipAsync`（`OperationRuntime.cs:196-198,1801-1804,1823-1825`）；`IStorageMappingResolver.ResolveOrCompileAsync`（`:1111-1113,1601-1603`）；`IBusinessValueValidator.Validate`（`:729-733,1093-1097,1636-1640`）。
   - 写方法（`IBusinessDataRuntime`）：`CreateAsync/UpdateAsync/DeleteAsync/CreateRelationAsync/DeleteRelationAsync`；公开 RuntimeRecord/Relation endpoints 仍由 BusinessData Runtime 自有事务调用。
-  - 冻结事务端口（REM-OP-003）：`IBusinessDataWritePort` + `IBusinessDataTransactionScope`；`BusinessDataRuntime` 实现 create/update/delete/relation link/unlink 的 ambient-transaction 入口，Operation 只传入自己持有的事务 scope，不提交/释放该 scope。
+  - 冻结事务端口（REM-OP-003）：`IBusinessDataWritePort` + `IBusinessDataTransactionScope`；`BusinessDataRuntime` 内部保留 create/update/delete/relation 的 ambient-transaction 方法；对 Operation 暴露的 `IBusinessDataWritePort` 仅包含 create/update/delete，relation link/unlink 不在端口中（REM-OP-006 Batch B 仍固定拒绝）。Operation 只传入自己持有的事务 scope，不提交/释放该 scope。
   - Operation 的 create/update/delete 与一层子记录写入已调用 `IBusinessDataWritePort`；Operation.Infrastructure 不再包含 `INSERT/UPDATE/DELETE business.business_record` 写 SQL。BusinessData 负责引用校验、引用值规范化、delete policies、mapping resolve/compile/save；StorageMappingRepository 使用同一连接/事务，事务内按 entity 获取 advisory xact lock 防止 mapping 首次创建竞态。
   - Operation 事务仍负责 execution/idempotency/audit/outbox；Operation 侧保留记录读取/锁定用于 A3 授权和 expected_version 检查，写入语义不再由 Operation SQL 实现。
 - **剩余缺口/需求**：
