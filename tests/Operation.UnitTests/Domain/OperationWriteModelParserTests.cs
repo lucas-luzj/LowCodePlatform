@@ -235,13 +235,13 @@ public sealed class OperationWriteModelParserTests
     public void Parse_RejectsActionKindsWithoutRequiredIdempotency(
         string operationKind,
         string capability,
-        bool required)
+        bool requiredIdempotency)
     {
         var node = BaseDefinition(null);
         node["operation_kind"] = operationKind;
         node["schema_version"] = OperationContractConstants.SchemaVersion;
         node["capabilities"] = new JsonArray(capability);
-        node["idempotency_policy"]!["required"] = required;
+        node["idempotency_policy"]!["required"] = requiredIdempotency;
         node["effects"] = new JsonArray();
         if (operationKind == "business_action")
         {
