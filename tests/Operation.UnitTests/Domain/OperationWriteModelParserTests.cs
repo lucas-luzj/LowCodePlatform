@@ -400,6 +400,55 @@ public sealed class OperationWriteModelParserTests
     }
 
     [Fact]
+    public void Parse_RejectsAggregateKindMismatchAndMissingChildVersionIdentity()
+    {
+        var wrongKind = BaseDefinition(null);
+        wrongKind["operation_kind"] = "child_update";
+        wrongKind["schema_version"] = OperationContractConstants.SchemaVersion;
+        wrongKind["capabilities"] = new JsonArray("aggregate_mutations");
+        wrongKind["idempotency_policy"]!["required"] = true;
+        wrongKind["effects"] = new JsonArray();
+        wrongKind["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
+        wrongKind["child_authorization"] = new JsonObject
+        {
+            ["create_action"] = "line.create",
+            ["update_action"] = "line.update",
+            ["delete_action"] = "line.delete"
+        };
+        wrongKind["aggregate_mutations"] = new JsonArray
+        {
+            new JsonObject { ["relationship_id"] = "order_lines", ["input_field"] = "lines", ["operation"] = "create" }
+        };
+
+        var kindException = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(wrongKind.ToJsonString()));
+        Assert.Contains(kindException.Diagnostics, d => d.Path == "$.aggregate_mutations[0].operation");
+
+        var missingIdentity = BaseDefinition(null);
+        missingIdentity["operation_kind"] = "child_update";
+        missingIdentity["schema_version"] = OperationContractConstants.SchemaVersion;
+        missingIdentity["capabilities"] = new JsonArray("aggregate_mutations");
+        missingIdentity["idempotency_policy"]!["required"] = true;
+        missingIdentity["effects"] = new JsonArray();
+        missingIdentity["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
+        missingIdentity["child_authorization"] = new JsonObject
+        {
+            ["create_action"] = "line.create",
+            ["update_action"] = "line.update",
+            ["delete_action"] = "line.delete"
+        };
+        missingIdentity["aggregate_mutations"] = new JsonArray
+        {
+            new JsonObject { ["relationship_id"] = "order_lines", ["input_field"] = "lines", ["operation"] = "update" }
+        };
+
+        var identityException = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(missingIdentity.ToJsonString()));
+        Assert.Contains(identityException.Diagnostics, d => d.Path == "$.aggregate_mutations[0].id_field");
+        Assert.Contains(identityException.Diagnostics, d => d.Path == "$.aggregate_mutations[0].expected_version_field");
+    }
+
+    [Fact]
     public void Parse_RejectsDuplicateAggregateRelationshipsAndInvalidDeleteMode()
     {
         var duplicate = BaseDefinition(null);
