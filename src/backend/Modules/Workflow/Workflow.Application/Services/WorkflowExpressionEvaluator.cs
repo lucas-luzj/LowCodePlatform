@@ -103,18 +103,9 @@ public static class WorkflowExpressionEvaluator
         }
         catch (ExpressionParseException exception)
         {
-            const string message = "Workflow expression is invalid.";
-            var diagnostic = new WorkflowDiagnostic(
-                WorkflowErrorCodes.ExpressionInvalid,
-                WorkflowDiagnosticSeverity.Error,
-                exception.Path,
-                message);
-            throw WorkflowException.WithDiagnostics(
-                WorkflowErrorCodes.ExpressionInvalid,
-                message,
-                [diagnostic],
-                422,
-                exception);
+            // Preserve the OperationV1 facade's established error contract used by Workflow
+            // before this migration (including code, status and diagnostic path).
+            throw OperationException.RuleInvalid(exception.Message, exception.Path);
         }
     }
 
@@ -146,29 +137,24 @@ public static class WorkflowExpressionEvaluator
         }
     }
 
-    private static WorkflowException MapEvaluationException(ExpressionEvaluationException exception)
-    {
-        var invalid = string.Equals(
-            exception.Code,
-            ExpressionEvaluationErrorCodes.RuleInvalid,
-            StringComparison.Ordinal);
-        var code = invalid ? WorkflowErrorCodes.ExpressionInvalid : WorkflowErrorCodes.Failed;
-        var statusCode = invalid ? 422 : 500;
-        var message = invalid
-            ? "Workflow expression is invalid."
-            : "Workflow expression evaluation failed.";
-        var diagnostic = new WorkflowDiagnostic(
-            code,
-            WorkflowDiagnosticSeverity.Error,
-            "$",
-            message);
-        return WorkflowException.WithDiagnostics(
-            code,
-            message,
-            [diagnostic],
-            statusCode,
-            exception);
-    }
+    private static OperationException MapEvaluationException(ExpressionEvaluationException exception) =>
+        // Preserve OperationV1 facade error codes and HTTP status semantics exactly.
+        exception.Code switch
+        {
+            ExpressionEvaluationErrorCodes.BudgetExceeded =>
+                OperationException.RuleBudgetExceeded(exception.Message),
+            ExpressionEvaluationErrorCodes.RuleInvalid =>
+                OperationException.RuleInvalid(exception.Message),
+            ExpressionEvaluationErrorCodes.EvaluationFailed =>
+                new OperationException(
+                    OperationErrorCodes.RuleEvaluationFailed,
+                    exception.Message,
+                    innerException: exception.InnerException),
+            _ => new OperationException(
+                OperationErrorCodes.RuleEvaluationFailed,
+                "Expression evaluation failed.",
+                innerException: exception)
+        };
 
     private static ExpressionEvaluationContext CreateEvaluationContext(
         JsonElement fields,
