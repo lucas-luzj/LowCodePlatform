@@ -55,7 +55,9 @@ public sealed class WorkflowActionPort : IWorkflowActionPort
             return null;
 
         var instance = await _store.GetInstanceAsync(task.InstanceId, cancellationToken).ConfigureAwait(false);
-        if (instance is null || instance.ApplicationDbId != applicationId)
+        if (instance is null
+            || instance.ApplicationDbId != applicationId
+            || !WorkflowRuntime.HasInstanceAccess(principal, instance))
             return null;
 
         return new WorkflowTaskAuthorizationTarget(
