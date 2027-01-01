@@ -1,6 +1,6 @@
 # REM-001 计算字段体系 · PROTOCOL-CHANGE-REQUEST
 
-- 状态标签：`PLAN_SUBMITTED`（本轮只读调查，未修改任何协议/Schema/代码；以下为待批准变更请求）
+- 状态标签：`PLAN_SUBMITTED`（R0 原始 PCR-CF-01～12 保持原提案状态；R2-1 新增 PCR-CF-13 类型化结果值合同冲突提案，未批准；本次未修改冻结 Schema）
 - 基线：`remediation/remaining-r0` @ `20270ec`
 - 结论：**确实需要协议变更**。现有 `D-ADR-003` 与 `docs/remediation/PCR-004/QUERY-USAGE-AUTHORIZATION.md` §3 已给出方向性决策/契约草案，但缺少可执行的版本化契约（定义 Schema、AST 扩展、函数 Registry、依赖图/环/预算、Computation 协议对象、重算协议、错误码、版本语义、`compute` 执行点），必须走正式 PCR 批准与冻结后方可实现。
 
@@ -142,6 +142,21 @@
 - **安全**：关闭间接泄漏通道；无可用端口时拒绝 business 计算。
 - **测试要求**：TC-CF-011、TC-CF-012、TC-CF-013。
 
+### PCR-CF-13 ComputationResult 的类型化 Money/Quantity 值（**待批准；不得提前实现对外序列化**）
+
+- **发现方式**：R2-1 源码与冻结向量交叉核对。
+- **现状冲突**：
+  1. REM-CF-001 正向向量 valid_display_field 声明 result_type=money，表达式为 quantity × unit_price；
+  2. D-ADR-003 / REM-001 R1-7 对 Money/Quantity 定义了 money={amount,currency}、quantity={value,unit}，并要求币种/单位一致性；
+  3. 当前冻结 computation-protocol.schema.json 的 ComputationResult.value 仅允许 string/number/boolean/null，不能表达上述对象，也没有必填的结果类型 discriminator。
+- **拟变更**：新增带显式 result_type discriminator 的结果值联合类型：基础标量维持现有兼容值；Money 使用 { amount: decimal-string, currency: ISO-4217 }；Quantity 使用 { value: decimal-string, unit: string }。结果精度/scale/rounding 仍按已发布目标字段 type_config 校验，不由 JSON 数字浮点语义决定。
+- **需要同步的合同面**：Computation protocol Schema（须发布新版本 URI，不得原位覆盖已冻结 URI）、正向/负向 vectors、Protocol.ContractTests、类型序列化契约、错误码/消息中不泄露输入值规则。需增加 Money/Quantity 正向对象和缺 discriminator/币种不匹配/单位不匹配/精度溢出负向向量。
+- **兼容性原则**：旧结果版本的标量值保持原样；新结果对象必须通过显式协议版本/语义版本协商，消费者不得凭 JSON 形状猜测类型；不得将 money 降级为裸 decimal/字符串来绕过币种语义。
+- **影响工程**：D1、Platform.Expressions.Contracts/Engine、Definition、BQM、REM-005（只消费服务端结果）、Protocol.ContractTests；若需触及其他已冻结字段，另行列项审批。
+- **安全**：错误消息不返回依赖值/中间值/具体受限字段存在性；Money/Quantity 序列化不能绕过 A3 依赖授权或脱敏。
+- **测试要求**：money 正确返回 amount/currency；quantity 正确返回 value/unit；多币种/多单位、超 precision/scale、错误对象夹带原始值均拒绝；历史 schema version 读写兼容。
+- **状态**：本项仅为 PCR 提案，尚未获负责人/D1/A3/BQM/Definition/REM-005 批准。批准前不得改动冻结 Schema，不得把对外 typed Result 标记为已实现。
+
 ## 3. 兼容性总结
 
 - **向后兼容**：无 `computed` 字段的定义/查询/写入/策略行为不变；Operation/BEP/Workflow 1.0.0 表达式语义不变；`usages == null` 旧策略行为不变；现有 `QUERY_DERIVED_FIELD_UNSUPPORTED` 在 display 放行前保持。
@@ -167,4 +182,4 @@
 ## 6. 批准与后续
 
 - 需批准方：D1 契约负责人、A3、BQM、Operation/BEP、Definition（D2）、D3、D6 独立验证；涉及发布快照变更需 REM-003 协同，涉及导出需 REM-004 协同，涉及 UI 消费需 REM-005/D5 协同。
-- 本文件仅为 Gate R0 变更请求，**未修改任何 Schema/协议/代码/测试/迁移**；批准后再按 `IMPLEMENTATION-PLAN.md` 的 R1 冻结项提交正式 PCR 文本并进入 R2 实现。
+- 本文件记录的 PCR-CF-01～13 均不得被解释为自动批准。R1 Batch A 已冻结的协议/Schema 仍为唯一生产依据；任何合同冲突必须待负责人批准对应 PCR、新版本 Schema 与向量后方可对外实现。当前 PCR-CF-13 尚未批准。

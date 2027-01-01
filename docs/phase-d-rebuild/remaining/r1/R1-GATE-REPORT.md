@@ -25,7 +25,7 @@
 | 10 | D0 完成跨工作包冲突审查 | **满足** | [R1-DEPENDENCY-MAP.md](R1-DEPENDENCY-MAP.md) §10 冲突/循环检查；[R1-COMPATIBILITY-MATRIX.md](R1-COMPATIBILITY-MATRIX.md) §3；[R1-SECURITY-REVIEW.md](R1-SECURITY-REVIEW.md) §1/§5 | 无第二套引擎/授权/渲染器/版本轴；无依赖循环 |
 | 11 | 项目负责人批准首版冻结清单 | **满足（2027-01-01）** | [DECISION-001.md §9](../DECISION-001.md) 记录负责人批准 Batch A 34 项；登记册已标记 `FROZEN` | R2 获准启动，严格限 Batch A |
 
-条件统计：**10/11 满足，1/11 待项目负责人批准（条件 11）**。
+条件统计：**11/11 满足，0/11 待批准**。
 
 ## 2. 专项检查结果
 

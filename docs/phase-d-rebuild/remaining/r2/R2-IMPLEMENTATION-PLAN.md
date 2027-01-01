@@ -30,12 +30,16 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 
 ### R2-1：共享表达式内核与基础计算（REM-001）
 
-- 建立独立 `Platform.Expressions.Contracts` / `Platform.Expressions.Engine`；复用并迁移现有 Operation Rule AST、类型检查和 evaluator，禁止其他模块依赖 Operation.Domain。
-- AST v2、函数 Registry、类型系统、依赖图/环检测和预算执行只有一套权威实现。
-- 首版仅允许 `display` 与满足 DEC-07 授权条件的 `business`；`query` / `stored` fail-closed，使用冻结错误码。
-- 计算依赖必须按 A3 `compute` 用途验证，不可用字段不得被计算或通过错误/输出间接泄漏。
-- 定义发布时验证类型、依赖、环、预算和精确语义版本；历史定义固定使用发布时表达式/引擎版本。BQM display 只实现冻结 REM-CF-010 范围，不实现 Batch B 导出。
-- 验收：AST/函数/类型/预算测试；真实 PostgreSQL 中 display 正反向、依赖缺失/环、Hidden/WriteOnly/Masked、compute/read 不互相替代、错误不含值、历史版本不漂移。
+以 [R2-1-SOURCE-MAP.md](R2-1-SOURCE-MAP.md) 为本工作包唯一源码迁移和子阶段门禁依据；以 R1-DEPENDENCY-MAP DEC-01 为架构权威。必须建立独立 Platform.Expressions.Contracts / Platform.Expressions.Engine，不得让 Query/Definition/BQM/Workflow 依赖 Operation.Domain，也不得保留第二套 Rule AST/求值/类型/函数实现。
+
+实施顺序固定为：R2-1.1 独立工程骨架 → R2-1.2 V1 Operation/BEP/Workflow 兼容迁移 → R2-1.3 V2 AST/Registry → R2-1.4 Money/Quantity/DateTime 类型与依赖 DAG/预算 → R2-1.5 A3 read+compute 依赖闭包授权端口 → R2-1.6 Definition 发布快照与 BQM display 消费。每一子阶段必须先通过 SOURCE-MAP 对应退出门禁，再进入下一阶段。
+
+- V1 operation/expression/1.0.0 行为、已发布定义和错误码保持不变；V2 计算字段使用 R1 冻结 AST profile，禁止 context_ref，严格拒绝未知节点/属性/函数/模式。
+- 首版只允许冻结的 display 与 business 边界；query/stored fail-closed。business 只有在 Operation/BEP 读取与字段授权完整闭环后才可生产启用。
+- 依赖闭包由 A3 做权威 read + compute 判定；Hidden/WriteOnly/Masked 或用途不匹配一律拒绝。不能只调用一次 Compute 判定，也不能先读取原始值再事后过滤。
+- V2 预算使用冻结上限：表达式深度 16、节点 128；依赖深度 8、依赖节点 64、直接扇出 32。V1 原预算不得静默变化。
+- **已发现协议冲突**：冻结 computation-protocol.schema.json 的 Result.value 不接受 Money/Quantity 对象，与 REM-CF-001 正向向量及 D-ADR-003 类型语义不一致。PCR-CF-13 获批前只允许内部强类型计算/单元测试，禁止对外发布违反 Schema 的 typed Result；依赖该序列化能力的 BQM display 输出暂时 BLOCKED。
+- 验收必须覆盖 R1 AST/Registry vectors、旧 V1 全量兼容回归、精确类型/币种/单位、依赖环和预算、A3 真实 PG/HTTP 权限负向、历史语义版本；不得用 Mock 证明权限/数据库行为。
 
 ### R2-2：Operation 统一写入（REM-002）
 

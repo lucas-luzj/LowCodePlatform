@@ -19,7 +19,12 @@ public sealed class RuntimeRecordApiTests : RuntimeApiTestBase
         var before = await CountRowsAsync("business_record");
         using (var create = await SendAsync(HttpMethod.Post, RecordPath("sales_demo", "customer"),
                    """{ "data": { "customer_code": "LEGACY-002", "name": "禁止创建" } }"""))
-            await AssertErrorAsync(create, 403, "LEGACY_WRITE_DISABLED");
+        {
+            var error = await AssertErrorAsync(create, 403, "LEGACY_WRITE_DISABLED");
+            Assert.Contains(
+                "/api/v1/runtime/applications/{applicationCode}/operations/{operationId}/execute",
+                error.GetProperty("message").GetString());
+        }
         using (var update = await SendAsync(HttpMethod.Patch, path,
                    """{ "data": { "name": "禁止修改" } }""",
                    configure: request => request.Headers.TryAddWithoutValidation("If-Match", "\"1\"")))

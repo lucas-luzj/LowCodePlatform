@@ -7,7 +7,7 @@ public static class LegacyWritePolicy
 {
     public const string DisabledErrorCode = "LEGACY_WRITE_DISABLED";
     public const string DisabledMessage =
-        "Direct runtime record writes are disabled; use POST /api/v1/runtime/operations/{operationId}/execute.";
+        "Direct runtime record writes are disabled; use POST /api/v1/runtime/applications/{applicationCode}/operations/{operationId}/execute.";
 
     public static bool IsEnabled() => false;
 
