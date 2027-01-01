@@ -106,7 +106,30 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
         var key = CreateCacheKey(request, roles, initialRevision);
         if (_cache.TryGet(key, out var cached) && cached is not null)
         {
-            return cached;
+            // Re-check the revision after lookup so a concurrent committed policy mutation cannot
+            // be hidden by a cache hit whose first revision read happened just before the commit.
+            try
+            {
+                var cacheValidationRevision = await _policyStore
+                    .GetPolicyRevisionAsync(request.ApplicationId, cancellationToken)
+                    .ConfigureAwait(false);
+                if (cacheValidationRevision == initialRevision)
+                {
+                    return cached;
+                }
+
+                return ComputedFieldAuthorizationDecision.Deny(
+                    DependencyForbidden,
+                    cacheValidationRevision);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                return ComputedFieldAuthorizationDecision.Deny(DependencyForbidden, initialRevision);
+            }
         }
 
         ApplicationAccessDecision applicationDecision;
