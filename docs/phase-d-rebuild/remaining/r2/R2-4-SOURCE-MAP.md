@@ -15,7 +15,7 @@
 | 前端 RenderPlan Runtime | src/frontend/src/ui-runtime/renderer/RenderPlanRenderer.vue 与 RuntimePageHost.vue | 现有生产渲染链路；应确认预览和生产都走同一 compileRuntimePlan。 |
 | 后端 UI 验证 | Platform.Infrastructure.Ui/UiDefinitionValidator.cs | Schema + 语义校验。 |
 | 后端 UI 草稿存储 | Platform.Infrastructure.Ui/UiDefinitionStore.cs | PostgreSQL 草稿、revision、content hash。 |
-| 后端 Preview | UiDefinitionStore.CompilePreview | 目前只验证定义并返回原文，Preview.Mock=true；不是 RenderPlan 编译。 |
+| 后端 Preview API | UiDefinitionStore.CompilePreview | 只负责 Schema/语义验证；已明确返回 preview=false/mock=false + UI_PREVIEW_NOT_COMPILED，不宣称返回 RenderPlan。真正的本地预览在前端 PreviewPanel。 |
 | Operation 绑定 | UiDefinitionValidator / Operation 版本 Repository | Schema 可表达 operation_id@operation_version；需证明适配器验证精确 published Operation。 |
 
 ## 2. 已确认的阻塞
@@ -38,9 +38,11 @@ View Schema 中 query_code/query_version 可表达精确引用，但 Query Defin
 
 View actions 包含 operation_id/operation_version。适配器或其受审依赖 resolver 必须验证精确 Operation 版本为 published，并将引用映射为标准 Interaction command；缺版本、草稿、未发布、哈希不一致均拒绝。客户端声明本身不能证明 Operation 存在。
 
-### 2.5 现有后端 Preview 是 Mock
+### 2.5 预览与生产编译路径的当前状态
 
-UiDefinitionStore.CompilePreview 当前返回 Mock=true，且不生成 RenderPlan。R1 明确禁止 mock:true 作为预览结果。R2-4 必须确定唯一权威路径：预览和生产都使用 compileRuntimePlan + 同一 Component Registry/ABI/Interaction parser，或把等价编译器移到服务端；不允许保留“后端 mock 预览 + 前端另一套生产编译”两套语义。
+- 前端 `PreviewPanel` → `createPreviewPlan` → `compileToRenderPlan` → `compileRuntimePlan`；生产 `RuntimePageHost` 直接调用同一 `compileRuntimePlan`，两者共用 Component Registry/ABI/Interaction parser/RenderPlan 结构。预览测试数据只在克隆后的 UiDefinition 上注入，不修改原文档；预览交互只模拟，不触发真实业务副作用。
+- 后端 `UiDefinitionStore.CompilePreview` 不承担 RenderPlan 编译；已改为诚实的 validation-only 响应 `preview=false/mock=false`，有效定义附加 `UI_PREVIEW_NOT_COMPILED` warning。
+- 因此当前不存在“后端 mock 预览 + 前端另一套生产编译”的双编译语义；但唯一 View Adapter、业务组件注册和 RuntimePageHost 双渲染路径仍是独立阻塞，不能因此宣称 R2-4 完成。
 
 ### 2.6 条件求值需同源 fail-closed
 
@@ -52,7 +54,7 @@ REM-UI-002 要求 visible_when 与 display_rules 共用 condition resolver，预
 2. 实现纯函数 adapter 与 vectors：list/form/detail/workspace；字段映射只使用 Entity snapshot 中已发布字段；缺失/隐藏/未知类型拒绝或按协议诊断，不默默丢字段。
 3. 实现 data.business_list、form.form、detail.detail manifests/components；统一通过 RenderPlanRenderer 与 InteractionHost。
 4. 补齐 visible_when/display_rules 统一 condition resolver，并让预览/生产调用同一编译与条件语义。
-5. 移除后端 Mock Preview 结果；管理预览由前端同一 compileRuntimePlan 编译，后端只负责受权读取/保存/校验定义；响应不得声称返回了不存在的 RenderPlan。
+5. 保持后端 Preview API 为明确的 validation-only 响应；管理预览由前端同一 compileRuntimePlan 编译，后端只负责受权读取/保存/校验定义；响应不得声称返回了不存在的 RenderPlan。
 6. 实施 REM-UI-006 发布工件/已发布只读端点前，先确认它依赖的 REM-BDM-011/Query/Operation 版本协议均已冻结；未满足则只保留 Draft/Validate/Local Preview。
 7. 用真实 API + Playwright 验证预览 RenderPlan 与生产 RenderPlan 深度相等；移动/桌面视口均走同一 Plan。
 
