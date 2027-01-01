@@ -34,25 +34,35 @@ public sealed class BusinessModuleDraftCompilerTests
     [Fact]
     public async Task CompilePreview_ValidatesExactPublishedBindingsAndReturnsDeterministicArtifact()
     {
-        var reference = new BusinessModuleVersionReference(
+        var firstReference = new BusinessModuleVersionReference(
             "entity",
             "sales_order",
             2,
             "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             1);
-        var resolver = new FakeReferenceResolver(reference);
+        var secondReference = new BusinessModuleVersionReference(
+            "query",
+            "sales_order_list",
+            3,
+            "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            2);
+        var resolver = new FakeReferenceResolver(firstReference, secondReference);
         var compiler = CreateCompiler(resolver);
-        using var document = JsonDocument.Parse(Draft([reference]));
+        using var firstDocument = JsonDocument.Parse(Draft([firstReference, secondReference]));
+        using var reorderedDocument = JsonDocument.Parse(Draft([secondReference, firstReference]));
 
-        var first = await compiler.CompilePreviewAsync(document.RootElement);
-        var second = await compiler.CompilePreviewAsync(document.RootElement);
+        var first = await compiler.CompilePreviewAsync(firstDocument.RootElement);
+        var reordered = await compiler.CompilePreviewAsync(reorderedDocument.RootElement);
 
         Assert.True(first.IsValid);
         Assert.Empty(first.Diagnostics);
         Assert.NotNull(first.ArtifactHash);
         Assert.NotNull(first.Artifact);
-        Assert.Equal(first.ArtifactHash, second.ArtifactHash);
-        Assert.Equal(1, first.Artifact!.Value.GetProperty("bindings").GetArrayLength());
+        Assert.Equal(first.ArtifactHash, reordered.ArtifactHash);
+        var bindings = first.Artifact!.Value.GetProperty("bindings");
+        Assert.Equal(2, bindings.GetArrayLength());
+        Assert.Equal("entity", bindings[0].GetProperty("target_type").GetString());
+        Assert.Equal("query", bindings[1].GetProperty("target_type").GetString());
     }
 
     [Fact]
@@ -97,6 +107,42 @@ public sealed class BusinessModuleDraftCompilerTests
         Assert.False(result.IsValid);
         Assert.Contains(result.Diagnostics, diagnostic =>
             diagnostic.Code == BusinessModuleContractConstants.ArtifactHashMismatch);
+
+        var mappingMismatch = new BusinessModuleVersionReference(
+            "entity",
+            "sales_order",
+            2,
+            requested.TargetArtifactHash,
+            2);
+        var mappingCompiler = CreateCompiler(new FakeReferenceResolver(mappingMismatch));
+        var mappingResult = await mappingCompiler.ValidateDraftAsync(document.RootElement);
+        Assert.False(mappingResult.IsValid);
+        Assert.Contains(mappingResult.Diagnostics, diagnostic =>
+            diagnostic.Code == BusinessModuleContractConstants.BindingUnresolvable);
+    }
+
+    [Fact]
+    public async Task ValidateDraft_PropagatesResolverInfrastructureFailuresAndCancellation()
+    {
+        var reference = new BusinessModuleVersionReference(
+            "entity",
+            "sales_order",
+            2,
+            "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            1);
+        using var document = JsonDocument.Parse(Draft([reference]));
+        var compiler = new BusinessModuleDraftCompiler(
+            CreateSchemaValidator(),
+            new ThrowingReferenceResolver());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => compiler.ValidateDraftAsync(document.RootElement));
+
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => CreateCompiler(new FakeReferenceResolver(reference))
+                .ValidateDraftAsync(document.RootElement, cancellation.Token));
     }
 
     [Fact]
@@ -209,6 +255,15 @@ public sealed class BusinessModuleDraftCompilerTests
           "updated_at": "2027-01-01T00:00:00Z"
         }
         """;
+    }
+
+    private sealed class ThrowingReferenceResolver : IBusinessModuleVersionReferenceResolver
+    {
+        public Task<BusinessModuleResolvedReference?> ResolveExactAsync(
+            string applicationCode,
+            BusinessModuleVersionReference reference,
+            CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("resolver infrastructure failure");
     }
 
     private sealed class FakeReferenceResolver(params BusinessModuleVersionReference?[] results)
