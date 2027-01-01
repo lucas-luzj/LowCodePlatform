@@ -116,6 +116,13 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                     return OutboxDeliveryResult.NonRetryable("Business Action target entity context does not match its accepted execution.");
                 }
 
+                if (contextElement.TryGetProperty("target_record_id", out var contextRecord)
+                    && (contextRecord.ValueKind != JsonValueKind.String
+                        || !Guid.TryParse(contextRecord.GetString(), out _)))
+                {
+                    return OutboxDeliveryResult.NonRetryable("Business Action target record context is invalid.");
+                }
+
                 var contextRecordId = ReadOptionalGuid(contextElement, "target_record_id");
                 if (contextRecordId != execution.TargetRecordId
                     || !TryGetGuid(contextElement, "operation_execution_id", out var contextExecutionId)
