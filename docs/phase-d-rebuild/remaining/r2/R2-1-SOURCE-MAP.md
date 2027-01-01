@@ -148,12 +148,22 @@ R2 必须在 A3 建立一个供 BQM/Operation 调用的计算依赖授权服务�
 
 未经该子阶段门禁，不得进入下一子阶段。任何 PCR-CF-13 以外的协议冲突另行提交 PCR；不得修改冻结 Schema。
 
-## 8. 当前 R2-1 状态
+## 8. 当前 R2-1 状态（2027-01-01 主线复核）
 
-- 源码映射和依赖方向调查：完成。
-- R2-1 工程骨架：未开始。
-- V1 迁移：未开始。
-- V2 AST/Registry/类型/依赖图：未开始。
-- A3 依赖闭包服务：未开始（目前仅有单字段 Read/Compute evaluator）。
-- Definition/BQM display/business 生产接入：未开始。
-- PCR-CF-13：仅提案，未批准；关联序列化能力保持禁用。
+以下状态按当前 `main` 源码复核；“代码已存在”不等于子阶段门禁已通过。
+
+| 子阶段 | 当前代码状态 | 仍需完成的验收/缺口 |
+|---|---|---|
+| R2-1.1 工程骨架 | **代码已存在**：独立 Contracts/Engine csproj 已加入 Solution；Engine 仅引用 Contracts | 依赖方向架构测试与完整 CI 证据仍需确认 |
+| R2-1.2 V1 兼容迁移 | **主要代码已存在**：Operation Rule parser/type-checker/evaluator 为共享 Engine 兼容门面；Workflow 直接调用 Engine V1 parser/evaluator；BEP 经 Operation 兼容门面消费 | 需以全部 Operation/BEP/Workflow 历史回归测试证明 1.0.0 行为不变 |
+| R2-1.3 V2 AST/Registry | **代码已存在并补齐加载器**：严格 V2 parser、Registry 元数据、类型检查、求值器；新增 JSON Registry artifact loader 与版本化 artifact | 需执行冻结 Schema/向量对照、加载器测试和函数实现一致性测试；生产 DI 尚未证明固定加载该版本化 artifact |
+| R2-1.4 类型/依赖图/预算 | **主要代码已存在**：内部 Money/Quantity 类型、类型检查、依赖图构建、循环/深度/节点/扇出预算 | 需补齐完整类型矩阵、算术精度/舍入测试和所有边界负向测试；外部 Money/Quantity Result 受 PCR-CF-13 阻塞 |
+| R2-1.5 A3 依赖闭包授权 | **代码已存在**：A3 evaluator 按依赖字段所属实体分别调用 PDP，检查 root read + dependency read/compute，逐实体返回 record scope，并绑定策略版本/缓存身份 | 新增单测与真实 PostgreSQL 集成测试正在 CI 验证；调用方必须逐实体在读取/聚合前执行返回的 record scope |
+| R2-1.6 Definition/BQM display | **未完成** | 尚未把发布定义中的计算字段/依赖图快照接入 Definition，也尚未在 BQM 授权投影后执行 display 计算；query/stored 继续拒绝 |
+
+### 当前阻塞与安全边界
+
+- 当前主线 CI 尚未取得最新提交的最终结果；不能把上述实现标记为通过。
+- Function Registry artifact 是版本化静态输入，运行时必须按精确版本加载，不能从客户端请求接收 Registry。
+- A3 不解析表达式、不读取记录、不执行计算；Definition 负责提供发布快照依赖闭包，BQM/Operation 负责先执行 A3 授权并应用每个实体的记录范围。
+- PCR-CF-13 仍未获批：Money/Quantity 只允许内部强类型运算与测试，不得对外序列化为违反冻结 Result Schema 的对象。
