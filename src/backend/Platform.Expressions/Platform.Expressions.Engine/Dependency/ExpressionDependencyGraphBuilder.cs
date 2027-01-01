@@ -156,7 +156,7 @@ public sealed class ExpressionDependencyGraphBuilder
 
             foreach (var dependency in ordered)
             {
-                if (!allKnown.Contains(dependency))
+                if (!FieldIdPattern.IsMatch(dependency) || !allKnown.Contains(dependency))
                 {
                     throw MissingReference();
                 }
