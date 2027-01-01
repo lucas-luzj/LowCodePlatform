@@ -207,7 +207,7 @@ describe('BusinessModule View Definition adapter', () => {
     });
     expect(toBusinessModuleUiDefinition(formView, {
       ...context,
-      publishedEntityFieldTypes: new Map([['order_no', 'string']]),
+      publishedEntityFieldTypes: new Map<string, 'string'>([['order_no', 'string']]),
     })).toMatchObject({
       ok: false,
       diagnostics: [{ code: 'ADAPTER_ENTITY_FIELD_TYPE_UNAVAILABLE' }],
