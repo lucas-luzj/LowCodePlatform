@@ -55,6 +55,8 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 
 实现草稿/修订/Schema 校验/依赖检查/编译产物/发布 job/租约/代次/收据/激活指针/历史纯读；管理端逐动作调用 A3 并审计；发布使用精确版本与 artifact_hash；失败不得半激活；重试按 publication_id/generation 幂等。按 DEC-05：Batch B 的 Query/UI/Permission 独立版本协议尚未冻结时，只允许模块草稿/验证/编译预览；缺上游精确版本必须 fail-closed，不得宣称完整 Published 生产快照就绪。REM-BDM-010/011/012/016 不得提前实现。
 
+当前实现进度与未解决协议问题见 [R2-3-PROTOCOL-BLOCKERS.md](R2-3-PROTOCOL-BLOCKERS.md)。尤其是 REM-BDM-015 的逐动作授权尚不能由当前 A3 Registry 表达，且 BusinessModule content_hash 的可复算输入未冻结；在两项问题解决前不得开放管理 API 或生产发布。
+
 ### R2-4：统一 UI View 适配与 Runtime（REM-005）
 
 实现 View Definition → 标准 UiDefinition → 既有唯一 Compiler → RenderPlan → C Runtime 的确定性适配；预览/生产共享 Compiler/Registry/RenderPlan/条件语义；生产不读管理草稿；条件错误 fail-closed。仅实施 REM-UI-001/002/003/006；REM-UI-004/005 属 Batch B。若 REM-UI-006 必须依赖未冻结 REM-BDM-011，则暂停该子能力并记录依赖，不得发明第二版本轴。
