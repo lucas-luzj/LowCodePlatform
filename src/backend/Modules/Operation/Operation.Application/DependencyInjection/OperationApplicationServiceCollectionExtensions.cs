@@ -26,7 +26,7 @@ public static class OperationApplicationServiceCollectionExtensions
         services.TryAddSingleton(_ => OperationDefinitionValidator.CreateDefault());
         services.TryAddSingleton<OperationReplayOutputProjector>();
         services.TryAddSingleton<IOperationFaultInjector, NoOpOperationFaultInjector>();
-        services.TryAddSingleton<IOutboxDeliveryHandler, NoOpOutboxDeliveryHandler>();
+        services.TryAddScoped<IOutboxDeliveryHandler, CompositeOutboxDeliveryHandler>();
         services.TryAddScoped<IOperationRuntime, OperationRuntime>();
         services.TryAddScoped<IBepRuntime, BepRuntime>();
 
