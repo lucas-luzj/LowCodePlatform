@@ -95,6 +95,31 @@
       }
     },
     {
+      "name": "reject_child_update_invalid_delete_mode",
+      "description": "负向：非 delete mutation 不得声明 delete_mode",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "child_update",
+        "capabilities": ["aggregate_mutations"],
+        "idempotency_policy": { "required": true },
+        "aggregate_mutations": [
+          {
+            "relationship_id": "order_lines",
+            "input_field": "lines",
+            "operation": "update",
+            "delete_mode": "cascade"
+          }
+        ],
+        "parent_authorization": { "action": "order.update" },
+        "child_authorization": {
+          "create_action": "order_line.create",
+          "update_action": "order_line.update",
+          "delete_action": "order_line.delete"
+        }
+      }
+    },
+    {
       "name": "reject_child_update_missing_authorization",
       "description": "负向：聚合子记录操作缺少父/子 A3 动作声明",
       "expected": "invalid",
