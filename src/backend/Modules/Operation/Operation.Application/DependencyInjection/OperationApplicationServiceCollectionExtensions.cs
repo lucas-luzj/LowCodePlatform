@@ -2,6 +2,8 @@ using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.Application.Bep;
 using LowCodePlatform.Operation.Application.Services;
 using LowCodePlatform.Operation.Application.Validation;
+using LowCodePlatform.Expressions.Contracts;
+using LowCodePlatform.Expressions.Engine.Functions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -20,6 +22,7 @@ public static class OperationApplicationServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         services.TryAddSingleton<TimeProvider>(_ => TimeProvider.System);
+        services.TryAddSingleton<IExpressionFunctionRegistry>(_ => JsonExpressionFunctionRegistryLoader.LoadEmbeddedDefault());
         services.TryAddSingleton(_ => OperationDefinitionValidator.CreateDefault());
         services.TryAddSingleton<OperationReplayOutputProjector>();
         services.TryAddSingleton<IOperationFaultInjector, NoOpOperationFaultInjector>();
