@@ -21,6 +21,24 @@
         "operation_kind": "child_update",
         "capabilities": ["aggregate_mutations"],
         "idempotency_policy": { "required": true },
+        "input_schema": {
+          "type": "object",
+          "required": ["lines", "order_id"],
+          "properties": {
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "version"],
+                "properties": {
+                  "id": { "type": "string" },
+                  "version": { "type": "integer" }
+                }
+              }
+            },
+            "order_id": { "type": "string" }
+          }
+        },
         "aggregate_mutations": [
           {
             "relationship_id": "order_lines",
@@ -28,7 +46,7 @@
             "operation": "update",
             "id_field": "id",
             "expected_version_field": "version",
-            "parent_binding": { "relationship_id": "order_header", "input_field": "order_id" }
+            "parent_binding": { "relationship_id": "order_lines", "input_field": "order_id" }
           }
         ],
         "parent_authorization": { "action": "order.update" },
