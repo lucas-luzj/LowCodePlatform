@@ -1557,7 +1557,8 @@ public sealed class OperationRuntime : IOperationRuntime
                     taskInput = EmptyObject();
                 }
 
-                if (taskTarget.TaskInputSchema is { } taskInputSchema)
+                if (taskTarget.TaskInputSchema is { } taskInputSchema
+                    && taskInputSchema.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
                 {
                     _validator.ValidateInput(taskInputSchema, taskInput);
                 }
