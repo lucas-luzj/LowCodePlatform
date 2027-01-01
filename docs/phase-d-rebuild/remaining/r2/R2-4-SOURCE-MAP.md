@@ -26,7 +26,7 @@
 
 ### 2.2 Business semantic components 缺失
 
-当前 Registry 只包含 data.data_list、data.field_display 等基础组件，未实现 REM-UI-003 所列 data.business_list、form.form、detail.detail。不能把旧 ListRenderer/FormRenderer/DetailView 当作新的统一 RenderPlan 组件，也不能在 RuntimePageHost 中保留第二条生产渲染路径。
+已新增 `data.business_list`，复用 DataList 的基础 ABI/实现，但当前尚不具备完整的业务列表筛选、排序、分页交互与查询参数映射；`form.form`、`detail.detail` 仍未实现。不能把旧 ListRenderer/FormRenderer/DetailView 当作新的统一 RenderPlan 组件，也不能在 RuntimePageHost 中保留第二条生产渲染路径。
 
 新增组件必须有 manifest、props_schema、ABI、内置白名单、Vue implementation、事件映射与组件测试；所有事件必须通过 ComponentHost → InteractionHost，不得在组件内直接调用 Operation API。
 
@@ -52,7 +52,7 @@ REM-UI-002 要求 visible_when 与 display_rules 共用 condition resolver，预
 
 1. 定义 View Adapter 的输入快照 Contracts：ViewDefinition + exact Entity snapshot + exact Operation snapshot；Query resolver 在 Batch B 未冻结时明确 unavailable。
 2. 实现纯函数 adapter 与 vectors：list/form/detail/workspace；字段映射只使用 Entity snapshot 中已发布字段；缺失/隐藏/未知类型拒绝或按协议诊断，不默默丢字段。
-3. 实现 data.business_list、form.form、detail.detail manifests/components；统一通过 RenderPlanRenderer 与 InteractionHost。
+3. 完善 data.business_list 的 BQM 筛选/排序/分页/选择语义；实现 form.form、detail.detail manifests/components；全部统一通过 RenderPlanRenderer 与 InteractionHost。
 4. 补齐 visible_when/display_rules 统一 condition resolver，并让预览/生产调用同一编译与条件语义。
 5. 保持后端 Preview API 为明确的 validation-only 响应；管理预览由前端同一 compileRuntimePlan 编译，后端只负责受权读取/保存/校验定义；响应不得声称返回了不存在的 RenderPlan。
 6. 实施 REM-UI-006 发布工件/已发布只读端点前，先确认它依赖的 REM-BDM-011/Query/Operation 版本协议均已冻结；未满足则只保留 Draft/Validate/Local Preview。
@@ -89,8 +89,8 @@ REM-UI-002 要求 visible_when 与 display_rules 共用 condition resolver，预
 
 ### 5.3 RenderPlan 绑定能力与事件能力存在具体缺口
 
-- `page-host/bindings.ts` 的 `applyBindingDataToPlan` 当前只向 `data.data_list` 投影加载结果；尚未覆盖表单初值、详情记录、关联集合和统一状态投影。
-- `ComponentHost.vue` 转发 `row-action`，`RuntimePageHost.onComponentEvent` 已通过 `resolveRowActionDispatch` 将事件解析为声明式 `row_action` Interaction，并在 `invokeInteraction` 中先执行 `authorizePageInteract()`，再进入 Interaction Runtime。`data.data_list` 以组件 ID 白名单限制事件来源，必须提供非空字符串形式的 BQM 记录 ID；未知 action、错误节点、非列表组件、缺少记录 ID，以及一个 action key 匹配多个 Interaction 的歧义情况均 fail-closed。
+- `page-host/bindings.ts` 的 `applyBindingDataToPlan` 已向 `data.data_list` 与 `data.business_list` 投影 loading/error/rows；尚未覆盖分页元数据、表单初值、详情记录、关联集合和统一状态投影。
+- `ComponentHost.vue` 转发 `row-action`，`RuntimePageHost.onComponentEvent` 已通过 `resolveRowActionDispatch` 将事件解析为声明式 `row_action` Interaction，并在 `invokeInteraction` 中先执行 `authorizePageInteract()`，再进入 Interaction Runtime。`data.data_list` 与 `data.business_list` 以组件 ID 白名单限制事件来源，必须提供非空字符串形式的 BQM 记录 ID；未知 action、错误节点、非列表组件、缺少记录 ID，以及一个 action key 匹配多个 Interaction 的歧义情况均 fail-closed。
 - 本次复核发现并修复一个映射缺陷：组件 action ID 是 `trigger.event_key`，不应强制等于内部 `interaction_id`。现在优先按显式 `event_key` 匹配；未声明 `event_key` 时才回退到 `interaction_id`。新增测试覆盖两者不同的合法场景，以及 action key 多重匹配时拒绝派发。
 - 旧 `ListRenderer` 路径仍有独立 `onListViewRowAction`，其迁移/删除尚未完成。本次进一步修复其直接 Operation 绑定分支：合成 Interaction 显式映射 `selection.primary.id/version` 到 `target_record_id/expected_version`，携带列表实体 ID，并要求自动幂等键；避免只执行动作却丢失记录定位与并发版本上下文。宿主集成测试覆盖先 `page.interact` 授权、再 Operation 请求，以及请求体记录 ID/版本；显式 `interaction_id` 引用失效时不允许回退到 action 自带的直接 Operation，必须 fail-closed。该修复不代表双渲染路径已经消除。
 
