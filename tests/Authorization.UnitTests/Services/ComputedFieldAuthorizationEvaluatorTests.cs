@@ -192,6 +192,14 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
         {
             DependencyClosureFieldIds = ["quantity", "discount_rate"]
         });
+        var otherApplicationCode = await evaluator.EvaluateAsync(request with
+        {
+            ApplicationCode = "sales_archive"
+        });
+        var roleCaseVariant = await evaluator.EvaluateAsync(request with
+        {
+            Principal = request.Principal with { RoleCodes = ["Sales"] }
+        });
 
         store.Revision++;
         var afterPolicyChange = await evaluator.EvaluateAsync(request);
@@ -202,8 +210,10 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
         Assert.True(otherDepartment.Allowed);
         Assert.True(otherDefinition.Allowed);
         Assert.True(otherClosure.Allowed);
+        Assert.True(otherApplicationCode.Allowed);
+        Assert.True(roleCaseVariant.Allowed);
         Assert.True(afterPolicyChange.Allowed);
-        Assert.Equal(6, pdp.CallCount);
+        Assert.Equal(8, pdp.CallCount);
     }
 
     [Fact]
