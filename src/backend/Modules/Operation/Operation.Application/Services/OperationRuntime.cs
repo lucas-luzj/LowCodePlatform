@@ -1471,23 +1471,18 @@ public sealed class OperationRuntime : IOperationRuntime
             }
         }
 
-        var completedAt = _timeProvider.GetUtcNow();
-        var deleted = await tx.SoftDeleteRecordAsync(
-            targetRecordId,
-            applicationId,
-            entity.EntityDbId,
-            snapshot.Version,
-            principal.PrincipalId,
-            completedAt,
+        await _businessDataWritePort.DeleteInTransactionAsync(
+            entity,
+            new DeleteRecordCommand(
+                applicationCode,
+                entity.EntityCode,
+                targetRecordId,
+                snapshot.Version,
+                BuildBusinessContext(executionId, principal, correlationId)),
+            tx,
             cancellationToken).ConfigureAwait(false);
-        if (!deleted)
-        {
-            throw new OperationException(
-                OperationErrorCodes.ConcurrencyConflict,
-                "The target record was modified concurrently.",
-                409);
-        }
 
+        var completedAt = _timeProvider.GetUtcNow();
         var newVersion = snapshot.Version + 1;
         var outputObject = new JsonObject
         {
