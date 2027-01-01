@@ -100,6 +100,12 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - 补充 workflow start/task action、BEP fixed-version Business Action 的 parser 正向/负向测试；新增真实 PostgreSQL API 测试覆盖 workflow_start、workflow_task_action、business_action 三类 action kind，确保均不进入 CRUD，也不写 execution/idempotency/audit/outbox。测试未执行。
 - 补齐冻结错误码 `OPERATION_WORKFLOW_TASK_CONFLICT` / `OPERATION_ACTION_FAILED` 与结果码 `OPERATION_WORKFLOW_ACCEPTED`。这些常量不代表 action executor 或 Outbox consumer 已完成。
 - **仍未完成**：REM-OP-004 Workflow start/task action acceptance + `operation_execution_id` 幂等消费者；REM-OP-005 BEP/operation-sequence Business Action 执行消费者；REM-OP-002 子记录 update/delete/replace 与独立审计/事件；REM-OP-009 任务/关系目标授权。上述能力未实现前继续 fail-closed。
+#### R2-2 Workflow Outbox consumer boundary correction（2027-01-01）
+
+- Workflow Application DI 曾引用仓库中不存在的 `WorkflowOutboxEventHandler` 类型。已移除该未实现消费者的注册，避免依赖不存在的实现造成编译失败。
+- 这不是 Workflow 消费能力完成：`IWorkflowActionPort` 当前仅提供精确 Workflow 版本解析与任务授权目标解析；Operation Runtime 对 `workflow_start` / `workflow_task_action` 仍在同步 CRUD 入口前固定拒绝，Workflow Outbox 事件仍无正式消费者，Composite Router 必须保持 retryable。
+- 后续实现必须先补齐 Operation 持久受理（execution/idempotency/audit/outbox）、服务端主体上下文重建、Workflow start/task action 幂等消费与真实 PostgreSQL 故障恢复测试；不得仅注册一个空消费者或把事件标记成功。
+
 ### R2-3 开发增量（2027-01-01，CI 后置）
 
 - `BusinessModuleDraftCompiler` 不再把 Reference Resolver 的任意异常吞成“引用不存在”。现在仅对明确的 null/版本/哈希不匹配生成验证诊断；基础设施异常和取消信号传播给调用方，避免把依赖故障伪装成用户定义错误。
