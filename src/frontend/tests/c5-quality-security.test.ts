@@ -104,19 +104,31 @@ describe('C5-05 设计质量检查', () => {
       },
       { id: 'fixed_table' },
     );
-    const report = runDesignQualityChecks(docWithChildren([wideGrid, wideComponent, tableList]));
+    const businessList = createComponentNode(
+      'data.business_list',
+      '1.0.0',
+      {
+        binding_id: 'business_orders_binding',
+        columns: [{ field_id: 'order_no', title: '订单号' }],
+        view_mode: 'table',
+      },
+      { id: 'business_fixed_table' },
+    );
+    const report = runDesignQualityChecks(docWithChildren([wideGrid, wideComponent, tableList, businessList]));
     const scroll = report.diagnostics.filter((d) => d.code === 'HORIZONTAL_SCROLL_RISK');
     expect(scroll.some((d) => d.nodeId === 'wide_grid' && (d.path ?? '').endsWith('/props/columns'))).toBe(true);
     expect(scroll.some((d) => d.nodeId === 'wide_grid' && (d.path ?? '').endsWith('/props/min_column_width'))).toBe(true);
     expect(scroll.some((d) => d.nodeId === 'wide_text' && (d.path ?? '').endsWith('/props/width'))).toBe(true);
     expect(scroll.some((d) => d.nodeId === 'fixed_table' && (d.path ?? '').endsWith('/props/view_mode'))).toBe(true);
+    expect(scroll.some((d) => d.nodeId === 'business_fixed_table' && (d.path ?? '').endsWith('/props/view_mode'))).toBe(true);
 
     // 配置了 sm 卡片降级后不再报表格横向滚动风险
     tableList.responsive = [{ breakpoint: 'sm', props: { view_mode: 'cards' } }];
-    const fixedReport = runDesignQualityChecks(docWithChildren([tableList]));
+    businessList.responsive = [{ breakpoint: 'sm', props: { view_mode: 'cards' } }];
+    const fixedReport = runDesignQualityChecks(docWithChildren([tableList, businessList]));
     expect(
       fixedReport.diagnostics.some(
-        (d) => d.code === 'HORIZONTAL_SCROLL_RISK' && d.nodeId === 'fixed_table',
+        (d) => d.code === 'HORIZONTAL_SCROLL_RISK' && ['fixed_table', 'business_fixed_table'].includes(d.nodeId ?? ''),
       ),
     ).toBe(false);
   });
