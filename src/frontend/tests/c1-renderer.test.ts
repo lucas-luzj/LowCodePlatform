@@ -347,6 +347,44 @@ describe('RenderPlanRenderer 从固定 JSON Render Plan 渲染页面', () => {
     shown.unmount();
   });
 
+
+  it('RenderPlan visible_when 解析器抛错时隐藏节点并保留错误码诊断', async () => {
+    const plan = createPlan(
+      {
+        type: 'component',
+        id: 'failed_visibility',
+        visible_when: {
+          expression_id: 'broken_expression',
+          expression_version: 3,
+          arguments: {},
+        },
+        component: {
+          component_id: 'core.text',
+          version: '1.0.0',
+          props: { text: '解析异常时不得显示' },
+        },
+      },
+      [resolvedRef('core.text')],
+    );
+
+    const wrapper = mount(RenderPlanRenderer, {
+      props: {
+        plan,
+        conditionEvaluator: () => {
+          throw Object.assign(new Error('expression version unavailable'), {
+            code: 'EXPRESSION_VERSION_UNAVAILABLE',
+          });
+        },
+      },
+    });
+    await nextTick();
+
+    expect(wrapper.text()).not.toContain('解析异常时不得显示');
+    const diagnostics = (wrapper.emitted('diagnostic') ?? []).map((args) => args[0] as Diagnostic);
+    expect(diagnostics.some((diagnostic) => diagnostic.code === 'EXPRESSION_VERSION_UNAVAILABLE')).toBe(true);
+    wrapper.unmount();
+  });
+
   it('RenderPlan visible_when 缺少解析器时 fail-closed 并报告诊断', async () => {
     const plan = createPlan(
       {
