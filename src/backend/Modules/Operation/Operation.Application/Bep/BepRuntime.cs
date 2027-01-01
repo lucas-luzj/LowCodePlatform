@@ -82,6 +82,14 @@ public sealed class BepRuntime : IBepRuntime
                 400);
         }
 
+        if (command.OperationExecutionId == Guid.Empty)
+        {
+            throw new OperationException(
+                BepRuntimeErrorCodes.InputInvalid,
+                "operation_execution_id must be a non-empty UUID when supplied.",
+                400);
+        }
+
         var maxDuration = command.MaxDurationSeconds ?? DefaultMaxDurationSeconds;
         var maxNodes = command.MaxNodes ?? DefaultMaxNodes;
         if (maxDuration < 1 || maxNodes < 1)
