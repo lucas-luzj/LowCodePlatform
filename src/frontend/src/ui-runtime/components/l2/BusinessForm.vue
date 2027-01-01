@@ -29,7 +29,7 @@ const props = withDefaults(defineProps<{
 });
 
 const emit = defineEmits<{
-  submit: [payload: { values: Record<string, unknown> }];
+  submit: [payload: { values: Record<string, unknown>; record: Record<string, unknown> }];
   change: [payload: { values: Record<string, unknown> }];
 }>();
 
