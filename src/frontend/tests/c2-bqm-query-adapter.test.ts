@@ -72,8 +72,6 @@ async function captureDataError(promise: Promise<unknown>): Promise<DataAdapterE
 }
 
 const ROW_ID = '11111111-1111-4111-8111-111111111111';
-const ROW_ID_2 = '22222222-2222-4222-8222-222222222222';
-
 describe('BqmQueryAdapter 请求构造与响应解析', () => {
   it('构造合法 BQM 请求并解析 QueryResultPage', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
