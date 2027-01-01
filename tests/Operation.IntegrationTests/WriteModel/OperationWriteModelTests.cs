@@ -21,7 +21,10 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         {
             ("workflow_start_blocked", "workflow_start"),
             ("workflow_task_blocked", "workflow_task_action"),
-            ("business_action_blocked", "business_action")
+            ("business_action_blocked", "business_action"),
+            ("child_update_blocked", "child_update"),
+            ("child_delete_blocked", "child_delete"),
+            ("replace_child_collection_blocked", "replace_child_collection")
         };
 
         foreach (var (operationId, kind) in actionDefinitions)
@@ -33,7 +36,29 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
             definition["domain_events"] = new JsonArray();
             definition["idempotency_policy"]!["required"] = true;
 
-            if (kind == "business_action")
+            if (kind is "child_update" or "child_delete" or "replace_child_collection")
+            {
+                definition["capabilities"] = new JsonArray("aggregate_mutations");
+                definition["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
+                definition["child_authorization"] = new JsonObject
+                {
+                    ["create_action"] = "order_item.create",
+                    ["update_action"] = "order_item.update",
+                    ["delete_action"] = "order_item.delete"
+                };
+                definition["aggregate_mutations"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["relationship_id"] = "order_items",
+                        ["input_field"] = "items",
+                        ["operation"] = kind == "child_delete" ? "delete" : "update",
+                        ["id_field"] = "item_id",
+                        ["expected_version_field"] = "item_version"
+                    }
+                };
+            }
+            else if (kind == "business_action")
             {
                 definition["capabilities"] = new JsonArray("business_action");
                 definition["business_action"] = new JsonObject
