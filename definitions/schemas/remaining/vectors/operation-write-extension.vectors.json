@@ -178,6 +178,21 @@
       }
     },
     {
+      "name": "reject_legacy_update_aggregate_authorization",
+      "description": "负向：非聚合 CRUD kind 不得声明父/子聚合授权动作",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "update",
+        "parent_authorization": { "action": "order.update" },
+        "child_authorization": {
+          "create_action": "order_line.create",
+          "update_action": "order_line.update",
+          "delete_action": "order_line.delete"
+        }
+      }
+    },
+    {
       "name": "reject_child_update_missing_authorization",
       "description": "负向：聚合子记录操作缺少父/子 A3 动作声明",
       "expected": "invalid",
