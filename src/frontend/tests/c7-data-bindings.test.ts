@@ -299,6 +299,39 @@ function buildDetailPage(): UiDefinition {
   return doc;
 }
 
+function buildRenderPlanBusinessFormPage(): UiDefinition {
+  const doc = createBlankDocument({
+    page_id: 'business_order_create',
+    title: '业务订单创建',
+    viewId: 'business_order_form',
+  });
+  const view = doc.views[0];
+  if (!view || view.layout.type === 'component') throw new Error('unexpected view layout');
+  view.layout.children = [
+    createComponentNode('form.form', '1.0.0', {
+      title: '创建订单',
+      fields: [{ field_id: 'order_no', label: '订单号', required: true }],
+      submit_label: '保存',
+    }, { id: 'business_form' }),
+  ];
+  const submitInteraction: InteractionDefinition = {
+    interaction_id: 'create_order_submit',
+    trigger: { type: 'submit', source_node_id: 'business_form' },
+    input_mapping: [{ target: 'order_no', source: 'form_value', path: 'form.order_no' }],
+    action: {
+      type: 'command',
+      command: {
+        operation_id: 'create_order',
+        operation_version: 2,
+        target: { entity_id: 'sales_order' },
+        idempotency: { mode: 'auto', required: true },
+      },
+    },
+  };
+  doc.interactions = [submitInteraction];
+  return doc;
+}
+
 describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', () => {
   beforeEach(() => {
     clearRegistry();
@@ -724,6 +757,57 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     expect(backend.calls.some((call) => call.url.endsWith('/interact/authorize'))).toBe(false);
     expect(backend.calls.some((call) => call.url.endsWith('/operations/approve_sales_order/execute'))).toBe(false);
     expect(backend.calls.some((call) => call.url.includes('/records'))).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('RenderPlan form.form validates through component state and invokes only its declared authorized Operation', async () => {
+    const definition = buildRenderPlanBusinessFormPage();
+    const operationBodies: Array<Record<string, unknown>> = [];
+    const backend = makeHostSetup(definition, {
+      onRequest: (request) => {
+        if (request.method === 'POST' && request.path === '/api/v1/runtime/applications/sales_demo/operations/create_order/execute') {
+          operationBodies.push((request.body ?? {}) as Record<string, unknown>);
+          return mockResponse({ body: {
+            status: 'Succeeded',
+            operation_id: 'create_order',
+            operation_version: 2,
+            execution_id: 'exec-business-form',
+            output: { order_no: 'SO-100' },
+            correlation_id: 'corr-business-form',
+          } });
+        }
+        return null;
+      },
+    });
+    const wrapper = mount(RuntimePageHost, {
+      props: {
+        appCode: 'sales_demo',
+        pageId: 'business_order_create',
+        apiClient: backend.apiClient,
+        uiDefinitionApiClient: backend.uiClient,
+      },
+    });
+    await flushPromises();
+    await nextTick();
+
+    expect(wrapper.attributes('data-state')).toBe('ready');
+    expect(wrapper.find('.f9-business-form').exists()).toBe(true);
+    await wrapper.find('form.f9-business-form').trigger('submit');
+    await flushPromises();
+    expect(operationBodies).toHaveLength(0);
+
+    await wrapper.find('input[name="order_no"]').setValue('SO-100');
+    await wrapper.find('form.f9-business-form').trigger('submit');
+    await flushPromises();
+    await nextTick();
+
+    expect(operationBodies).toHaveLength(1);
+    expect(operationBodies[0]?.['input']).toEqual({ order_no: 'SO-100' });
+    const authorizeIndex = backend.calls.findIndex((call) => call.url.endsWith('/interact/authorize'));
+    const operationIndex = backend.calls.findIndex((call) => call.url.endsWith('/operations/create_order/execute'));
+    expect(authorizeIndex).toBeGreaterThanOrEqual(0);
+    expect(operationIndex).toBeGreaterThan(authorizeIndex);
+    expect(typeof operationBodies[0]?.['idempotency_key']).toBe('string');
     wrapper.unmount();
   });
 
