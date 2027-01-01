@@ -53,7 +53,14 @@ function onInput(fieldId: string, event: Event): void {
 
 function submit(): void {
   if (props.loading || props.disabled) return;
-  emit('submit', { values: { ...values } });
+  const submittedValues: Record<string, unknown> = {};
+  for (const field of props.fields) {
+    if (field.visible !== false) submittedValues[field.field_id] = values[field.field_id];
+  }
+  const record: Record<string, unknown> = {};
+  if (typeof props.initial_values['id'] === 'string') record['id'] = props.initial_values['id'];
+  if (typeof props.initial_values['version'] === 'number') record['version'] = props.initial_values['version'];
+  emit('submit', { values: submittedValues, record });
 }
 </script>
 
