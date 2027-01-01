@@ -562,6 +562,11 @@ public sealed class DefaultAuthorizationPdpTests
         public bool ThrowCancellation { get; init; }
         public int ListCallCount { get; private set; }
 
+        public Task<long> GetPolicyRevisionAsync(
+            Guid applicationId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(1L);
+
         public Task<IReadOnlyList<EntityAccessPolicy>> ListPoliciesAsync(
             Guid applicationId,
             string entityCode,
