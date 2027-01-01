@@ -26,6 +26,8 @@ public static class OperationErrorCodes
     public const string TargetNotFound = "OPERATION_TARGET_NOT_FOUND";
     public const string ReferenceInvalid = "OPERATION_REFERENCE_INVALID";
     public const string DeleteRestricted = "OPERATION_DELETE_RESTRICTED";
+    public const string WorkflowTaskConflict = "OPERATION_WORKFLOW_TASK_CONFLICT";
+    public const string ActionFailed = "OPERATION_ACTION_FAILED";
     public const string Unsupported = "OPERATION_UNSUPPORTED";
     public const string Failed = "OPERATION_FAILED";
     public const string OutcomeUnknown = "OPERATION_OUTCOME_UNKNOWN";
@@ -37,6 +39,8 @@ public static class OperationErrorCodes
         TargetNotFound => 404,
         ReferenceInvalid => 422,
         DeleteRestricted => 409,
+        WorkflowTaskConflict => 409,
+        ActionFailed => 500,
         Forbidden => 403,
         FieldForbidden => 403,
         InputInvalid => 400,
