@@ -240,21 +240,9 @@ public sealed class OperationRuntime : IOperationRuntime
                 .ResolvePublishedEntityAsync(applicationCode, definition.Target.EntityId, null, cancellationToken)
                 .ConfigureAwait(false);
         }
-        catch (BusinessDataException exception) when (exception.HttpStatusCode == 404)
-        {
-            throw new OperationException(
-                OperationErrorCodes.TargetNotFound,
-                exception.Message,
-                404,
-                innerException: exception);
-        }
         catch (BusinessDataException exception)
         {
-            throw new OperationException(
-                OperationErrorCodes.DefinitionInvalid,
-                exception.Message,
-                422,
-                innerException: exception);
+            throw BusinessDataOperationExceptionMapper.Map(exception);
         }
 
         // 6. Compute the audit input hash and the frozen request fingerprint.
@@ -409,11 +397,7 @@ public sealed class OperationRuntime : IOperationRuntime
         }
         catch (BusinessDataException exception)
         {
-            throw new OperationException(
-                exception.Code,
-                exception.Message,
-                exception.HttpStatusCode,
-                innerException: exception);
+            throw BusinessDataOperationExceptionMapper.Map(exception);
         }
         catch (Exception exception)
         {
@@ -1800,11 +1784,7 @@ public sealed class OperationRuntime : IOperationRuntime
         }
         catch (BusinessDataException exception)
         {
-            throw new OperationException(
-                OperationErrorCodes.InputInvalid,
-                $"Relationship '{relationshipId}' is not available: {exception.Message}",
-                422,
-                innerException: exception);
+            throw BusinessDataOperationExceptionMapper.Map(exception);
         }
     }
 
@@ -1821,11 +1801,7 @@ public sealed class OperationRuntime : IOperationRuntime
         }
         catch (BusinessDataException exception)
         {
-            throw new OperationException(
-                OperationErrorCodes.DefinitionInvalid,
-                $"Entity '{entityCode}' is not available: {exception.Message}",
-                422,
-                innerException: exception);
+            throw BusinessDataOperationExceptionMapper.Map(exception);
         }
     }
 
