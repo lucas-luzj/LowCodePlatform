@@ -67,7 +67,7 @@ public sealed class WorkflowExpressionEvaluatorTests
         };
 
         const string principalId = "22222222-2222-4222-8222-222222222222";
-        var context = Parse("{\\"_workflow\\":{\\"principal_id\\":\\"" + principalId + "\\"}}");
+        var context = JsonSerializer.SerializeToElement(new { _workflow = new { principal_id = principalId } });
         var fallback = Parse("""{"details":{"confirm":true}}""");
 
         var result = WorkflowExpressionEvaluator.BuildOperationInput(step, context, fallback);
