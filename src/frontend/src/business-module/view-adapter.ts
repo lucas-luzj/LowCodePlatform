@@ -49,6 +49,7 @@ export interface BusinessModuleViewAdapterContext {
   publishedQueries: ReadonlySet<string>;
   publishedOperationKinds: ReadonlyMap<string, 'create' | 'update' | 'delete'>;
   publishedOperationInputFields: ReadonlyMap<string, ReadonlySet<string>>;
+  publishedOperationInputFieldTypes: ReadonlyMap<string, ReadonlyMap<string, string>>;
   publishedOperationRequiredInputFields: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
@@ -125,6 +126,7 @@ export function toBusinessModuleUiDefinition(
     || !(context.publishedQueries && typeof context.publishedQueries.has === 'function')
     || !(context.publishedOperationKinds && typeof context.publishedOperationKinds.get === 'function')
     || !(context.publishedOperationInputFields && typeof context.publishedOperationInputFields.get === 'function')
+    || !(context.publishedOperationInputFieldTypes && typeof context.publishedOperationInputFieldTypes.get === 'function')
     || !(context.publishedOperationRequiredInputFields && typeof context.publishedOperationRequiredInputFields.get === 'function')) {
     return fail('ADAPTER_CONTEXT_INVALID', '$', '适配器上下文或已发布快照索引缺失。');
   }
@@ -292,11 +294,20 @@ export function toBusinessModuleUiDefinition(
     if (editableFormFields.some((field) => context.publishedEntityFieldTypes.get(field.field_id) !== 'string')) {
       return fail('ADAPTER_FORM_FIELD_TYPE_UNSUPPORTED', '$.fields', '当前 BusinessForm 仅支持 string 类型的可编辑字段；其他字段类型必须等待对应控件与校验 ABI。');
     }
+    if (editableFormFields.some((field) => operationInputFieldTypes.get(field.field_id) !== 'string')) {
+      return fail('ADAPTER_OPERATION_INPUT_TYPE_MISMATCH', '$.form.submit_action_id', 'BusinessForm 的 string 输入必须与精确 Operation input schema 的字段类型一致。');
+    }
     const acceptedInputFields = context.publishedOperationInputFields.get(
       operationKey(submitAction.operation_id, submitAction.operation_version),
     );
     if (!acceptedInputFields || typeof acceptedInputFields.has !== 'function') {
       return fail('ADAPTER_OPERATION_INPUT_SCHEMA_UNAVAILABLE', '$.form.submit_action_id', '已发布 Operation 快照缺少精确版本的 input schema 字段集合。');
+    }
+    const operationInputFieldTypes = context.publishedOperationInputFieldTypes.get(
+      operationKey(submitAction.operation_id, submitAction.operation_version),
+    );
+    if (!operationInputFieldTypes || typeof operationInputFieldTypes.get !== 'function') {
+      return fail('ADAPTER_OPERATION_INPUT_SCHEMA_UNAVAILABLE', '$.form.submit_action_id', '已发布 Operation 快照缺少精确版本的 input schema 类型集合。');
     }
     const requiredInputFields = context.publishedOperationRequiredInputFields.get(
       operationKey(submitAction.operation_id, submitAction.operation_version),
