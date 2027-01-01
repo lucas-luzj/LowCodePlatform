@@ -185,7 +185,8 @@ public sealed class OperationRuntime : IOperationRuntime
             or OperationContractConstants.OperationKindChildUpdate
             or OperationContractConstants.OperationKindChildDelete
             or OperationContractConstants.OperationKindWorkflowStart
-            or OperationContractConstants.OperationKindWorkflowTaskAction))
+            or OperationContractConstants.OperationKindWorkflowTaskAction
+            or OperationContractConstants.OperationKindBusinessAction))
         {
             throw new OperationException(
                 OperationErrorCodes.Unsupported,
@@ -281,6 +282,23 @@ public sealed class OperationRuntime : IOperationRuntime
             request.TargetRecordId,
             request.ExpectedVersion,
             input);
+
+        if (string.Equals(definition.OperationKind, OperationContractConstants.OperationKindBusinessAction, StringComparison.Ordinal))
+        {
+            return await ExecuteBusinessActionAsync(
+                definition,
+                request,
+                command.Principal,
+                applicationCode,
+                applicationId,
+                entity,
+                authorizationDecision,
+                input,
+                inputHash,
+                correlationId,
+                idempotencyKey,
+                cancellationToken).ConfigureAwait(false);
+        }
 
         if (definition.OperationKind is OperationContractConstants.OperationKindWorkflowStart
             or OperationContractConstants.OperationKindWorkflowTaskAction)
@@ -1006,6 +1024,393 @@ public sealed class OperationRuntime : IOperationRuntime
             Events = projectedEvents,
             CompletedAt = completedAt
         };
+    }
+
+    private async Task<OperationExecutionResult> ExecuteBusinessActionAsync(
+        OperationDefinition definition,
+        OperationRequest request,
+        PrincipalContext principal,
+        string applicationCode,
+        Guid applicationId,
+        ResolvedEntityDefinition entity,
+        AuthorizationDecision authorizationDecision,
+        JsonElement input,
+        string inputHash,
+        string correlationId,
+        string? idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        var action = definition.BusinessAction;
+        var binding = action?.ActionBinding;
+        if (action is null || binding is null)
+        {
+            throw new OperationException(
+                OperationErrorCodes.DefinitionInvalid,
+                "business_action requires an action_binding.",
+                422);
+        }
+
+        if (!string.Equals(binding.Type, "bep", StringComparison.Ordinal))
+        {
+            throw new OperationException(
+                OperationErrorCodes.Unsupported,
+                "Only the pinned BEP Business Action binding is enabled; operation_sequence remains fail-closed.",
+                501);
+        }
+
+        if (string.IsNullOrWhiteSpace(binding.BepId)
+            || definition.Effects.Count > 0
+            || definition.StateTransitions.Count > 0
+            || definition.Preconditions.Count > 0
+            || definition.Invariants.Count > 0
+            || definition.Rules.Count > 0
+            || definition.DomainEvents.Count > 0
+            || definition.AggregateMutations.Count > 0
+            || definition.ChildCollections.Count > 0
+            || !string.Equals(definition.CompensationPolicy.Mode, OperationContractConstants.CompensationModeNone, StringComparison.Ordinal)
+            || string.Equals(action.FailurePolicy, "compensate", StringComparison.Ordinal))
+        {
+            throw new OperationException(
+                OperationErrorCodes.Unsupported,
+                "This Business Action runtime slice requires a pinned BEP binding without additional rules, effects or compensation.",
+                501);
+        }
+
+        if (input.ValueKind == JsonValueKind.Object
+            && input.TryGetProperty("business_key", out var businessKey)
+            && businessKey.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+        {
+            throw new OperationException(
+                OperationErrorCodes.InputInvalid,
+                "Business Action business_key must be a string or null.",
+                400);
+        }
+
+        var targetRecordId = request.TargetRecordId;
+        if (targetRecordId is { } precheckRecordId)
+        {
+            var precheckSnapshot = await _transactions.ExecuteAsync(
+                (tx, token) => tx.GetRecordSnapshotAsync(
+                    applicationId,
+                    entity.EntityDbId,
+                    precheckRecordId,
+                    token),
+                cancellationToken).ConfigureAwait(false);
+            if (precheckSnapshot is null)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.TargetNotFound,
+                    "The Business Action target record was not found.",
+                    404);
+            }
+
+            var precheckAuthorization = EvaluateRecordAuthorization(
+                principal,
+                authorizationDecision,
+                precheckSnapshot,
+                fieldsToWrite: null);
+            if (!precheckAuthorization.Allowed)
+                throw BuildRecordAuthorizationException(precheckAuthorization);
+        }
+
+        var requestFingerprint = OperationInputHasher.ComputeRequestFingerprint(
+            applicationId,
+            definition.OperationId,
+            definition.Version,
+            principal.PrincipalId,
+            principal.ActiveDepartmentId,
+            targetRecordId,
+            request.ExpectedVersion,
+            input);
+
+        if (idempotencyKey is not null)
+        {
+            var existing = await _transactions.ExecuteAsync(
+                (tx, token) => tx.FindIdempotencyByKeyAsync(
+                    applicationId,
+                    definition.OperationId,
+                    definition.Version,
+                    principal.PrincipalId,
+                    idempotencyKey,
+                    token),
+                cancellationToken).ConfigureAwait(false);
+            if (existing is not null)
+            {
+                var decision = OperationIdempotencyEvaluator.Evaluate(
+                    ToIdempotencySnapshot(existing),
+                    definition.OperationId,
+                    definition.Version,
+                    idempotencyKey,
+                    requestFingerprint);
+                if (decision.IsConflict || existing.TargetRecordId != targetRecordId)
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.IdempotencyConflict,
+                        "The idempotency key is already bound to a different Business Action request.",
+                        409);
+                }
+
+                if (decision.Kind == IdempotencyDecisionKind.InProgress)
+                    return BuildInProgressResult(existing.ExecutionId, definition, correlationId);
+
+                if (decision.IsReplay)
+                {
+                    return await LoadWorkflowActionReplayAsync(
+                        existing,
+                        definition,
+                        principal,
+                        applicationId,
+                        targetRecordId,
+                        OperationContractConstants.BusinessActionAcceptedResultCode,
+                        correlationId,
+                        cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        var bepDefinition = await _bepDefinitions.GetPublishedAsync(
+            applicationCode,
+            binding.BepId,
+            binding.BepVersion,
+            cancellationToken).ConfigureAwait(false);
+        if (bepDefinition is null || bepDefinition.Document is null || bepDefinition.Version < 1)
+        {
+            throw new OperationException(
+                OperationErrorCodes.NotPublished,
+                "The Business Action's pinned published BEP version is unavailable.",
+                422);
+        }
+
+        var startedAt = _timeProvider.GetUtcNow();
+        var executionId = Guid.NewGuid();
+        var ruleVersions = BuildRuleVersions(definition);
+        var contextNode = new JsonObject
+        {
+            ["target_entity_id"] = definition.Target.EntityId,
+            ["operation_execution_id"] = executionId.ToString("D")
+        };
+        if (targetRecordId is { } recordId)
+            contextNode["target_record_id"] = recordId.ToString("D");
+
+        var payloadNode = new JsonObject
+        {
+            ["application_code"] = applicationCode,
+            ["bep_id"] = bepDefinition.BepId,
+            ["bep_version"] = bepDefinition.Version,
+            ["input"] = JsonNode.Parse(input.GetRawText()),
+            ["context"] = contextNode,
+            ["operation_execution_id"] = executionId.ToString("D"),
+            ["correlation_id"] = correlationId
+        };
+        if (input.ValueKind == JsonValueKind.Object
+            && input.TryGetProperty("business_key", out var inputBusinessKey)
+            && inputBusinessKey.ValueKind == JsonValueKind.String)
+        {
+            payloadNode["business_key"] = inputBusinessKey.GetString();
+        }
+
+        var payload = JsonElementFromNode(payloadNode);
+        var emittedEvent = new OperationEmittedEvent
+        {
+            EventType = OperationContractConstants.BusinessActionExecuteRequestedEvent,
+            Payload = payload
+        };
+
+        try
+        {
+            return await _transactions.ExecuteAsync(
+                async (tx, token) =>
+                {
+                    OperationRecordSnapshot? targetSnapshot = null;
+                    if (targetRecordId is { } recordId)
+                    {
+                        targetSnapshot = await tx.LockRecordAsync(
+                            applicationId,
+                            entity.EntityDbId,
+                            recordId,
+                            token).ConfigureAwait(false);
+                        if (targetSnapshot is null)
+                        {
+                            throw new OperationException(
+                                OperationErrorCodes.TargetNotFound,
+                                "The Business Action target record was not found.",
+                                404);
+                        }
+
+                        var recordAuthorization = EvaluateRecordAuthorization(
+                            principal,
+                            authorizationDecision,
+                            targetSnapshot,
+                            fieldsToWrite: null);
+                        if (!recordAuthorization.Allowed)
+                            throw BuildRecordAuthorizationException(recordAuthorization);
+
+                        if (request.ExpectedVersion is { } expectedVersion
+                            && targetSnapshot.Version != expectedVersion)
+                        {
+                            throw new OperationException(
+                                OperationErrorCodes.ConcurrencyConflict,
+                                "The Business Action target record version has changed.",
+                                409);
+                        }
+                    }
+
+                    var execution = new OperationExecutionRecord(
+                        Id: executionId,
+                        ApplicationId: applicationId,
+                        OperationId: definition.OperationId,
+                        OperationVersion: definition.Version,
+                        PrincipalId: principal.PrincipalId,
+                        ActiveDepartmentId: principal.ActiveDepartmentId,
+                        TargetEntityId: definition.Target.EntityId,
+                        TargetRecordId: targetRecordId,
+                        IdempotencyKey: idempotencyKey,
+                        InputHash: inputHash,
+                        Status: OperationContractConstants.ExecutionStatusAccepted,
+                        ResultCode: OperationContractConstants.BusinessActionAcceptedResultCode,
+                        ResultMessage: "Business Action accepted.",
+                        Output: null,
+                        CorrelationId: correlationId,
+                        StartedAt: startedAt,
+                        CompletedAt: null,
+                        RuleVersions: ruleVersions);
+                    await tx.InsertExecutionAsync(execution, token).ConfigureAwait(false);
+
+                    if (idempotencyKey is not null)
+                    {
+                        DateTimeOffset? expiresAt = definition.IdempotencyPolicy.RetentionSeconds is { } retention
+                            ? startedAt.AddSeconds(retention)
+                            : null;
+                        var idempotency = new OperationIdempotencyRecord(
+                            Id: Guid.NewGuid(),
+                            ApplicationId: applicationId,
+                            OperationId: definition.OperationId,
+                            OperationVersion: definition.Version,
+                            PrincipalId: principal.PrincipalId,
+                            IdempotencyKey: idempotencyKey,
+                            InputHash: inputHash,
+                            ActiveDepartmentId: principal.ActiveDepartmentId,
+                            TargetRecordId: targetRecordId,
+                            ExpectedVersion: request.ExpectedVersion,
+                            RequestFingerprint: requestFingerprint,
+                            Status: OperationContractConstants.IdempotencyStatusCompleted,
+                            ExecutionId: executionId,
+                            CreatedAt: startedAt,
+                            UpdatedAt: startedAt,
+                            ExpiresAt: expiresAt);
+                        await tx.InsertIdempotencyAsync(idempotency, token).ConfigureAwait(false);
+                    }
+
+                    var auditId = Guid.NewGuid();
+                    var auditPayload = BuildAuditPayload(
+                        definition,
+                        input,
+                        null,
+                        targetSnapshot?.Data,
+                        targetSnapshot?.Data,
+                        null,
+                        null,
+                        idempotencyKey);
+                    var faultContext = new OperationFaultContext(
+                        executionId,
+                        applicationCode,
+                        definition.OperationId,
+                        definition.Version,
+                        targetRecordId,
+                        principal.PrincipalId,
+                        OperationContractConstants.ExecutionStatusAccepted);
+                    await WriteAuditAsync(
+                        tx,
+                        auditId,
+                        startedAt,
+                        executionId,
+                        applicationId,
+                        definition,
+                        principal,
+                        targetRecordId,
+                        applicationCode,
+                        correlationId,
+                        inputHash,
+                        ruleVersions,
+                        auditPayload,
+                        OperationContractConstants.ExecutionStatusAccepted,
+                        token).ConfigureAwait(false);
+                    var outboxRecord = new OperationOutboxRecord(
+                        Guid.NewGuid(),
+                        executionId,
+                        applicationId,
+                        OperationContractConstants.BusinessActionExecuteRequestedEvent,
+                        "business_action",
+                        executionId,
+                        payload,
+                        correlationId,
+                        startedAt);
+                    await WriteOutboxAsync(tx, [outboxRecord], faultContext, token).ConfigureAwait(false);
+                    await InvokeCommitAsync(faultContext, token).ConfigureAwait(false);
+
+                    return new OperationExecutionResult
+                    {
+                        ExecutionId = executionId,
+                        Status = OperationContractConstants.ExecutionStatusAccepted,
+                        OperationId = definition.OperationId,
+                        OperationVersion = definition.Version,
+                        Output = null,
+                        Error = null,
+                        IdempotencyReplayed = false,
+                        CorrelationId = correlationId,
+                        AuditId = auditId,
+                        Events = [emittedEvent],
+                        CompletedAt = null
+                    };
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (IdempotencyClaimConflictException)
+        {
+            if (idempotencyKey is null)
+                throw;
+
+            var existing = await _transactions.ExecuteAsync(
+                (tx, token) => tx.FindIdempotencyByKeyAsync(
+                    applicationId,
+                    definition.OperationId,
+                    definition.Version,
+                    principal.PrincipalId,
+                    idempotencyKey,
+                    token),
+                cancellationToken).ConfigureAwait(false)
+                ?? throw new OperationException(
+                    OperationErrorCodes.Failed,
+                    "The Business Action idempotency claim could not be resolved.",
+                    500);
+
+            var decision = OperationIdempotencyEvaluator.Evaluate(
+                ToIdempotencySnapshot(existing),
+                definition.OperationId,
+                definition.Version,
+                idempotencyKey,
+                requestFingerprint);
+            if (decision.IsConflict || existing.TargetRecordId != targetRecordId)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.IdempotencyConflict,
+                    "The idempotency key is already bound to a different Business Action request.",
+                    409);
+            }
+
+            if (decision.Kind == IdempotencyDecisionKind.InProgress)
+                return BuildInProgressResult(existing.ExecutionId, definition, correlationId);
+
+            return await LoadWorkflowActionReplayAsync(
+                existing,
+                definition,
+                principal,
+                applicationId,
+                targetRecordId,
+                OperationContractConstants.BusinessActionAcceptedResultCode,
+                correlationId,
+                cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private async Task<OperationExecutionResult> ExecuteWorkflowActionAsync(
