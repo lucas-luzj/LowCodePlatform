@@ -1025,6 +1025,196 @@ public sealed class OperationRuntime : IOperationRuntime
         };
     }
 
+    private (string ErrorCode, string Message)? EvaluateActionRules(
+        OperationDefinition definition,
+        PrincipalContext principal,
+        AuthorizationDecision authorizationDecision,
+        string correlationId,
+        Guid? targetRecordId,
+        int? expectedVersion,
+        JsonElement? targetData,
+        JsonElement input)
+    {
+        var rawSnapshot = targetData ?? EmptyObject();
+        var computeSnapshot = BuildComputeView(rawSnapshot, authorizationDecision.FieldPolicies);
+        var ruleContext = BuildRuleContext(
+            principal,
+            correlationId,
+            definition.Target.EntityId,
+            targetRecordId,
+            expectedVersion);
+
+        foreach (var precondition in definition.Preconditions)
+        {
+            EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, precondition.Expression);
+            var evaluation = new RuleEvaluationContext(computeSnapshot, input, ruleContext);
+            if (!RuleEvaluator.EvaluateCondition(precondition.Expression, evaluation))
+            {
+                var message = string.IsNullOrWhiteSpace(precondition.Message)
+                    ? $"Precondition '{precondition.PreconditionId}' failed."
+                    : precondition.Message;
+                return (OperationErrorCodes.PreconditionFailed, message);
+            }
+        }
+
+        foreach (var phase in PreEffectRulePhases)
+        {
+            foreach (var rule in definition.RulesInPhase(phase))
+            {
+                EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, rule.Expression);
+                var evaluation = new RuleEvaluationContext(computeSnapshot, input, ruleContext);
+                if (!RuleEvaluator.EvaluateCondition(rule.Expression, evaluation))
+                    return (OperationErrorCodes.RuleFailed, $"Rule '{rule.RuleId}' failed.");
+            }
+        }
+
+        foreach (var invariant in definition.Invariants)
+        {
+            EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, invariant.Expression);
+            var evaluation = new RuleEvaluationContext(computeSnapshot, input, ruleContext);
+            if (!RuleEvaluator.EvaluateCondition(invariant.Expression, evaluation))
+            {
+                var message = string.IsNullOrWhiteSpace(invariant.Message)
+                    ? $"Invariant '{invariant.InvariantId}' failed."
+                    : invariant.Message;
+                return (OperationErrorCodes.InvariantFailed, message);
+            }
+        }
+
+        foreach (var phase in PostEffectRulePhases)
+        {
+            foreach (var rule in definition.RulesInPhase(phase))
+            {
+                EnsureComputeReferencesAllowed(authorizationDecision.FieldPolicies, rule.Expression);
+                var evaluation = new RuleEvaluationContext(computeSnapshot, input, ruleContext);
+                if (!RuleEvaluator.EvaluateCondition(rule.Expression, evaluation))
+                    return (OperationErrorCodes.RuleFailed, $"Rule '{rule.RuleId}' failed.");
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<OperationExecutionResult> CompleteAcceptedActionRejectedAsync(
+        IOperationTransaction tx,
+        Guid executionId,
+        DateTimeOffset startedAt,
+        OperationDefinition definition,
+        OperationRequest request,
+        PrincipalContext principal,
+        string applicationCode,
+        Guid applicationId,
+        Guid? targetRecordId,
+        JsonElement? targetData,
+        JsonElement input,
+        string inputHash,
+        string? idempotencyKey,
+        string requestFingerprint,
+        string correlationId,
+        JsonElement ruleVersions,
+        string errorCode,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        var completedAt = _timeProvider.GetUtcNow();
+        var execution = new OperationExecutionRecord(
+            Id: executionId,
+            ApplicationId: applicationId,
+            OperationId: definition.OperationId,
+            OperationVersion: definition.Version,
+            PrincipalId: principal.PrincipalId,
+            ActiveDepartmentId: principal.ActiveDepartmentId,
+            TargetEntityId: definition.Target.EntityId,
+            TargetRecordId: targetRecordId,
+            IdempotencyKey: idempotencyKey,
+            InputHash: inputHash,
+            Status: OperationContractConstants.ExecutionStatusRejected,
+            ResultCode: errorCode,
+            ResultMessage: message,
+            Output: null,
+            CorrelationId: correlationId,
+            StartedAt: startedAt,
+            CompletedAt: completedAt,
+            RuleVersions: ruleVersions);
+        await tx.InsertExecutionAsync(execution, cancellationToken).ConfigureAwait(false);
+
+        if (idempotencyKey is not null)
+        {
+            DateTimeOffset? expiresAt = definition.IdempotencyPolicy.RetentionSeconds is { } retention
+                ? startedAt.AddSeconds(retention)
+                : null;
+            var idempotency = new OperationIdempotencyRecord(
+                Id: Guid.NewGuid(),
+                ApplicationId: applicationId,
+                OperationId: definition.OperationId,
+                OperationVersion: definition.Version,
+                PrincipalId: principal.PrincipalId,
+                IdempotencyKey: idempotencyKey,
+                InputHash: inputHash,
+                ActiveDepartmentId: principal.ActiveDepartmentId,
+                TargetRecordId: targetRecordId,
+                ExpectedVersion: request.ExpectedVersion,
+                RequestFingerprint: requestFingerprint,
+                Status: OperationContractConstants.IdempotencyStatusCompleted,
+                ExecutionId: executionId,
+                CreatedAt: startedAt,
+                UpdatedAt: completedAt,
+                ExpiresAt: expiresAt);
+            await tx.InsertIdempotencyAsync(idempotency, cancellationToken).ConfigureAwait(false);
+        }
+
+        var auditId = Guid.NewGuid();
+        var auditPayload = BuildAuditPayload(
+            definition,
+            input,
+            null,
+            targetData,
+            targetData,
+            errorCode,
+            message,
+            idempotencyKey);
+        var faultContext = new OperationFaultContext(
+            executionId,
+            applicationCode,
+            definition.OperationId,
+            definition.Version,
+            targetRecordId,
+            principal.PrincipalId,
+            OperationContractConstants.ExecutionStatusRejected);
+        await WriteAuditAsync(
+            tx,
+            auditId,
+            completedAt,
+            executionId,
+            applicationId,
+            definition,
+            principal,
+            targetRecordId,
+            applicationCode,
+            correlationId,
+            inputHash,
+            ruleVersions,
+            auditPayload,
+            OperationContractConstants.ExecutionStatusRejected,
+            cancellationToken).ConfigureAwait(false);
+        await InvokeCommitAsync(faultContext, cancellationToken).ConfigureAwait(false);
+
+        return new OperationExecutionResult
+        {
+            ExecutionId = executionId,
+            Status = OperationContractConstants.ExecutionStatusRejected,
+            OperationId = definition.OperationId,
+            OperationVersion = definition.Version,
+            Output = null,
+            Error = new OperationExecutionError { Code = errorCode, Message = message },
+            IdempotencyReplayed = false,
+            CorrelationId = correlationId,
+            AuditId = auditId,
+            Events = [],
+            CompletedAt = completedAt
+        };
+    }
+
     private async Task<OperationExecutionResult> ExecuteBusinessActionAsync(
         OperationDefinition definition,
         OperationRequest request,
