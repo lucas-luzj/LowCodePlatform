@@ -212,6 +212,12 @@ internal sealed class InMemoryStorageMappingRepository : IStorageMappingReposito
 
     public IReadOnlyList<StorageMapping> All => _mappings;
 
+    public Task AcquireProvisioningLockAsync(
+        Guid applicationId,
+        Guid entityId,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
+
     public Task<StorageMapping?> GetByEntityAndDefinitionVersionAsync(
         Guid applicationId,
         Guid entityId,
