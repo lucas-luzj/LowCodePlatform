@@ -1,0 +1,69 @@
+# R2-2 Business Action operation_sequence 协议阻塞清单
+
+- 日期：2027-01-02
+- 状态：`PROTOCOL_CLARIFICATION_REQUIRED / NOT_IMPLEMENTED`
+- 对应冻结范围：REM-OP-005；Operation Definition Schema 与 vectors
+- 目的：说明为什么当前只接通 BEP binding，不能擅自实现 operation_sequence。
+
+## 1. 当前可机读定义
+
+当前 Business Action 定义可表达：
+- `action_binding.type = bep`：BEP id 与可选 version；
+- `action_binding.type = operation_sequence`：有序 steps；
+- 每个 step 只有精确 `operation_id` 与 `operation_version`；
+- `failure_policy` 为 reject/fail/compensate。
+
+当前 step Schema/DTO 没有：
+- step input mapping；
+- previous-step output reference；
+- target entity/record mapping；
+- per-step expected_version mapping；
+- step result projection；
+- compensation step/compensation Operation binding；
+- sequence-level result schema。
+
+因此，仅凭当前 Schema 无法构造一条确定、可审计的多 Operation 执行链。把父 Action 的整个 input 原样传给每一步、把前一步 output 自动合并到下一步 input，或把相同 target_record_id/expected_version 传给所有步骤，都是实现者自行发明协议语义。
+
+## 2. 必须冻结的语义
+
+| ID | 决策问题 | 当前缺口 | 建议冻结方向（待批准） |
+|---|---|---|---|
+| BA-SEQ-01 | 每步输入来源 | step 只有 Operation id/version | 每步显式 `input_mapping`，映射只允许 input_ref、previous_step_output_ref 与受限 literal；不允许任意表达式/请求注入 |
+| BA-SEQ-02 | 输出依赖 | 没有 output reference 语法 | 通过稳定 step_id 引用前序 step 的已投影 output；禁止引用未完成/失败步骤 |
+| BA-SEQ-03 | 目标定位 | parent Action 有 target entity/record，step 没有 override | 默认继承 parent target；若允许 override，必须显式定义并在每步重新做 A3 + record-scope 授权 |
+| BA-SEQ-04 | 并发版本 | 一个 expected_version 无法安全用于多个写步骤 | 每步显式 version mapping；不隐式复用父请求 expected_version；无版本映射时由 Operation 自身 concurrency policy 决定是否允许 |
+| BA-SEQ-05 | 失败语义 | reject/fail/compensate 没有说明部分成功后如何处理 | 定义 fail-fast、已完成步骤保留/回滚边界、补偿顺序与补偿失败状态；不得声称跨 Operation 事务原子性 |
+| BA-SEQ-06 | 补偿 | 只有 failure_policy=compensate，缺少补偿定义 | 每步可选固定版本 compensation Operation + 输入映射；补偿本身也需独立授权、幂等、审计与 Outbox |
+| BA-SEQ-07 | 幂等恢复 | parent action 有 execution id，但无 step identity | step id 稳定；子 Operation 幂等键由 parent execution id + step id 确定性派生；持久 receipt 记录每步状态/输出/错误 |
+| BA-SEQ-08 | 递归与循环 | Operation 可以再绑定 Business Action | 发布期构建 Operation/Business Action 依赖图；拒绝递归、环与超深序列；明确是否允许嵌套 BEP |
+| BA-SEQ-09 | 预算 | 无 sequence 级步数/时间/输出大小限制 | 冻结 max_steps、total_duration、per_step_output_bytes 和重试预算 |
+| BA-SEQ-10 | 结果 | 无 sequence output schema | 冻结最终 output shape、step receipt 可见范围与失败时的部分结果是否对调用方可见 |
+
+## 3. 当前代码边界
+
+- `business_action` + `action_binding.type=bep` 已接入专用 Operation acceptance / Outbox / BusinessActionOutboxEventHandler。
+- BEP start 使用 parent Operation execution id 作为唯一幂等身份；Outbox 重投读取/恢复同一 BEP instance。
+- `operation_sequence` 仍在 Operation Runtime 入口 fail-closed，返回 501；不会误入同步 CRUD。
+- 当前没有 sequence consumer、step receipt 表或 sequence output projection。
+- 不得将 BEP binding 的幂等实现简单复制为 sequence 实现：BEP 自身已有 instance/node checkpoint；Operation sequence 需要每个 child Operation 的确定性 idempotency key 与可恢复 step receipt。
+
+## 4. 最低可实施验收条件
+
+协议批准后，operation_sequence 才能进入 Runtime 开发。最低验收需覆盖：
+
+1. 所有 step 精确解析已发布 Operation 版本；任何缺失/草稿/版本漂移 fail-closed。
+2. 发布期依赖图拒绝递归、环和预算超限。
+3. 每步按冻结 input/target/version mapping 执行，重新走 Operation 自身 A3、record scope、field policy 和 BusinessData 事务。
+4. parent execution + step receipt + deterministic idempotency key 支持进程崩溃后从第一个未完成步骤恢复。
+5. 前序步骤成功、后续步骤失败、补偿成功/失败、重投与并发重复消费均有真实 PostgreSQL 测试。
+6. 每个 child Operation 独立审计；parent Business Action 记录受理和最终汇总结果；Outbox 事件不重复投递业务副作用。
+7. 不宣称 sequence 的多步骤写入跨多个 Operation transaction 原子回滚；除非另有冻结的 saga/compensation 语义。
+
+## 5. 执行决定
+
+在上述语义冻结前：
+- 保持 `operation_sequence` 501 fail-closed；
+- 不新增 step input/output mapping 字段；
+- 不把父 input 原样传递给所有步骤；
+- 不自行实现 compensation；
+- 不把 BEP 的 node checkpoint 当作 Operation sequence 的 step receipt。
