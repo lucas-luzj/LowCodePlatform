@@ -195,16 +195,33 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
     {
         ArgumentNullException.ThrowIfNull(command);
         ValidateContext(command.Context);
-        var context = command.Context;
+        var entity = await _identityResolver
+            .ResolvePublishedEntityAsync(command.ApplicationCode, command.EntityCode, version: null, cancellationToken)
+            .ConfigureAwait(false);
 
-        var (entity, mapping) = await ResolveEntityWithMappingAsync(
-            command.ApplicationCode,
-            command.EntityCode,
-            context,
+        return await _transactionManager.ExecuteAsync(
+            (transaction, token) => UpdateInTransactionAsync(entity, command, transaction, token),
             cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<BusinessRecordResult> UpdateInTransactionAsync(
+        ResolvedEntityDefinition entity,
+        UpdateRecordCommand command,
+        IBusinessDataTransactionScope transaction,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(transaction);
+        ValidateContext(command.Context);
+        EnsureCommandEntity(command.ApplicationCode, command.EntityCode, entity);
+
+        var mapping = await _mappingResolver
+            .ResolveOrCompileAsync(entity, command.Context, cancellationToken, transaction)
+            .ConfigureAwait(false);
         var identity = new RecordIdentity(entity.ApplicationDbId, entity.EntityDbId, command.RecordId);
         var existing = await _recordRepository
-            .GetAsync(identity, includeDeleted: false, transaction: null, cancellationToken: cancellationToken)
+            .GetAsync(identity, includeDeleted: false, transaction: transaction, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         if (existing is null || existing.DeletedAt is not null)
         {
@@ -216,14 +233,18 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
             throw VersionConflict(command.RecordId, existing.Version, command.ExpectedVersion);
         }
 
-        var validation = _valueValidator.Validate(entity.EntityRecord, command.Data, BusinessValidationMode.Update, out var normalizedPatch);
+        var validation = _valueValidator.Validate(
+            entity.EntityRecord,
+            command.Data,
+            BusinessValidationMode.Update,
+            out var normalizedPatch);
         if (!validation.Valid)
         {
             throw ValidationFailed(validation.Diagnostics);
         }
 
         normalizedPatch = NormalizeReferenceValues(entity.EntityRecord, normalizedPatch);
-        await ValidateReferencesAsync(entity, normalizedPatch, transaction: null, prevalidated: null, cancellationToken)
+        await ValidateReferencesAsync(entity, normalizedPatch, transaction, prevalidated: null, cancellationToken)
             .ConfigureAwait(false);
 
         var mergedData = MergePatch(existing.Data, normalizedPatch);
@@ -232,19 +253,19 @@ public sealed class BusinessDataRuntime : IBusinessDataRuntime, IBusinessDataWri
         {
             DefinitionVersion = entity.DefinitionVersion,
             MappingVersion = mapping.MappingVersion,
-            ModifiedBy = context.PrincipalId,
+            ModifiedBy = command.Context.PrincipalId,
             ModifiedAt = now,
             Version = existing.Version + 1,
             Data = mergedData
         };
 
-        var applied = await _transactionManager.ExecuteAsync(
-            (transaction, token) => _recordRepository.UpdateAsync(updated, command.ExpectedVersion, transaction, token),
-            cancellationToken).ConfigureAwait(false);
+        var applied = await _recordRepository
+            .UpdateAsync(updated, command.ExpectedVersion, transaction, cancellationToken)
+            .ConfigureAwait(false);
         if (!applied)
         {
             var current = await _recordRepository
-                .GetAsync(identity, includeDeleted: true, transaction: null, cancellationToken: cancellationToken)
+                .GetAsync(identity, includeDeleted: true, transaction: transaction, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
             if (current is null || current.DeletedAt is not null)
             {
