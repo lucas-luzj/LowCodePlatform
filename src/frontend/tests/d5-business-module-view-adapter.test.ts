@@ -210,6 +210,11 @@ describe('BusinessModule View Definition adapter', () => {
       entityDefinitionVersion: 2,
     })).toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_ENTITY_VERSION_MISMATCH' }] });
 
+    expect(toBusinessModuleUiDefinition(view(), { ...context, routePath: '//external.example/path' }))
+      .toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_CONTEXT_INVALID' }] });
+    expect(toBusinessModuleUiDefinition(view(), { ...context, routePath: '/sales/../admin' }))
+      .toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_CONTEXT_INVALID' }] });
+
     expect(toBusinessModuleUiDefinition(view({ module_code: 'other_module' }), context))
       .toMatchObject({ ok: false, diagnostics: [{ code: 'ADAPTER_MODULE_REFERENCE_MISMATCH' }] });
 
