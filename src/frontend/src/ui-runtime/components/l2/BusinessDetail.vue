@@ -9,6 +9,8 @@ interface DetailField {
   group_label?: string;
 }
 
+const emit = defineEmits<{ retry: [] }>();
+
 const props = withDefaults(defineProps<{
   binding_id?: string;
   title?: string;
@@ -54,7 +56,10 @@ function display(value: unknown, format?: DetailField['format']): string {
   <section class="f9-business-detail" :data-binding-id="binding_id">
     <header v-if="title" class="f9-business-detail__header"><h2>{{ title }}</h2></header>
     <p v-if="loading" role="status">加载中…</p>
-    <p v-else-if="error" class="f9-business-detail__error" role="alert">{{ error }}</p>
+    <section v-else-if="error" class="f9-business-detail__error-state" role="alert">
+      <p class="f9-business-detail__error">{{ error }}</p>
+      <button type="button" @click="emit('retry')">重试</button>
+    </section>
     <p v-else-if="!record" class="f9-business-detail__empty">{{ empty_text }}</p>
     <div v-else class="f9-business-detail__sections">
       <section v-for="section in sections" :key="section.id" class="f9-business-detail__section">
@@ -80,6 +85,7 @@ function display(value: unknown, format?: DetailField['format']): string {
 .f9-business-detail__fields dt { color:var(--f9-color-text-secondary,#64748b); font-size:13px; }
 .f9-business-detail__fields dd { margin:0; overflow-wrap:anywhere; font-size:14px; }
 .f9-business-detail__error { color:var(--f9-color-danger,#b91c1c); }
+.f9-business-detail__error-state { display:flex; align-items:center; gap:12px; }
 .f9-business-detail__empty { color:var(--f9-color-text-secondary,#64748b); }
 @media (max-width: 767px) { .f9-business-detail__fields { grid-template-columns:1fr; gap:4px; } .f9-business-detail__fields dd { margin-bottom:8px; } }
 </style>
