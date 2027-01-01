@@ -1,6 +1,6 @@
 # R2-1 共享表达式内核：源码映射、实现边界与阻塞项
 
-- 状态：**R2-1A / SOURCE MAPPING COMPLETE；实现尚未开始**
+- 状态：**R2-1A 映射完成；R2-1.2 V1 共享内核迁移已落地（待集中回归）；R2-1.3/1.4/1.5/1.6 尚未全部完成**
 - 日期：2027-01-01
 - 基线：4cdb4471c2c7caac13fae931af063ebd03244903
 - 授权：仅 R1 Batch A（REM-CF-001/002/003/004/005/007/008/009/010/011）
@@ -57,6 +57,25 @@ Contracts 不引用任何业务模块；Engine 只依赖 Contracts 和基础运�
 - 计算字段只使用 R1 冻结的 AST v2 profile；不能把 V1 的 context_ref、not_in 或二元 coalesce 自动带入 V2。
 - V2 的 field_path_ref / aggregate_ref 必须按节点结构解析，不允许将关系路径拼成自由字符串。
 - 解析/类型检查/求值的权威实现只存在于 Engine；旧模块的 facade 不得再保留平行 switch。
+
+## 2.2 R2-1.2 V1 迁移现状（2027-01-01 源码核查）
+
+以下代码路径已显示 OperationV1 的解析、静态类型检查和解释执行集中在共享 Engine；Operation.Domain 保留兼容公共类型/异常映射门面：
+
+| 职责 | 当前共享实现 | 兼容调用路径 |
+|---|---|---|
+| 解析与 AST | `Platform.Expressions.Engine/Parsing/LegacyOperationV1ExpressionParser.cs` | `Operation.Domain/Rules/RuleExpression.cs` 将 Engine AST 映射为既有 RuleExpression |
+| 静态类型检查 | `Platform.Expressions.Engine/Typing/LegacyOperationV1TypeChecker.cs` | `Operation.Domain/Rules/RuleTypeChecker.cs` 只适配环境与诊断 |
+| 解释执行/预算 | `Platform.Expressions.Engine/Evaluation/LegacyOperationV1Evaluator.cs` | `Operation.Domain/Rules/RuleEvaluator.cs` 只适配预算、上下文和值 |
+| Workflow 执行 | 同一 V1 Parser/Evaluator | `Workflow.Application/Services/WorkflowExpressionEvaluator.cs` 直接调用共享 Engine |
+| Workflow 定义校验 | 同一 V1 Parser | `Workflow.Domain/Workflows/WorkflowDefinitionValidator.cs` 引用 Engine Parser |
+
+依赖方向也已在 `Operation.Domain.csproj` 中指向 `Platform.Expressions.Engine.csproj`；Workflow Domain/Application 源码直接引用 Engine。当前源码核查未发现 Operation.Domain 被 Workflow/Query/Definition 当作共享表达式内核依赖的证据。
+
+**剩余核查责任（不能仅凭源码搬迁宣称 V1 兼容验收完成）：**
+- R2-5 统一回归必须覆盖历史 Operation/BEP/Workflow 正向表达式、Missing/Null/Unknown 三值逻辑、函数边界、错误码/诊断路径及原预算默认值。
+- 确认 BEP validator/runtime 的所有 V1 解析/执行入口均经过兼容 facade；禁止出现新建的本地 AST switch。
+- 检查所有 csproj 依赖图，确认除 Operation 兼容门面外没有业务模块反向引用 Operation.Domain。
 
 ## 3. R1 冻结计算字段契约到实现的对应关系
 
