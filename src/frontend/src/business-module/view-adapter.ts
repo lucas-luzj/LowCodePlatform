@@ -279,6 +279,9 @@ export function toBusinessModuleUiDefinition(
     if (view.query) {
       return fail('ADAPTER_FORM_QUERY_UNSUPPORTED', '$.query', '当前冻结 View 契约没有表单记录定位参数映射；为避免读取错误记录，表单编辑加载保持关闭。');
     }
+    if (readFields.some((field) => field.readonly === true)) {
+      return fail('ADAPTER_FORM_READONLY_FIELD_UNSUPPORTED', '$.fields', 'create-only BusinessForm 无法展示缺少初始值映射的 readonly 字段。');
+    }
     if (!view.form || !actionsById.has(view.form.submit_action_id)) {
       return fail('ADAPTER_MISSING_SUBMIT_OPERATION', '$.form.submit_action_id', '表单必须引用 actions 中的已发布提交 Operation。');
     }
