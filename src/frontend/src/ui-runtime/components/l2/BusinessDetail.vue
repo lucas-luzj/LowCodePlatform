@@ -1,0 +1,64 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+
+interface DetailField {
+  field_id: string;
+  label?: string;
+  format?: 'plain_text' | 'money' | 'date' | 'date_time' | 'decimal' | 'number' | 'boolean';
+}
+
+const props = withDefaults(defineProps<{
+  binding_id?: string;
+  title?: string;
+  fields?: DetailField[];
+  record?: Record<string, unknown> | null;
+  loading?: boolean;
+  error?: string | null;
+  empty_text?: string;
+}>(), {
+  fields: () => [],
+  record: null,
+  loading: false,
+  error: null,
+  empty_text: '暂无记录',
+});
+
+const visibleFields = computed(() => props.fields.filter((field) => field.field_id.length > 0));
+
+function display(value: unknown, format?: DetailField['format']): string {
+  if (value === null || value === undefined || value === '') return '—';
+  if (format === 'boolean' || typeof value === 'boolean') return value ? '是' : '否';
+  if (format === 'money' && typeof value === 'object' && value !== null) {
+    const item = value as Record<string, unknown>;
+    return [item['amount'], item['currency']].filter((part) => part !== undefined).join(' ');
+  }
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+</script>
+
+<template>
+  <section class="f9-business-detail" :data-binding-id="binding_id">
+    <header v-if="title" class="f9-business-detail__header"><h2>{{ title }}</h2></header>
+    <p v-if="loading" role="status">加载中…</p>
+    <p v-else-if="error" class="f9-business-detail__error" role="alert">{{ error }}</p>
+    <p v-else-if="!record" class="f9-business-detail__empty">{{ empty_text }}</p>
+    <dl v-else class="f9-business-detail__fields">
+      <template v-for="field in visibleFields" :key="field.field_id">
+        <dt>{{ field.label || field.field_id }}</dt>
+        <dd :data-detail-field="field.field_id">{{ display(record[field.field_id], field.format) }}</dd>
+      </template>
+    </dl>
+  </section>
+</template>
+
+<style scoped>
+.f9-business-detail { display:flex; flex-direction:column; gap:10px; min-width:0; }
+.f9-business-detail__header h2 { margin:0; font-size:18px; }
+.f9-business-detail__fields { display:grid; grid-template-columns:minmax(100px, 180px) minmax(0,1fr); gap:8px 14px; margin:0; }
+.f9-business-detail__fields dt { color:var(--f9-color-text-secondary,#64748b); font-size:13px; }
+.f9-business-detail__fields dd { margin:0; overflow-wrap:anywhere; font-size:14px; }
+.f9-business-detail__error { color:var(--f9-color-danger,#b91c1c); }
+.f9-business-detail__empty { color:var(--f9-color-text-secondary,#64748b); }
+@media (max-width: 767px) { .f9-business-detail__fields { grid-template-columns:1fr; gap:4px; } .f9-business-detail__fields dd { margin-bottom:8px; } }
+</style>
