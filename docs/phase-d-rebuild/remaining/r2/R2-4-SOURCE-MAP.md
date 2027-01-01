@@ -8,11 +8,11 @@
 
 | 能力 | 当前源码 | 现状 |
 |---|---|---|
-| BusinessModuleViewDefinition Schema | definitions/schemas/remaining/business-module-view-definition.schema.json | 有冻结 Schema 与 vectors；没有 TypeScript adapter 实现。 |
+| BusinessModuleViewDefinition Schema | definitions/schemas/remaining/business-module-view-definition.schema.json；src/frontend/src/business-module/view-adapter.ts | 有冻结 Schema 与 vectors；纯 TypeScript adapter 已实现 list 与 create-form，绑定精确 application/module/entity/Operation 快照输入；detail/workspace/query 参数扩展 fail-closed。 |
 | 标准 UiDefinition Schema | definitions/schemas/ui/ui-definition.schema.json | 1.0.0；包含 View、Layout、Interaction、Binding。 |
 | 前端唯一运行时编译入口 | src/frontend/src/ui-runtime/page-host/compile.ts | compileRuntimePlan 校验 UiDefinition、Registry、Interaction，并生成 RenderPlan。 |
-| 组件 Registry | src/frontend/src/ui-runtime/component-registry/* | 已新增 `data.business_list` manifest，并复用完整 `DataList.vue` 实现及其既有 props ABI；`form.form`、`detail.detail` 仍未实现。 |
-| 前端 RenderPlan Runtime | src/frontend/src/ui-runtime/renderer/RenderPlanRenderer.vue 与 RuntimePageHost.vue | 现有生产渲染链路；应确认预览和生产都走同一 compileRuntimePlan。 |
+| 组件 Registry | src/frontend/src/ui-runtime/component-registry/*；src/frontend/src/ui-runtime/components/l2/* | `data.business_list`、`form.form`、`detail.detail` 均有 manifest/ABI/Vue 实现；业务列表支持 BQM offset 分页，表单仅提交显式可写字段，详情只读显示。 |
+| 前端 RenderPlan Runtime | src/frontend/src/ui-runtime/renderer/RenderPlanRenderer.vue 与 RuntimePageHost.vue | 生产 RuntimePageHost 已删除 ListRenderer/FormRenderer/DetailView 分支，只由 RenderPlanRenderer 渲染；Preview 与 Production 共用 compileRuntimePlan。 |
 | 后端 UI 验证 | Platform.Infrastructure.Ui/UiDefinitionValidator.cs | Schema + 语义校验。 |
 | 后端 UI 草稿存储 | Platform.Infrastructure.Ui/UiDefinitionStore.cs | PostgreSQL 草稿、revision、content hash。 |
 | 后端 Preview API | UiDefinitionStore.CompilePreview | 只负责 Schema/语义验证；已明确返回 preview=false/mock=false + UI_PREVIEW_NOT_COMPILED，不宣称返回 RenderPlan。真正的本地预览在前端 PreviewPanel。 |
@@ -20,15 +20,15 @@
 
 ## 2. 已确认的阻塞
 
-### 2.1 唯一 View Adapter 尚不存在
+### 2.1 View Adapter 已实现的范围与剩余边界
 
-需要新增纯函数 toUiDefinition(view, resolvedDependencies)；必须由冻结 View Definition + 精确已发布依赖快照产生标准 UiDefinition 1.0.0。适配器不得访问数据库、网络或私有 JSON 参数通道；同输入必须得到字节级确定的标准化输出。
+`src/frontend/src/business-module/view-adapter.ts` 已实现纯函数 `toBusinessModuleUiDefinition`：输入为冻结 View Definition 与精确 application/module/entity/Operation 发布快照上下文；不访问数据库或网络；同输入确定性输出标准 UiDefinition 1.0.0。当前仅接受 list 与 create-form；Operation id/version/kind、字段归属/重复、module_code 不匹配均 fail-closed。detail/workspace、form 查询/更新、Query 参数映射尚无冻结输入协议，禁止猜测。
 
-### 2.2 Business semantic components 缺失
+### 2.2 Business semantic components 已实现的范围与剩余边界
 
-已新增 `data.business_list`，复用 DataList 的基础 ABI/实现，但当前尚不具备完整的业务列表筛选、排序、分页交互与查询参数映射；`form.form`、`detail.detail` 仍未实现。不能把旧 ListRenderer/FormRenderer/DetailView 当作新的统一 RenderPlan 组件，也不能在 RuntimePageHost 中保留第二条生产渲染路径。
+`data.business_list` / `data.data_list` 共用 DataList；BQM offset 分页通过 ComponentHost → RuntimePageHost → BqmQueryAdapter，retry/page-change 均校验节点与 binding。筛选、动态排序、selection 与 Query 参数映射未在当前冻结 View Schema/Binding ABI 中定义，不实现私有通道。`form.form` 支持 required、readonly/hidden 过滤与显式 submit Interaction；`detail.detail` 支持只读 record projection，但 D5 adapter 在无 record 定位协议时不产出 detail。
 
-新增组件必须有 manifest、props_schema、ABI、内置白名单、Vue implementation、事件映射与组件测试；所有事件必须通过 ComponentHost → InteractionHost，不得在组件内直接调用 Operation API。
+所有事件通过 ComponentHost → InteractionHost，不在组件内直接调用 Operation API；RuntimePageHost 不保留旧 ListRenderer/FormRenderer/DetailView 第二条生产路径。
 
 ### 2.3 Query 精确版本绑定依赖尚未冻结
 
@@ -42,7 +42,7 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 
 - 前端 `PreviewPanel` → `createPreviewPlan` → `compileToRenderPlan` → `compileRuntimePlan`；生产 `RuntimePageHost` 直接调用同一 `compileRuntimePlan`，两者共用 Component Registry/ABI/Interaction parser/RenderPlan 结构。预览测试数据只在克隆后的 UiDefinition 上注入，不修改原文档；预览交互只模拟，不触发真实业务副作用。
 - 后端 `UiDefinitionStore.CompilePreview` 不承担 RenderPlan 编译；已改为诚实的 validation-only 响应 `preview=false/mock=false`，有效定义附加 `UI_PREVIEW_NOT_COMPILED` warning。
-- 因此当前不存在“后端 mock 预览 + 前端另一套生产编译”的双编译语义；但唯一 View Adapter、业务组件注册和 RuntimePageHost 双渲染路径仍是独立阻塞，不能因此宣称 R2-4 完成。
+- 因此当前不存在“后端 mock 预览 + 前端另一套生产编译”的双编译语义；唯一 View Adapter 的 list/create-form 子集、业务组件与 RuntimePageHost 单 RenderPlan 路径已接通。完整筛选/排序/selection、detail/form query 参数、workspace、display_rules 与后端 RenderPlan/发布只读工件仍是独立缺口，不能宣称 R2-4 全部完成。
 
 ### 2.6 条件求值需同源 fail-closed
 
