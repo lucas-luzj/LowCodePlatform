@@ -822,7 +822,7 @@ public static class OperationDefinitionParser
 
             var parentBinding = mutation.ParentBinding is null
                 ? null
-                : ParseParentBinding(mutation.ParentBinding, diagnostics);
+                : ParseParentBinding(mutation.ParentBinding, diagnostics, path + ".parent_binding");
             result.Add(new OperationAggregateMutationDefinition(
                 mutation.RelationshipId,
                 mutation.InputField,
@@ -870,7 +870,8 @@ public static class OperationDefinitionParser
 
     private static OperationParentBindingDefinition? ParseParentBinding(
         OperationParentBinding? binding,
-        List<OperationDiagnostic> diagnostics)
+        List<OperationDiagnostic> diagnostics,
+        string path = "$.parent_binding")
     {
         if (binding is null)
         {
@@ -879,12 +880,12 @@ public static class OperationDefinitionParser
 
         if (string.IsNullOrEmpty(binding.RelationshipId) || !RelationshipIdRegex.IsMatch(binding.RelationshipId))
         {
-            AddError(diagnostics, "$.parent_binding.relationship_id", $"relationship_id must match {RelationshipIdPattern}.");
+            AddError(diagnostics, path + ".relationship_id", $"relationship_id must match {RelationshipIdPattern}.");
         }
 
         if (string.IsNullOrEmpty(binding.InputField) || !FieldIdRegex.IsMatch(binding.InputField))
         {
-            AddError(diagnostics, "$.parent_binding.input_field", $"input_field must match {FieldIdPattern}.");
+            AddError(diagnostics, path + ".input_field", $"input_field must match {FieldIdPattern}.");
         }
 
         return new OperationParentBindingDefinition(binding.RelationshipId, binding.InputField);
