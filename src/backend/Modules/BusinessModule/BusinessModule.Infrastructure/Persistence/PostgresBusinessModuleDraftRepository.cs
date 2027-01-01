@@ -94,11 +94,11 @@ public sealed class PostgresBusinessModuleDraftRepository : IBusinessModuleDraft
 
         var existing = await ReadDraftForUpdateAsync(connection, transaction, moduleId, request.ModuleVersion, cancellationToken)
             .ConfigureAwait(false);
-        if (existing is null || !string.Equals(existing.Status, "Draft", StringComparison.Ordinal))
-            throw new BusinessModuleDraftConcurrencyException(request.ExpectedDraftRevision, existing?.DraftRevision);
+        if (existing is null || !string.Equals(existing.Value.Status, "Draft", StringComparison.Ordinal))
+            throw new BusinessModuleDraftConcurrencyException(request.ExpectedDraftRevision, existing?.Revision);
 
-        if (existing.DraftRevision != request.ExpectedDraftRevision)
-            throw new BusinessModuleDraftConcurrencyException(request.ExpectedDraftRevision, existing.DraftRevision);
+        if (existing.Value.Revision != request.ExpectedDraftRevision)
+            throw new BusinessModuleDraftConcurrencyException(request.ExpectedDraftRevision, existing.Value.Revision);
 
         const string updateSql = """
             UPDATE business_module.module_version
@@ -120,7 +120,7 @@ public sealed class PostgresBusinessModuleDraftRepository : IBusinessModuleDraft
         update.Parameters.AddWithValue("expected_revision", request.ExpectedDraftRevision);
         await using var updateReader = await update.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         if (!await updateReader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            throw new BusinessModuleDraftConcurrencyException(request.ExpectedDraftRevision, existing.DraftRevision);
+            throw new BusinessModuleDraftConcurrencyException(request.ExpectedDraftRevision, existing.Value.Revision);
         var updatedId = updateReader.GetGuid(0);
         var updatedRevision = updateReader.GetInt32(1);
         var createdAt = updateReader.GetFieldValue<DateTimeOffset>(2);
@@ -196,7 +196,7 @@ public sealed class PostgresBusinessModuleDraftRepository : IBusinessModuleDraft
             reader.GetFieldValue<DateTimeOffset>(2), reader.GetFieldValue<DateTimeOffset>(3));
     }
 
-    private static async Task<BusinessModuleDraftRecord?> ReadDraftForUpdateAsync(
+    private static async Task<(string Status, long Revision)?> ReadDraftForUpdateAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         Guid moduleId,
