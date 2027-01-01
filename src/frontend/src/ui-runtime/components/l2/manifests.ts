@@ -136,6 +136,8 @@ const BUSINESS_DETAIL_MANIFEST = createBuiltinManifest({
             field_id: { type: 'string', max_length: 150 },
             label: { type: 'string', max_length: 200 },
             format: { type: 'enum', enum: ['plain_text', 'money', 'date', 'date_time', 'decimal', 'number', 'boolean'] },
+            group: { type: 'string', max_length: 150 },
+            group_label: { type: 'string', max_length: 200 },
           },
           required: ['field_id'],
         },
