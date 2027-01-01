@@ -60,6 +60,7 @@ public readonly record struct ComputedFieldAuthorizationCacheKey(
     Guid? ActiveDepartmentId,
     string EffectiveRoleSetHash,
     Guid ApplicationId,
+    string ApplicationCode,
     string EntityCode,
     string ComputedFieldId,
     long DefinitionVersion,
