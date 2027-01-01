@@ -2660,7 +2660,7 @@ public sealed class OperationRuntime : IOperationRuntime
 
         var parentFieldPolicies = authorizationDecision.FieldPolicies;
         Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>? childFieldPolicies = null;
-        var aggregateChildTargets = new List<(Guid EntityId, IReadOnlyDictionary<string, FieldPolicyRule> FieldPolicies)>();
+        var aggregateChildTargets = new List<(string RelationshipId, Guid EntityId, AuthorizationDecision Decision)>();
         if (definition.AggregateMutations.Count > 0)
         {
             if (definition.ChildAuthorization is null)
@@ -2719,7 +2719,7 @@ public sealed class OperationRuntime : IOperationRuntime
                     }
 
                     childFieldPolicies[mutation.RelationshipId] = childDecision.FieldPolicies;
-                    aggregateChildTargets.Add((childEntity.EntityDbId, childDecision.FieldPolicies));
+                    aggregateChildTargets.Add((mutation.RelationshipId, childEntity.EntityDbId, childDecision));
                 }
                 catch (OperationException)
                 {
@@ -2784,6 +2784,56 @@ public sealed class OperationRuntime : IOperationRuntime
                         "A non-successful execution unexpectedly contains output.");
                 }
 
+                if (definition.AggregateMutations.Count > 0)
+                {
+                    if (!output.TryGetProperty("children", out var storedChildren)
+                        || storedChildren.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new OperationReplayOutputProjectionException(
+                            "A persisted aggregate output is missing its child collections.");
+                    }
+
+                    foreach (var mutation in definition.AggregateMutations)
+                    {
+                        var target = aggregateChildTargets.SingleOrDefault(
+                            candidate => string.Equals(candidate.RelationshipId, mutation.RelationshipId, StringComparison.Ordinal));
+                        if (target.EntityId == Guid.Empty
+                            || !storedChildren.TryGetProperty(mutation.RelationshipId, out var storedCollection)
+                            || storedCollection.ValueKind != JsonValueKind.Array)
+                        {
+                            throw new OperationReplayOutputProjectionException(
+                                "A persisted aggregate output has an unknown child collection.");
+                        }
+
+                        foreach (var childOutput in storedCollection.EnumerateArray())
+                        {
+                            if (childOutput.ValueKind != JsonValueKind.Object
+                                || !childOutput.TryGetProperty("record_id", out var childIdElement)
+                                || childIdElement.ValueKind != JsonValueKind.String
+                                || !Guid.TryParse(childIdElement.GetString(), out var childRecordId))
+                            {
+                                throw new OperationReplayOutputProjectionException(
+                                    "A persisted aggregate output has an invalid child record identity.");
+                            }
+
+                            var childSnapshot = await tx.GetRecordSnapshotAsync(
+                                applicationId,
+                                target.EntityId,
+                                childRecordId,
+                                cancellationToken).ConfigureAwait(false);
+                            if (childSnapshot is null
+                                || !EvaluateRecordAuthorization(
+                                    principal,
+                                    target.Decision,
+                                    childSnapshot,
+                                    fieldsToWrite: null).Allowed)
+                            {
+                                throw UnsafeReplayException();
+                            }
+                        }
+                    }
+                }
+
                 projectedOutput = _replayOutputProjector.ProjectOutput(
                     output,
                     targetRecordId,
@@ -2839,7 +2889,7 @@ public sealed class OperationRuntime : IOperationRuntime
                                 eventRecordId,
                                 cancellationToken).ConfigureAwait(false))
                         {
-                            matchingPolicies.Add(target.FieldPolicies);
+                            matchingPolicies.Add(target.Decision.FieldPolicies);
                         }
                     }
 
