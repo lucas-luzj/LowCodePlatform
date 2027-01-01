@@ -189,8 +189,8 @@ public sealed class BepRuntime : IBepRuntime
         BepStartCommand command,
         CancellationToken cancellationToken)
     {
-        if (!string.Equals(existing.ApplicationCode, command.ApplicationCode, StringComparison.Ordinal)
-            || !string.Equals(existing.BepId, command.BepId, StringComparison.Ordinal)
+        if (!string.Equals(existing.ApplicationCode, command.ApplicationCode?.Trim(), StringComparison.Ordinal)
+            || !string.Equals(existing.BepId, command.BepId?.Trim(), StringComparison.Ordinal)
             || (command.BepVersion is { } requestedVersion && requestedVersion != existing.BepVersion)
             || existing.PrincipalId != command.Principal.PrincipalId
             || existing.ActiveDepartmentId != command.Principal.ActiveDepartmentId
