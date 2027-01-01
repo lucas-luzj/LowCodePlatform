@@ -130,8 +130,7 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
         Assert.True(allowed.Allowed);
         Assert.Contains(fixture.Pdp.Requests, item =>
             item.EntityCode == "order_lines" && item.RequireAggregate);
-        var aggregateTarget = Assert.Single(
-            allowed.EntityRecordScopes.Where(scope => scope.EntityCode == "order_lines"));
+        var aggregateTarget = Assert.Single(allowed.EntityRecordScopes, scope => scope.EntityCode == "order_lines");
         Assert.True(aggregateTarget.RequiresAggregate);
         Assert.Equal(RecordScopeAst.KindSpecificDepartments, aggregateTarget.RecordScope.Kind);
         Assert.Equal(new[] { ActiveDepartmentId }, aggregateTarget.RecordScope.DepartmentIds);
@@ -153,7 +152,10 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     public async Task EvaluateAsync_RequiresApplicationAccessBeforeEntityAndFieldPolicyChecks()
     {
         var store = new FakePolicyStore(7);
-        var pdp = new FakePdp(RootPolicies());
+        var pdp = new FakePdp(new Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>(StringComparer.Ordinal)
+        {
+            ["sales_order"] = RootPolicies()
+        });
         var evaluator = CreateEvaluator(store, pdp, new ComputedFieldAuthorizationCache(), applicationAllowed: false);
 
         var result = await evaluator.EvaluateAsync(CreateRequest());
@@ -167,7 +169,10 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     public async Task EvaluateAsync_FailsClosedWhenPolicyRevisionChangesDuringEvaluation()
     {
         var store = new FakePolicyStore(7);
-        var pdp = new FakePdp(RootPolicies());
+        var pdp = new FakePdp(new Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>(StringComparer.Ordinal)
+        {
+            ["sales_order"] = RootPolicies()
+        });
         pdp.OnEvaluate = () => store.Revision = 8;
         var evaluator = CreateEvaluator(store, pdp, new ComputedFieldAuthorizationCache());
 
@@ -184,9 +189,13 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     public async Task EvaluateAsync_CachesOnlyByCompleteMultiEntityIdentityAndCurrentPolicyRevision()
     {
         var store = new FakePolicyStore(7);
-        var pdp = new FakePdp(RootPolicies(), new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+        var pdp = new FakePdp(new Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>(StringComparer.Ordinal)
         {
-            ["customer_level"] = new(FieldPermissionLevel.Read, Usages: ["read", "compute"])
+            ["sales_order"] = RootPolicies(),
+            ["customer"] = new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+            {
+                ["customer_level"] = new(FieldPermissionLevel.Read, Usages: ["read", "compute"])
+            }
         });
         var evaluator = CreateEvaluator(store, pdp, new ComputedFieldAuthorizationCache());
         var request = CreateRequest();
@@ -243,7 +252,10 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     public async Task EvaluateAsync_RevokesCacheHitWhenPolicyRevisionChangesBetweenReads()
     {
         var store = new FakePolicyStore(7);
-        var pdp = new FakePdp(RootPolicies());
+        var pdp = new FakePdp(new Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>>(StringComparer.Ordinal)
+        {
+            ["sales_order"] = RootPolicies()
+        });
         var evaluator = CreateEvaluator(store, pdp, new ComputedFieldAuthorizationCache());
         var request = CreateRequest();
 
