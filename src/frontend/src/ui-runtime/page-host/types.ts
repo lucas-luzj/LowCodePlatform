@@ -25,6 +25,7 @@ export interface RuntimePagePrincipal {
 export type RuntimeBindingLoader = (
   binding: ResolvedBinding,
   context: InteractionContext,
+  requestOptions?: { page: number },
 ) => Promise<unknown> | unknown;
 
 /**
