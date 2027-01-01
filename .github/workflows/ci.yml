@@ -40,6 +40,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - name: Tune disposable PostgreSQL for test throughput
+        run: bash ./scripts/tune-ci-postgres.sh
       - name: Check clean baseline
         shell: pwsh
         run: ./scripts/check-clean-baseline.ps1
@@ -156,6 +158,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - name: Tune disposable PostgreSQL for test throughput
+        run: bash ./scripts/tune-ci-postgres.sh
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
