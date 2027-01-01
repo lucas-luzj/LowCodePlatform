@@ -232,7 +232,7 @@
         "required": ["operation_kind"]
       },
       "then": {
-        "required": ["aggregate_mutations", "capabilities", "parent_authorization", "child_authorization"],
+        "required": ["aggregate_mutations", "capabilities", "parent_authorization", "child_authorization", "input_schema"],
         "properties": {
           "capabilities": {
             "contains": { "const": "aggregate_mutations" }
