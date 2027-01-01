@@ -402,6 +402,7 @@ async function load(): Promise<void> {
   loadDiagnostics.value = [];
   runtimeDiagnostics.value = [];
   bindingStates.value = {};
+  bindingPages.value = {};
   feedbackMap.value = {};
   runtime = null;
   definition.value = null;
