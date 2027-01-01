@@ -126,6 +126,7 @@ export function toBusinessModuleUiDefinition(
     || !(context.publishedOperationRequiredInputFields && typeof context.publishedOperationRequiredInputFields.get === 'function')) {
     return fail('ADAPTER_CONTEXT_INVALID', '$', '适配器上下文或已发布快照索引缺失。');
   }
+  if (!isValidIdentifier(view.view_id) || view.view_id.length > 100) {
     return fail('ADAPTER_INVALID_PAGE_ID', '$.view_id', 'view_id 必须符合 UiDefinition page_id 的长度和标识符约束。');
   }
   if (!view.entity || !/^[A-Za-z][A-Za-z0-9_]{0,149}$/.test(view.entity.entity_id) || !Number.isInteger(view.entity.definition_version) || view.entity.definition_version < 1) {
