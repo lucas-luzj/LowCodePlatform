@@ -82,6 +82,19 @@ describe('BusinessModule View Definition adapter', () => {
       ]);
       expect(component.component.props?.['row_actions']).toEqual([{ id: 'open_order', label: '查看' }]);
     }
+    expect(toBusinessModuleUiDefinition(view({
+      actions: [{
+        action_id: 'create_from_row',
+        operation_id: 'create_order',
+        operation_version: 2,
+        label: '复制',
+        trigger: 'row_action',
+      }],
+    }), context)).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'ADAPTER_ROW_ACTION_KIND_UNSUPPORTED' }],
+    });
+
     expect(result.definition.interactions?.[0]).toMatchObject({
       interaction_id: 'open_order',
       trigger: { type: 'row_action', source_node_id: 'view_sales_order_list', event_key: 'open_order' },
