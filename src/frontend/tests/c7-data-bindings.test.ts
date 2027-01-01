@@ -763,4 +763,128 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
       expect(content, `${relative} 不应直接访问 A2 records 写入路径`).not.toMatch(/\/records\b/);
     }
   });
+
+  it('ConditionRef 交互条件由宿主注入的解析器求值；无解析器时 fail-closed', async () => {
+    const definition = createBlankDocument({
+      page_id: 'conditional_action',
+      title: '条件动作',
+      viewId: 'conditional_action_view',
+    });
+    const view = definition.views[0];
+    if (!view || view.layout.type === 'component') {
+      throw new Error('unexpected view layout');
+    }
+    view.layout.children = [
+      createComponentNode(
+        'core.button',
+        '1.0.0',
+        { label: '执行', interaction_id: 'conditional_action' },
+        { id: 'conditional_button' },
+      ),
+    ];
+    definition.interactions = [
+      {
+        interaction_id: 'conditional_action',
+        description: '受表达式控制的动作',
+        trigger: { type: 'click', source_node_id: 'conditional_button' },
+        condition: {
+          expression_id: 'can_execute',
+          expression_version: 1,
+          arguments: {},
+        },
+        action: {
+          type: 'command',
+          command: { operation_id: 'submit_sales_order', operation_version: 1 },
+        },
+      },
+    ];
+
+    const operationHandler = (request: {
+      method: string;
+      path: string;
+    }) => {
+      if (
+        request.method === 'POST' &&
+        request.path === '/api/v1/runtime/applications/sales_demo/operations/submit_sales_order/execute'
+      ) {
+        return mockResponse({
+          body: {
+            status: 'Succeeded',
+            operation_id: 'submit_sales_order',
+            operation_version: 1,
+            execution_id: 'conditional-exec-1',
+            output: {},
+            correlation_id: 'conditional-corr',
+          },
+        });
+      }
+      return null;
+    };
+
+    const allowedBackend = makeHostSetup(definition, { onRequest: operationHandler });
+    const resolver = vi.fn(() => true);
+    const allowedWrapper = mount(RuntimePageHost, {
+      props: {
+        appCode: 'sales_demo',
+        pageId: 'conditional_action',
+        apiClient: allowedBackend.apiClient,
+        uiDefinitionApiClient: allowedBackend.uiClient,
+        conditionResolver: resolver,
+      },
+    });
+    await flushPromises();
+    await allowedWrapper.find('.f9-button').trigger('click');
+    await flushPromises();
+
+    expect(resolver).toHaveBeenCalledTimes(1);
+    expect(resolver.mock.calls[0]?.[0]).toMatchObject({
+      expression_id: 'can_execute',
+      expression_version: 1,
+    });
+    expect(allowedBackend.calls.some((call) => call.url.endsWith('/operations/submit_sales_order/execute'))).toBe(true);
+    allowedWrapper.unmount();
+
+    const deniedBackend = makeHostSetup(definition, { onRequest: operationHandler });
+    const deniedWrapper = mount(RuntimePageHost, {
+      props: {
+        appCode: 'sales_demo',
+        pageId: 'conditional_action',
+        apiClient: deniedBackend.apiClient,
+        uiDefinitionApiClient: deniedBackend.uiClient,
+        conditionResolver: () => false,
+      },
+    });
+    await flushPromises();
+    await deniedWrapper.find('.f9-button').trigger('click');
+    await flushPromises();
+
+    expect(deniedBackend.calls.some((call) => call.url.endsWith('/operations/submit_sales_order/execute'))).toBe(false);
+    expect(deniedWrapper.emitted('interaction-result')?.at(-1)?.[0]).toMatchObject({
+      interaction_id: 'conditional_action',
+      status: 'skipped',
+    });
+    deniedWrapper.unmount();
+
+    const unresolvedBackend = makeHostSetup(definition, { onRequest: operationHandler });
+    const unresolvedWrapper = mount(RuntimePageHost, {
+      props: {
+        appCode: 'sales_demo',
+        pageId: 'conditional_action',
+        apiClient: unresolvedBackend.apiClient,
+        uiDefinitionApiClient: unresolvedBackend.uiClient,
+      },
+    });
+    await flushPromises();
+    await unresolvedWrapper.find('.f9-button').trigger('click');
+    await flushPromises();
+
+    expect(unresolvedBackend.calls.some((call) => call.url.endsWith('/operations/submit_sales_order/execute'))).toBe(false);
+    expect(unresolvedWrapper.emitted('interaction-result')?.at(-1)?.[0]).toMatchObject({
+      interaction_id: 'conditional_action',
+      status: 'invalid',
+      error_code: 'CONDITION_UNRESOLVED',
+    });
+    unresolvedWrapper.unmount();
+  });
+
 });
