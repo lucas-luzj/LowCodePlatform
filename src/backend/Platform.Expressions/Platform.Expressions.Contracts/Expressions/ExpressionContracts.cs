@@ -165,6 +165,55 @@ public sealed record ExpressionDependencyBudget(
         new(8, 64, 32, 16, 128);
 }
 
+/// <summary>
+/// One published computed-field definition supplied to the pure dependency graph builder.
+/// The AST must already have been parsed using the frozen ComputedFieldV2 profile.
+/// </summary>
+public sealed record ExpressionDependencyDefinition(
+    string FieldId,
+    ComputedFieldMode Mode,
+    ExpressionNode Expression,
+    int ExpressionVersion = 2);
+
+/// <summary>One computed node in the immutable dependency graph artifact.</summary>
+public sealed record ExpressionDependencyGraphNode(
+    string FieldId,
+    ComputedFieldMode Mode,
+    IReadOnlyList<string> Dependencies,
+    int ExpressionVersion);
+
+/// <summary>
+/// Published dependency graph artifact. The schema version and budget are explicit so Definition
+/// can persist the exact validated graph alongside the expression/engine semantic versions.
+/// </summary>
+public sealed record ExpressionDependencyGraph(
+    string SchemaVersion,
+    string RootFieldId,
+    IReadOnlyList<ExpressionDependencyGraphNode> Nodes,
+    ExpressionDependencyBudget Budget,
+    bool Acyclic,
+    IReadOnlyList<string> TopologicalOrder,
+    string EngineSemanticVersion);
+
+/// <summary>
+/// Resolves relationship-scoped references from a published Definition snapshot to canonical
+/// field identifiers used by REM-CF-004. Implementations must not query or bypass authorization;
+/// the builder invokes this only against the immutable snapshot supplied by its caller.
+/// </summary>
+public interface IExpressionDependencyReferenceResolver
+{
+    bool TryResolveFieldPath(
+        IReadOnlyList<string> relationshipPath,
+        string fieldId,
+        out string dependencyFieldId);
+
+    bool TryResolveAggregate(
+        ExpressionAggregateFunction function,
+        string relationshipId,
+        string? fieldId,
+        out IReadOnlyList<string> dependencyFieldIds);
+}
+
 /// <summary>Versioned signature metadata for a deterministic function.</summary>
 public sealed record ExpressionFunctionParameter(
     string Name,
