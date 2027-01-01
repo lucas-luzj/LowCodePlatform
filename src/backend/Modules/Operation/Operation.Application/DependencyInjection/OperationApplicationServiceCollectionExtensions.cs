@@ -26,7 +26,10 @@ public static class OperationApplicationServiceCollectionExtensions
         services.TryAddSingleton(_ => OperationDefinitionValidator.CreateDefault());
         services.TryAddSingleton<OperationReplayOutputProjector>();
         services.TryAddSingleton<IOperationFaultInjector, NoOpOperationFaultInjector>();
-        services.TryAddScoped<IOutboxDeliveryHandler, CompositeOutboxDeliveryHandler>();
+        // The event-type router is a security boundary: do not allow an earlier module registration
+        // (including a legacy no-op handler) to bypass required consumer routing.
+        services.RemoveAll<IOutboxDeliveryHandler>();
+        services.AddScoped<IOutboxDeliveryHandler, CompositeOutboxDeliveryHandler>();
         services.TryAddScoped<IOperationRuntime, OperationRuntime>();
         services.TryAddScoped<IBepRuntime, BepRuntime>();
 
