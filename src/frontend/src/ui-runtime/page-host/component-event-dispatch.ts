@@ -21,12 +21,18 @@ export function resolveRowActionDispatch(
     return null;
   }
 
-  const row = isRecord(payload.payload['row']) ? payload.payload['row'] : {};
+  const row = payload.payload['row'];
+  if (!isRecord(row)) {
+    return null;
+  }
   const rowData = isRecord(row['data']) ? row['data'] : row;
   const recordId = typeof row['id'] === 'string' || typeof row['id'] === 'number'
     ? row['id']
     : undefined;
-  const recordVersion = typeof row['version'] === 'number' && Number.isInteger(row['version'])
+  if (recordId === undefined || (typeof recordId === 'string' && recordId.length === 0)) {
+    return null;
+  }
+  const recordVersion = typeof row['version'] === 'number' && Number.isInteger(row['version']) && row['version'] >= 1
     ? row['version']
     : undefined;
 
