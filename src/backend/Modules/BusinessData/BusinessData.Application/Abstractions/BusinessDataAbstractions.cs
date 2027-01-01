@@ -186,7 +186,7 @@ public interface IBusinessRecordRepository
     Task<bool> UpdateAsync(
         BusinessRecordEntity record,
         long expectedVersion,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default);
 
     Task<bool> SoftDeleteAsync(
@@ -194,7 +194,7 @@ public interface IBusinessRecordRepository
         long expectedVersion,
         Guid deletedBy,
         DateTimeOffset deletedAt,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default);
 
     Task<int> CountActiveReferencesAsync(
@@ -202,7 +202,7 @@ public interface IBusinessRecordRepository
         Guid targetEntityId,
         string targetFieldId,
         Guid referencedRecordId,
-        IBusinessTransaction? transaction = null,
+        IBusinessDataTransactionScope? transaction = null,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<BusinessRecordEntity>> ListActiveByReferenceAsync(
@@ -210,7 +210,7 @@ public interface IBusinessRecordRepository
         Guid targetEntityId,
         string targetFieldId,
         Guid referencedRecordId,
-        IBusinessTransaction? transaction = null,
+        IBusinessDataTransactionScope? transaction = null,
         CancellationToken cancellationToken = default);
 }
 
@@ -223,7 +223,7 @@ public interface IRecordRelationRepository
         Guid targetRecordId,
         Guid createdBy,
         DateTimeOffset createdAt,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default);
 
     Task<bool> DeleteAsync(
@@ -231,21 +231,21 @@ public interface IRecordRelationRepository
         Guid relationshipId,
         Guid sourceRecordId,
         Guid targetRecordId,
-        IBusinessTransaction transaction,
+        IBusinessDataTransactionScope transaction,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<RecordRelationResult>> ListBySourceAsync(
         Guid applicationId,
         Guid relationshipId,
         Guid sourceRecordId,
-        IBusinessTransaction? transaction = null,
+        IBusinessDataTransactionScope? transaction = null,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<RecordRelationResult>> ListByTargetAsync(
         Guid applicationId,
         Guid relationshipId,
         Guid targetRecordId,
-        IBusinessTransaction? transaction = null,
+        IBusinessDataTransactionScope? transaction = null,
         CancellationToken cancellationToken = default);
 }
 
