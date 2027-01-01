@@ -2616,7 +2616,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
         }
     }
 
-    private static bool HasInstanceAccess(PrincipalContext principal, WorkflowInstance instance)
+    internal static bool HasInstanceAccess(PrincipalContext principal, WorkflowInstance instance)
     {
         if (principal.PrincipalId == instance.PrincipalId)
         {
