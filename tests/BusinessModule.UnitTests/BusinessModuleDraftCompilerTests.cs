@@ -52,7 +52,7 @@ public sealed class BusinessModuleDraftCompilerTests
         Assert.NotNull(first.ArtifactHash);
         Assert.NotNull(first.Artifact);
         Assert.Equal(first.ArtifactHash, second.ArtifactHash);
-        Assert.Equal(first.Artifact!.Value.GetProperty("bindings").GetArrayLength(), 1);
+        Assert.Equal(1, first.Artifact!.Value.GetProperty("bindings").GetArrayLength());
     }
 
     [Fact]
@@ -148,7 +148,7 @@ public sealed class BusinessModuleDraftCompilerTests
           "updated_at": "2027-01-01T00:00:00Z"
         }
         """;
-        var compiler = CreateCompiler(new FakeReferenceResolver(null));
+        var compiler = CreateCompiler(new FakeReferenceResolver((BusinessModuleVersionReference?)null));
         using var document = JsonDocument.Parse(json);
 
         var result = await compiler.ValidateDraftAsync(document.RootElement);
