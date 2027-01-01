@@ -41,7 +41,7 @@ public sealed class BusinessModuleDraftCompilerTests
             2,
             "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             1);
-        var compiler = CreateCompiler(new FakeReferenceResolver(null));
+        var compiler = CreateCompiler(new FakeReferenceResolver());
         using var document = JsonDocument.Parse(Draft([reference]));
 
         var result = await compiler.ValidateDraftAsync(document.RootElement);
@@ -65,8 +65,8 @@ public sealed class BusinessModuleDraftCompilerTests
             "sales_order",
             2,
             "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-            2);
-        var compiler = CreateCompiler(new FakeReferenceResolver(requested, mismatched));
+            1);
+        var compiler = CreateCompiler(new FakeReferenceResolver(mismatched));
         using var document = JsonDocument.Parse(Draft([requested]));
 
         var result = await compiler.ValidateDraftAsync(document.RootElement);
