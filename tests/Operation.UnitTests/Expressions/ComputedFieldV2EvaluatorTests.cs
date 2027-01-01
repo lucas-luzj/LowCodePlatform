@@ -1,0 +1,245 @@
+using System.Text.Json;
+using LowCodePlatform.Expressions.Contracts;
+using LowCodePlatform.Expressions.Engine.Evaluation;
+using LowCodePlatform.Expressions.Engine.Functions;
+using Xunit;
+
+namespace LowCodePlatform.Operation.UnitTests.Expressions;
+
+public sealed class ComputedFieldV2EvaluatorTests
+{
+    private static readonly ExpressionEvaluationBudget Budget =
+        new(MaxSteps: 256, MaxDuration: TimeSpan.FromSeconds(1), MaxDepth: 16, MaxNodes: 128);
+
+    [Fact]
+    public void Evaluate_UsesAuthorizedTypedMoneyAndQuantityValues()
+    {
+        var context = Context(
+            fields: new Dictionary<string, ExpressionValue>(StringComparer.Ordinal)
+            {
+                ["quantity"] = new ExpressionValue.QuantityValue(3m, "piece"),
+                ["unit_price"] = new ExpressionValue.MoneyValue(12.50m, "CNY")
+            });
+
+        var expression = new BinaryExpressionNode(
+            "mul",
+            new FieldReferenceExpressionNode("quantity"),
+            new FieldReferenceExpressionNode("unit_price"));
+
+        var result = new ComputedFieldV2Evaluator().Evaluate(expression, context, Registry(), Budget);
+
+        var money = Assert.IsType<ExpressionValue.MoneyValue>(result);
+        Assert.Equal(37.50m, money.Amount);
+        Assert.Equal("CNY", money.Currency);
+    }
+
+    [Fact]
+    public void Evaluate_PreservesNullMissingUnknownAndThreeValuedComparisonSemantics()
+    {
+        var evaluator = new ComputedFieldV2Evaluator();
+        var context = Context();
+
+        var nullArithmetic = evaluator.Evaluate(
+            new BinaryExpressionNode("add", Literal("null"), Literal("1")),
+            context,
+            Registry(),
+            Budget);
+        var nullComparison = evaluator.Evaluate(
+            new BinaryExpressionNode("gt", Literal("1"), Literal("null")),
+            context,
+            Registry(),
+            Budget);
+        var missingCondition = evaluator.Evaluate(
+            new ConditionalExpressionNode(
+                new FieldReferenceExpressionNode("missing_condition"),
+                Literal("1"),
+                Literal("2")),
+            context,
+            Registry(),
+            Budget);
+
+        Assert.IsType<ExpressionValue.NullValue>(nullArithmetic);
+        Assert.IsType<ExpressionValue.UnknownValue>(nullComparison);
+        Assert.IsType<ExpressionValue.UnknownValue>(missingCondition);
+    }
+
+    [Fact]
+    public void Evaluate_ResolvesRelationshipPathsAndFilterSpecificAuthorizedAggregates()
+    {
+        var filter = new BinaryExpressionNode(
+            "gt",
+            new FieldReferenceExpressionNode("quantity"),
+            Literal("0"));
+        var aggregate = new AggregateReferenceExpressionNode(
+            ExpressionAggregateFunction.Sum,
+            "order_lines",
+            "line_amount",
+            filter);
+        var filterVariant = new AggregateReferenceExpressionNode(
+            ExpressionAggregateFunction.Sum,
+            "order_lines",
+            "line_amount",
+            new BinaryExpressionNode(
+                "gt",
+                new FieldReferenceExpressionNode("quantity"),
+                Literal("1")));
+
+        var context = Context(
+            fields: new Dictionary<string, ExpressionValue>(StringComparer.Ordinal)
+            {
+                ["order_customer.customer_level"] = new ExpressionValue.StringValue("gold")
+            },
+            aggregates: new Dictionary<string, ExpressionValue>(StringComparer.Ordinal)
+            {
+                [ExpressionAggregateReferenceKey.Create(aggregate)] = new ExpressionValue.MoneyValue(250m, "CNY")
+            });
+
+        var evaluator = new ComputedFieldV2Evaluator();
+        var relationshipValue = evaluator.Evaluate(
+            new FieldPathReferenceExpressionNode("customer_level", ["order_customer"]),
+            context,
+            Registry(),
+            Budget);
+        var aggregateValue = evaluator.Evaluate(aggregate, context, Registry(), Budget);
+
+        Assert.Equal("gold", Assert.IsType<ExpressionValue.StringValue>(relationshipValue).Value);
+        var money = Assert.IsType<ExpressionValue.MoneyValue>(aggregateValue);
+        Assert.Equal(250m, money.Amount);
+        Assert.NotEqual(
+            ExpressionAggregateReferenceKey.Create(aggregate),
+            ExpressionAggregateReferenceKey.Create(filterVariant));
+    }
+
+    [Fact]
+    public void Evaluate_UsesPinnedFunctionRegistryAndDeterministicRounding()
+    {
+        var expression = new FunctionCallExpressionNode(
+            "round",
+            new ExpressionNode[] { Literal("1.25"), Literal("1") });
+
+        var result = new ComputedFieldV2Evaluator().Evaluate(
+            expression,
+            Context(),
+            Registry(),
+            Budget);
+
+        Assert.Equal(1.3m, Assert.IsType<ExpressionValue.DecimalValue>(result).Value);
+    }
+
+    [Fact]
+    public void Evaluate_RejectsRequestContextAndUnsupportedModes()
+    {
+        var evaluator = new ComputedFieldV2Evaluator();
+        var contextReference = Assert.Throws<ExpressionEvaluationException>(() =>
+            evaluator.Evaluate(
+                new LegacyContextReferenceExpressionNode("principal_id"),
+                Context(),
+                Registry(),
+                Budget));
+
+        var queryMode = Assert.Throws<ExpressionEvaluationException>(() =>
+            evaluator.Evaluate(
+                Literal("1"),
+                Context(mode: ComputedFieldMode.Query),
+                Registry(),
+                Budget));
+
+        Assert.Equal(ExpressionEvaluationErrorCodes.ComputedFieldTypeMismatch, contextReference.Code);
+        Assert.Equal(ExpressionEvaluationErrorCodes.ComputedFieldEvaluationFailed, queryMode.Code);
+    }
+
+    [Fact]
+    public void Evaluate_FailsClosedWhenFunctionIsNotRegisteredOrImplemented()
+    {
+        var evaluator = new ComputedFieldV2Evaluator();
+        var missing = Assert.Throws<ExpressionEvaluationException>(() =>
+            evaluator.Evaluate(
+                new FunctionCallExpressionNode("not_registered", new ExpressionNode[] { Literal("1") }),
+                Context(),
+                Registry(),
+                Budget));
+
+        var registeredButUnsupported = Assert.Throws<ExpressionEvaluationException>(() =>
+            evaluator.Evaluate(
+                new FunctionCallExpressionNode("custom_calc", new ExpressionNode[] { Literal("1") }),
+                Context(),
+                Registry(includeCustom: true),
+                Budget));
+
+        Assert.Equal(ExpressionEvaluationErrorCodes.ComputedFieldTypeMismatch, missing.Code);
+        Assert.Equal(ExpressionEvaluationErrorCodes.ComputedFieldEvaluationFailed, registeredButUnsupported.Code);
+    }
+
+    [Fact]
+    public void Evaluate_FailsClosedWhenNodeBudgetIsExceeded()
+    {
+        var expression = new BinaryExpressionNode("add", Literal("1"), Literal("2"));
+        var exception = Assert.Throws<ExpressionEvaluationException>(() =>
+            new ComputedFieldV2Evaluator().Evaluate(
+                expression,
+                Context(),
+                Registry(),
+                new ExpressionEvaluationBudget(
+                    MaxSteps: 10,
+                    MaxDuration: TimeSpan.FromSeconds(1),
+                    MaxDepth: 16,
+                    MaxNodes: 2)));
+
+        Assert.Equal(ExpressionEvaluationErrorCodes.ComputedFieldBudgetExceeded, exception.Code);
+    }
+
+    private static ExpressionEvaluationContext Context(
+        IReadOnlyDictionary<string, ExpressionValue>? fields = null,
+        IReadOnlyDictionary<string, ExpressionValue>? aggregates = null,
+        ComputedFieldMode mode = ComputedFieldMode.Display) =>
+        new(
+            fields ?? new Dictionary<string, ExpressionValue>(StringComparer.Ordinal),
+            new Dictionary<string, ExpressionValue>(StringComparer.Ordinal),
+            ComputationMode: mode,
+            AggregateValues: aggregates);
+
+    private static InMemoryExpressionFunctionRegistry Registry(bool includeCustom = false)
+    {
+        var functions = new List<ExpressionFunctionDefinition>
+        {
+            new(
+                Name: "round",
+                Version: 1,
+                Parameters:
+                [
+                    new ExpressionFunctionParameter("value", ExpressionTypeDescriptor.Decimal),
+                    new ExpressionFunctionParameter("digits", ExpressionTypeDescriptor.Integer, Optional: true)
+                ],
+                ReturnType: ExpressionTypeDescriptor.Decimal,
+                Deterministic: true,
+                NullSemantics: ExpressionNullSemantics.Propagate,
+                ModeAllowlist: new HashSet<ComputedFieldMode>
+                {
+                    ComputedFieldMode.Display,
+                    ComputedFieldMode.Business
+                },
+                IntroducedIn: "1.0.0")
+        };
+
+        if (includeCustom)
+        {
+            functions.Add(new ExpressionFunctionDefinition(
+                Name: "custom_calc",
+                Version: 1,
+                Parameters: [new ExpressionFunctionParameter("value", ExpressionTypeDescriptor.Decimal)],
+                ReturnType: ExpressionTypeDescriptor.Decimal,
+                Deterministic: true,
+                NullSemantics: ExpressionNullSemantics.Propagate,
+                ModeAllowlist: new HashSet<ComputedFieldMode> { ComputedFieldMode.Display },
+                IntroducedIn: "1.0.0"));
+        }
+
+        return new InMemoryExpressionFunctionRegistry(1, functions);
+    }
+
+    private static LiteralExpressionNode Literal(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return new LiteralExpressionNode(document.RootElement.Clone());
+    }
+}
