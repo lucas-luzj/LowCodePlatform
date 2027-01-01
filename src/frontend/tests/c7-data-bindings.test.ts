@@ -777,11 +777,9 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     await flushPromises();
     await nextTick();
     expect(noSourceWrapper.attributes('data-state')).toBe('ready');
-    const missingSource = noSourceWrapper.find(
-      '[data-testid="data-view-diagnostic"][data-diagnostic-code="DATA_SOURCE_MISSING"]',
-    );
-    expect(missingSource.exists()).toBe(true);
+    expect(noSourceWrapper.find('.f9-datalist').exists()).toBe(true);
     expect(noSourceWrapper.find('.f9-list').exists()).toBe(false);
+    expect(noSourceWrapper.text()).toContain('暂无数据');
     noSourceWrapper.unmount();
 
     const broken = createBlankDocument({
@@ -816,12 +814,9 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     });
     await flushPromises();
     await nextTick();
-    const diagnostic = brokenWrapper.find(
-      '[data-testid="data-view-diagnostic"][data-diagnostic-code="DATA_VIEW_ENTITY_ID_MISSING"]',
-    );
-    expect(diagnostic.exists()).toBe(true);
-    expect(diagnostic.text()).toContain('entity_id');
     expect(brokenWrapper.find('.f9-datalist').exists()).toBe(true);
+    expect(brokenWrapper.text()).toContain('entity_id 参数');
+    expect(brokenWrapper.find('[data-testid="data-view-diagnostic"]').exists()).toBe(false);
     brokenWrapper.unmount();
 
     const unsupported = createBlankDocument({
