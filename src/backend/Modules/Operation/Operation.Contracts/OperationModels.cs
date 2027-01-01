@@ -180,6 +180,51 @@ public sealed record OperationFailurePolicy
     public bool RetryOnUnknown { get; init; }
 }
 
+public sealed record OperationWorkflowBinding
+{
+    [JsonPropertyName("workflow_id")]
+    public string WorkflowId { get; init; } = string.Empty;
+
+    [JsonPropertyName("workflow_version")]
+    public int? WorkflowVersion { get; init; }
+
+    [JsonPropertyName("action")]
+    public string? Action { get; init; }
+}
+
+public sealed record OperationBusinessActionStep
+{
+    [JsonPropertyName("operation_id")]
+    public string OperationId { get; init; } = string.Empty;
+
+    [JsonPropertyName("version")]
+    public int Version { get; init; }
+}
+
+public sealed record OperationBusinessActionBinding
+{
+    [JsonPropertyName("type")]
+    public string Type { get; init; } = string.Empty;
+
+    [JsonPropertyName("bep_id")]
+    public string? BepId { get; init; }
+
+    [JsonPropertyName("bep_version")]
+    public int? BepVersion { get; init; }
+
+    [JsonPropertyName("steps")]
+    public IReadOnlyList<OperationBusinessActionStep>? Steps { get; init; }
+}
+
+public sealed record OperationBusinessAction
+{
+    [JsonPropertyName("action_binding")]
+    public OperationBusinessActionBinding ActionBinding { get; init; } = new();
+
+    [JsonPropertyName("failure_policy")]
+    public string? FailurePolicy { get; init; }
+}
+
 public sealed record OperationCompensationPolicy
 {
     [JsonPropertyName("mode")]
@@ -201,6 +246,18 @@ public sealed record OperationDefinitionDocument
 
     [JsonPropertyName("operation_kind")]
     public string? OperationKind { get; init; }
+
+    [JsonPropertyName("schema_version")]
+    public string? SchemaVersion { get; init; }
+
+    [JsonPropertyName("capabilities")]
+    public IReadOnlyList<string>? Capabilities { get; init; }
+
+    [JsonPropertyName("business_action")]
+    public OperationBusinessAction? BusinessAction { get; init; }
+
+    [JsonPropertyName("workflow_binding")]
+    public OperationWorkflowBinding? WorkflowBinding { get; init; }
 
     [JsonPropertyName("child_collections")]
     public IReadOnlyList<OperationChildCollection>? ChildCollections { get; init; }
