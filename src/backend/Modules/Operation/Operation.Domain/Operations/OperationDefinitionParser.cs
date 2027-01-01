@@ -113,9 +113,65 @@ public static class OperationDefinitionParser
                 operationKind,
                 OperationContractConstants.OperationKindUpdate,
                 OperationContractConstants.OperationKindCreate,
-                OperationContractConstants.OperationKindDelete))
+                OperationContractConstants.OperationKindDelete,
+                OperationContractConstants.OperationKindBusinessAction,
+                OperationContractConstants.OperationKindWorkflowStart,
+                OperationContractConstants.OperationKindWorkflowTaskAction))
         {
-            AddError(diagnostics, "$.operation_kind", "operation_kind must be one of update, create, delete.");
+            AddError(diagnostics, "$.operation_kind", "operation_kind is not supported by the frozen Operation contract.");
+        }
+
+        var isWorkflowAction = IsOneOf(
+            operationKind,
+            OperationContractConstants.OperationKindWorkflowStart,
+            OperationContractConstants.OperationKindWorkflowTaskAction);
+        var isBusinessAction = string.Equals(
+            operationKind,
+            OperationContractConstants.OperationKindBusinessAction,
+            StringComparison.Ordinal);
+        if (document.SchemaVersion is not null
+            && !string.Equals(document.SchemaVersion, OperationContractConstants.SchemaVersion, StringComparison.Ordinal))
+        {
+            AddError(diagnostics, "$.schema_version", $"schema_version must be '{OperationContractConstants.SchemaVersion}'.");
+        }
+        if ((isWorkflowAction || isBusinessAction)
+            && !string.Equals(document.SchemaVersion, OperationContractConstants.SchemaVersion, StringComparison.Ordinal))
+        {
+            AddError(diagnostics, "$.schema_version", "Action operation kinds require schema_version 1.0.0.");
+        }
+
+        var capabilities = document.Capabilities ?? [];
+        if (capabilities.Distinct(StringComparer.Ordinal).Count() != capabilities.Count)
+        {
+            AddError(diagnostics, "$.capabilities", "capabilities must not contain duplicates.");
+        }
+        if (isWorkflowAction && !capabilities.Contains("workflow_actions", StringComparer.Ordinal))
+        {
+            AddError(diagnostics, "$.capabilities", "Workflow operation kinds require the workflow_actions capability.");
+        }
+        if (isBusinessAction && !capabilities.Contains("business_action", StringComparer.Ordinal))
+        {
+            AddError(diagnostics, "$.capabilities", "business_action requires the business_action capability.");
+        }
+        if (isWorkflowAction)
+        {
+            ValidateWorkflowBinding(document.WorkflowBinding, operationKind, diagnostics);
+            if (document.BusinessAction is not null)
+            {
+                AddError(diagnostics, "$.business_action", "Workflow operation kinds must not declare business_action.");
+            }
+        }
+        else if (isBusinessAction)
+        {
+            ValidateBusinessAction(document.BusinessAction, diagnostics);
+            if (document.WorkflowBinding is not null)
+            {
+                AddError(diagnostics, "$.workflow_binding", "business_action must not declare workflow_binding.");
+            }
+        }
+        else if (document.WorkflowBinding is not null || document.BusinessAction is not null)
+        {
+            AddError(diagnostics, "$", "Action bindings are only valid for their matching operation_kind.");
         }
 
         if (document.Description is { Length: > 2000 })
@@ -197,14 +253,17 @@ public static class OperationDefinitionParser
                 AddError(diagnostics, "$.idempotency_policy.retention_seconds", "idempotency_policy.retention_seconds must be >= 1.");
             }
 
-            if ((document.OperationKind is OperationContractConstants.OperationKindCreate
-                or OperationContractConstants.OperationKindDelete)
+            if ((operationKind is OperationContractConstants.OperationKindCreate
+                or OperationContractConstants.OperationKindDelete
+                or OperationContractConstants.OperationKindBusinessAction
+                or OperationContractConstants.OperationKindWorkflowStart
+                or OperationContractConstants.OperationKindWorkflowTaskAction)
                 && !document.IdempotencyPolicy.Required)
             {
                 AddError(
                     diagnostics,
                     "$.idempotency_policy.required",
-                    "Create and delete operations must require an idempotency key.");
+                    "High-risk create, delete and action operations must require an idempotency key.");
             }
 
             if (!string.Equals(document.IdempotencyPolicy.Scope, OperationContractConstants.IdempotencyScopePrincipal, StringComparison.Ordinal))
@@ -338,6 +397,10 @@ public static class OperationDefinitionParser
         {
             OperationId = document.OperationId,
             OperationKind = operationKind,
+            SchemaVersion = document.SchemaVersion,
+            Capabilities = document.Capabilities ?? [],
+            BusinessAction = document.BusinessAction,
+            WorkflowBinding = document.WorkflowBinding,
             ChildCollections = childCollections,
             ParentBinding = parentBinding,
             Version = document.Version,
@@ -360,6 +423,99 @@ public static class OperationDefinitionParser
             FailurePolicy = document.FailurePolicy!,
             CompensationPolicy = document.CompensationPolicy!
         };
+    }
+
+    private static void ValidateWorkflowBinding(
+        OperationWorkflowBinding? binding,
+        string operationKind,
+        List<OperationDiagnostic> diagnostics)
+    {
+        if (binding is null)
+        {
+            AddError(diagnostics, "$.workflow_binding", "workflow_binding is required for Workflow action kinds.");
+            return;
+        }
+
+        if (string.IsNullOrEmpty(binding.WorkflowId) || !OperationIdRegex.IsMatch(binding.WorkflowId))
+        {
+            AddError(diagnostics, "$.workflow_binding.workflow_id", $"workflow_id must match {OperationIdPattern}.");
+        }
+        if (binding.WorkflowVersion is <= 0)
+        {
+            AddError(diagnostics, "$.workflow_binding.workflow_version", "workflow_version must be >= 1 when supplied.");
+        }
+
+        var isStart = string.Equals(operationKind, OperationContractConstants.OperationKindWorkflowStart, StringComparison.Ordinal);
+        if (isStart && binding.Action is not null)
+        {
+            AddError(diagnostics, "$.workflow_binding.action", "workflow_start must not declare a task action.");
+        }
+        if (!isStart && !IsOneOf(binding.Action, "claim", "complete", "reject", "transfer"))
+        {
+            AddError(diagnostics, "$.workflow_binding.action", "workflow_task_action requires claim, complete, reject or transfer.");
+        }
+    }
+
+    private static void ValidateBusinessAction(
+        OperationBusinessAction? action,
+        List<OperationDiagnostic> diagnostics)
+    {
+        if (action?.ActionBinding is null)
+        {
+            AddError(diagnostics, "$.business_action.action_binding", "business_action requires an action_binding.");
+            return;
+        }
+
+        if (action.FailurePolicy is not null && !IsOneOf(action.FailurePolicy, "reject", "fail", "compensate"))
+        {
+            AddError(diagnostics, "$.business_action.failure_policy", "failure_policy must be reject, fail or compensate.");
+        }
+
+        var binding = action.ActionBinding;
+        if (string.Equals(binding.Type, "bep", StringComparison.Ordinal))
+        {
+            if (string.IsNullOrEmpty(binding.BepId) || !OperationIdRegex.IsMatch(binding.BepId))
+            {
+                AddError(diagnostics, "$.business_action.action_binding.bep_id", $"bep_id must match {OperationIdPattern}.");
+            }
+            if (binding.BepVersion is <= 0)
+            {
+                AddError(diagnostics, "$.business_action.action_binding.bep_version", "bep_version must be >= 1 when supplied.");
+            }
+            if (binding.Steps is { Count: > 0 })
+            {
+                AddError(diagnostics, "$.business_action.action_binding.steps", "BEP binding must not declare operation_sequence steps.");
+            }
+        }
+        else if (string.Equals(binding.Type, "operation_sequence", StringComparison.Ordinal))
+        {
+            if (binding.Steps is not { Count: > 0 })
+            {
+                AddError(diagnostics, "$.business_action.action_binding.steps", "operation_sequence requires at least one fixed-version step.");
+                return;
+            }
+
+            for (var index = 0; index < binding.Steps.Count; index++)
+            {
+                var step = binding.Steps[index];
+                if (string.IsNullOrEmpty(step.OperationId) || !OperationIdRegex.IsMatch(step.OperationId))
+                {
+                    AddError(diagnostics, $"$.business_action.action_binding.steps[{index}].operation_id", $"operation_id must match {OperationIdPattern}.");
+                }
+                if (step.Version < 1)
+                {
+                    AddError(diagnostics, $"$.business_action.action_binding.steps[{index}].version", "version must be >= 1.");
+                }
+            }
+            if (binding.BepId is not null || binding.BepVersion is not null)
+            {
+                AddError(diagnostics, "$.business_action.action_binding", "operation_sequence must not declare BEP fields.");
+            }
+        }
+        else
+        {
+            AddError(diagnostics, "$.business_action.action_binding.type", "action_binding.type must be bep or operation_sequence.");
+        }
     }
 
     private static List<OperationConditionDefinition> ParseConditions(
