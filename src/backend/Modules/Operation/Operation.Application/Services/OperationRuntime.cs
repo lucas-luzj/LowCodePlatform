@@ -1068,7 +1068,8 @@ public sealed class OperationRuntime : IOperationRuntime
             || definition.AggregateMutations.Count > 0
             || definition.ChildCollections.Count > 0
             || !string.Equals(definition.CompensationPolicy.Mode, OperationContractConstants.CompensationModeNone, StringComparison.Ordinal)
-            || string.Equals(action.FailurePolicy, "compensate", StringComparison.Ordinal))
+            || (action.FailurePolicy is not null
+                && !string.Equals(action.FailurePolicy, "fail", StringComparison.Ordinal)))
         {
             throw new OperationException(
                 OperationErrorCodes.Unsupported,
