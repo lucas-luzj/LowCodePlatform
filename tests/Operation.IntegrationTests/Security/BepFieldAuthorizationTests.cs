@@ -260,6 +260,7 @@ public sealed class BepFieldAuthorizationTests : OperationApiTestBase
             Assert.Null(resumed.Nodes.Single(node => node.NodeId == "n_end").Output);
             var serialized = JsonSerializer.Serialize(resumed);
             Assert.DoesNotContain("draft", serialized, StringComparison.Ordinal);
+            return true;
         });
     }
 
