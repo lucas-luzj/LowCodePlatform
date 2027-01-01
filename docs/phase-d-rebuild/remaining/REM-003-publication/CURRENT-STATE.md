@@ -123,7 +123,7 @@
 | 保存语义 | `SaveAsync`：校验→规范化哈希→事务内 `FOR UPDATE` 读当前行→`base_revision` 必须等于当前 `revision`（首次必须 0）→`UPDATE revision=revision+1, content/content_hash/schema_version/updated_at`，**原地覆盖内容** | `UiDefinitionStore.cs:88-204`（`:120-138,140-176,178-203`） |
 | 端点 | 仅 `GET` 列表/单页、`PUT` 保存、`POST validate`、`POST preview`；**无 publish/versions/history 端点** | `UiDefinitionEndpoints.cs:38-86` |
 | 校验 | `UiDefinitionValidator` 仅做结构与内部引用完整性校验（含 command 绑定必须带 `operation_id` 与正整数 `operation_version` 的格式检查），**不解析已发布 Operation/Entity 是否存在** | `UiDefinitionValidator.cs:12,62,84,598-616`；`UiDefinitionStore.cs:24-28` 构造仅依赖连接与校验器 |
-| 预览 | `CompilePreview` 仅复用 `_validator.Validate` 并返回 `Mock: true` 的回显结果，不调用 C 层权威渲染管线 | `UiDefinitionStore.cs:208-233`；`UiDefinitionModels.cs:78-90` |
+| 预览 | `CompilePreview` 仅复用 `_validator.Validate` 并返回 `Preview: false/Mock: false` 的验证结果及 `UI_PREVIEW_NOT_COMPILED` warning，不调用 C 层权威渲染管线 | `UiDefinitionStore.cs:208-233`；`UiDefinitionModels.cs:78-90` |
 | 读取 | 仅按 `(application_code, page_id)` 读取唯一当前行，无版本参数 | `UiDefinitionStore.cs:30-54` |
 
 ---
