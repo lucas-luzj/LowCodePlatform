@@ -114,6 +114,9 @@ public static class OperationDefinitionParser
                 OperationContractConstants.OperationKindUpdate,
                 OperationContractConstants.OperationKindCreate,
                 OperationContractConstants.OperationKindDelete,
+                OperationContractConstants.OperationKindChildUpdate,
+                OperationContractConstants.OperationKindChildDelete,
+                OperationContractConstants.OperationKindReplaceChildCollection,
                 OperationContractConstants.OperationKindBusinessAction,
                 OperationContractConstants.OperationKindWorkflowStart,
                 OperationContractConstants.OperationKindWorkflowTaskAction))
