@@ -168,10 +168,11 @@ public sealed class OperationRuntime : IOperationRuntime
                 422);
         var definition = OperationDefinitionParser.Parse(document);
 
-        // Action kinds have a distinct asynchronous acceptance/consumer pipeline. Never allow
-        // them to fall through the synchronous CRUD path (which resolves a business entity and
-        // applies record mutations). Until their executor and idempotent consumer are registered,
-        // fail closed before input-dependent side effects or idempotency reads.
+        // Workflow and Business Action kinds have a distinct asynchronous acceptance/consumer
+        // pipeline and must never fall through the synchronous CRUD path. Aggregate child update
+        // is enabled only through its dedicated transaction handler below; child delete,
+        // collection replacement and other action kinds remain fail-closed until their own
+        // complete execution pipelines are registered.
         if (definition.OperationKind is not (
             OperationContractConstants.OperationKindUpdate
             or OperationContractConstants.OperationKindCreate
