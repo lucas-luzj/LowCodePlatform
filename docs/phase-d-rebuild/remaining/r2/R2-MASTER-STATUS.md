@@ -170,6 +170,7 @@
 - `visible_when` 经统一 evaluateCondition；Preview/Runtime 可注入同一 ConditionRef resolver，缺失/失败 fail-closed。
 - 后端 CompilePreview 已明确为 validation-only，不伪称 RenderPlan 预览。
 - 非空 `presentation.display_rules` 现在由唯一 `compileRuntimePlan` 入口拒绝，诊断 `DISPLAY_RULES_UNSUPPORTED`；C8 测试源码覆盖 Preview/Production 同时 fail-closed，避免旧定义被静默忽略（未执行）。
+- 2027-01-02 编译器 fail-closed 修复提交：`91444d6b2d573cad653a2eb7f9207dc7f95eb18d`；未运行前端测试/构建，仍标记 `NOT_RUN`。
 
 ### 未闭环项
 1. D5 adapter 仍未接入生产页面加载：R2-3 没有已批准 Published module snapshot/activation/精确读取端口，不能从 Draft/latest 拼接生产页面。
