@@ -151,6 +151,24 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         const string operationId = "start_sales_order_approval";
         await RegisterAndPublishOperationAsync(operationId, BuildWorkflowStartOperationDefinition(operationId));
 
+        var executionCountBeforeStaleVersion = await Database.CountExecutionAsync();
+        var staleVersionRequest = new JsonObject
+        {
+            ["target_record_id"] = orderId.ToString("D"),
+            ["expected_version"] = 99,
+            ["idempotency_key"] = "workflow-start-operation-stale-version",
+            ["input"] = new JsonObject
+            {
+                ["business_key"] = "SO-WF-OP-01",
+                ["note"] = "please approve"
+            }
+        };
+        using (var staleVersion = await ExecuteOperationAsync(operationId, staleVersionRequest.ToJsonString(), RepApiKey))
+        {
+            await AssertErrorAsync(staleVersion, 409, "OPERATION_CONCURRENCY_CONFLICT");
+        }
+        Assert.Equal(executionCountBeforeStaleVersion, await Database.CountExecutionAsync());
+
         var request = new JsonObject
         {
             ["target_record_id"] = orderId.ToString("D"),
