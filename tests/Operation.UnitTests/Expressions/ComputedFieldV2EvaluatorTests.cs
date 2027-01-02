@@ -332,6 +332,33 @@ public sealed class ComputedFieldV2EvaluatorTests
         }
     }
 
+    [Theory]
+    [InlineData("div")]
+    [InlineData("mod")]
+    public void Evaluate_RejectsDivisionAndModuloByZero(string operation)
+    {
+        var expression = new BinaryExpressionNode(operation, Literal("7"), Literal("0"));
+
+        var exception = Assert.Throws<ExpressionEvaluationException>(() =>
+            new ComputedFieldV2Evaluator().Evaluate(expression, Context(), Registry(), Budget));
+
+        Assert.Equal(ExpressionEvaluationErrorCodes.ComputedFieldEvaluationFailed, exception.Code);
+    }
+
+    [Fact]
+    public void Evaluate_RejectsIntegerArithmeticOverflow()
+    {
+        var expression = new BinaryExpressionNode(
+            "add",
+            Literal("9223372036854775807"),
+            Literal("1"));
+
+        var exception = Assert.Throws<ExpressionEvaluationException>(() =>
+            new ComputedFieldV2Evaluator().Evaluate(expression, Context(), Registry(), Budget));
+
+        Assert.Equal(ExpressionEvaluationErrorCodes.ComputedFieldEvaluationFailed, exception.Code);
+    }
+
     [Fact]
     public void Evaluate_RejectsRequestContextAndUnsupportedModes()
     {
