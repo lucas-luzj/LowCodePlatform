@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace LowCodePlatform.BusinessModule.Contracts;
@@ -25,11 +24,6 @@ public static class BusinessModuleContentHasher
         "publication_id",
         "published_at",
         "diagnostics"
-    };
-
-    private static readonly JsonSerializerOptions StringOptions = new()
-    {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
     public static string Compute(JsonElement definition)
