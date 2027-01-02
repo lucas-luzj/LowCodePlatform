@@ -585,3 +585,15 @@
 - 该次 CI 成功取代本文前面各小节中“本轮测试未执行/NOT_RUN”的历史记录，但仅对提交 79557e0 和当前 workflow 实际执行的测试范围有效；后续代码提交仍需重新验证。
 - 本次通过证明当前实现基线稳定，不代表 R2-1～R2-4 已全部达到协议完成状态。R2-5 仍未启动正式集中验收，原因是仍有生产能力缺口：R2-1 Definition immutable computed snapshot / A3 dependency-closure / BQM display 消费；R2-3 各类精确版本引用适配器与完整发布编排；R2-4 ConditionRef provider、Query published snapshot、Detail/Form locator 与服务端字段权限投影。
 - 因此本表 R2-0～R2-4 的 PARTIAL / NOT_VERIFIED 状态不因 CI 通过而自动升级；逐项状态只有在对应协议能力、生产调用链和测试证据全部闭环后才更新。R2-5 的最终验收仍须在所有可实施功能完成后执行。
+
+
+## 11. 2027-01-02 latest CI verification evidence
+
+- Verified commit: `6b057cea6651842b5dfc75723012e39ecd020a60`
+- GitHub Actions run: [53300858111](https://github.com/lucas-luzj/LowCodePlatform/actions/runs/53300858111)
+- Result: all jobs successful, including backend build, frontend, backend unit tests, six PostgreSQL integration suites, Playwright E2E and merge gate.
+- Backend unit/contract suites: **2,062 passed, 0 failed** (BusinessData 197; Authorization 332; BusinessModule 27; Definition Contract 19; Definition 574; Operation 561; Protocol Contract 21; Query 243; Workflow 88).
+- PostgreSQL integration suites: **539 passed, 0 failed** (BusinessData 93; Definition 85; Query 84; Operation 177; Workflow 45; UI 55).
+- Playwright E2E: **5 passed, 0 failed**.
+- This run verifies the source and tests present at the stated commit. In particular, it executes the Operation Sequence unit/integration coverage and Workflow Task DEC-05 acceptance/consumer, result projection, audit redaction and encrypted Outbox regression coverage.
+- **Scope limitation:** this is not the R2-5 comprehensive acceptance sign-off. R2 remains `IN_PROGRESS / NOT_READY`; unresolved R2-1 dependency-closure/published-snapshot work, R2-2 BEP terminal projection and other remaining Operation acceptance, R2-3 exact reference adapters/publish orchestration, and R2-4 ConditionRef/Query snapshot/BusinessModule production loading remain open. Do not promote any whole work package to complete based solely on this green CI run.
