@@ -95,7 +95,8 @@ public sealed record OperationRecordSnapshot(
     JsonElement Data,
     Guid? OwnerDepartmentId,
     Guid? OwnerUserId,
-    Guid CreatedBy);
+    Guid CreatedBy,
+    int DefinitionVersion = 0);
 
 /// <summary>Persistence model for <c>operation.execution</c>.</summary>
 public sealed record OperationExecutionRecord(
