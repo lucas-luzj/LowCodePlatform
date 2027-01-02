@@ -10,19 +10,12 @@
 当前 Business Action 定义可表达：
 - `action_binding.type = bep`：BEP id 与可选 version；
 - `action_binding.type = operation_sequence`：有序 steps；
-- 每个 step 只有精确 `operation_id` 与 `operation_version`；
-- `failure_policy` 为 reject/fail/compensate。
+- step DTO/Schema 已有首轮 `step_id`、精确 `operation_id@version`、`input_mapping`、`target_mapping`、`expected_version_mapping`、`output_projection` 与 `compensation`；
+- `failure_policy` 为 reject/fail/compensate，sequence 必须显式提供。
 
-当前 step Schema/DTO 没有：
-- step input mapping；
-- previous-step output reference；
-- target entity/record mapping；
-- per-step expected_version mapping；
-- step result projection；
-- compensation step/compensation Operation binding；
-- sequence-level result schema。
+Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补偿 mapping 形状；但尚未解析每步 Operation 的精确 Published definition，也未验证 mapping target pointer 与被引用 Operation 的 InputSchema/OutputSchema 完整兼容。
 
-因此，仅凭当前 Schema 无法构造一条确定、可审计的多 Operation 执行链。把父 Action 的整个 input 原样传给每一步、把前一步 output 自动合并到下一步 input，或把相同 target_record_id/expected_version 传给所有步骤，都是实现者自行发明协议语义。
+因此，协议表达能力已有第一轮扩展，但还不能构造已验证、可恢复、可审计的多 Operation 执行链。生产入口继续 fail-closed。
 
 ## 2. 已批准的协议语义（R2-DEC-04）
 
@@ -43,8 +36,8 @@
 
 - `business_action` + `action_binding.type=bep` 已接入专用 Operation acceptance / Outbox / BusinessActionOutboxEventHandler。
 - BEP start 使用 parent Operation execution id 作为唯一幂等身份；Outbox 重投读取/恢复同一 BEP instance。
-- `operation_sequence` 仍在 Operation Runtime 入口 fail-closed，返回 501；不会误入同步 CRUD。
-- 当前没有 sequence consumer、step receipt 表或 sequence output projection。
+- `operation_sequence` 目前在 Business Action handler 中 fail-closed，返回 501；不会误入同步 CRUD。
+- DTO/Schema/Parser 已表达 sequence mapping 与 output projection，但没有 sequence consumer、持久 step receipt、step-level idempotency recovery 或 compensation executor。
 - 不得将 BEP binding 的幂等实现简单复制为 sequence 实现：BEP 自身已有 instance/node checkpoint；Operation sequence 需要每个 child Operation 的确定性 idempotency key 与可恢复 step receipt。
 
 ## 4. 实施与验收条件
