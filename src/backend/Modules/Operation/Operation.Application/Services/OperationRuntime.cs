@@ -2920,9 +2920,9 @@ public sealed class OperationRuntime : IOperationRuntime
 
         foreach (var mutation in definition.AggregateMutations)
         {
-            var itemOperationField = itemOperationField;
-            var idField = idField;
-            var expectedVersionField = expectedVersionField;
+            var itemOperationField = mutation.ItemOperationField;
+            var idField = mutation.IdField;
+            var expectedVersionField = mutation.ExpectedVersionField;
             if (!string.Equals(mutation.Operation, "replace", StringComparison.Ordinal)
                 || string.IsNullOrWhiteSpace(itemOperationField)
                 || string.IsNullOrWhiteSpace(idField)
@@ -2933,7 +2933,7 @@ public sealed class OperationRuntime : IOperationRuntime
 
             var relationship = await ResolveRelationshipForWriteAsync(applicationCode, mutation.RelationshipId, cancellationToken)
                 .ConfigureAwait(false);
-            var relationshipFieldId = relationshipFieldId;
+            var relationshipFieldId = relationship.TargetFieldId;
             var supportedRelationship = string.Equals(relationship.RelationshipType, "one_to_many", StringComparison.Ordinal)
                 || string.Equals(relationship.RelationshipType, "one_to_one", StringComparison.Ordinal);
             if (!supportedRelationship
