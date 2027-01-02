@@ -3,10 +3,10 @@
 - 日期：2027-01-01
 - 状态：**APPROVED AMENDMENTS / IMPLEMENTATION IN PROGRESS**
 - 范围：REM-BDM-001、REM-BDM-002、REM-BDM-015；A3-RESOURCE-AUTH-SPEC-001
-- 当前允许：Draft / Schema Validate / exact-reference validation / Compile Preview
-- 当前禁止：Published 生产发布、Activation、Runtime resolution、未授权管理 API
+- 当前允许：A3-protected Draft create/edit/save；Schema Validate；reference-free Compile Preview；读取既有 publication snapshot/activation pointer；按已存在 publication 执行 Activation 的源码路径（未验证）
+- 当前禁止：新 Published 生产发布（无 publish API/编排）；任何 unresolved reference fallback；BusinessModule 应用执行；未经测试/审计验证的 Activation 不得标记为生产可用；未授权管理 API
 
-> **Compile Preview 能力边界**：当前 `BusinessModuleDraftCompiler` 只生成确定性的草稿绑定/引用预览元数据（包括精确引用收据与预览 artifact 摘要），不生成可执行业务应用、Query/Operation/UI 编译产物，也不证明 `content_hash` 的完整性。预览 `artifact_hash` 仅绑定该次预览元数据；在 canonical preimage 协议冻结前不得将其用作生产信任或发布完整性证明。
+> **Compile Preview 能力边界**：当前 `BusinessModuleDraftCompiler` 只生成确定性的草稿绑定/引用预览元数据（包括精确引用收据与预览 artifact 摘要），不生成可执行业务应用、Query/Operation/UI 编译产物。`content_hash` canonical preimage 已按 R2-DEC-07 冻结并接入服务端校验；预览 `artifact_hash` 仍仅绑定该次预览元数据，不可作为生产发布完整性证明。当前 exact-reference resolver 默认对所有非空引用 fail-closed，因此只有无引用 Draft 可成功 validate/compile-preview。
 
 ## 1. 已落地的实现
 
