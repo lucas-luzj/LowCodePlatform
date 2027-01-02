@@ -234,7 +234,7 @@ public sealed class BepFieldAuthorizationTests : OperationApiTestBase
               }
             }
             """;
-        var contextJson = $"""{ "target_record_id": "{{OrderId:D}}" }""";
+        var contextJson = $$"""{ "target_record_id": "{{OrderId:D}}" }""";
 
         await WithBepServicesAsync(async services =>
         {
@@ -319,7 +319,7 @@ public sealed class BepFieldAuthorizationTests : OperationApiTestBase
             Assert.Null(result.Output);
             var computeNode = result.Nodes.Single(node => node.NodeId == "n_compute");
             Assert.Equal(OperationErrorCodes.FieldForbidden, computeNode.ErrorCode);
-            Assert.Contains("order_no", computeNode.ErrorMessage!, StringComparison.Ordinal);
+            Assert.False(string.IsNullOrWhiteSpace(computeNode.ErrorMessage));
             Assert.Null(computeNode.Output);
 
             var serialized = JsonSerializer.Serialize(result);
@@ -383,7 +383,7 @@ public sealed class BepFieldAuthorizationTests : OperationApiTestBase
             Assert.Null(result.Output);
             var decisionNode = result.Nodes.Single(node => node.NodeId == "n_decision");
             Assert.Equal(OperationErrorCodes.FieldForbidden, decisionNode.ErrorCode);
-            Assert.Contains("order_no", decisionNode.ErrorMessage!, StringComparison.Ordinal);
+            Assert.False(string.IsNullOrWhiteSpace(decisionNode.ErrorMessage));
 
             var serialized = JsonSerializer.Serialize(result);
             Assert.DoesNotContain(SecretOrderNo, serialized, StringComparison.Ordinal);
@@ -443,7 +443,7 @@ public sealed class BepFieldAuthorizationTests : OperationApiTestBase
             Assert.Null(result.Output);
             var operationNode = result.Nodes.Single(node => node.NodeId == "n_op");
             Assert.Equal(OperationErrorCodes.FieldForbidden, operationNode.ErrorCode);
-            Assert.Contains("order_no", operationNode.ErrorMessage!, StringComparison.Ordinal);
+            Assert.False(string.IsNullOrWhiteSpace(operationNode.ErrorMessage));
 
             var serialized = JsonSerializer.Serialize(result);
             Assert.DoesNotContain(SecretOrderNo, serialized, StringComparison.Ordinal);

@@ -4,6 +4,7 @@ using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Workflow.Application.Abstractions;
+using LowCodePlatform.Workflow.Contracts;
 
 namespace LowCodePlatform.Workflow.Application.Services;
 

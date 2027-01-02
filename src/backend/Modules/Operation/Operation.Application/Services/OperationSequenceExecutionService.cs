@@ -438,6 +438,10 @@ public sealed class OperationSequenceExecutionService
             if (ContainsStepOutputReference(step.Binding.InputMapping, step.Binding.TargetMapping, step.Binding.ExpectedVersionMapping))
                 return ("OPERATION_SEQUENCE_REJECT_REQUIRES_PARENT_ONLY_MAPPINGS",
                     "failure_policy=reject requires all step mappings to be resolvable before sequence execution.");
+        }
+
+        foreach (var step in steps)
+        {
             try
             {
                 var mappedInput = OperationSequenceMappingEvaluator.BuildInput(parentInput, outputs, step.Binding.InputMapping);

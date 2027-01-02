@@ -167,7 +167,10 @@ public sealed class BusinessModuleDraftServiceTests
         """;
         using var document = JsonDocument.Parse(json);
         var hash = BusinessModuleContentHasher.Compute(document.RootElement);
-        return json.Replace(placeholder, hash, StringComparison.Ordinal);
+        return json.Replace(
+            $"\"content_hash\": \"{placeholder}\"",
+            $"\"content_hash\": \"{hash}\"",
+            StringComparison.Ordinal);
     }
 
     private static string FindRepositoryFile(string relativePath)

@@ -15,9 +15,7 @@ public sealed class OperationApplicationServiceCollectionExtensionsTests
 
         services.AddOperationApplication();
 
-        using var provider = services.BuildServiceProvider();
-        var handlers = provider.GetServices<IOutboxDeliveryHandler>().ToArray();
-
-        Assert.IsType<CompositeOutboxDeliveryHandler>(Assert.Single(handlers));
+        var descriptor = Assert.Single(services, d => d.ServiceType == typeof(IOutboxDeliveryHandler));
+        Assert.Equal(typeof(CompositeOutboxDeliveryHandler), descriptor.ImplementationType);
     }
 }

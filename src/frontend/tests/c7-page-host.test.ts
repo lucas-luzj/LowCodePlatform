@@ -736,32 +736,20 @@ describe('C7 RuntimePageHost 加载、状态与渲染', () => {
   it('表单提交必须先通过 page.interact 授权，403 时不调用 Operation Runtime', async () => {
     const doc = createBlankDocument({ page_id: 'sales_order_form', title: '销售订单表单' });
     const view = doc.views[0];
-    if (!view) {
+    if (!view || view.layout.type === 'component') {
       throw new Error('missing default view');
     }
-    view.data_source = {
-      binding_id: 'sales_order_form_binding',
-      source: { type: 'bqm_query', query_id: 'sales_order_form_query', query_version: 1 },
-      parameters: [
-        { name: 'view_kind', source: 'literal', value: 'form' },
-        { name: 'entity_id', source: 'literal', value: 'sales_order' },
-        {
-          name: 'entity_fields',
-          source: 'literal',
-          value: JSON.stringify([{ field_id: 'customer_name', name: '客户名称', type: 'string' }]),
-        },
-        {
-          name: 'fields',
-          source: 'literal',
-          value: JSON.stringify([{ field_id: 'customer_name', label: '客户名称' }]),
-        },
-        { name: 'submit_interaction_id', source: 'literal', value: 'save_sales_order' },
-      ],
-    };
+    view.layout.children = [
+      createComponentNode('form.form', '1.0.0', {
+        title: '销售订单',
+        fields: [{ field_id: 'customer_name', label: '客户名称' }],
+        submit_label: '保存',
+      }, { id: 'sales_order_form_node' }),
+    ];
     doc.interactions = [
       {
         interaction_id: 'save_sales_order',
-        trigger: { type: 'submit' },
+        trigger: { type: 'submit', source_node_id: 'sales_order_form_node' },
         input_mapping: [{ target: 'customer_name', source: 'form_value', path: 'form.customer_name' }],
         action: {
           type: 'command',
@@ -786,47 +774,39 @@ describe('C7 RuntimePageHost 加载、状态与渲染', () => {
     await flushPromises();
     await nextTick();
 
-    expect(wrapper.find('.f9-form').exists()).toBe(true);
-    await wrapper.find('form.f9-form').trigger('submit');
+    expect(wrapper.find('.f9-business-form').exists()).toBe(true);
+    await wrapper.find('input[name="customer_name"]').setValue('客户甲');
+    await wrapper.find('form.f9-business-form').trigger('submit');
     await flushPromises();
 
     const interactCalls = calls.filter((call) => call.url.endsWith('/interact/authorize'));
     expect(interactCalls).toHaveLength(1);
     expect(interactCalls[0]?.method).toBe('POST');
     expect(calls.some((call) => call.url.includes('/operations/') && call.method === 'POST')).toBe(false);
-    expect(wrapper.find('[data-form-state="forbidden"]').exists()).toBe(true);
+    const feedback = wrapper.find('[data-testid="interaction-feedback"][data-interaction-id="save_sales_order"]');
+    expect(feedback.attributes('data-status')).toBe('failed');
+    expect(feedback.attributes('data-error-code')).toBe('PAGE_ACCESS_DENIED');
     wrapper.unmount();
   });
 
   it('表单提交通过 page.interact 授权后才调用精确 Operation', async () => {
     const doc = createBlankDocument({ page_id: 'authorized_sales_order_form', title: '授权销售订单表单' });
     const view = doc.views[0];
-    if (!view) {
+    if (!view || view.layout.type === 'component') {
       throw new Error('missing default view');
     }
-    view.data_source = {
-      binding_id: 'authorized_sales_order_form_binding',
-      source: { type: 'bqm_query', query_id: 'authorized_sales_order_form_query', query_version: 1 },
-      parameters: [
-        { name: 'view_kind', source: 'literal', value: 'form' },
-        { name: 'entity_id', source: 'literal', value: 'sales_order' },
-        {
-          name: 'entity_fields',
-          source: 'literal',
-          value: JSON.stringify([{ field_id: 'customer_name', name: '客户名称', type: 'string' }]),
-        },
-        {
-          name: 'fields',
-          source: 'literal',
-          value: JSON.stringify([{ field_id: 'customer_name', label: '客户名称' }]),
-        },
-        { name: 'submit_interaction_id', source: 'literal', value: 'save_authorized_sales_order' },
-      ],
-    };
+    view.layout.children = [
+      createComponentNode('form.form', '1.0.0', {
+        title: '授权销售订单',
+        fields: [{ field_id: 'customer_name', label: '客户名称' }],
+        submit_label: '保存',
+      }, { id: 'authorized_sales_order_form_node' }),
+    ];
     doc.interactions = [
       {
         interaction_id: 'save_authorized_sales_order',
-        trigger: { type: 'submit' },
+        trigger: { type: 'submit', source_node_id: 'authorized_sales_order_form_node' },
+        input_mapping: [{ target: 'customer_name', source: 'form_value', path: 'form.customer_name' }],
         action: {
           type: 'command',
           command: {
@@ -850,7 +830,8 @@ describe('C7 RuntimePageHost 加载、状态与渲染', () => {
     await flushPromises();
     await nextTick();
 
-    await wrapper.find('form.f9-form').trigger('submit');
+    await wrapper.find('input[name="customer_name"]').setValue('客户乙');
+    await wrapper.find('form.f9-business-form').trigger('submit');
     await flushPromises();
 
     const interactIndex = calls.findIndex((call) => call.url.endsWith('/interact/authorize'));

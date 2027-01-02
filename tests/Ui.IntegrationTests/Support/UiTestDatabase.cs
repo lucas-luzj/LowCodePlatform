@@ -33,7 +33,8 @@ public sealed class UiTestDatabase : IAsyncLifetime
         "013_auth_access_policy_revision_trigger.sql",
         "014_business_module_draft.sql",
         "016_a3_business_module_resource_authorization.sql",
-        "017_business_module_publication_activation.sql"
+        "017_business_module_publication_activation.sql",
+        "019_operation_execution_accepted_status.sql"
     ];
 
     private readonly string _adminConnectionString;

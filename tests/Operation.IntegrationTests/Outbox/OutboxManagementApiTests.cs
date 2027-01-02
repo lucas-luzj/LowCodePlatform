@@ -43,24 +43,27 @@ public sealed class OutboxManagementApiTests : OperationApiTestBase
             Assert.Equal(200, (int)dispatch.StatusCode);
             var body = await ReadJsonAsync(dispatch);
             Assert.Equal(1, body.GetProperty("claimed").GetInt32());
-            Assert.Equal(1, body.GetProperty("succeeded").GetInt32());
-            Assert.Equal(0, body.GetProperty("failed").GetInt32());
+            Assert.Equal(0, body.GetProperty("succeeded").GetInt32());
+            Assert.Equal(1, body.GetProperty("failed").GetInt32());
             Assert.Equal(0, body.GetProperty("dead_lettered").GetInt32());
         }
 
+        // The default composite router has no consumer registered for sales_order.submitted,
+        // so the event stays retryable instead of being silently acknowledged.
         using (var list = await SendAsync(
                    HttpMethod.Get,
-                   "/api/v1/management/outbox?status=published&limit=10"))
+                   "/api/v1/management/outbox?status=failed&limit=10"))
         {
             Assert.Equal(200, (int)list.StatusCode);
             var body = await ReadJsonAsync(list);
             Assert.Equal(10, body.GetProperty("limit").GetInt32());
             var item = Assert.Single(body.GetProperty("items").EnumerateArray());
             Assert.Equal(outboxRow.Id, item.GetProperty("id").GetGuid());
-            Assert.Equal("published", item.GetProperty("status").GetString());
+            Assert.Equal("failed", item.GetProperty("status").GetString());
             Assert.Equal(1, item.GetProperty("attempt_count").GetInt32());
             Assert.Equal(5, item.GetProperty("max_attempts").GetInt32());
-            Assert.Equal(JsonValueKind.String, item.GetProperty("published_at").ValueKind);
+            Assert.Equal(JsonValueKind.Null, item.GetProperty("published_at").ValueKind);
+            Assert.Equal(JsonValueKind.String, item.GetProperty("last_error").ValueKind);
             Assert.Equal(JsonValueKind.Null, item.GetProperty("lease_owner").ValueKind);
             Assert.Equal("sales_order.submitted", item.GetProperty("event_type").GetString());
             Assert.Equal("sales_order", item.GetProperty("aggregate_type").GetString());

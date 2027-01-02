@@ -312,6 +312,9 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
 
                 if (!sequenceResult.Succeeded)
                 {
+                    // The consumer processed the event and durably recorded the failed sequence
+                    // outcome (including any compensation result); the outbox event itself is
+                    // delivered successfully and must not be dead-lettered.
                     var failure = OutboxDeliveryResult.NonRetryable("Business Action sequence failed.");
                     await FinalizeActionExecutionAsync(
                         acceptedExecution,
@@ -321,8 +324,9 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                         OperationContractConstants.BusinessActionFailedResultCode,
                         "Business Action sequence failed and will not be retried.",
                         "business_action.sequence.failed",
-                        cancellationToken).ConfigureAwait(false);
-                    return failure;
+                        cancellationToken,
+                        markFailed: true).ConfigureAwait(false);
+                    return OutboxDeliveryResult.Success();
                 }
 
                 var sequenceSuccess = OutboxDeliveryResult.Success();
@@ -471,9 +475,10 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
         string resultCode,
         string resultMessage,
         string auditAction,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool markFailed = false)
     {
-        var succeeded = delivery.IsSuccess;
+        var succeeded = delivery.IsSuccess && !markFailed;
         var completedAt = DateTimeOffset.UtcNow;
         var status = succeeded
             ? OperationContractConstants.ExecutionStatusSucceeded

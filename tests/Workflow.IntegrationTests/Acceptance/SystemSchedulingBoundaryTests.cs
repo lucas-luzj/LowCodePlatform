@@ -424,6 +424,18 @@ public sealed class WorkflowTimerWorkerTests
         public Task<HumanTask> TransferTaskAsync(Guid taskId, LowCodePlatform.Authorization.Contracts.PrincipalContext principal, Guid toPrincipalId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<HumanTask> ClaimTaskAsync(Guid taskId, LowCodePlatform.Authorization.Contracts.PrincipalContext principal, int expectedVersion, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<WorkflowInstanceDetail> CompleteTaskAsync(Guid taskId, LowCodePlatform.Authorization.Contracts.PrincipalContext principal, int expectedVersion, JsonElement? input, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<WorkflowInstanceDetail> RejectTaskAsync(Guid taskId, LowCodePlatform.Authorization.Contracts.PrincipalContext principal, int expectedVersion, string? reason, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<HumanTask> TransferTaskAsync(Guid taskId, LowCodePlatform.Authorization.Contracts.PrincipalContext principal, int expectedVersion, Guid toPrincipalId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<WorkflowEventDeliveryResult> DeliverEventAsync(Guid instanceId, string stepId, string eventId, JsonElement? payload, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }

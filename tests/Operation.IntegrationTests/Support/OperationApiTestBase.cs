@@ -166,8 +166,8 @@ public abstract class OperationApiTestBase : IAsyncLifetime
         int expectedStatusCode,
         string expectedCode)
     {
-        Assert.Equal(expectedStatusCode, (int)response.StatusCode);
         var body = await ReadJsonAsync(response);
+        Assert.True(expectedStatusCode == (int)response.StatusCode, body.ToString());
         Assert.Equal(expectedCode, body.GetProperty("code").GetString());
         Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("message").GetString()));
         Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("correlation_id").GetString()));

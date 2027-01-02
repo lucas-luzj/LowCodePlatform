@@ -8,6 +8,7 @@ using LowCodePlatform.Authorization.Infrastructure.Security;
 using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.Operation.Application.Abstractions;
+using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Operation.IntegrationTests.Support;
 using LowCodePlatform.Workflow.Application.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
@@ -105,7 +106,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             executionId = accepted.GetProperty("execution_id").GetGuid();
         }
 
-        await Database.ExecuteSqlAsync($"""
+        await Database.ExecuteSqlAsync($$"""
             UPDATE operation.outbox_event
             SET payload = jsonb_set(payload, '{workflow_id}', '"tampered_workflow"'::jsonb, false)
             WHERE execution_id = '{{executionId:D}}'
@@ -116,7 +117,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         {
             var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
             var dispatch = await dispatcher.DispatchAsync(10, "b5-workflow-binding-guard");
-            Assert.Equal(1, dispatch.Failed);
+            Assert.Equal(1, dispatch.DeadLettered);
             var transactions = scope.ServiceProvider.GetRequiredService<IOperationTransactionRunner>();
             var failed = await transactions.ExecuteAsync(
                 (transaction, token) => transaction.GetExecutionAsync(executionId, token));
@@ -194,8 +195,8 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
                 result.GetProperty("error").GetProperty("code").GetString());
         }
 
-        Assert.Empty((await Database.ListOutboxAsync()).Where(row => row.ExecutionId == executionId));
-        var audit = Assert.Single((await Database.ListAuditsAsync()).Where(row => row.ExecutionId == executionId));
+        Assert.DoesNotContain(await Database.ListOutboxAsync(), row => row.ExecutionId == executionId);
+        var audit = Assert.Single(await Database.ListAuditsAsync(), row => row.ExecutionId == executionId);
         Assert.Equal("Rejected", audit.Result);
     }
 
@@ -1049,6 +1050,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
 
         using (var replay = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
         {
+            Assert.Equal(200, (int)replay.StatusCode);
             var result = await ReadJsonAsync(replay);
             Assert.Equal("Succeeded", result.GetProperty("status").GetString());
             Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
@@ -1269,7 +1271,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
 
         // Simulate an invalid persisted envelope. The consumer must compare the event's
         // pinned BEP version with the immutable published Operation binding and fail closed.
-        await Database.ExecuteSqlAsync($"""
+        await Database.ExecuteSqlAsync($$"""
             UPDATE operation.outbox_event
             SET payload = jsonb_set(payload, '{bep_version}', '2'::jsonb, false)
             WHERE execution_id = '{{executionId:D}}'
@@ -1303,8 +1305,8 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         var audits = (await Database.ListAuditsAsync()).Where(row => row.ExecutionId == executionId).ToArray();
         Assert.Equal(2, audits.Length);
         Assert.Contains(audits, row => row.Result == "Accepted");
-        Assert.Contains(audits, row => row.Action == "business_action.bep.failed" && row.Result == "Failed");
-        Assert.Single((await Database.ListOutboxAsync()).Where(row => row.ExecutionId == executionId));
+        Assert.Contains(audits, row => row.Action == "business_action.failed" && row.Result == "Failed");
+        Assert.Single(await Database.ListOutboxAsync(), row => row.ExecutionId == executionId);
     }
 
     [PostgresFact]
@@ -2060,7 +2062,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     private static string BuildSimpleBusinessActionBepDefinition(string bepId) =>
-        $"""
+        $$"""
         {
           "bep_id": "{{bepId}}",
           "version": 1,
@@ -2215,7 +2217,12 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
                 ["outcome_unknown"] = "OutcomeUnknown",
                 ["retry_on_unknown"] = false
             },
-            ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
+            ["compensation_policy"] = new JsonObject
+            {
+                ["mode"] = string.Equals(failurePolicy, "compensate", StringComparison.Ordinal)
+                    ? "manual_recovery"
+                    : "none"
+            }
         };
 
     private static JsonObject BuildSequenceStep(
@@ -2740,7 +2747,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         """;
 
     private static string BuildStandaloneTaskWorkflow() =>
-        $"""
+        $$"""
         {
           "workflow_id": "{{WorkflowId}}",
           "version": 1,

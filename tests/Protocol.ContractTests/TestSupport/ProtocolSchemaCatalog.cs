@@ -29,8 +29,22 @@ internal static class ProtocolSchemaCatalog
 
     public static IReadOnlyList<string> EnumerateVectorFiles() =>
         Directory.GetFiles(RepoPath(VectorsRelativeDir), "*.vectors.json", SearchOption.TopDirectoryOnly)
+            .Where(IsSchemaVectorFile)
             .OrderBy(p => p, StringComparer.Ordinal)
             .ToArray();
+
+    /// <summary>
+    /// Schema vector files describe JSON Schema validation cases and declare a <c>schema_id</c>.
+    /// Other fixed vector files (for example canonical content-hash fixtures) live in the same
+    /// directory but are consumed by dedicated unit tests and are not schema validation vectors.
+    /// </summary>
+    private static bool IsSchemaVectorFile(string path)
+    {
+        var root = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
+        return root?["schema_id"] is JsonValue schemaId
+            && schemaId.TryGetValue<string>(out var value)
+            && !string.IsNullOrWhiteSpace(value);
+    }
 
     public static IReadOnlyDictionary<string, JsonSchema> LoadRemainingSchemasById()
     {

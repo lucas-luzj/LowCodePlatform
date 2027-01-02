@@ -32,11 +32,11 @@ public sealed class ComputedFieldDefinitionValidatorTests
     {
         var json = Mutate(Sample, root =>
         {
-            root["content"]!["fields"]![^1]!["type"] = "string";
-            root["content"]!["fields"]![^1]!["computed"]!["result_type"] = "string";
-            root["content"]!["fields"]![^1]!["computed"]!["expression"] =
+            root["content"]!["fields"]!.AsArray()[^1]!["type"] = "string";
+            root["content"]!["fields"]!.AsArray()[^1]!["computed"]!["result_type"] = "string";
+            root["content"]!["fields"]!.AsArray()[^1]!["computed"]!["expression"] =
                 new JsonObject { ["kind"] = "field_ref", ["field"] = "order_no" };
-            root["content"]!["fields"]![^1]!["computed"]!["dependencies"] = new JsonArray("order_no");
+            root["content"]!["fields"]!.AsArray()[^1]!["computed"]!["dependencies"] = new JsonArray("order_no");
         });
 
         var diagnostics = await ValidateAsync(json);
@@ -48,7 +48,7 @@ public sealed class ComputedFieldDefinitionValidatorTests
     public async Task Validate_ComputedFieldIdentityMustMatchContainingField()
     {
         var json = Mutate(Sample, root =>
-            root["content"]!["fields"]![^1]!["computed"]!["field_id"] = "different_field");
+            root["content"]!["fields"]!.AsArray()[^1]!["computed"]!["field_id"] = "different_field");
 
         var diagnostics = await ValidateAsync(json);
 
@@ -61,7 +61,7 @@ public sealed class ComputedFieldDefinitionValidatorTests
     public async Task Validate_DeclaredDependenciesMustMatchExpressionReferences()
     {
         var json = Mutate(Sample, root =>
-            root["content"]!["fields"]![^1]!["computed"]!["dependencies"] = new JsonArray("order_no"));
+            root["content"]!["fields"]!.AsArray()[^1]!["computed"]!["dependencies"] = new JsonArray("order_no"));
 
         var diagnostics = await ValidateAsync(json);
 
@@ -110,8 +110,8 @@ public sealed class ComputedFieldDefinitionValidatorTests
     {
         var json = Mutate(Sample, root =>
         {
-            root["content"]!["fields"]![^1]!["type"] = "string";
-            root["content"]!["fields"]![^1]!["computed"]!["result_type"] = "string";
+            root["content"]!["fields"]!.AsArray()[^1]!["type"] = "string";
+            root["content"]!["fields"]!.AsArray()[^1]!["computed"]!["result_type"] = "string";
         });
 
         var diagnostics = await ValidateAsync(json);
@@ -126,9 +126,9 @@ public sealed class ComputedFieldDefinitionValidatorTests
     {
         var json = Mutate(Sample, root =>
         {
-            root["content"]!["fields"]![^1]!["computed"]!["expression"] =
+            root["content"]!["fields"]!.AsArray()[^1]!["computed"]!["expression"] =
                 new JsonObject { ["kind"] = "field_ref", ["field"] = "missing_field" };
-            root["content"]!["fields"]![^1]!["computed"]!["dependencies"] = new JsonArray("missing_field");
+            root["content"]!["fields"]!.AsArray()[^1]!["computed"]!["dependencies"] = new JsonArray("missing_field");
         });
 
         var diagnostics = await ValidateAsync(json);
@@ -143,8 +143,8 @@ public sealed class ComputedFieldDefinitionValidatorTests
     {
         var json = Mutate(Sample, root =>
         {
-            root["content"]!["fields"]![^1]!["readonly"] = false;
-            root["content"]!["fields"]![^1]!["default"] = true;
+            root["content"]!["fields"]!.AsArray()[^1]!["readonly"] = false;
+            root["content"]!["fields"]!.AsArray()[^1]!["default"] = true;
         });
 
         var diagnostics = await ValidateAsync(json);
@@ -157,7 +157,7 @@ public sealed class ComputedFieldDefinitionValidatorTests
     public async Task Validate_ComputedExpressionRejectsLegacyContextReference()
     {
         var json = Mutate(Sample, root =>
-            root["content"]!["fields"]![^1]!["computed"]!["expression"] =
+            root["content"]!["fields"]!.AsArray()[^1]!["computed"]!["expression"] =
                 new JsonObject { ["kind"] = "context_ref", ["name"] = "principal_id" });
 
         var diagnostics = await ValidateAsync(json);

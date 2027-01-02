@@ -223,8 +223,9 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             Assert.Equal(200, (int)validation.StatusCode);
             var result = await ReadJsonAsync(validation);
             Assert.False(result.GetProperty("isValid").GetBoolean());
-            Assert.True(result.GetProperty("diagnostics").EnumerateArray().Any(
-                item => item.GetProperty("code").GetString() == BusinessModuleContractConstants.BindingUnresolvable));
+            Assert.Contains(
+                result.GetProperty("diagnostics").EnumerateArray(),
+                item => item.GetProperty("code").GetString() == BusinessModuleContractConstants.BindingUnresolvable);
         }
 
         using (var preview = await SendAsync(HttpMethod.Post, previewPath, content, apiKey: BusinessApiKey))
@@ -530,7 +531,10 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             """;
         using var document = JsonDocument.Parse(json);
         var hash = BusinessModuleContentHasher.Compute(document.RootElement);
-        return json.Replace(placeholder, hash, StringComparison.Ordinal);
+        return json.Replace(
+            $"\"content_hash\": \"{placeholder}\"",
+            $"\"content_hash\": \"{hash}\"",
+            StringComparison.Ordinal);
     }
 
     private async Task<string> SeedDraftAsync()

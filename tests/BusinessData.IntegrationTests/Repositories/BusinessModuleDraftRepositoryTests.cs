@@ -326,14 +326,13 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
     private static async Task<bool> TrySaveAsync(
         PostgresBusinessModuleDraftRepository repository,
         string applicationCode,
-        JsonElement content,
-        char hashCharacter)
+        JsonElement content)
     {
         try
         {
             await repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
                 applicationCode, "concurrent_module", 1, 1, content,
-                "sha256:" + new string(hashCharacter, 64)));
+                BusinessModuleContentHasher.Compute(content)));
             return true;
         }
         catch (BusinessModuleDraftConcurrencyException)

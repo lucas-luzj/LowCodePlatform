@@ -57,7 +57,7 @@ public sealed class OperationSequenceExecutionServiceTests
 
         Assert.True(result.Succeeded);
         Assert.NotNull(result.Output);
-        Assert.Equal(1, runtime.Commands.Count);
+        Assert.Single(runtime.Commands);
         var childRequest = Assert.Single(runtime.Commands).OperationRequest;
         Assert.Equal("archive_customer", childRequest.OperationId);
         Assert.Equal(2, childRequest.OperationVersion);
@@ -145,14 +145,13 @@ public sealed class OperationSequenceExecutionServiceTests
     {
         var repository = new FakeDefinitionRepository(CreateChildRecord());
         var receipts = new FakeReceiptRepository();
-        var runtime = new FakeOperationRuntime
+        FakeOperationRuntime runtime = null!;
+        runtime = new FakeOperationRuntime
         {
-            StatusSelector = _ => runtimeCallStatus()
-        };
-        string runtimeCallStatus() =>
-            runtime.Commands.Count == 1
+            StatusSelector = _ => runtime.Commands.Count == 1
                 ? OperationContractConstants.ExecutionStatusInProgress
-                : OperationContractConstants.ExecutionStatusSucceeded;
+                : OperationContractConstants.ExecutionStatusSucceeded
+        };
         var service = CreateService(runtime, receipts, repository);
         var execution = ParentExecution();
         var input = Parse("""{}""");
@@ -246,9 +245,9 @@ public sealed class OperationSequenceExecutionServiceTests
             new[] { "archive_first", "archive_second", "fail_third", "restore_second", "restore_first" },
             runtime.Commands.Select(command => command.OperationRequest.OperationId));
         var stored = await receipts.ListByParentAsync(ParentExecutionId);
-        Assert.Equal("Compensated", Assert.Single(stored.Where(item => item.StepId == "first")).CompensationStatus);
-        Assert.Equal("Compensated", Assert.Single(stored.Where(item => item.StepId == "second")).CompensationStatus);
-        Assert.Equal("Failed", Assert.Single(stored.Where(item => item.StepId == "third")).Status);
+        Assert.Equal("Compensated", Assert.Single(stored, item => item.StepId == "first").CompensationStatus);
+        Assert.Equal("Compensated", Assert.Single(stored, item => item.StepId == "second").CompensationStatus);
+        Assert.Equal("Failed", Assert.Single(stored, item => item.StepId == "third").Status);
     }
 
     [Fact]
@@ -542,6 +541,8 @@ public sealed class OperationSequenceExecutionServiceTests
                 request.CompensationOperationId,
                 request.CompensationOperationVersion,
                 request.CompensationIdempotencyKey,
+                null,
+                null,
                 null,
                 null,
                 null,

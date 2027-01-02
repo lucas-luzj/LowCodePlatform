@@ -28,6 +28,18 @@
         "activated_at": "2027-01-02T06:10:00Z",
         "activated_by": null
       }
+    },
+    {
+      "name": "reject_missing_publication_id",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "application_code": "sales",
+        "module_code": "order_center",
+        "activation_revision": 1,
+        "activated_at": "2027-01-02T06:10:00Z",
+        "activated_by": null
+      }
     }
   ]
 }

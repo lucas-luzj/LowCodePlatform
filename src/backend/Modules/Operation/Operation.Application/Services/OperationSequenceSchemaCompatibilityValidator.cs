@@ -52,8 +52,8 @@ public static class OperationSequenceSchemaCompatibilityValidator
                 var recordIdSchema = ResolveSourceSchema(targetMapping.RecordId, parent.InputSchema, projectedSchemas);
                 EnsureAllowedTypes(
                     recordIdSchema,
-                    step.Definition.IsCreate ? ["null"] : ["string"],
-                    $"Step '{step.Binding.StepId}' target record mapping");
+                    $"Step '{step.Binding.StepId}' target record mapping",
+                    step.Definition.IsCreate ? "null" : "string");
             }
             else if (step.Definition.IsCreate)
             {
@@ -73,10 +73,17 @@ public static class OperationSequenceSchemaCompatibilityValidator
             if (step.Binding.ExpectedVersionMapping is { } expectedVersion)
             {
                 var expectedVersionSchema = ResolveSourceSchema(expectedVersion, parent.InputSchema, projectedSchemas);
-                EnsureAllowedTypes(
-                    expectedVersionSchema,
-                    RequiresExpectedVersion(step.Definition) ? ["integer"] : ["integer", "null"],
-                    $"Step '{step.Binding.StepId}' expected_version mapping");
+                if (RequiresExpectedVersion(step.Definition))
+                    EnsureAllowedTypes(
+                        expectedVersionSchema,
+                        $"Step '{step.Binding.StepId}' expected_version mapping",
+                        "integer");
+                else
+                    EnsureAllowedTypes(
+                        expectedVersionSchema,
+                        $"Step '{step.Binding.StepId}' expected_version mapping",
+                        "integer",
+                        "null");
             }
 
             var projected = BuildProjectedSchema(step);
@@ -122,8 +129,8 @@ public static class OperationSequenceSchemaCompatibilityValidator
                 var recordIdSchema = ResolveSourceSchema(targetMapping.RecordId, parent.InputSchema, projectedSchemas);
                 EnsureAllowedTypes(
                     recordIdSchema,
-                    step.CompensationDefinition.IsCreate ? ["null"] : ["string"],
-                    $"Step '{step.Binding.StepId}' compensation target record mapping");
+                    $"Step '{step.Binding.StepId}' compensation target record mapping",
+                    step.CompensationDefinition.IsCreate ? "null" : "string");
             }
             else if (step.CompensationDefinition.IsCreate)
             {
@@ -144,10 +151,17 @@ public static class OperationSequenceSchemaCompatibilityValidator
             if (compensation.ExpectedVersionMapping is { } expectedVersion)
             {
                 var expectedVersionSchema = ResolveSourceSchema(expectedVersion, parent.InputSchema, projectedSchemas);
-                EnsureAllowedTypes(
-                    expectedVersionSchema,
-                    RequiresExpectedVersion(step.CompensationDefinition) ? ["integer"] : ["integer", "null"],
-                    $"Step '{step.Binding.StepId}' compensation expected_version mapping");
+                if (RequiresExpectedVersion(step.CompensationDefinition))
+                    EnsureAllowedTypes(
+                        expectedVersionSchema,
+                        $"Step '{step.Binding.StepId}' compensation expected_version mapping",
+                        "integer");
+                else
+                    EnsureAllowedTypes(
+                        expectedVersionSchema,
+                        $"Step '{step.Binding.StepId}' compensation expected_version mapping",
+                        "integer",
+                        "null");
             }
         }
 
@@ -671,10 +685,11 @@ public static class OperationSequenceSchemaCompatibilityValidator
         string.Equals(definition.ConcurrencyPolicy.Mode, OperationContractConstants.ConcurrencyModeVersion, StringComparison.Ordinal)
         || string.Equals(definition.ConcurrencyPolicy.Mode, OperationContractConstants.ConcurrencyModeEtag, StringComparison.Ordinal);
 
-    private static void EnsureAllowedTypes(JsonElement source, IReadOnlySet<string> allowedTypes, string description)
+    private static void EnsureAllowedTypes(JsonElement source, string description, params string[] allowedTypes)
     {
+        var allowed = allowedTypes.ToHashSet(StringComparer.Ordinal);
         var sourceTypes = GetTypes(source);
-        if (sourceTypes is null || sourceTypes.Any(type => !allowedTypes.Contains(type)))
+        if (sourceTypes is null || sourceTypes.Any(type => !allowed.Contains(type)))
             throw new OperationSequenceDefinitionException($"{description} has an unsupported JSON type.");
     }
 

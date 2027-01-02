@@ -201,10 +201,10 @@ public sealed class BepAcceptanceTests : OperationApiTestBase
 
             Assert.Equal(first.InstanceId, second.InstanceId);
             Assert.Equal(first.BepVersion, second.BepVersion);
-            var count = await QueryScalarAsync<int>(
+            var count = await QueryScalarAsync<long>(
                 "SELECT COUNT(*) FROM operation.bep_instance WHERE operation_execution_id = @operation_execution_id",
                 ("operation_execution_id", operationExecutionId));
-            Assert.Equal(1, count);
+            Assert.Equal(1L, count);
 
             var store = services.GetRequiredService<IBepExecutionStore>();
             var stored = await store.GetInstanceByOperationExecutionIdAsync(operationExecutionId);

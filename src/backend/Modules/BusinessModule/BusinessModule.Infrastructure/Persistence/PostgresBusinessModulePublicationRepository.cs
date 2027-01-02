@@ -211,7 +211,7 @@ public sealed class PostgresBusinessModulePublicationRepository : IBusinessModul
                 : Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        if (actualRevision != expectedActivationRevision)
+        if ((actualRevision ?? 0) != expectedActivationRevision)
             throw new BusinessModuleActivationConcurrencyException(expectedActivationRevision, actualRevision);
 
         var activatedAt = DateTimeOffset.UtcNow;

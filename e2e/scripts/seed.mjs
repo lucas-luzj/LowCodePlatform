@@ -213,6 +213,9 @@ function workflowDefinition(departmentId) {
               decision: { type: 'string', enum: ['approved', 'rejected'] },
             },
           },
+          input_property_bindings: [
+            { property_name: 'decision', kind: 'workflow_only' },
+          ],
         },
         transitions: [
           {
@@ -248,26 +251,16 @@ async function buildUiDefinition(root) {
   definition.views[0].title = 'E2E 订单列表';
   definition.views[0].data_source.parameters.push(
     { name: 'entity_id', source: 'literal', value: 'sales_order' },
-    {
-      name: 'row_actions',
-      source: 'literal',
-      value: JSON.stringify([
-        {
-          action_id: 'submit',
-          label: '提交订单',
-          interaction_id: 'submit_order',
-          operation: { operation_id: 'submit_sales_order', operation_version: 1 },
-        },
-      ]),
-    },
   );
+  const ordersTable = definition.views[0].layout.children.find((child) => child.id === 'orders_table');
+  ordersTable.component.props.row_actions = [{ id: 'submit', label: '提交订单' }];
   const openDetailInteraction = definition.interactions[0];
   definition.interactions = [
     openDetailInteraction,
     {
       interaction_id: 'submit_order',
       description: '通过正式 Operation 提交销售订单',
-      trigger: { type: 'row_action' },
+      trigger: { type: 'row_action', source_node_id: 'orders_table', event_key: 'submit' },
       input_mapping: [
         { target: 'confirm', source: 'literal', value: true },
         { target: 'expected_version', source: 'selection', path: 'selection.primary.version' },

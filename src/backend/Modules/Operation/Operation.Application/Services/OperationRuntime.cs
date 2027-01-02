@@ -1289,7 +1289,8 @@ public sealed class OperationRuntime : IOperationRuntime
             || definition.DomainEvents.Count > 0
             || definition.AggregateMutations.Count > 0
             || definition.ChildCollections.Count > 0
-            || !string.Equals(definition.CompensationPolicy.Mode, OperationContractConstants.CompensationModeNone, StringComparison.Ordinal)
+            || (isBepBinding
+                && !string.Equals(definition.CompensationPolicy.Mode, OperationContractConstants.CompensationModeNone, StringComparison.Ordinal))
             || !supportedFailurePolicy)
         {
             throw new OperationException(
@@ -1921,6 +1922,30 @@ public sealed class OperationRuntime : IOperationRuntime
             }
         }
 
+        var requiresRecordVersion = string.Equals(
+            definition.ConcurrencyPolicy.Mode,
+            OperationContractConstants.ConcurrencyModeVersion,
+            StringComparison.Ordinal)
+            || string.Equals(
+                definition.ConcurrencyPolicy.Mode,
+                OperationContractConstants.ConcurrencyModeEtag,
+                StringComparison.Ordinal);
+        if (request.ExpectedVersion is not null && targetRecordId is null)
+        {
+            throw new OperationException(
+                OperationErrorCodes.ConcurrencyConflict,
+                "expected_version requires an associated business record.",
+                409);
+        }
+
+        if (requiresRecordVersion && request.ExpectedVersion is null)
+        {
+            throw new OperationException(
+                OperationErrorCodes.ConcurrencyConflict,
+                "This Workflow action requires expected_version for an associated business record.",
+                409);
+        }
+
         if (targetRecordId is { } precheckTargetRecordId)
         {
             var precheckSnapshot = await _transactions.ExecuteAsync(
@@ -2351,7 +2376,8 @@ public sealed class OperationRuntime : IOperationRuntime
                         && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowActionSucceededResultCode, StringComparison.Ordinal))
                     || (isBusinessAction
                         && string.Equals(execution.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal)
-                        && string.Equals(execution.ResultCode, OperationContractConstants.BusinessActionStartedResultCode, StringComparison.Ordinal));
+                        && (string.Equals(execution.ResultCode, OperationContractConstants.BusinessActionStartedResultCode, StringComparison.Ordinal)
+                            || string.Equals(execution.ResultCode, OperationContractConstants.BusinessActionSequenceCompletedResultCode, StringComparison.Ordinal)));
                 var failed = (isWorkflowAction
                         && string.Equals(execution.Status, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal)
                         && string.Equals(execution.ResultCode, OperationContractConstants.WorkflowActionFailedResultCode, StringComparison.Ordinal))
@@ -5288,14 +5314,21 @@ public sealed class OperationRuntime : IOperationRuntime
                                     cancellationToken).ConfigureAwait(false);
                             }
 
-                            if (childSnapshot is null
-                                || !EvaluateRecordAuthorization(
-                                    principal,
-                                    target.Decision,
-                                    childSnapshot,
-                                    fieldsToWrite: null).Allowed)
+                            if (childSnapshot is null)
                             {
                                 throw UnsafeReplayException();
+                            }
+
+                            if (!EvaluateRecordAuthorization(
+                                principal,
+                                target.Decision,
+                                childSnapshot,
+                                fieldsToWrite: null).Allowed)
+                            {
+                                throw new OperationException(
+                                    OperationErrorCodes.ChildForbidden,
+                                    "The principal is not authorized to replay one or more child records.",
+                                    403);
                             }
                         }
                     }

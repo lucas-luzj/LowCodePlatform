@@ -12,7 +12,7 @@ public sealed class OperationContractSerializationTests
     {
         Assert.Equal("operation-contract/1.0.0", OperationContractConstants.ContractRevision);
         Assert.Equal("1.0.0", OperationContractConstants.SchemaVersion);
-        Assert.Equal(new[] { "Succeeded", "Rejected", "Failed", "OutcomeUnknown", "InProgress" }, OperationContractConstants.ExecutionStatuses);
+        Assert.Equal(new[] { "Succeeded", "Rejected", "Failed", "OutcomeUnknown", "InProgress", "Accepted" }, OperationContractConstants.ExecutionStatuses);
         Assert.Equal(new[] { "draft", "validated", "published", "deprecated" }, OperationContractConstants.DefinitionLifecycleStatuses);
         Assert.Contains("pre_condition", OperationContractConstants.RulePhases);
         Assert.Contains("decision", OperationContractConstants.RulePhases);

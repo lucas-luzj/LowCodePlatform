@@ -1132,14 +1132,7 @@ function validateNavigationMeta(raw: unknown, path: string, v: Validator): void 
   optionalString(raw, 'parent_page_id', path, v, { pattern: PAGE_ID, patternName: 'page_id' });
 }
 
-function validatePresentation(raw: unknown, path: string, v: Validator): void {
-  if (!isObj(raw)) {
-    v.error('INVALID_TYPE', 'presentation 必须为对象', path);
-    return;
-  }
-  checkAllowedKeys(raw, ['theme', 'density', 'display_rules'], path, v);
-  optionalString(raw, 'theme', path, v, { pattern: THEME_NAME, patternName: 'theme' });
-  optionalString(raw, 'density', path, v, { enum: ['compact', 'comfortable', 'spacious'] });
+function validateDisplayRules(raw: Obj, path: string, v: Validator): void {
   const rules = optionalArray(raw, 'display_rules', path, v);
   if (!rules) {
     return;
@@ -1165,6 +1158,17 @@ function validatePresentation(raw: unknown, path: string, v: Validator): void {
       enum: ['show', 'hide', 'enable', 'disable', 'require', 'readonly'],
     });
   }
+}
+
+function validatePresentation(raw: unknown, path: string, v: Validator): void {
+  if (!isObj(raw)) {
+    v.error('INVALID_TYPE', 'presentation 必须为对象', path);
+    return;
+  }
+  checkAllowedKeys(raw, ['theme', 'density', 'display_rules'], path, v);
+  optionalString(raw, 'theme', path, v, { pattern: THEME_NAME, patternName: 'theme' });
+  optionalString(raw, 'density', path, v, { enum: ['compact', 'comfortable', 'spacious'] });
+  validateDisplayRules(raw, path, v);
 }
 
 export function validateUiDefinition(input: unknown): ValidationResult {
@@ -1375,6 +1379,7 @@ export function validateRenderPlan(input: unknown): ValidationResult {
       'components',
       'bindings',
       'interactions',
+      'display_rules',
       'diagnostics',
     ],
     '',
@@ -1478,6 +1483,8 @@ export function validateRenderPlan(input: unknown): ValidationResult {
       validateInteraction(interaction, `/interactions/${index}`, v);
     }
   }
+
+  validateDisplayRules(input, '', v);
 
   const diagnostics = requireArray(input, 'diagnostics', '', v);
   if (diagnostics) {

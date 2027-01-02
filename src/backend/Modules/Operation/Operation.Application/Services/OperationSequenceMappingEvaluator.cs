@@ -42,17 +42,6 @@ public static class OperationSequenceMappingEvaluator
         return document.RootElement.Clone();
     }
 
-    public static JsonElement ResolveValueSource(
-        JsonElement parentInput,
-        IReadOnlyDictionary<string, JsonElement> completedStepOutputs,
-        OperationSequenceValueSource? source)
-    {
-        ArgumentNullException.ThrowIfNull(completedStepOutputs);
-        var value = ResolveSource(source, parentInput, completedStepOutputs);
-        using var document = JsonDocument.Parse(value?.ToJsonString() ?? "null");
-        return document.RootElement.Clone();
-    }
-
     public static JsonElement ProjectOutput(
         JsonElement childOutput,
         IReadOnlyList<OperationSequenceOutputProjection> projections)

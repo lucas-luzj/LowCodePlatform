@@ -72,7 +72,16 @@ public static class BusinessModuleContentHasher
                 builder.Append(']');
                 break;
             case JsonValueKind.String:
-                AppendString(builder, value.GetString() ?? string.Empty);
+                string text;
+                try
+                {
+                    text = value.GetString() ?? string.Empty;
+                }
+                catch (InvalidOperationException exception)
+                {
+                    throw new JsonException("Unpaired UTF-16 surrogate is not permitted in canonical JSON.", exception);
+                }
+                AppendString(builder, text);
                 break;
             case JsonValueKind.Number:
                 builder.Append(CanonicalizeNumber(value));

@@ -185,9 +185,6 @@ export function toBusinessModuleUiDefinition(
     if (field.label !== undefined && (typeof field.label !== 'string' || field.label.length > 200)) {
       return fail('ADAPTER_FIELD_LABEL_INVALID', `$.fields[${index}].label`, '字段标签不能超过 200 个字符。');
     }
-    if (!context.publishedEntityFields.has(field.field_id)) {
-      return fail('ADAPTER_FIELD_NOT_IN_PUBLISHED_ENTITY', `$.fields[${index}].field_id`, '字段不属于已发布实体定义。');
-    }
     if (seenFieldIds.has(field.field_id)) {
       return fail('ADAPTER_FIELD_DUPLICATE', `$.fields[${index}].field_id`, '视图字段不能重复声明。');
     }
@@ -212,7 +209,9 @@ export function toBusinessModuleUiDefinition(
       return fail('ADAPTER_FIELD_REFERENCE_INVALID', `$.fields[${index}].field_id`, '字段引用无效或重复。');
     }
     if (!context.publishedEntityFields.has(field.field_id)) {
-      return fail('ADAPTER_FIELD_NOT_IN_ENTITY_SNAPSHOT', `$.fields[${index}].field_id`, '字段不属于指定版本的已发布实体快照。');
+      return field.visible === false
+        ? fail('ADAPTER_FIELD_NOT_IN_PUBLISHED_ENTITY', `$.fields[${index}].field_id`, '字段不属于已发布实体定义。')
+        : fail('ADAPTER_FIELD_NOT_IN_ENTITY_SNAPSHOT', `$.fields[${index}].field_id`, '字段不属于指定版本的已发布实体快照。');
     }
     seenFields.add(field.field_id);
   }
@@ -350,10 +349,11 @@ export function toBusinessModuleUiDefinition(
     if (editableFormFields.some((field) => context.publishedEntityFieldTypes.get(field.field_id) !== 'string')) {
       return fail('ADAPTER_FORM_FIELD_TYPE_UNSUPPORTED', '$.fields', '当前 BusinessForm 仅支持 string 类型的可编辑字段；其他字段类型必须等待对应控件与校验 ABI。');
     }
-    if (editableFormFields.some((field) => !operationInputFieldTypes.has(field.field_id))) {
+    const acceptedEditableFields = editableFormFields.filter((field) => acceptedInputFields.has(field.field_id));
+    if (acceptedEditableFields.some((field) => !operationInputFieldTypes.has(field.field_id))) {
       return fail('ADAPTER_OPERATION_INPUT_SCHEMA_UNAVAILABLE', '$.form.submit_action_id', '已发布 Operation 快照缺少表单字段的 input schema 类型。');
     }
-    if (editableFormFields.some((field) => operationInputFieldTypes.get(field.field_id) !== 'string')) {
+    if (acceptedEditableFields.some((field) => operationInputFieldTypes.get(field.field_id) !== 'string')) {
       return fail('ADAPTER_OPERATION_INPUT_TYPE_MISMATCH', '$.form.submit_action_id', 'BusinessForm 的 string 输入必须与精确 Operation input schema 的字段类型一致。');
     }
     const unmappedOperationFields = readFields

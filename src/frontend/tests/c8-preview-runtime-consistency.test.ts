@@ -256,8 +256,8 @@ describe('C8 预览与生产统一编译链一致性', () => {
     expect(previewWrapper.text()).toContain('订单列表标题');
     expect(hostWrapper.text()).not.toContain('条件显示说明');
     expect(previewWrapper.text()).not.toContain('条件显示说明');
-    expect(hostWrapper.find('button').attributes('disabled')).toBeDefined();
-    expect(previewWrapper.find('button').attributes('disabled')).toBeDefined();
+    expect(hostWrapper.find('.f9-button').attributes('disabled')).toBeDefined();
+    expect(previewWrapper.find('.f9-preview__viewport .f9-button').attributes('disabled')).toBeDefined();
 
     await hostWrapper.setProps({ viewport: 'mobile' });
     previewVm.setViewport('mobile');

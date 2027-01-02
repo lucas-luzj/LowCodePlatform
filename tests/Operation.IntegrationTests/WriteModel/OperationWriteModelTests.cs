@@ -17,52 +17,49 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     {
         await SavePolicyAsync(SalesDemoApplication, "customer", SalesOperatorRole, RecordScopeAst.All());
 
-        var actionDefinitions = new (string OperationId, string Kind)[]
+        const string operationId = "business_action_blocked";
+        var definition = BuildCreateCustomerDefinition(operationId);
+        definition["operation_kind"] = "business_action";
+        definition["schema_version"] = "1.0.0";
+        definition["effects"] = new JsonArray();
+        definition["domain_events"] = new JsonArray();
+        definition["idempotency_policy"]!["required"] = true;
+        definition["capabilities"] = new JsonArray("business_action");
+        definition["business_action"] = new JsonObject
         {
-            ("business_action_blocked", "business_action")
+            ["action_binding"] = new JsonObject
+            {
+                ["type"] = "operation_sequence",
+                ["steps"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["step_id"] = "approve",
+                        ["operation_id"] = "approve_order",
+                        ["version"] = 1,
+                        ["input_mapping"] = new JsonArray(),
+                        ["output_projection"] = new JsonArray()
+                    }
+                }
+            },
+            ["failure_policy"] = "fail"
         };
 
-        foreach (var (operationId, kind) in actionDefinitions)
+        using (var register = await SendAsync(
+                   HttpMethod.Post,
+                   "/api/v1/management/operations",
+                   $$"""{ "application_code": "{{SalesDemoApplication}}", "definition": {{definition.ToJsonString()}} }"""))
         {
-            var definition = BuildCreateCustomerDefinition(operationId);
-            definition["operation_kind"] = kind;
-            definition["schema_version"] = "1.0.0";
-            definition["effects"] = new JsonArray();
-            definition["domain_events"] = new JsonArray();
-            definition["idempotency_policy"]!["required"] = true;
+            Assert.Equal(201, (int)register.StatusCode);
+        }
 
-            else if (kind == "business_action")
-            {
-                definition["capabilities"] = new JsonArray("business_action");
-                definition["business_action"] = new JsonObject
-                {
-                    ["action_binding"] = new JsonObject
-                    {
-                        ["type"] = "operation_sequence",
-                        ["steps"] = new JsonArray
-                        {
-                            new JsonObject
-                            {
-                                ["step_id"] = "approve",
-                                ["operation_id"] = "approve_order",
-                                ["version"] = 1,
-                                ["input_mapping"] = new JsonArray(),
-                                ["output_projection"] = new JsonArray()
-                            }
-                        }
-                    },
-                    ["failure_policy"] = "fail"
-                };
-            }
-            await RegisterAndPublishForAppAsync(SalesDemoApplication, operationId, definition);
-            using var response = await ExecuteForAppAsync(
-                SalesDemoApplication,
-                operationId,
-                BuildCreateExecuteBody(
-                    """{ "customer_code": "C-ACTION-BLOCKED", "name": "不得进入 CRUD" }""",
-                    operationId + "-key"));
-
-            await AssertErrorAsync(response, 501, "OPERATION_UNSUPPORTED");
+        // The pinned step Operation 'approve_order' is not published, so publication must
+        // fail closed before any sequence can enter the CRUD execution pipeline.
+        using (var publish = await SendAsync(
+                   HttpMethod.Post,
+                   $"/api/v1/management/operations/{SalesDemoApplication}/{operationId}/publish"))
+        {
+            Assert.Equal(422, (int)publish.StatusCode);
         }
 
         Assert.Equal(1, await Database.CountBusinessRecordsAsync(SalesDemoApplication, "customer"));
@@ -200,17 +197,20 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         await SavePolicyAsync(SalesDemoApplication, "customer", SalesOperatorRole, RecordScopeAst.All());
         await RegisterAndPublishForAppAsync(SalesDemoApplication, "delete_customer", BuildDeleteCustomerDefinition("delete_customer"));
 
-        var deleteBody = BuildDeleteExecuteBody(CustomerId, expectedVersion: 1, idempotencyKey: "delete-customer-key-1");
+        var deleteTargetId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-DEL-001", "name": "待删除客户" }""");
+        var deleteBody = BuildDeleteExecuteBody(deleteTargetId, expectedVersion: 1, idempotencyKey: "delete-customer-key-1");
         using (var response = await ExecuteForAppAsync(SalesDemoApplication, "delete_customer", deleteBody))
         {
             Assert.Equal(200, (int)response.StatusCode);
             var json = await ReadJsonAsync(response);
             Assert.Equal("Succeeded", json.GetProperty("status").GetString());
-            Assert.Equal(CustomerId, json.GetProperty("output").GetProperty("record_id").GetGuid());
+            Assert.Equal(deleteTargetId, json.GetProperty("output").GetProperty("record_id").GetGuid());
             Assert.True(json.GetProperty("output").GetProperty("deleted").GetBoolean());
         }
 
-        var state = await Database.GetRecordDeleteStateAsync(CustomerId);
+        var state = await Database.GetRecordDeleteStateAsync(deleteTargetId);
         Assert.NotNull(state);
         Assert.Equal(2, state!.Version);
         Assert.NotNull(state.DeletedAt);
@@ -237,7 +237,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         using (var repeat = await ExecuteForAppAsync(
                    SalesDemoApplication,
                    "delete_customer",
-                   BuildDeleteExecuteBody(CustomerId, expectedVersion: 1, idempotencyKey: "delete-customer-key-2")))
+                   BuildDeleteExecuteBody(deleteTargetId, expectedVersion: 1, idempotencyKey: "delete-customer-key-2")))
         {
             await AssertErrorAsync(repeat, 409, "OPERATION_CONCURRENCY_CONFLICT");
         }
@@ -413,7 +413,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         Assert.Equal(0, await Database.CountBusinessRecordsAsync(WriteApplication, "w_child"));
         Assert.Equal(0, await Database.CountExecutionAsync());
 
-        // 3) Unknown / invalid relationship in definition -> 422 and no partial writes.
+        // 3) Unknown relationship definition -> 404 (target/definition not found) and no partial writes.
         await RegisterAndPublishForAppAsync(
             WriteApplication,
             "create_w_parent_bad_rel",
@@ -425,7 +425,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                        """{ "title": "P-BAD-REL", "items": [ { "label": "OK" } ] }""",
                        "aggregate-bad-rel-key")))
         {
-            Assert.Equal(422, (int)relationshipFailure.StatusCode);
+            Assert.Equal(404, (int)relationshipFailure.StatusCode);
         }
 
         Assert.Equal(0, await Database.CountBusinessRecordsAsync(WriteApplication, "w_parent"));
@@ -2158,7 +2158,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                 "source": { "entity_id": "w_parent" },
                 "target": { "entity_id": "w_child" },
                 "mapping": { "source_key": "id", "target_field_id": "parent_id" },
-                "ownership": "aggregate_child",
+                "ownership": "{{(deletePolicy == "set_null" ? "independent" : "aggregate_child")}}",
                 "lifecycle": { "delete_policy": "{{deletePolicy}}" }
               }
             }
@@ -2515,7 +2515,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                 ["required"] = new JsonArray("order_id", "lines"),
                 ["properties"] = new JsonObject
                 {
-                    ["order_id"] = new JsonObject { ["type"] = "string", "minLength" = 1 },
+                    ["order_id"] = new JsonObject { ["type"] = "string", ["minLength"] = 1 },
                     ["lines"] = new JsonObject
                     {
                         ["type"] = "array",
@@ -2526,9 +2526,9 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                             ["required"] = new JsonArray("id", "version", "label"),
                             ["properties"] = new JsonObject
                             {
-                                ["id"] = new JsonObject { ["type"] = "string", "minLength" = 1 },
+                                ["id"] = new JsonObject { ["type"] = "string", ["minLength"] = 1 },
                                 ["version"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 },
-                                ["label"] = new JsonObject { ["type"] = "string", "minLength" = 1 }
+                                ["label"] = new JsonObject { ["type"] = "string", ["minLength"] = 1 }
                             }
                         }
                     }
@@ -2638,7 +2638,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                 ["required"] = new JsonArray("order_id", "lines"),
                 ["properties"] = new JsonObject
                 {
-                    ["order_id"] = new JsonObject { ["type"] = "string", "minLength" = 1 },
+                    ["order_id"] = new JsonObject { ["type"] = "string", ["minLength"] = 1 },
                     ["lines"] = new JsonObject
                     {
                         ["type"] = "array",
@@ -2649,7 +2649,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                             ["required"] = new JsonArray("id", "version"),
                             ["properties"] = new JsonObject
                             {
-                                ["id"] = new JsonObject { ["type"] = "string", "minLength" = 1 },
+                                ["id"] = new JsonObject { ["type"] = "string", ["minLength"] = 1 },
                                 ["version"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 }
                             }
                         }

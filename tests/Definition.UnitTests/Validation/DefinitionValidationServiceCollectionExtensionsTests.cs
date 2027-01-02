@@ -16,13 +16,14 @@ public sealed class DefinitionValidationServiceCollectionExtensionsTests
         var returned = services.AddDefinitionSemanticValidators();
 
         Assert.Same(services, returned);
-        Assert.Equal(8, services.Count);
+        Assert.Equal(9, services.Count);
 
         var concreteTypes = new[]
         {
             typeof(ApplicationValidator),
             typeof(EntityValidator),
             typeof(FieldValidator),
+            typeof(ComputedFieldDefinitionValidator),
             typeof(ReferenceValidator),
             typeof(RelationshipValidator),
             typeof(VersionValidator),
@@ -48,7 +49,7 @@ public sealed class DefinitionValidationServiceCollectionExtensionsTests
         services.AddDefinitionSemanticValidators();
         services.AddDefinitionSemanticValidators();
 
-        Assert.Equal(8, services.Count);
+        Assert.Equal(9, services.Count);
     }
 
     [Fact]

@@ -171,7 +171,7 @@ public sealed class WorkflowInstanceAuthorizationTests : WorkflowIntegrationTest
             task.Id,
             principal);
         Assert.NotNull(target);
-        Assert.Equal(started.Instance.Id, target!.WorkflowInstanceId);
+        Assert.Equal(started.Instance.Id, target!.InstanceId);
         Assert.Equal(task.Id, target.TaskId);
         Assert.Equal("sales_order", target.TargetEntityId);
         Assert.Equal(OrderId, target.TargetRecordId);

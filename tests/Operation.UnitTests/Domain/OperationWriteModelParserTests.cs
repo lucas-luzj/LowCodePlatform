@@ -364,6 +364,11 @@ public sealed class OperationWriteModelParserTests
         node["capabilities"] = new JsonArray("business_action");
         node["idempotency_policy"]!["required"] = true;
         node["effects"] = new JsonArray();
+        node["compensation_policy"] = new JsonObject
+        {
+            ["mode"] = "compensating_operation",
+            ["compensation_operation_id"] = "cancel_order"
+        };
         node["business_action"] = new JsonObject
         {
             ["failure_policy"] = "compensate",
@@ -676,6 +681,22 @@ public sealed class OperationWriteModelParserTests
         node["capabilities"] = new JsonArray("aggregate_mutations");
         node["idempotency_policy"]!["required"] = true;
         node["effects"] = new JsonArray();
+        var inputSchema = (JsonObject)node["input_schema"]!;
+        ((JsonObject)inputSchema["properties"]!)["items"] = new JsonObject
+        {
+            ["type"] = "array",
+            ["items"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["required"] = new JsonArray("item_id", "item_version"),
+                ["properties"] = new JsonObject
+                {
+                    ["item_id"] = new JsonObject { ["type"] = "string", ["minLength"] = 1 },
+                    ["item_version"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 }
+                }
+            }
+        };
+        ((JsonArray)inputSchema["required"]!).Add("items");
         node["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
         node["child_authorization"] = new JsonObject
         {
@@ -740,7 +761,7 @@ public sealed class OperationWriteModelParserTests
             () => Validator.ValidateDocument(JsonSerializer.SerializeToElement(node)));
 
         Assert.Equal(OperationErrorCodes.DefinitionInvalid, exception.Code);
-        Assert.Contains(exception.Diagnostics, d => d.Path.Contains("aggregate_mutations", StringComparison.Ordinal));
+        Assert.Contains(exception.Diagnostics, d => d.Path?.Contains("aggregate_mutations", StringComparison.Ordinal) == true);
     }
 
     [Fact]

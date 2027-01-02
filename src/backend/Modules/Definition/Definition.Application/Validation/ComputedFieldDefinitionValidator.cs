@@ -270,7 +270,8 @@ public sealed class ComputedFieldDefinitionValidator : IDefinitionValidator
                     paths[definition.FieldId],
                     code == DiagnosticCode.ComputedFieldDependencyCycle
                         ? "Computed field dependency graph contains a cycle."
-                        : "Computed field dependency could not be resolved within the current entity snapshot."));
+                        : "Computed field dependency could not be resolved within the current entity snapshot.",
+                    code));
             }
         }
     }
@@ -431,9 +432,9 @@ public sealed class ComputedFieldDefinitionValidator : IDefinitionValidator
             ? property.GetString()
             : null;
 
-    private static Diagnostic Error(DefinitionDocument entity, string path, string message) =>
+    private static Diagnostic Error(DefinitionDocument entity, string path, string message, string? code = null) =>
         DefinitionValidationHelpers.Error(
-            DiagnosticCode.ComputedFieldDefinitionInvalid,
+            code ?? DiagnosticCode.ComputedFieldDefinitionInvalid,
             entity.DefinitionId,
             path,
             message,

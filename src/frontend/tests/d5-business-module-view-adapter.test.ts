@@ -33,7 +33,7 @@ function view(overrides: Partial<BusinessModuleViewDefinition> = {}): BusinessMo
     view_id: 'sales_order_list',
     title: '销售订单',
     view_type: 'list',
-    entity: { entity_id: 'SalesOrder', definition_version: 3 },
+    entity: { entity_id: 'sales_order', definition_version: 3 },
     fields: [
       { field_id: 'order_no', label: '订单号' },
       { field_id: 'status', label: '状态' },
@@ -74,7 +74,7 @@ describe('BusinessModule View Definition adapter', () => {
 
     expect(result.definition.views[0]?.data_source).toMatchObject({
       source: { type: 'bqm_query', query_id: 'sales_order_list', query_version: 2 },
-      parameters: [{ name: 'entity_id', source: 'literal', value: 'SalesOrder' }],
+      parameters: [{ name: 'entity_id', source: 'literal', value: 'sales_order' }],
       pagination: { mode: 'offset', page_size: 30 },
     });
     const component = result.definition.layout.type === 'stack'
@@ -372,7 +372,6 @@ describe('BusinessModule View Definition adapter', () => {
       view_type: 'form',
       fields: [
         { field_id: 'order_no', label: '订单号' },
-        { field_id: 'status', label: '状态', readonly: true },
         { field_id: 'amount', label: '金额', visible: false },
       ],
       query: undefined,

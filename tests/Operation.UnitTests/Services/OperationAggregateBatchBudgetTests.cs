@@ -24,7 +24,7 @@ public sealed class OperationAggregateBatchBudgetTests
     [Fact]
     public void AddRelationship_RejectsExistingRowsPlusCreatesAboveThePlatformMaximum()
     {
-        using var items = JsonDocument.Parse("""[{"mode":"create"},{"mode":"update"}]""");
+        using var items = JsonDocument.Parse("""[{"mode":"create"},{"mode":"create"}]""");
 
         var exception = Assert.Throws<OperationException>(() =>
             OperationAggregateBatchBudget.AddRelationship(
@@ -46,7 +46,7 @@ public sealed class OperationAggregateBatchBudgetTests
         var used = OperationAggregateBatchBudget.AddRelationship(0, 100, first.RootElement, "mode");
 
         var exception = Assert.Throws<OperationException>(() =>
-            OperationAggregateBatchBudget.AddRelationship(used, 99, second.RootElement, "mode"));
+            OperationAggregateBatchBudget.AddRelationship(used, 100, second.RootElement, "mode"));
 
         Assert.Equal(OperationErrorCodes.ChildCollectionInvalid, exception.Code);
     }

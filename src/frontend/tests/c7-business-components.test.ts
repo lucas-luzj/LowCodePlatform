@@ -117,7 +117,15 @@ describe('RenderPlan business form/detail components', () => {
   });
 
   it('projects BQM pagination metadata without inferring missing values', () => {
-    const plan = applyBindingDataToPlan(planWith('data.business_list'), {
+    const planWithBinding = planWith('data.business_list');
+    planWithBinding.bindings = [{
+      binding_id: 'business_binding',
+      kind: 'bqm_query',
+      query_id: 'published_query',
+      query_version: 2,
+      pagination: { mode: 'offset', page_size: 25 },
+    }];
+    const plan = applyBindingDataToPlan(planWithBinding, {
       business_binding: {
         binding_id: 'business_binding',
         status: 'success',

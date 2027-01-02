@@ -498,11 +498,11 @@ public static class BusinessModuleEndpoints
                 new ResourceAuthorizationRequest(
                     principal,
                     new AuthorizationResource(application.Id, AuthorizationContractConstants.ResourceTypeBusinessModule, moduleCode),
-                    AuthorizationContractConstants.ActionReadDraft,
+                    AuthorizationContractConstants.ActionValidate,
                     CorrelationId.GetOrCreate(context)),
                 cancellationToken)
             .ConfigureAwait(false);
-        ThrowIfNotPermitted(decision, AuthorizationContractConstants.ActionReadDraft);
+        ThrowIfNotPermitted(decision, AuthorizationContractConstants.ActionValidate);
 
         var definition = content.Deserialize<BusinessModuleDefinition>();
         if (definition is null

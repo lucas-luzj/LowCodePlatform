@@ -204,7 +204,7 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
                     snapshot.OwnerUserId,
                     snapshot.CreatedBy),
                 fieldsToWrite));
-        if (!recordDecision.IsAllowed)
+        if (!recordDecision.Allowed)
         {
             throw AuthorizationException.Forbidden(
                 recordDecision.DenyCode ?? AuthorizationErrorCodes.Forbidden,

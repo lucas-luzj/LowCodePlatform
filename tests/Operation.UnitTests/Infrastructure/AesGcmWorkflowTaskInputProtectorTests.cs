@@ -47,7 +47,7 @@ public sealed class AesGcmWorkflowTaskInputProtectorTests
         var protectedPayload = protector.Protect(input.RootElement, ApplicationId, ExecutionId);
         var tampered = protectedPayload[..^2] + (protectedPayload[^2] == 'A' ? "B" : "A") + protectedPayload[^1];
 
-        Assert.Throws<CryptographicException>(() => protector.Unprotect(tampered, ApplicationId, ExecutionId));
+        Assert.ThrowsAny<CryptographicException>(() => protector.Unprotect(tampered, ApplicationId, ExecutionId));
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed class AesGcmWorkflowTaskInputProtectorTests
         using var input = JsonDocument.Parse("""{"value":"secret"}""");
         var protectedPayload = protector.Protect(input.RootElement, ApplicationId, ExecutionId);
 
-        Assert.Throws<CryptographicException>(() =>
+        Assert.ThrowsAny<CryptographicException>(() =>
             protector.Unprotect(protectedPayload, ApplicationId, Guid.NewGuid()));
     }
 

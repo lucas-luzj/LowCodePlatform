@@ -298,7 +298,8 @@ public sealed class OperationSequenceDefinitionResolverTests
     [Fact]
     public async Task ResolveAsync_RejectsMappingTargetsInsideArrays()
     {
-        var repository = new FakeDefinitionRepository(CreateRecord("archive_customer", 2, useArrayInput: true));
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2, useArrayInput: true));
         var resolver = new OperationSequenceDefinitionResolver(repository);
         var step = Step("archive", "archive_customer", 2) with
         {
@@ -734,6 +735,8 @@ public sealed class OperationSequenceDefinitionResolverTests
         node["operation_id"] = operationId;
         node["version"] = version;
         node["operation_kind"] = operationKind;
+        if (string.Equals(operationKind, "delete", StringComparison.Ordinal))
+            node["effects"] = new JsonArray();
         var inputSchema = useArrayInput
             ? JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"}},"additionalProperties":false}}},"additionalProperties":false}""")!.AsObject()
             : new JsonObject
@@ -748,9 +751,11 @@ public sealed class OperationSequenceDefinitionResolverTests
         if (requireCustomerId)
             inputSchema["required"] = new JsonArray { JsonValue.Create("customer_id") };
         node["input_schema"] = inputSchemaOverride ?? inputSchema;
-        node["output_schema"] = JsonNode.Parse(requireArchivedOutput
-            ? """{"type":"object","properties":{"archived":{"type":"boolean"}},"required":["archived"],"additionalProperties":false}"""
-            : """{"type":"object","properties":{"archived":{"type":"boolean"}},"additionalProperties":false}""");
+        node["output_schema"] = JsonNode.Parse(operationKind == "create"
+            ? """{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}"""
+            : requireArchivedOutput
+                ? """{"type":"object","properties":{"archived":{"type":"boolean"}},"required":["archived"],"additionalProperties":false}"""
+                : """{"type":"object","properties":{"archived":{"type":"boolean"}},"additionalProperties":false}""");
         node["concurrency_policy"] = concurrencyMode == "none"
             ? new JsonObject { ["mode"] = "none" }
             : new JsonObject { ["mode"] = concurrencyMode, ["field_id"] = "version" };

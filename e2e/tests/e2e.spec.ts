@@ -142,9 +142,9 @@ test('PC: E2E identity enters published module, creates a draft order, and execu
   });
 
   await page.locator('[data-action="reload"]').click();
-  const orderRow = page.locator('.f9-list__row', { hasText: 'E2E-SO-UI-003' });
+  const orderRow = page.locator('.f9-datalist__row', { hasText: 'E2E-SO-UI-003' });
   await expect(orderRow).toBeVisible();
-  await orderRow.locator('[data-action-id="submit"]').click();
+  await orderRow.locator('.f9-datalist__action', { hasText: '提交订单' }).click();
   const feedback = page.locator(
     '[data-testid="interaction-feedback"][data-interaction-id="submit_order"]',
   );
@@ -327,10 +327,10 @@ test('mobile: E2E module renders cards and keeps Operation interaction usable', 
   await page.locator('[data-viewport-switch="mobile"]').click();
   const host = page.locator('[data-testid="runtime-page-host"]');
   await expect(host).toHaveAttribute('data-viewport', 'mobile');
-  await expect(page.locator('.f9-list')).toHaveAttribute('data-view-mode', 'card');
-  const card = page.locator('.f9-list__card', { hasText: 'E2E-SO-002' });
+  await expect(page.locator('.f9-datalist')).toHaveClass(/f9-datalist--(auto|cards)/);
+  const card = page.locator('.f9-datalist__card', { hasText: 'E2E-SO-002' });
   await expect(card).toBeVisible();
-  await card.locator('[data-action-id="submit"]').click();
+  await card.locator('.f9-datalist__action', { hasText: '提交订单' }).click();
   await expect(
     page.locator('[data-testid="interaction-feedback"][data-interaction-id="submit_order"]'),
   ).toHaveAttribute('data-status', 'succeeded');

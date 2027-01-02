@@ -88,7 +88,9 @@ public sealed class WorkflowTestDatabase : IAsyncLifetime
         "009_bep_workflow_definition_immutability.sql",
         "010_bc_fix_workflow_event_inbox.sql",
         "011_a3_resource_authorization.sql",
-        "016_a3_business_module_resource_authorization.sql"
+        "013_workflow_operation_action_idempotency.sql",
+        "016_a3_business_module_resource_authorization.sql",
+        "019_operation_execution_accepted_status.sql"
     ];
 
     private readonly string _adminConnectionString;

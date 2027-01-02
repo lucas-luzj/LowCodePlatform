@@ -41,7 +41,7 @@ public sealed class BusinessModuleDraftCompilerTests
             "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             1);
         var secondReference = new BusinessModuleVersionReference(
-            "query",
+            "query_definition",
             "sales_order_list",
             3,
             "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
@@ -55,7 +55,9 @@ public sealed class BusinessModuleDraftCompilerTests
         var repeated = await compiler.CompilePreviewAsync(firstDocument.RootElement);
         var reordered = await compiler.CompilePreviewAsync(reorderedDocument.RootElement);
 
-        Assert.True(first.IsValid);
+        Assert.True(
+            first.IsValid,
+            string.Join(" | ", first.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message} ({diagnostic.TargetRef})")));
         Assert.Empty(first.Diagnostics);
         Assert.NotNull(first.ArtifactHash);
         Assert.NotNull(first.Artifact);
@@ -64,7 +66,7 @@ public sealed class BusinessModuleDraftCompilerTests
         var bindings = first.Artifact!.Value.GetProperty("bindings");
         Assert.Equal(2, bindings.GetArrayLength());
         Assert.Equal("entity", bindings[0].GetProperty("target_type").GetString());
-        Assert.Equal("query", bindings[1].GetProperty("target_type").GetString());
+        Assert.Equal("query_definition", bindings[1].GetProperty("target_type").GetString());
     }
 
     [Fact]
@@ -259,7 +261,11 @@ public sealed class BusinessModuleDraftCompilerTests
         }
         """;
         using var document = JsonDocument.Parse(json);
-        return json.Replace(placeholder, BusinessModuleContentHasher.Compute(document.RootElement), StringComparison.Ordinal);
+        var hash = BusinessModuleContentHasher.Compute(document.RootElement);
+        return json.Replace(
+            $"\"content_hash\": \"{placeholder}\"",
+            $"\"content_hash\": \"{hash}\"",
+            StringComparison.Ordinal);
     }
 
     private sealed class ThrowingReferenceResolver : IBusinessModuleVersionReferenceResolver

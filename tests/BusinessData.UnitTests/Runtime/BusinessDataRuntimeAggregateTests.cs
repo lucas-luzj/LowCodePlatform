@@ -121,8 +121,8 @@ public sealed class BusinessDataRuntimeAggregateTests
             diagnostic.Code == BusinessDataErrorCodes.FieldRequired
             && diagnostic.Path == "children.order_items[1].data.product_id");
         Assert.Equal(recordCountBefore, harness.Records.All.Count);
-        // Child validation runs before any write transaction is opened, so nothing needs to roll back.
-        Assert.Equal(0, harness.Transactions.RollbackCount);
+        // Child validation runs inside the aggregate write transaction; the failed create is rolled back.
+        Assert.Equal(1, harness.Transactions.RollbackCount);
         Assert.Empty(harness.Relations.All);
     }
 
@@ -148,8 +148,8 @@ public sealed class BusinessDataRuntimeAggregateTests
         Assert.Equal(BusinessDataErrorCodes.ReferenceTargetNotFound, exception.Code);
         Assert.Equal(422, exception.HttpStatusCode);
         Assert.Equal(recordCountBefore, harness.Records.All.Count);
-        // Child reference validation runs before any write transaction is opened.
-        Assert.Equal(0, harness.Transactions.RollbackCount);
+        // Child reference validation runs inside the aggregate write transaction; the failed create is rolled back.
+        Assert.Equal(1, harness.Transactions.RollbackCount);
     }
 
     [Fact]
@@ -347,7 +347,7 @@ public sealed class BusinessDataRuntimeAggregateTests
         Assert.Equal(BusinessDataErrorCodes.RelationshipCardinalityViolation, exception.Code);
         Assert.Equal(422, exception.HttpStatusCode);
         Assert.Equal(recordCountBefore, harness.Records.All.Count);
-        Assert.Equal(0, harness.Transactions.RollbackCount);
+        Assert.Equal(1, harness.Transactions.RollbackCount);
     }
 
     private static IReadOnlyDictionary<string, IReadOnlyList<JsonElement>> Children(string relationshipCode, params string[] itemsJson) =>

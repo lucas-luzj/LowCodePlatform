@@ -45,6 +45,7 @@
     "parent_authorization": { "$ref": "#/$defs/authorization_action" },
     "child_authorization": { "$ref": "#/$defs/child_authorization" },
     "relationship_authorization": { "$ref": "#/$defs/authorization_action" },
+    "input_schema": { "type": "object" },
     "idempotency_policy": {
       "type": "object",
       "additionalProperties": false,

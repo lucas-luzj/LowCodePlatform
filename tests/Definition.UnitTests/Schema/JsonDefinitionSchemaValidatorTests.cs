@@ -191,13 +191,13 @@ public sealed class JsonDefinitionSchemaValidatorTests
             "valid-computed-entity-1.1.0.json");
         var json = Mutate(File.ReadAllText(samplePath), root =>
         {
-            root["content"]!["fields"]![^1]!["readonly"] = false;
-            root["content"]!["fields"]![^1]!["default"] = true;
+            root["content"]!["fields"]!.AsArray()[^1]!["readonly"] = false;
+            root["content"]!["fields"]!.AsArray()[^1]!["default"] = true;
         });
 
         var result = Validator.Validate(json, DefinitionContractConstants.TypeEntity);
 
-        Assert.False(result.IsValid);
+        Assert.False(result.Valid);
         Assert.Contains(result.Diagnostics, diagnostic =>
             diagnostic.Code == DiagnosticCode.SchemaValidationFailed);
     }
@@ -221,7 +221,7 @@ public sealed class JsonDefinitionSchemaValidatorTests
 
         var result = Validator.Validate(json, DefinitionContractConstants.TypeEntity);
 
-        Assert.False(result.IsValid);
+        Assert.False(result.Valid);
         Assert.Contains(result.Diagnostics, diagnostic =>
             diagnostic.Code == DiagnosticCode.SchemaValidationFailed);
     }

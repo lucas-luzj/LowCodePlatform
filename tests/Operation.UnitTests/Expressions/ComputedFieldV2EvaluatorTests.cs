@@ -241,8 +241,8 @@ public sealed class ComputedFieldV2EvaluatorTests
     }
 
     [Theory]
-    [InlineData("min", 3m)]
-    [InlineData("max", 3m)]
+    [InlineData("min", 3)]
+    [InlineData("max", 3)]
     public void Evaluate_SkipNullFunctionWithOneRemainingArgumentReturnsThatArgument(
         string functionName,
         decimal expected)

@@ -15,7 +15,7 @@ public sealed class DefinitionValidationPipelineTests
         var pipeline = DefinitionValidationPipeline.CreateDefault();
 
         Assert.Equal(
-            ["application", "entity", "field", "reference", "relationship", "version"],
+            ["application", "entity", "field", "computed_field", "reference", "relationship", "version"],
             pipeline.Validators.Select(validator => validator.Name).ToArray());
     }
 
