@@ -56,21 +56,20 @@ REM-BDM-015 冻结动作集合：
 
 负责人已批准 R2-DEC-07。已新增 RFC 8785 JCS canonicalizer，服务端重算 SHA-256，并在 Draft service 与 PostgreSQL repository 两个边界校验；新增哈希单元测试源码。测试尚未执行，仍标记 NOT_VERIFIED。
 
-批准语义：
+批准语义（R2-DEC-07，已批准）：
 
-1. canonical JSON 规则（对象属性排序、数组顺序、数字规范化、字符串转义、重复属性处理）；
-2. 哈希 preimage 明确排除的服务端字段（至少需决定是否排除 content_hash、updated_at、draft_revision）；
-3. 创建/修订时由客户端提交还是服务端重算 hash；
-4. Compile Preview 的 artifact_hash 如何绑定 content_hash 与编译器/schema/精确引用；
-5. 正反向哈希向量与跨语言复算向量。
+1. canonicalization 使用 RFC 8785 JCS；对象 key 按 UTF-16 ordinal 排序，数组顺序保留，数字采用 IEEE-754/ECMAScript 兼容最短表示，字符串按 JCS 规则编码。
+2. 根级 preimage 排除：content_hash、draft_revision、created_at、updated_at、created_by、updated_by、artifact_hash、publication_id、published_at、diagnostics；嵌套业务对象中同名字段不排除。
+3. 服务端在 Draft service 与 Repository 两个边界重新计算 SHA-256；客户端提交的 hash 必须与服务端计算结果及定义内 content_hash 一致，否则拒绝。
+4. hash 格式为 sha256:<lowercase hex>；重复 object property、非有限数字和无法 canonicalize 的内容拒绝。
+5. Compile Preview artifact 先固定 compiler/schema version、application/module identity、draft revision、content_hash 与精确版本引用，再对 canonical artifact JSON 计算 SHA-256。后续发布工件仍须绑定 publication snapshot 与完整验证收据。
 
-当前实现仅证明 Draft content hash 与 canonical content 一致；Compile Preview artifact_hash 仍须在后续切片绑定 compiler/schema/exact-reference receipts，Published/Activation/Runtime 仍 fail-closed。
-
+BusinessModuleDefinition Schema 已升至 1.1.0，新增 x-content-hash amendment 元数据；新增跨语言固定 vectors。当前代码已实现 Draft content hash 校验与 Compile Preview canonical artifact hash，但尚未执行编译/测试，仍为 NOT_VERIFIED。
 ## 4. 下一步
 
 1. 按项目负责人 2027-01-01 的开发优先、验证后置指令，继续完成 R2 中不依赖未批准协议的实现；开发期间不等待 CI。
 2. 集中测试阶段再执行 backend build/test、真实 PostgreSQL 集成测试、frontend、Playwright 与 GitHub Actions；失败修复根因，不弱化断言、不用 Mock 替代 PostgreSQL。
-3. 提交并评审上述两个协议变更请求。它们未获批准前，不得开放管理 API、逐动作授权、审计动作链或发布 Job。
+3. 按已批准的 DEC-06/07 继续完成管理 API PDP 接线、发布生命周期与审计；所有未闭环生产入口继续 fail-closed。
 4. 继续完善允许范围内的 Draft persistence、Schema vectors、并发/不可变性和精确引用检查；生产 Published、Activation、Runtime resolution 保持 fail-closed。
 
 ## 5. 2027-01-02 批准后实施进度
