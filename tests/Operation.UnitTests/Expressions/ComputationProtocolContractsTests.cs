@@ -51,6 +51,7 @@ public sealed class ComputationProtocolContractsTests
     [InlineData("""{"value_type":"money","amount":"12.50"}""")]
     [InlineData("""{"value_type":"money","amount":"12.50","currency":"US"}""")]
     [InlineData("""{"value_type":"quantity","value":"12.5","unit":"KG"}""")]
+    [InlineData("""{"value_type":"datetime","value":"2027-01-02T03:04:05"}""")]
     [InlineData("""{"value_type":"decimal","value":12.5}""")]
     [InlineData("""{"value_type":"decimal","value":"01.25"}""")]
     [InlineData("""{"value_type":"decimal","value":"-0"}""")]
