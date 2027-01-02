@@ -923,6 +923,82 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task BusinessActionSequence_AcceptsDispatchesChildAndFinalizesParentIdempotently()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-BA-SEQ-01", "name": "Sequence Action", "contact_phone": "13800138031", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-BA-SEQ-01", customerId, RepId);
+
+        await RegisterAndPublishOperationAsync(SubmitOperationId, BuildSubmitSalesOrderDefinition());
+        const string operationId = "submit_sales_order_sequence";
+        await RegisterAndPublishOperationAsync(operationId, BuildSequenceBusinessActionOperationDefinition(operationId));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = orderId.ToString("D"),
+            ["idempotency_key"] = "business-action-sequence-acceptance",
+            ["input"] = new JsonObject()
+        };
+
+        Guid parentExecutionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var accepted = await ReadJsonAsync(response);
+            Assert.Equal("Accepted", accepted.GetProperty("status").GetString());
+            parentExecutionId = accepted.GetProperty("execution_id").GetGuid();
+            Assert.Equal("business_action.execute.requested", accepted.GetProperty("events")[0].GetProperty("event_type").GetString());
+        }
+
+        using (var beforeDispatch = _factory!.Services.CreateScope())
+        {
+            var receipts = beforeDispatch.ServiceProvider.GetRequiredService<IOperationSequenceStepReceiptRepository>();
+            Assert.Null(await receipts.GetAsync(parentExecutionId, "submit"));
+        }
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
+            var dispatch = await dispatcher.DispatchAsync(10, "b5-business-action-sequence-consumer");
+            Assert.Equal(1, dispatch.Succeeded);
+
+            var transactions = scope.ServiceProvider.GetRequiredService<IOperationTransactionRunner>();
+            var parent = await transactions.ExecuteAsync(
+                (transaction, token) => transaction.GetExecutionAsync(parentExecutionId, token));
+            Assert.NotNull(parent);
+            Assert.Equal("Succeeded", parent!.Status);
+            Assert.Equal("OPERATION_BUSINESS_ACTION_SEQUENCE_COMPLETED", parent.ResultCode);
+            Assert.Equal(orderId, parent.TargetRecordId);
+            Assert.Equal("submitted", parent.Output!.Value.GetProperty("data").GetProperty("business_status").GetString());
+
+            var receipts = scope.ServiceProvider.GetRequiredService<IOperationSequenceStepReceiptRepository>();
+            var receipt = await receipts.GetAsync(parentExecutionId, "submit");
+            Assert.NotNull(receipt);
+            Assert.Equal("Succeeded", receipt!.Status);
+            Assert.NotNull(receipt.ChildExecutionId);
+            Assert.Equal("submit_sales_order", receipt.OperationId);
+            Assert.Equal(1, receipt.OperationVersion);
+        }
+
+        using (var replay = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            var result = await ReadJsonAsync(replay);
+            Assert.Equal("Succeeded", result.GetProperty("status").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(parentExecutionId, result.GetProperty("execution_id").GetGuid());
+        }
+
+        var audits = (await Database.ListAuditsAsync()).Where(row => row.ExecutionId == parentExecutionId).ToArray();
+        Assert.Equal(2, audits.Length);
+        Assert.Contains(audits, row => row.Result == "Accepted");
+        Assert.Contains(audits, row => row.Action == "business_action.sequence.completed" && row.Result == "Succeeded");
+    }
+
+    [PostgresFact]
     public async Task BusinessActionUnsupportedFailurePolicies_RemainFailClosedBeforeAcceptance()
     {
         await ImportAndPublishSalesDemoAsync();
@@ -1846,6 +1922,87 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
                     ["type"] = "bep",
                     ["bep_id"] = bepId,
                     ["bep_version"] = 1
+                },
+                ["failure_policy"] = "fail"
+            },
+            ["invariants"] = new JsonArray(),
+            ["rules"] = new JsonArray(),
+            ["state_transitions"] = new JsonArray(),
+            ["transaction_policy"] = new JsonObject { ["mode"] = "single_transaction" },
+            ["concurrency_policy"] = new JsonObject { ["mode"] = "none" },
+            ["idempotency_policy"] = new JsonObject { ["required"] = true, ["retention_seconds"] = 86400 },
+            ["effects"] = new JsonArray(),
+            ["domain_events"] = new JsonArray(),
+            ["audit_policy"] = new JsonObject { ["strong"] = true, ["sensitive_fields"] = new JsonArray() },
+            ["failure_policy"] = new JsonObject
+            {
+                ["business_rejection"] = "Rejected",
+                ["technical_failure"] = "Failed",
+                ["outcome_unknown"] = "OutcomeUnknown",
+                ["retry_on_unknown"] = false
+            },
+            ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
+        };
+
+    private static JsonObject BuildSequenceBusinessActionOperationDefinition(string operationId) =>
+        new()
+        {
+            ["operation_id"] = operationId,
+            ["operation_kind"] = "business_action",
+            ["schema_version"] = "1.0.0",
+            ["capabilities"] = new JsonArray("business_action"),
+            ["version"] = 1,
+            ["name"] = "通过序列提交销售订单",
+            ["description"] = "以 Operation Sequence 调用已发布的提交订单 Operation",
+            ["target"] = new JsonObject { ["entity_id"] = "sales_order" },
+            ["input_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false
+            },
+            ["output_schema"] = new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("record_id", "version", "data"),
+                ["properties"] = new JsonObject
+                {
+                    ["record_id"] = new JsonObject { ["type"] = "string" },
+                    ["version"] = new JsonObject { ["type"] = "integer" },
+                    ["data"] = new JsonObject { ["type"] = "object" }
+                }
+            },
+            ["preconditions"] = new JsonArray(),
+            ["authorization"] = new JsonObject { ["action"] = "sales_order.submit" },
+            ["business_action"] = new JsonObject
+            {
+                ["action_binding"] = new JsonObject
+                {
+                    ["type"] = "operation_sequence",
+                    ["steps"] = new JsonArray
+                    {
+                        new JsonObject
+                        {
+                            ["step_id"] = "submit",
+                            ["operation_id"] = SubmitOperationId,
+                            ["version"] = 1,
+                            ["input_mapping"] = new JsonArray
+                            {
+                                new JsonObject
+                                {
+                                    ["target_pointer"] = "/confirm",
+                                    ["source"] = new JsonObject { ["kind"] = "literal", ["value"] = true }
+                                }
+                            },
+                            ["expected_version_mapping"] = new JsonObject { ["kind"] = "literal", ["value"] = 1 },
+                            ["output_projection"] = new JsonArray
+                            {
+                                new JsonObject { ["output_key"] = "record_id", ["source_pointer"] = "/record_id" },
+                                new JsonObject { ["output_key"] = "version", ["source_pointer"] = "/version" },
+                                new JsonObject { ["output_key"] = "data", ["source_pointer"] = "/data" }
+                            }
+                        }
+                    }
                 },
                 ["failure_policy"] = "fail"
             },
