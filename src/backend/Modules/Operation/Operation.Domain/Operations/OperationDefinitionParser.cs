@@ -1095,7 +1095,7 @@ public static class OperationDefinitionParser
                 if (!inputProperties.TryGetProperty(binding.InputField, out var parentSchema)
                     || parentSchema.ValueKind != JsonValueKind.Object
                     || !HasSchemaType(parentSchema, "string")
-                    || !HasRequiredInputField(inputSchema, binding.InputField))
+                    || !HasRequiredInputField(schema, binding.InputField))
                 {
                     AddError(diagnostics, parentPath, "Aggregate parent_binding.input_field must reference a required string property in input_schema.");
                 }
