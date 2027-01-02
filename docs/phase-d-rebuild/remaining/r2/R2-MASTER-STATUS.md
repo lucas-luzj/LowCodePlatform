@@ -558,3 +558,10 @@
 - History 查询执行独立 A3 `read_history`；记录 `business_module.read_history` 审计摘要。Activation 成功后记录 `business_module.activate`，包含 publication id/revision。
 - Ui Integration test 源码覆盖 read_history deny/permit、publication identity 和 limit guard；尚未执行。
 - Publish API/上游精确引用适配器/完整 publication job 仍未完成，不能把 history read path 视为 R2-3 完成。
+
+### 11.43 ComputationProtocol 1.1 typed result union (IMPLEMENTED_NOT_VERIFIED)
+
+- 保留冻结 `computation-protocol/1.0.0-draft`；新增版本化 `computation-protocol/1.1.0` Schema 与 vectors，result 要求 `protocol_version=1.1.0` 和封闭 `value_type` union。
+- `Platform.Expressions.Contracts` 新增 `ComputationResultValue` tagged union、严格 converter（重复/未知属性、discriminator mismatch、decimal JSON number/exponent/leading-zero/negative-zero、非法 currency/unit shape 拒绝）、`ComputationResult` 固定 kind/version 与 ExpressionValue adapter。
+- Engine 新增 `ComputedFieldV2ResultSerializer`；Money/Quantity 使用 decimal string，masked result 在序列化前强制 typed null；未知/Missing/List 不允许序列化。
+- Operation.UnitTests 新增 converter、Engine serializer、schema vectors tests 源码；尚未执行。Definition/BQM consumer、协议协商与历史读取尚未接入，不能启用生产 display。
