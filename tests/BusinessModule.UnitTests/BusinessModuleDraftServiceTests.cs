@@ -143,8 +143,10 @@ public sealed class BusinessModuleDraftServiceTests
         return new BusinessModuleDraftService(repository, compiler);
     }
 
-    private static string Definition(string applicationCode, string moduleCode, int draftRevision, bool includeReference = false) =>
-        $$"""
+    private static string Definition(string applicationCode, string moduleCode, int draftRevision, bool includeReference = false)
+    {
+        const string placeholder = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        var json = $$"""
         {
           "schema_version": "1.0.0",
           "application_code": "{{applicationCode}}",
@@ -153,11 +155,15 @@ public sealed class BusinessModuleDraftServiceTests
           "module_version": 1,
           "status": "Draft",
           "draft_revision": {{draftRevision}},
-          "version_reference": {{(includeReference ? "[{\"target_type\":\"entity\",\"target_code\":\"customer\",\"target_version\":1,\"mapping_version\":1,\"target_artifact_hash\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]" : "[]")}},
-          "content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "version_reference": {{(includeReference ? "[{\\\"target_type\\\":\\\"entity\\\",\\\"target_code\\\":\\\"customer\\\",\\\"target_version\\\":1,\\\"mapping_version\\\":1,\\\"target_artifact_hash\\\":\\\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\"}]" : "[]")}},
+          "content_hash": "{{placeholder}}",
           "updated_at": "2027-01-01T00:00:00Z"
         }
         """;
+        using var document = JsonDocument.Parse(json);
+        var hash = BusinessModuleContentHasher.Compute(document.RootElement);
+        return json.Replace(placeholder, hash, StringComparison.Ordinal);
+    }
 
     private static string FindRepositoryFile(string relativePath)
     {
