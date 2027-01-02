@@ -579,7 +579,7 @@ public static class OperationDefinitionParser
                 var path = $"$.business_action.action_binding.steps[{index}]";
                 if (string.IsNullOrEmpty(step.StepId) || !SequenceStepIdRegex.IsMatch(step.StepId))
                     AddError(diagnostics, path + ".step_id", $"step_id must match {SequenceStepIdPattern}.");
-                else if (!priorStepIds.Add(step.StepId))
+                else if (priorStepIds.Contains(step.StepId))
                     AddError(diagnostics, path + ".step_id", $"Duplicate step_id '{step.StepId}'.");
 
                 if (string.IsNullOrEmpty(step.OperationId) || !OperationIdRegex.IsMatch(step.OperationId))
@@ -621,6 +621,12 @@ public static class OperationDefinitionParser
                     AddError(diagnostics, path + ".compensation", "Every operation_sequence step requires an exact compensation binding when failure_policy is compensate.");
                 if (!string.Equals(action.FailurePolicy, "compensate", StringComparison.Ordinal) && step.Compensation is not null)
                     AddError(diagnostics, path + ".compensation", "Compensation bindings are only valid when failure_policy is compensate.");
+
+                // Only completed prior steps are visible to ordinary step mappings.
+                if (!string.IsNullOrEmpty(step.StepId)
+                    && SequenceStepIdRegex.IsMatch(step.StepId)
+                    && !priorStepIds.Contains(step.StepId))
+                    priorStepIds.Add(step.StepId);
             }
             if (binding.BepId is not null || binding.BepVersion is not null)
                 AddError(diagnostics, "$.business_action.action_binding", "operation_sequence must not declare BEP fields.");
