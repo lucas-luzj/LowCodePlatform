@@ -15,9 +15,9 @@
 | 工作包 | 状态 | 已有生产能力 | 主要未完成项 | 是否可关闭 |
 |---|---|---|---|---|
 | R2-0 基线 | `IMPLEMENTED / NOT_VERIFIED` | 旧记录/关系写入口固定拒绝；Operation/BDM 事务端口；基线文档 | main 全量构建、测试、真实 PG 与 HTTP 基线尚未集中执行 | 否，等 R2-5 |
-| R2-1 表达式 | `PARTIAL` | 独立 Contracts/Engine；V1 迁移；V2 AST/Registry/类型/依赖算法部分实现 | A3 依赖闭包授权生产接线；Definition 发布快照；BQM display 消费；R2-DEC-01（原 PCR-CF-13） | 否 |
+| R2-1 表达式 | `PARTIAL` | 独立 Contracts/Engine；V1 迁移；V2 AST/Registry/类型/依赖算法部分实现 | A3 依赖闭包授权生产接线；Definition 发布快照；BQM display 消费；R2-DEC-01 | 否 |
 | R2-2 Operation | `PARTIAL / NOT_VERIFIED` | CRUD/主从创建；child_update/child_delete 专用事务 Runtime；Workflow Start/Task Action 受理与 consumer；Business Action pinned-BEP 受理与 consumer；统一幂等、A3、audit/Outbox 基础链 | R2-DEC-03/04/05 已批准但对应 Runtime 语义尚未实现；BEP 后续终态投影未闭环；全部新增 PG/API 测试未执行 | 否 |
-| R2-3 BusinessModule | `PARTIAL / APPROVED_IMPLEMENTATION_IN_PROGRESS` | Draft 保存、Schema/引用校验、Compile Preview 元数据 | A3 管理 API PDP 接线；canonical hash 验证；发布快照/激活指针已开始实现；Runtime 精确解析与审计尚未闭环 | 否 |
+| R2-3 BusinessModule | `PARTIAL / APPROVED_IMPLEMENTATION_IN_PROGRESS` | Draft 保存、Schema/引用校验、Compile Preview 元数据 | A3 管理 API PDP 接线；canonical hash/Compile Preview artifact hash 已实现但未验证；发布快照/激活指针 Repository 已实现但 Runtime/API/审计尚未闭环 | 否 |
 | R2-4 UI Runtime | `PARTIAL` | 唯一 RenderPlan 生产渲染链；组件 Registry；list/create-form adapter；visible_when 注入求值；非空 display_rules 已 fail-closed | DEC09..13 已批准但 Query 精确版本、ConditionRef、display_rules、Detail/Form locator 与权限投影尚未实现；真实 E2E | 否 |
 | R2-5 集中验收 | `NOT_STARTED` | 验收范围已定义 | 后端/PG/API/前端/Playwright/CI/安全复核均需集中执行 | 尚不可开始 |
 
@@ -59,11 +59,11 @@
 ### 未闭环项
 - R2-1.5：A3 的 read + compute 依赖闭包授权必须由实际 Definition/BQM/Operation 生产消费点调用；不得仅以单字段 Compute evaluator 存在作为完成。
 - R2-1.6：Definition 发布快照必须固定表达式、依赖图、函数版本及引擎语义版本；BQM display 必须在授权后的投影流程中消费。
-- PCR-CF-13：冻结 computation Result Schema 与 Money/Quantity 对象返回语义冲突。批准已完成；在 Schema/Contracts/vectors 与 Runtime 兼容实现完成前，禁止对外发布 typed Result。
+- R2-DEC-01：Computation Result typed union 已批准；在 Schema/Contracts/vectors/serializer 与 Runtime 兼容实现完成前，禁止对外发布 typed Result。
 - V1 历史兼容、V2 类型/精度/预算、真实 A3 权限测试未执行。
 
 ### 下一步唯一任务方向
-先画清楚并接通“已发布 Definition snapshot → A3 dependency closure → Engine evaluation → BQM authorized projection”的生产链；遇到 PCR-CF-13 只记录阻塞，不自行改 Schema。
+先画清楚并接通“已发布 Definition snapshot → A3 dependency closure → Engine evaluation → BQM authorized projection”的生产链；按 R2-DEC-01 已批准语义升级 Result Schema/Contracts/vectors/serializer；历史 1.0.0 语义保留。
 
 **关闭条件：** V1 兼容回归、V2 vectors/类型矩阵/预算、真实 PG + HTTP A3 read/compute 负向、Definition 快照一致性及 BQM display 集成全部通过。
 
