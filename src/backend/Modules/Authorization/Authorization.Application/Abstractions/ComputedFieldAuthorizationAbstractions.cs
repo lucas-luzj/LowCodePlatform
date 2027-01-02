@@ -49,15 +49,17 @@ public sealed record ComputedFieldAuthorizationDecision(
     bool Allowed,
     string? ErrorCode,
     long PolicyRevision,
-    IReadOnlyList<ComputedFieldEntityRecordScope> EntityRecordScopes)
+    IReadOnlyList<ComputedFieldEntityRecordScope> EntityRecordScopes,
+    bool Masked = false)
 {
     public static ComputedFieldAuthorizationDecision Permit(
         long revision,
-        IReadOnlyList<ComputedFieldEntityRecordScope> entityRecordScopes) =>
-        new(true, null, revision, entityRecordScopes ?? []);
+        IReadOnlyList<ComputedFieldEntityRecordScope> entityRecordScopes,
+        bool masked = false) =>
+        new(true, null, revision, entityRecordScopes ?? [], masked);
 
     public static ComputedFieldAuthorizationDecision Deny(string code, long revision = 0) =>
-        new(false, code, revision, []);
+        new(false, code, revision, [], false);
 }
 
 /// <summary>
