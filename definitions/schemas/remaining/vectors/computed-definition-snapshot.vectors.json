@@ -68,6 +68,7 @@
               "name": "Is Priority",
               "type": "boolean",
               "required": false,
+              "readonly": true,
               "computed": {
                 "schema_version": "1.0.0",
                 "field_id": "is_priority",
