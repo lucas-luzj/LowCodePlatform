@@ -120,6 +120,38 @@ public sealed class OperationSequenceExecutionServiceTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_LeavesReceiptRunningWhenConcurrentChildDeliveryIsInProgress()
+    {
+        var repository = new FakeDefinitionRepository(CreateChildRecord());
+        var receipts = new FakeReceiptRepository();
+        var runtime = new FakeOperationRuntime
+        {
+            StatusSelector = _ => runtimeCallStatus()
+        };
+        string runtimeCallStatus() =>
+            runtime.Commands.Count == 1
+                ? OperationContractConstants.ExecutionStatusInProgress
+                : OperationContractConstants.ExecutionStatusSucceeded;
+        var service = CreateService(runtime, receipts, repository);
+        var execution = ParentExecution();
+        var input = Parse("""{}""");
+
+        var first = await Assert.ThrowsAsync<OperationException>(() =>
+            service.ExecuteAsync("crm", ParentDefinition(), execution, input, Principal(), "sequence-test"));
+        Assert.Equal(OperationErrorCodes.OutcomeUnknown, first.Code);
+        var running = Assert.Single(await receipts.ListByParentAsync(ParentExecutionId));
+        Assert.Equal("Running", running.Status);
+
+        var second = await service.ExecuteAsync(
+            "crm", ParentDefinition(), execution, input, Principal(), "sequence-test");
+
+        Assert.True(second.Succeeded);
+        Assert.Equal(2, runtime.Commands.Count);
+        var completed = Assert.Single(await receipts.ListByParentAsync(ParentExecutionId));
+        Assert.Equal("Succeeded", completed.Status);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_CompensatesSuccessfulStepsInReverseOrder()
     {
         var repository = new FakeDefinitionRepository(
