@@ -99,10 +99,12 @@ function collectDisplayRuleTargets(node: LayoutNode, target: string, matches: Se
 
 function validateDisplayRules(
   rules: DisplayRule[],
-  rootLayout: LayoutNode,
+  views: ViewDefinition[],
+  activeLayout: LayoutNode,
   diagnostics: Diagnostic[],
-): void {
+): DisplayRule[] {
   const ruleIds = new Set<string>();
+  const activeRules: DisplayRule[] = [];
   for (const [index, rule] of rules.entries()) {
     const path = `/presentation/display_rules/${index}`;
     if (ruleIds.has(rule.rule_id)) {
@@ -116,11 +118,13 @@ function validateDisplayRules(
     ruleIds.add(rule.rule_id);
 
     const matches = new Set<LayoutNode>();
-    collectDisplayRuleTargets(rootLayout, rule.target, matches);
+    for (const candidateView of views) {
+      collectDisplayRuleTargets(candidateView.layout, rule.target, matches);
+    }
     if (matches.size === 0) {
       diagnostics.push(errorDiagnostic(
         'DISPLAY_RULE_TARGET_NOT_FOUND',
-        `display_rule target ${rule.target} 未匹配当前 View 的稳定 node id 或唯一 component id。`,
+        `display_rule target ${rule.target} 未匹配任何 View 的稳定 node id 或唯一 component id。`,
         `${path}/target`,
       ));
       continue;
@@ -134,11 +138,18 @@ function validateDisplayRules(
       continue;
     }
 
-    if (rule.effect === 'show' || rule.effect === 'hide') {
+    const target = [...matches][0];
+    const activeMatches = new Set<LayoutNode>();
+    collectDisplayRuleTargets(activeLayout, rule.target, activeMatches);
+    if (!activeMatches.has(target)) {
       continue;
     }
 
-    const target = [...matches][0];
+    if (rule.effect === 'show' || rule.effect === 'hide') {
+      activeRules.push(rule);
+      continue;
+    }
+
     if (target.type !== 'component') {
       diagnostics.push(errorDiagnostic(
         'DISPLAY_RULE_EFFECT_UNSUPPORTED',
@@ -171,8 +182,13 @@ function validateDisplayRules(
         `组件 ${target.component.component_id} 未声明布尔属性 ${propertyName}，拒绝投影 ${rule.effect}。`,
         `${path}/effect`,
       ));
+      continue;
     }
+
+    activeRules.push(rule);
   }
+
+  return activeRules;
 }
 
 function validateLayoutComponents(node: LayoutNode, path: string, diagnostics: Diagnostic[]): void {
@@ -317,7 +333,6 @@ export function compileRuntimePlan(
     );
   } else {
     validateLayoutComponents(view.layout, '/root_layout', diagnostics);
-    validateDisplayRules(displayRules, view.layout, diagnostics);
   }
 
   if (diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
@@ -325,6 +340,10 @@ export function compileRuntimePlan(
   }
 
   const activeView = view as ViewDefinition;
+  const activeDisplayRules = validateDisplayRules(displayRules, views, activeView.layout, diagnostics);
+  if (diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
+    return { ok: false, diagnostics };
+  }
   const rootLayout = cloneJson(activeView.layout);
   const components = buildResolvedComponents(activeView.layout, diagnostics);
   if (diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
@@ -343,7 +362,7 @@ export function compileRuntimePlan(
     components,
     bindings: buildBindings(views),
     interactions: cloneJson(interactions),
-    ...(displayRules.length > 0 ? { display_rules: cloneJson(displayRules) } : {}),
+    ...(activeDisplayRules.length > 0 ? { display_rules: cloneJson(activeDisplayRules) } : {}),
     diagnostics: diagnostics.filter((diagnostic) => diagnostic.severity !== 'error'),
   };
 
