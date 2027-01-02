@@ -628,3 +628,9 @@
 - Ui.IntegrationTests: 60/61 passed. Compile-preview returned 404 for an intentionally unpublished exact entity reference because RecordIdentityResolver represents expected absence as DefinitionDomainException(404); the BusinessModule resolver now converts only that expected not-found case to unresolved-binding while preserving infrastructure/other domain failures.
 - A BEP application identity property mismatch was fixed before this run. Latest main includes the corrected ApplicationDbId check.
 - PR #8 is a CI-only verification head based on the latest main snapshot after these fixes; full rerun is queued. Do not mark R2-1/R2-3 verified until Query and UI PostgreSQL suites pass and the merge gate is green.
+
+### 11.49 R2-4 BusinessForm typed controls expanded
+
+- BusinessModule View Adapter now projects exact entity field types into BusinessForm for string/integer/decimal/boolean/date/datetime/uuid and validates compatibility against the exact published Operation input schema (decimal→number/decimal; date/datetime/uuid→string).
+- Unsupported field types such as money/quantity/reference, missing entity type metadata and mismatched Operation input types remain fail-closed.
+- Frontend adapter tests cover the full supported type matrix. This is source-updated but not yet included in a green CI run.
