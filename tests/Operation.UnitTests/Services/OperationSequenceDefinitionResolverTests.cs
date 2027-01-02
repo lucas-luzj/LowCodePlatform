@@ -152,7 +152,7 @@ public sealed class OperationSequenceDefinitionResolverTests
     [Fact]
     public async Task ResolveAsync_RejectsArraySourceWithoutGuaranteedTargetMinimumItems()
     {
-        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}""")!;
+        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"string"}}},"required":["items"],"additionalProperties":false}""")!;
         var childInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"string"},"minItems":1}},"additionalProperties":false}""")!;
         var repository = new FakeDefinitionRepository();
         repository.Add(CreateRecord("archive_customer", 2, inputSchemaOverride: childInput));
@@ -176,7 +176,7 @@ public sealed class OperationSequenceDefinitionResolverTests
     [Fact]
     public async Task ResolveAsync_RejectsArraySourceWithoutGuaranteedTargetMaximumItems()
     {
-        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"string"},"maxItems":5}},"additionalProperties":false}""")!;
+        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"string"},"maxItems":5}},"required":["items"],"additionalProperties":false}""")!;
         var childInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"string"},"maxItems":3}},"additionalProperties":false}""")!;
         var repository = new FakeDefinitionRepository();
         repository.Add(CreateRecord("archive_customer", 2, inputSchemaOverride: childInput));
@@ -200,7 +200,7 @@ public sealed class OperationSequenceDefinitionResolverTests
     [Fact]
     public async Task ResolveAsync_RejectsSourceArrayIndexNotGuaranteedByMinimumItems()
     {
-        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}}},"additionalProperties":false}""")!;
+        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}}},"required":["items"],"additionalProperties":false}""")!;
         var repository = new FakeDefinitionRepository();
         repository.Add(CreateRecord("archive_customer", 2));
         var step = Step("archive", "archive_customer", 2) with
@@ -223,7 +223,7 @@ public sealed class OperationSequenceDefinitionResolverTests
     [Fact]
     public async Task ResolveAsync_AcceptsSourceArrayIndexGuaranteedByMinimumItems()
     {
-        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}}},"additionalProperties":false}""")!;
+        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}}},"required":["items"],"additionalProperties":false}""")!;
         var repository = new FakeDefinitionRepository();
         repository.Add(CreateRecord("archive_customer", 2));
         var step = Step("archive", "archive_customer", 2) with
