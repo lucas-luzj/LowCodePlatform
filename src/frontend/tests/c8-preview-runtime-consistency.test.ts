@@ -21,6 +21,7 @@ import PreviewPanel from '../src/designer/preview/PreviewPanel.vue';
 import { compileRuntimePlan } from '../src/ui-runtime/page-host';
 import { resolveResponsivePlanDetailed } from '../src/ui-runtime/responsive';
 import RuntimePageHost from '../src/ui-runtime/page-host/RuntimePageHost.vue';
+import RenderPlanRenderer from '../src/ui-runtime/renderer/RenderPlanRenderer.vue';
 
 function buildConsistencyDocument(): UiDefinition {
   const doc = createBlankDocument({
@@ -324,6 +325,23 @@ describe('C8 预览与生产统一编译链一致性', () => {
     if (production.ok && previewNoData.ok) {
       expect(previewNoData.plan).toEqual(production.plan);
     }
+  });
+
+  it('display rule ConditionRef 缺少解析器时按限制效果处理并报告诊断', async () => {
+    const compiled = compileRuntimePlan(buildConsistencyDocument());
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const wrapper = mount(RenderPlanRenderer, { props: { plan: compiled.plan } });
+    await nextTick();
+
+    expect(wrapper.find('button').attributes('disabled')).toBeDefined();
+    expect(wrapper.text()).not.toContain('条件显示说明');
+    const diagnostics = wrapper.emitted('diagnostic') ?? [];
+    expect(diagnostics.flat().some((item) =>
+      typeof item === 'object' && item !== null && 'code' in item && item.code === 'CONDITION_UNRESOLVED',
+    )).toBe(true);
+    wrapper.unmount();
   });
 
   it('display_rules 对不存在或重复的 target fail-closed', () => {
