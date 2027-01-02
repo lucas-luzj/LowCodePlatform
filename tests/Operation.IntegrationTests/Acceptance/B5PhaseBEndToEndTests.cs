@@ -772,6 +772,18 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             Assert.Equal("Succeeded", execution!.Status);
         }
 
+        var audit = Assert.Single((await Database.ListAuditsAsync())
+            .Where(item => item.ExecutionId == executionId));
+        Assert.DoesNotContain("approved", audit.PayloadJson);
+        Assert.DoesNotContain("Workflow-only comment remains visible.", audit.PayloadJson);
+
+        var outbox = Assert.Single((await Database.ListOutboxAsync())
+            .Where(item => item.ExecutionId == executionId
+                && item.EventType == OperationContractConstants.WorkflowTaskActionRequestedEvent));
+        Assert.Contains("input_protected", outbox.PayloadJson);
+        Assert.DoesNotContain("approved", outbox.PayloadJson);
+        Assert.DoesNotContain("Workflow-only comment remains visible.", outbox.PayloadJson);
+
         using (var response = await SendAsync(
             HttpMethod.Get,
             $"/api/v1/runtime/workflows/instances/{instanceId:D}",
