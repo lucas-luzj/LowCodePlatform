@@ -226,7 +226,9 @@ public sealed class OperationSequenceExecutionService
                         || string.Equals(recoveredExecution.Status, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal)
                         || string.Equals(recoveredExecution.Status, OperationContractConstants.ExecutionStatusRejected, StringComparison.Ordinal))
                     {
-                        var recoveredFailureCode = recoveredExecution?.ResultCode ?? "OPERATION_SEQUENCE_TIMEOUT";
+                        var recoveredFailureCode = recoveredExecution is null
+                            ? "OPERATION_SEQUENCE_TIMEOUT"
+                            : recoveredExecution.ResultCode ?? "OPERATION_SEQUENCE_STEP_FAILED";
                         var recoveredFailureMessage = recoveredExecution is null
                             ? "The sequence exceeded its maximum execution duration."
                             : recoveredExecution.ResultMessage ?? "The previously submitted child Operation did not complete successfully.";
@@ -665,8 +667,12 @@ public sealed class OperationSequenceExecutionService
 
                 await SetCompensationFailedAsync(
                     receipt,
-                    "OPERATION_SEQUENCE_TIMEOUT",
-                    "The sequence exceeded its maximum execution duration before compensation completed.",
+                    recoveredCompensation is null
+                        ? "OPERATION_SEQUENCE_TIMEOUT"
+                        : recoveredCompensation.ResultCode ?? "OPERATION_SEQUENCE_COMPENSATION_FAILED",
+                    recoveredCompensation is null
+                        ? "The sequence exceeded its maximum execution duration before compensation completed."
+                        : recoveredCompensation.ResultMessage ?? "The previously submitted compensation Operation did not complete successfully.",
                     cancellationToken).ConfigureAwait(false);
                 return new CompensationResult(false);
             }
