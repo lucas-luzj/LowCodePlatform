@@ -307,7 +307,7 @@ export function compileRuntimePlan(
   diagnostics.push(...schema.diagnostics);
 
   const doc = document as unknown as UiDefinition;
-  const displayRules = doc.presentation?.display_rules ?? [];
+  const displayRules = Array.isArray(doc.presentation?.display_rules) ? doc.presentation.display_rules : [];
   const interactions = Array.isArray(doc.interactions) ? doc.interactions : [];
   for (const [index, raw] of interactions.entries()) {
     const parsed = parseInteractionDefinition(raw);
