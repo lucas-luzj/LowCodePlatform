@@ -238,3 +238,14 @@
 - 执行顺序：DEC-06/07/08 → DEC-03/04/05 → DEC-01/02 → DEC-09..13。先协议 Schema/vectors/Contracts，再 Runtime，再真实 PostgreSQL/API/E2E。
 - 在对应协议修订与实现通过验收前，生产入口保持 fail-closed；禁止把“批准”误记为“已实现”或“已验证”。
 - 下一切片：先核查 A3 resource/action registry 与 BusinessModule Draft/Publish 生产调用链，建立 DEC-06 的精确协议 amendment 与 vectors；随后实现 PDP 接线和逐动作负向测试。不得临时绕过 A3。
+
+### 11.1 R2-DEC-06 A3 BusinessModule action registry — implementation slice (NOT_VERIFIED)
+
+- 已扩展 A3 Contract constants 与 ResourceAuthorizationRegistry：新增 business_module resource type，注册 create/edit_draft/validate/publish/activate/read_draft/read_history/read_publication 八个动作。
+- business_module.publish 与 business_module.activate 被标记为 high-risk actions，要求执行点重新评估，避免复用授权决策缓存。
+- 已升级 resource-policy.schema.json 至 1.1.0，新增正向 publish/activate-deny 与未知动作拒绝 vectors。
+- 新增迁移 016_a3_business_module_resource_authorization.sql，扩展数据库 resource/action CHECK 约束；不自动授予任何角色权限，保持未知 resource/action fail-closed。
+- A3 MigrationRunner、Operation/Workflow/UI 集成测试数据库迁移序列及迁移 README 已纳入 016。
+- 新增 Registry 单元测试、Migration PostgreSQL 测试源码与 ResourcePolicy API 正/负向测试源码。
+- 相关提交：9c9ab1c, 2576208, 952861d, 53ad05c, 93f8cb3, dffcd92, 979bf60, 2d90132, 57d0048, d207f46, 0c6ac79, 7299311, fa9c4d8。
+- 未执行编译、单元测试、真实 PostgreSQL 或 API 集成测试；此切片状态为 IMPLEMENTED_NOT_VERIFIED。BusinessModule Draft/Publish 端点目前仍须完成 A3 PDP 接线，不能因为策略词汇已注册就开放未经授权的 API。
