@@ -1,0 +1,330 @@
+{
+  "schema_id": "operation-definition/1.0.0",
+  "description": "R2 DEC-04 operation_sequence mapping and compensation schema vectors.",
+  "vectors": [
+    {
+      "name": "valid_operation_sequence_with_explicit_input_and_output_mappings",
+      "expected": "valid",
+      "instance": {
+        "operation_kind": "business_action",
+        "schema_version": "1.0.0",
+        "capabilities": [
+          "business_action"
+        ],
+        "idempotency_policy": {
+          "required": true
+        },
+        "business_action": {
+          "failure_policy": "fail",
+          "action_binding": {
+            "type": "operation_sequence",
+            "steps": [
+              {
+                "step_id": "create_order",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [
+                  {
+                    "target_pointer": "/customer_id",
+                    "source": {
+                      "kind": "input_ref",
+                      "pointer": "/customer_id"
+                    }
+                  }
+                ],
+                "output_projection": [
+                  {
+                    "output_key": "record_id",
+                    "source_pointer": "/record_id"
+                  }
+                ]
+              },
+              {
+                "step_id": "create_lines",
+                "operation_id": "create_order_line",
+                "version": 2,
+                "input_mapping": [
+                  {
+                    "target_pointer": "/order_id",
+                    "source": {
+                      "kind": "step_output_ref",
+                      "step_id": "create_order",
+                      "pointer": "/record_id"
+                    }
+                  },
+                  {
+                    "target_pointer": "/product_id",
+                    "source": {
+                      "kind": "input_ref",
+                      "pointer": "/product_id"
+                    }
+                  }
+                ],
+                "output_projection": [
+                  {
+                    "output_key": "line_id",
+                    "source_pointer": "/record_id"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "valid_operation_sequence_compensation_binding",
+      "expected": "valid",
+      "instance": {
+        "operation_kind": "business_action",
+        "schema_version": "1.0.0",
+        "capabilities": [
+          "business_action"
+        ],
+        "idempotency_policy": {
+          "required": true
+        },
+        "business_action": {
+          "failure_policy": "compensate",
+          "action_binding": {
+            "type": "operation_sequence",
+            "steps": [
+              {
+                "step_id": "create_order",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [
+                  {
+                    "target_pointer": "/customer_id",
+                    "source": {
+                      "kind": "input_ref",
+                      "pointer": "/customer_id"
+                    }
+                  }
+                ],
+                "output_projection": [
+                  {
+                    "output_key": "record_id",
+                    "source_pointer": "/record_id"
+                  }
+                ],
+                "compensation": {
+                  "operation_id": "cancel_order",
+                  "version": 1,
+                  "input_mapping": [
+                    {
+                      "target_pointer": "/order_id",
+                      "source": {
+                        "kind": "step_output_ref",
+                        "step_id": "create_order",
+                        "pointer": "/record_id"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "invalid_sequence_step_missing_stable_step_id",
+      "expected": "invalid",
+      "instance": {
+        "operation_kind": "business_action",
+        "schema_version": "1.0.0",
+        "capabilities": [
+          "business_action"
+        ],
+        "idempotency_policy": {
+          "required": true
+        },
+        "business_action": {
+          "failure_policy": "fail",
+          "action_binding": {
+            "type": "operation_sequence",
+            "steps": [
+              {
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "invalid_sequence_compensate_without_compensation_binding",
+      "expected": "invalid",
+      "instance": {
+        "operation_kind": "business_action",
+        "schema_version": "1.0.0",
+        "capabilities": [
+          "business_action"
+        ],
+        "idempotency_policy": {
+          "required": true
+        },
+        "business_action": {
+          "failure_policy": "compensate",
+          "action_binding": {
+            "type": "operation_sequence",
+            "steps": [
+              {
+                "step_id": "create_order",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "invalid_sequence_more_than_sixteen_steps",
+      "expected": "invalid",
+      "instance": {
+        "operation_kind": "business_action",
+        "schema_version": "1.0.0",
+        "capabilities": [
+          "business_action"
+        ],
+        "idempotency_policy": {
+          "required": true
+        },
+        "business_action": {
+          "failure_policy": "fail",
+          "action_binding": {
+            "type": "operation_sequence",
+            "steps": [
+              {
+                "step_id": "step_0",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_1",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_2",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_3",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_4",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_5",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_6",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_7",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_8",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_9",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_10",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_11",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_12",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_13",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_14",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_15",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              },
+              {
+                "step_id": "step_16",
+                "operation_id": "create_order",
+                "version": 1,
+                "input_mapping": [],
+                "output_projection": []
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
