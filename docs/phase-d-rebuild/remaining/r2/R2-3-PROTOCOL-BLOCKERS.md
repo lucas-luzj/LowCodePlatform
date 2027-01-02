@@ -109,6 +109,6 @@ BusinessModuleDefinition Schema 已升至 1.1.0，新增 x-content-hash amendmen
 - `IBusinessModulePublicationRepository.ListPublicationsAsync` 与 PostgreSQL 实现按精确 application/module 返回不可变 publication snapshots，按 module_version/published_at 倒序；默认上限 100，调用方只能请求 1–100，不支持无界读取。
 - 新增 `GET /api/v1/management/applications/{applicationCode}/business-modules/{moduleCode}/history`，读取前执行 A3 `business_module + read_history`，并记录 `business_module.read_history` 审计摘要（仅数量与 limit，不含 snapshot payload）。
 - 新增 `GET /api/v1/management/applications/{applicationCode}/business-modules/{moduleCode}/publications/{publicationId}`，执行 A3 `read_publication`，并在响应前校验 publication 的 application/module scope，防止跨模块 publication IDOR；审计只记录 publication id/version，不记录 snapshot 内容。
-- Activation 成功后新增独立 `business_module.activate` 审计事件，包含 publication_id 与 activation_revision，不包含业务内容。
+- `create`、`edit_draft`、`read_draft`、`validate`、`compile_preview`、`read_history`、`read_publication`、`read_active_publication` 与 `activate` 成功/拒绝结果均记录独立审计摘要；只包含版本、修订号、hash、数量、publication id/revision 等元数据，不包含 draft/snapshot 业务内容。
 - 新增 Ui Integration test 源码覆盖 read_history/read_publication deny/permit、精确 publication snapshot、跨模块 IDOR 拒绝与超限拒绝；尚未执行。
 - 这不代表发布编排/Publish API/上游 exact-reference adapters 已完成；production publish remains unavailable。
