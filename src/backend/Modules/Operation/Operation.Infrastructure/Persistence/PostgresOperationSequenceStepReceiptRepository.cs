@@ -185,7 +185,10 @@ public sealed class PostgresOperationSequenceStepReceiptRepository : IOperationS
     {
         JsonElement? projectedOutput = null;
         if (!reader.IsDBNull(11))
-            projectedOutput = JsonDocument.Parse(reader.GetString(11)).RootElement.Clone();
+        {
+            using var document = JsonDocument.Parse(reader.GetString(11));
+            projectedOutput = document.RootElement.Clone();
+        }
 
         return new OperationSequenceStepReceiptRecord(
             reader.GetGuid(0),
