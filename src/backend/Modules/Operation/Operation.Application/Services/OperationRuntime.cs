@@ -2010,6 +2010,7 @@ public sealed class OperationRuntime : IOperationRuntime
         if (isStart)
         {
             var resolvedVersion = await _workflowActionPort.ResolvePublishedWorkflowVersionAsync(
+                applicationId,
                 applicationCode,
                 binding.WorkflowId,
                 binding.WorkflowVersion,
