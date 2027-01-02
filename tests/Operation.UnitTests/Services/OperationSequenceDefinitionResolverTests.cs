@@ -1,0 +1,182 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using LowCodePlatform.Operation.Application.Abstractions;
+using LowCodePlatform.Operation.Application.Services;
+using LowCodePlatform.Operation.Contracts;
+using LowCodePlatform.Operation.UnitTests.TestSupport;
+using Xunit;
+
+namespace LowCodePlatform.Operation.UnitTests.Services;
+
+public sealed class OperationSequenceDefinitionResolverTests
+{
+    [Fact]
+    public async Task ResolveAsync_RequestsExactPublishedVersionForEachStep()
+    {
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2));
+        var resolver = new OperationSequenceDefinitionResolver(repository);
+
+        var resolved = await resolver.ResolveAsync(
+            "crm",
+            "submit_order",
+            7,
+            Binding(Step("archive", "archive_customer", 2)));
+
+        var lookup = Assert.Single(repository.Lookups);
+        Assert.Equal(("crm", "archive_customer", 2), lookup);
+        var step = Assert.Single(resolved);
+        Assert.Equal("archive", step.Binding.StepId);
+        Assert.Equal(0, step.Order);
+        Assert.Equal("archive_customer", step.Definition.OperationId);
+        Assert.Equal(2, step.PublishedRecord.Version);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_DoesNotFallBackWhenPinnedVersionIsUnavailable()
+    {
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 1));
+        var resolver = new OperationSequenceDefinitionResolver(repository);
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            resolver.ResolveAsync(
+                "crm",
+                "submit_order",
+                7,
+                Binding(Step("archive", "archive_customer", 2))));
+
+        Assert.Equal(("crm", "archive_customer", 2), Assert.Single(repository.Lookups));
+    }
+
+    [Fact]
+    public async Task ResolveAsync_ResolvesCompensationAtItsExactPublishedVersion()
+    {
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2));
+        repository.Add(CreateRecord("restore_customer", 4));
+        var resolver = new OperationSequenceDefinitionResolver(repository);
+        var step = Step("archive", "archive_customer", 2) with
+        {
+            Compensation = new OperationSequenceCompensation
+            {
+                OperationId = "restore_customer",
+                Version = 4
+            }
+        };
+
+        var resolved = await resolver.ResolveAsync("crm", "submit_order", 7, Binding(step));
+
+        var item = Assert.Single(resolved);
+        Assert.NotNull(item.CompensationRecord);
+        Assert.NotNull(item.CompensationDefinition);
+        Assert.Equal("restore_customer", item.CompensationDefinition.OperationId);
+        Assert.Equal(4, item.CompensationRecord.Version);
+        Assert.Contains(("crm", "restore_customer", 4), repository.Lookups);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_RejectsDirectParentRecursionBeforeRepositoryLookup()
+    {
+        var repository = new FakeDefinitionRepository();
+        var resolver = new OperationSequenceDefinitionResolver(repository);
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            resolver.ResolveAsync(
+                "crm",
+                "submit_order",
+                7,
+                Binding(Step("recursive", "submit_order", 7))));
+
+        Assert.Empty(repository.Lookups);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_AllowsTwoStepsToPinTheSameOperationVersion()
+    {
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2));
+        var resolver = new OperationSequenceDefinitionResolver(repository);
+
+        var resolved = await resolver.ResolveAsync(
+            "crm",
+            "submit_order",
+            7,
+            Binding(
+                Step("first", "archive_customer", 2),
+                Step("second", "archive_customer", 2)));
+
+        Assert.Equal(2, resolved.Count);
+        Assert.Equal(new[] { 0, 1 }, resolved.Select(x => x.Order));
+        Assert.Equal(2, repository.Lookups.Count);
+    }
+
+    private static OperationBusinessActionBinding Binding(params OperationBusinessActionStep[] steps) =>
+        new() { Type = "operation_sequence", Steps = steps };
+
+    private static OperationBusinessActionStep Step(string stepId, string operationId, int version) =>
+        new() { StepId = stepId, OperationId = operationId, Version = version };
+
+    private static OperationDefinitionRecord CreateRecord(string operationId, int version)
+    {
+        var node = JsonNode.Parse(SchemaTestHelper.ReadRepoText(
+            "definitions/schemas/operation/samples/valid-archive-customer.json"))!.AsObject();
+        node["operation_id"] = operationId;
+        node["version"] = version;
+        var document = JsonSerializer.Deserialize<OperationDefinitionDocument>(node.ToJsonString())!;
+        return new OperationDefinitionRecord
+        {
+            Id = Guid.NewGuid(),
+            DefinitionId = Guid.NewGuid(),
+            ApplicationDbId = Guid.NewGuid(),
+            OperationId = operationId,
+            Version = version,
+            Status = OperationContractConstants.LifecyclePublished,
+            Document = document
+        };
+    }
+
+    private sealed class FakeDefinitionRepository : IOperationDefinitionRepository
+    {
+        private readonly Dictionary<(string OperationId, int Version), OperationDefinitionRecord> _records = [];
+
+        public List<(string ApplicationCode, string OperationId, int? Version)> Lookups { get; } = [];
+
+        public void Add(OperationDefinitionRecord record) =>
+            _records[(record.OperationId, record.Version)] = record;
+
+        public Task<OperationDefinitionRecord?> GetPublishedAsync(
+            string applicationCode,
+            string operationId,
+            int? version,
+            CancellationToken cancellationToken = default)
+        {
+            Lookups.Add((applicationCode, operationId, version));
+            var result = version is { } pinned
+                && _records.TryGetValue((operationId, pinned), out var record)
+                    ? record
+                    : null;
+            return Task.FromResult(result);
+        }
+
+        public Task<OperationDefinitionRecord?> GetCurrentAsync(
+            string applicationCode,
+            string operationId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<OperationDefinitionRecord?>(null);
+
+        public Task<OperationDefinitionRecord> RegisterDraftAsync(
+            string applicationCode,
+            OperationDefinitionDocument document,
+            Guid? createdBy,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<OperationDefinitionRecord> PublishAsync(
+            string applicationCode,
+            string operationId,
+            Guid? operatorId,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+}
