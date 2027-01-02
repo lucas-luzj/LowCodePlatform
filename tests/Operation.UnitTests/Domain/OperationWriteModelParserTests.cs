@@ -557,6 +557,7 @@ public sealed class OperationWriteModelParserTests
             ["delete_action"] = "line.delete"
         };
         ConfigureAggregateInputSchema(node);
+        ((JsonArray)node["input_schema"]!["required"]!).Remove("items");
         var itemSchema = (JsonObject)((JsonObject)node["input_schema"]!["properties"]!)["items"]!["items"]!;
         var itemProperties = (JsonObject)itemSchema["properties"]!;
         itemSchema["required"] = new JsonArray("item_operation");
