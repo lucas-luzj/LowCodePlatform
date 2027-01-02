@@ -16,6 +16,7 @@ public static class DefinitionValidationServiceCollectionExtensions
         services.TryAddSingleton<ApplicationValidator>();
         services.TryAddSingleton<EntityValidator>();
         services.TryAddSingleton<FieldValidator>();
+        services.TryAddSingleton<ComputedFieldDefinitionValidator>();
         services.TryAddSingleton<ReferenceValidator>();
         services.TryAddSingleton<RelationshipValidator>();
         services.TryAddSingleton<VersionValidator>();
@@ -25,6 +26,7 @@ public static class DefinitionValidationServiceCollectionExtensions
             provider.GetRequiredService<ApplicationValidator>(),
             provider.GetRequiredService<EntityValidator>(),
             provider.GetRequiredService<FieldValidator>(),
+            provider.GetRequiredService<ComputedFieldDefinitionValidator>(),
             provider.GetRequiredService<ReferenceValidator>(),
             provider.GetRequiredService<RelationshipValidator>(),
             provider.GetRequiredService<VersionValidator>()
