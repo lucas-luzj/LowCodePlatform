@@ -173,7 +173,7 @@ public static class OperationEndpoints
         }
 
         var record = await definitions
-            .PublishAsync(applicationCode, operationId, operatorId, cancellationToken)
+            .PublishAsync(applicationCode, operationId, current.ContentHash, operatorId, cancellationToken)
             .ConfigureAwait(false);
         return Results.Ok(OperationDefinitionResponse.From(record, applicationCode));
     }
