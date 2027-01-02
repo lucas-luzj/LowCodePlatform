@@ -551,3 +551,10 @@
 - Create step/compensation 必须显式将 target record id 映射为 null；非-create 的显式 target mapping 只接受 string，防止 nullable id 运行时失败。
 - 新增 resolver tests 覆盖 optional source、nested required、additionalProperties、array cardinality/index 与 create/update target semantics。Sequence duration 与 projection byte limit 统一引用 Contracts 常量。
 - 尚未执行 build/unit/PG/CI；DEC-04 继续 `IMPLEMENTED_NOT_VERIFIED`。
+
+### 11.42 BusinessModule publication history read path (IMPLEMENTED_NOT_VERIFIED)
+
+- 新增有界 `ListPublicationsAsync`（默认 100、最大 100）和 `GET .../business-modules/{moduleCode}/history`，只返回不可变 publication snapshots，按 module version 倒序。
+- History 查询执行独立 A3 `read_history`；记录 `business_module.read_history` 审计摘要。Activation 成功后记录 `business_module.activate`，包含 publication id/revision。
+- Ui Integration test 源码覆盖 read_history deny/permit、publication identity 和 limit guard；尚未执行。
+- Publish API/上游精确引用适配器/完整 publication job 仍未完成，不能把 history read path 视为 R2-3 完成。
