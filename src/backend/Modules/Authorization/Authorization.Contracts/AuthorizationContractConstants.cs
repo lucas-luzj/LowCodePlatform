@@ -2,7 +2,7 @@ namespace LowCodePlatform.Authorization.Contracts;
 
 public static class AuthorizationContractConstants
 {
-    public const string ContractRevision = "authorization-contract/1.0.0";
+    public const string ContractRevision = "authorization-contract/1.1.0";
     public const string SchemaName = "auth";
 
     public const string EffectPermit = "permit";
