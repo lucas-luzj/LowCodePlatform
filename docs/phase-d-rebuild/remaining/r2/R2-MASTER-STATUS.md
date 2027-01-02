@@ -171,7 +171,7 @@
 ### 未闭环项
 1. D5 adapter 仍未接入生产页面加载：R2-3 没有已批准 Published module snapshot/activation/精确读取端口，不能从 Draft/latest 拼接生产页面。
 2. Query Definition 的持久化/发布契约属于 Batch B；当前不能证明 query_code@query_version 指向不可变 published artifact，生产数据绑定必须 fail-closed。
-3. `presentation.display_rules` 的 target 语法、effect 冲突优先级和组件 ABI 投影尚未冻结/实现。
+3. `presentation.display_rules` 的 target 语法、effect 冲突优先级和组件 ABI 投影尚未实现；非空规则现由 `compileRuntimePlan` 返回 `DISPLAY_RULES_UNSUPPORTED`，预览/生产均 fail-closed，不再静默忽略。
 4. Detail record-id 定位、form query/update 参数映射、workspace、完整 filter/sort/selection 语义缺少协议或实现。
 5. 字段权限状态通道及其 Hidden/Masked/Readonly 等 UI 投影未完整闭环。
 6. RenderPlan 深度一致性、真实 API 与 Playwright PC/Mobile 尚未集中执行。
