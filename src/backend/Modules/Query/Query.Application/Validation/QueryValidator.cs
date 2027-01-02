@@ -112,7 +112,7 @@ public sealed class QueryValidator : IQueryValidator
         }
 
         var cache = new ResolutionCache();
-        var entity = await ResolveEntityAsync(applicationCode, request.Source.EntityId, cache, cancellationToken)
+        var entity = await ResolveEntityAsync(applicationCode, request.Source.EntityId, request.Source.EntityVersion, cache, cancellationToken)
             .ConfigureAwait(false);
 
         var aggregates = request.Aggregates ?? [];
@@ -226,10 +226,12 @@ public sealed class QueryValidator : IQueryValidator
     private async Task<ResolvedEntityDefinition> ResolveEntityAsync(
         string applicationCode,
         string entityCode,
+        int? version,
         ResolutionCache cache,
         CancellationToken cancellationToken)
     {
-        if (cache.Entities.TryGetValue(entityCode, out var cached))
+        var cacheKey = (entityCode, version);
+        if (cache.Entities.TryGetValue(cacheKey, out var cached))
         {
             return cached;
         }
@@ -238,7 +240,7 @@ public sealed class QueryValidator : IQueryValidator
         try
         {
             entity = await _identityResolver
-                .ResolvePublishedEntityAsync(applicationCode, entityCode, version: null, cancellationToken)
+                .ResolvePublishedEntityAsync(applicationCode, entityCode, version, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (BusinessDataException ex)
@@ -253,7 +255,7 @@ public sealed class QueryValidator : IQueryValidator
                 $"Entity '{entityCode}' is in status '{entity.Status}' and cannot be queried.");
         }
 
-        cache.Entities[entityCode] = entity;
+        cache.Entities[cacheKey] = entity;
         return entity;
     }
 
@@ -291,7 +293,7 @@ public sealed class QueryValidator : IQueryValidator
         ResolutionCache cache,
         CancellationToken cancellationToken)
     {
-        var key = (entity.EntityCode, requireAggregate);
+        var key = (entity.EntityCode, entity.DefinitionVersion, requireAggregate);
         if (cache.Decisions.TryGetValue(key, out var cached))
         {
             return cached;
@@ -984,7 +986,7 @@ public sealed class QueryValidator : IQueryValidator
                     $"Relationship '{spec.RelationshipId}' is to-many from entity '{parentEntityCode}' and must use mode 'exists' to prevent row fan-out.");
             }
 
-            var targetEntity = await ResolveEntityAsync(applicationCode, targetEntityCode, cache, cancellationToken)
+            var targetEntity = await ResolveEntityAsync(applicationCode, targetEntityCode, version: null, cache, cancellationToken)
                 .ConfigureAwait(false);
             var targetDecision = await AuthorizeAsync(targetEntity, principal, isAggregate, cache, cancellationToken)
                 .ConfigureAwait(false);
@@ -1187,8 +1189,8 @@ public sealed class QueryValidator : IQueryValidator
 
     private sealed class ResolutionCache
     {
-        public Dictionary<string, ResolvedEntityDefinition> Entities { get; } = new(StringComparer.Ordinal);
+        public Dictionary<(string EntityCode, int? Version), ResolvedEntityDefinition> Entities { get; } = new();
 
-        public Dictionary<(string EntityCode, bool RequireAggregate), AuthorizationDecision> Decisions { get; } = new();
+        public Dictionary<(string EntityCode, int EntityVersion, bool RequireAggregate), AuthorizationDecision> Decisions { get; } = new();
     }
 }
