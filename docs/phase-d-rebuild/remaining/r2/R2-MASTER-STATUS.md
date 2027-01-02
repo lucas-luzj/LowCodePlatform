@@ -359,3 +359,11 @@
 - 对 DEC-03 相关的 `definitions/schemas/remaining/operation-write-extension.schema.json` 做源码回读时发现 `aggregate_mutation.allOf` 最后一项后存在 JSON 不允许的尾随逗号，导致该 Schema 无法被严格 JSON parser 读取。
 - 已删除尾随逗号，并在提交前使用严格 JSON.parse 对完整文件重新解析成功。
 - 这只证明该文件 JSON 语法有效；不代表 JSON Schema 语义、vectors、Parser 一致性或 Runtime 测试通过。后续仍需继续补齐 replace item-level contract。
+
+
+### 11.18 DEC-03 replace item-level contract slice (IMPLEMENTED_NOT_VERIFIED)
+
+- Operation Contracts / Domain 增加 `item_operation_field`，`aggregate_mutation.operation` 现在允许 `replace`；replace definition 必须声明 item operation、id 与 expected-version 字段。
+- Parser 校验 item operation 是 required string enum 且恰好为 `create|update`；id/version 在 item schema 中必须是可选字段（create item 不携带旧记录身份），字段名互不重叠；replace 不允许声明客户端 delete_mode，删除策略继续由 BusinessData 已发布关系策略决定。
+- `operation-write-extension.schema.json` 已同步 replace 条件，并新增正向/负向 vectors；Operation parser unit test source 新增 replace item operation 正向及缺失 selector 负向测试。
+- 这些是定义契约/静态校验切片，不代表 Runtime 已实现。Runtime 入口仍对 replace 返回 501；尚未编译、运行单测或执行 Schema vectors。
