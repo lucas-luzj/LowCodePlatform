@@ -352,3 +352,10 @@
 - PostgreSQL Operation transaction 实现 `LockRelatedRecordsAsync`：按 application/entity/relationship field/parent id 精确筛选活动子记录，按 UUID 稳定排序并在调用方同一事务内执行 `FOR UPDATE`，返回完整锁定快照；字段和值均使用参数绑定，不拼接 SQL。
 - 该能力为 DEC-03 的“父锁后锁定现存子集合”提供基础设施，但尚未接入 `replace_child_collection` Runtime，也未实现 item-level create/update 映射、差异计算、逐项 A3/record-scope/field policy、批量上限与原子审计/Outbox。
 - 当前 Runtime 对 `replace_child_collection` 仍在入口返回 501。新增接口/SQL 尚未编译或经真实 PostgreSQL 测试；不能标记 DEC-03 完成。
+
+
+### 11.17 Operation write extension schema syntax correction (STATIC_JSON_VALIDATED)
+
+- 对 DEC-03 相关的 `definitions/schemas/remaining/operation-write-extension.schema.json` 做源码回读时发现 `aggregate_mutation.allOf` 最后一项后存在 JSON 不允许的尾随逗号，导致该 Schema 无法被严格 JSON parser 读取。
+- 已删除尾随逗号，并在提交前使用严格 JSON.parse 对完整文件重新解析成功。
+- 这只证明该文件 JSON 语法有效；不代表 JSON Schema 语义、vectors、Parser 一致性或 Runtime 测试通过。后续仍需继续补齐 replace item-level contract。
