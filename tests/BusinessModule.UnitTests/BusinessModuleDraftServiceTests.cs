@@ -1,7 +1,6 @@
 using System.Text.Json;
 using LowCodePlatform.BusinessModule.Application.Schema;
 using LowCodePlatform.BusinessModule.Application.Services;
-using LowCodePlatform.BusinessModule.Application.Services;
 using LowCodePlatform.BusinessModule.Contracts;
 using Xunit;
 
@@ -103,7 +102,7 @@ public sealed class BusinessModuleDraftServiceTests
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
                 "sales", "order_center", 1, 0, document.RootElement,
-                "sha256:" + new string('a', 64))));
+                BusinessModuleContentHasher.Compute(document.RootElement))));
 
         Assert.Equal(0, repository.SaveCount);
     }
