@@ -18,7 +18,7 @@
 | R2-3 content_hash | R2-DEC-07 已批准；canonicalizer/schema 1.1.0/vectors 已提交，待编译与测试 | content_hash 只作为不可信元数据，不可用于完整性证明或生产发布 | `R2-3-PROTOCOL-BLOCKERS.md` §3 |
 | R2-3 Published Lifecycle | R2-DEC-08 已批准；snapshot/activation migration 与 repository slice 已提交，Runtime/API/审计待完成 | 不启用 Published/Activation/Runtime resolution | `R2-3-PROTOCOL-BLOCKERS.md` §4 |
 | R2-4 Query Binding | R2-DEC-09 已批准 query_id@version Published Snapshot；当前只开放 list 子集，待实现 | 不得用 latest 或私有 parameters fallback | `R2-4-SOURCE-MAP.md` §2.3 |
-| R2-4 Display Rules | R2-DEC-10 已批准稳定 RenderPlan target 与安全收紧合并；display_rules runtime 待实现 | 非空 display_rules 在 compileRuntimePlan 以 DISPLAY_RULES_UNSUPPORTED fail-closed；不实现私有语义 | `R2-4-SOURCE-MAP.md` §2.6 |
+| R2-4 Display Rules | R2-DEC-10 已批准；RenderPlan target/effect/ABI 投影与限制优先合并源码已接通，C8 测试待执行 | missing/ambiguous target、无 boolean ABI prop、ConditionRef 未解析均 fail-closed；未验证不视为发布通过 | `R2-4-SOURCE-MAP.md` §5.9 |
 | R2-4 ConditionRef Resolver | R2-DEC-11 已批准 exact condition_id@version resolver；provider/runtime 待实现 | 缺 resolver 时 visible_when 隐藏节点并 fail-closed；禁止 latest/Draft fallback | `R2-4-SOURCE-MAP.md` §2.5；R2-1 Definition Snapshot |
 | R2-4 Detail/Form | R2-DEC-12/13 已批准 locator、精确 binding snapshot 与服务端权限投影；adapter/runtime 待实现 | adapter 只支持已冻结的 list/create-form 子集 | `R2-4-SOURCE-MAP.md` §2.1–2.2 |
 
