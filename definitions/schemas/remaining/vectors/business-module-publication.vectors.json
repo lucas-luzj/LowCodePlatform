@@ -5,7 +5,7 @@
   "vectors": [
     {
       "name": "valid_published",
-      "description": "正向：发布完成且已激活，收据齐全",
+      "description": "正向：发布完成且收据齐全，是否激活由独立指针决定",
       "expected": "valid",
       "instance": {
         "schema_version": "1.1.0",
@@ -66,7 +66,6 @@
         "attempt_count": 1,
         "max_attempts": 3,
         "generation": 2,
-        "activated": false,
         "created_at": "2026-12-31T10:29:00Z",
         "receipts": [
           {
