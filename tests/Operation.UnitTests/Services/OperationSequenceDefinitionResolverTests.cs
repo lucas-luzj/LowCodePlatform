@@ -437,6 +437,65 @@ public sealed class OperationSequenceDefinitionResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_RequiresCreateCompensationToMapCreatedRecordOutput()
+    {
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("create_customer", 2, operationKind: "create"));
+        repository.Add(CreateRecord("delete_customer", 3, operationKind: "delete"));
+        var step = Step("create", "create_customer", 2) with
+        {
+            TargetMapping = new OperationSequenceTargetMapping
+            {
+                EntityId = "customer",
+                RecordId = new OperationSequenceValueSource { Kind = "literal", Value = Parse("null") }
+            },
+            OutputProjection =
+            [
+                new OperationSequenceOutputProjection { OutputKey = "created_id", SourcePointer = "/id" }
+            ],
+            Compensation = new OperationSequenceCompensation
+            {
+                OperationId = "delete_customer",
+                Version = 3
+            }
+        };
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            new OperationSequenceDefinitionResolver(repository).ResolveAsync(
+                "crm",
+                ApplicationId,
+                ParentDefinition(outputSchemaOverride: JsonNode.Parse("""{"type":"object","properties":{"created_id":{"type":"string"}},"required":["created_id"],"additionalProperties":false}""")),
+                Binding(step)));
+
+        step = step with
+        {
+            Compensation = new OperationSequenceCompensation
+            {
+                OperationId = "delete_customer",
+                Version = 3,
+                TargetMapping = new OperationSequenceTargetMapping
+                {
+                    EntityId = "customer",
+                    RecordId = new OperationSequenceValueSource
+                    {
+                        Kind = "step_output_ref",
+                        StepId = "create",
+                        Pointer = "/created_id"
+                    }
+                }
+            }
+        };
+
+        var resolved = await new OperationSequenceDefinitionResolver(repository).ResolveAsync(
+            "crm",
+            ApplicationId,
+            ParentDefinition(outputSchemaOverride: JsonNode.Parse("""{"type":"object","properties":{"created_id":{"type":"string"}},"required":["created_id"],"additionalProperties":false}""")),
+            Binding(step));
+
+        Assert.Single(resolved);
+    }
+
+    [Fact]
     public async Task ResolveAsync_RequiresCreateStepToExplicitlyMapNullTargetRecord()
     {
         var repository = new FakeDefinitionRepository();
@@ -636,10 +695,13 @@ public sealed class OperationSequenceDefinitionResolverTests
         return document.RootElement.Clone();
     }
 
-    private static OperationDefinition ParentDefinition(string outputType = "boolean", JsonNode? inputSchemaOverride = null)
+    private static OperationDefinition ParentDefinition(
+        string outputType = "boolean",
+        JsonNode? inputSchemaOverride = null,
+        JsonNode? outputSchemaOverride = null)
     {
         using var input = JsonDocument.Parse((inputSchemaOverride ?? JsonNode.Parse("""{"type":"object","properties":{"customer_id":{"type":"string"}},"required":["customer_id"],"additionalProperties":false}"""))!.ToJsonString());
-        var outputSchema = new JsonObject
+        var outputSchema = outputSchemaOverride ?? new JsonObject
         {
             ["type"] = "object",
             ["properties"] = new JsonObject
