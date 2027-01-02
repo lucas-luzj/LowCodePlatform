@@ -599,3 +599,18 @@
 - Playwright E2E: **5 passed, 0 failed**.
 - This run includes the BEP terminal-outcome parent execution regression and exact published entity/storage-mapping BusinessModule reference adapter tests, in addition to the Operation Sequence and Workflow Task DEC-05 regression suites.
 - **Scope limitation:** this is not the R2-5 comprehensive acceptance sign-off. R2 remains `IN_PROGRESS / NOT_READY`; R2-1 cross-entity dependency closure/complete published computed snapshots, R2-2 relation link write replacement and other remaining Operation acceptance, R2-3 non-entity exact reference adapters/publish orchestration/executable artifact, and R2-4 ConditionRef/Query snapshot/Detail/Form production bindings remain open. Do not promote any whole work package to complete based solely on this green CI run.
+
+### 11.45 R2-1 Definition snapshot → BQM computed display vertical slice (SOURCE_UPDATED_NOT_RUN)
+
+- DefinitionEndpoints.PublishDefinitionAsync now builds the immutable computed-definition snapshot and calls PublishWithComputedSnapshotAsync with the exact definition version; snapshot persistence remains atomic with publication.
+- ComputedFieldDisplayProjector is registered in Platform.Api and called by QueryRuntime before SQL execution for derived display projections. It reads the immutable snapshot by exact application/entity/definition-version, verifies identity/snapshot hash/Registry version+hash/Engine semantic version, calls A3 for root read and dependency read+compute, intersects returned record scopes, and evaluates through the shared V2 Engine.
+- Computed display output is serialized through ComputedFieldV2ResultSerializer as the typed computation-protocol/1.1.0 result. It is not persisted and remains unavailable for filter/sort/group/aggregate.
+- Added ComputedFieldDisplayIntegrationTests against real PostgreSQL + Platform.Api HTTP: published local dependency snapshot, dependency read-without-compute denial, authorized typed integer result, masked typed null, no JSONB persistence, and derived-field filter rejection.
+- NOT_RUN: the integration test has not yet completed a non-cancelled CI run. DEC-02 external snapshot_id pin semantics, relationship/aggregate dependency resolution and historical Registry/Engine drift tests remain open.
+
+### 11.46 R2-3 exact BusinessModule reference resolver expansion (SOURCE_UPDATED_NOT_RUN)
+
+- BusinessModuleVersionReferenceResolver now supports exact published references for entity, storage_mapping, relationship, ui_definition, operation, bep and workflow.
+- Entity/storage_mapping remain read-only and are verified as an exact entity-definition + active mapping pair, including mapping hash/version. Relationship uses exact IDefinitionRepository.GetPublishedAsync and verifies application/type/code/version/published status/content hash; mapping_version=1 pins the resolver adapter contract and does not infer source/target entity versions. UI uses exact published revision; Operation/BEP/Workflow use their own exact published repositories. No latest fallback or storage provisioning.
+- Added resolver tests for exact identity/version/hash and cross-application rejection across the newly supported types. NOT_RUN pending a non-cancelled UI PostgreSQL integration job.
+- computed_field, query_definition and permission_definition remain fail-closed because their owner identity/versioned repositories are not yet available. Publish orchestration, executable artifact generation and runtime module loading remain open.
