@@ -167,6 +167,7 @@
 - D5 纯函数 `toBusinessModuleUiDefinition` 仅支持 list 与 create-form，输入要求精确快照。
 - `visible_when` 经统一 evaluateCondition；Preview/Runtime 可注入同一 ConditionRef resolver，缺失/失败 fail-closed。
 - 后端 CompilePreview 已明确为 validation-only，不伪称 RenderPlan 预览。
+- 非空 `presentation.display_rules` 现在由唯一 `compileRuntimePlan` 入口拒绝，诊断 `DISPLAY_RULES_UNSUPPORTED`；C8 测试源码覆盖 Preview/Production 同时 fail-closed，避免旧定义被静默忽略（未执行）。
 
 ### 未闭环项
 1. D5 adapter 仍未接入生产页面加载：R2-3 没有已批准 Published module snapshot/activation/精确读取端口，不能从 Draft/latest 拼接生产页面。
@@ -201,6 +202,7 @@
 | `R2-3-PROTOCOL-BLOCKERS.md` | BusinessModule 协议阻塞 | 作为 R2-3 阻塞权威 |
 | `R2-4-SOURCE-MAP.md` | UI Adapter/Runtime 源码映射 | 作为 R2-4 技术细节权威 |
 | `R2-2-BUSINESS-ACTION-SEQUENCE-BLOCKERS.md` | Business Action operation_sequence 语义缺口 | 未获协议澄清前保持 fail-closed |
+| `R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md` | Workflow Task InputSchema 属性与 A3 field usage 绑定缺口 | 未获协议澄清前不推断 property→field_id |
 | `R2-PROTOCOL-GATE.md` | R2 跨工作包协议决策总表 | 统一登记未批准协议门禁，防止跨层猜测 |
 | `REM-002-operation/CURRENT-STATE.md` | Operation 历史基线及主从创建能力 | 需结合 R2-IMPLEMENTATION-PLAN 2027-01-02 增量阅读；历史基线不覆盖后续新增代码 |
 | `R1-PROTOCOL-REGISTER.md` + 已批准 PCR/DEC | 冻结协议权威 | 优先于任何实现注释/临时方案 |
