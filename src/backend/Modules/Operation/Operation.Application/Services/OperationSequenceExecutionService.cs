@@ -228,10 +228,10 @@ public sealed class OperationSequenceExecutionService
                     {
                         await MarkFailedAsync(
                             receipt,
-                            recoveredExecution?.Error?.Code ?? "OPERATION_SEQUENCE_TIMEOUT",
+                            recoveredExecution?.ResultCode ?? "OPERATION_SEQUENCE_TIMEOUT",
                             recoveredExecution is null
                                 ? "The sequence exceeded its maximum execution duration."
-                                : "The previously submitted child Operation did not complete successfully.",
+                                : recoveredExecution?.ResultMessage ?? "The previously submitted child Operation did not complete successfully.",
                             cancellationToken,
                             recoveredExecution?.Id).ConfigureAwait(false);
                         return await HandleFailureAsync(
