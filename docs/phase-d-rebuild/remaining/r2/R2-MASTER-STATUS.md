@@ -418,3 +418,12 @@
   - empty desired collection 清空现存子集合。
 - 回读主 Operation Schema、write-extension Schema、vectors 三份文件并分别执行严格 JSON.parse，均成功。
 - Runtime/transaction/test 源码已从 GitHub 重新读取确认对应变更存在；这不是 C# 编译或测试证据。真实 PostgreSQL 集成测试仍未执行。
+
+
+### 11.25 Replace deletion-policy PostgreSQL test source coverage (SOURCE_UPDATED_NOT_RUN)
+
+- Integration fixture `SeedWriteApplicationAsync` 已支持参数化 published relationship `delete_policy` 与 child FK nullable 状态。
+- 新增 restrict 负向测试：遗漏 child 时返回 409 `OPERATION_DELETE_RESTRICTED`，业务子记录与 Operation side-effect 计数保持不变。
+- 新增 set_null 正向测试：遗漏 child 后保留子记录、parent_id 置 null、子记录版本递增。
+- 修复 fixture 中 C# interpolated raw string delimiter，两个动态 JSON 文档使用 `$$"""` 与 `{{expression}}` 配对。
+- 测试仍未运行。
