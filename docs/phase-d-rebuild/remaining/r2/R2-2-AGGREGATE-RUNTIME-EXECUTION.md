@@ -198,3 +198,9 @@ R2-DEC-03 已由项目负责人批准。Runtime 必须按以下确定语义实�
 - Integration fixture 可参数化关系 delete_policy 与 FK nullable 状态。
 - 新增 restrict 拒绝删除遗漏 child、set_null 将遗漏 child 的 parent FK 置 null并递增版本的 PostgreSQL 测试源码。
 - 仍未运行；需要在真实数据库验证 relationship snapshot 解析、nullable reference 写入与策略错误映射。
+
+
+#### 8.9 Client delete-policy override negative coverage
+
+- 新增 vectors 与 Parser 单测，明确 replace definition 不得声明 `delete_mode`；运行时只读取已发布关系的 delete_policy。
+- 静态源码已提交，vectors/单测未执行。
