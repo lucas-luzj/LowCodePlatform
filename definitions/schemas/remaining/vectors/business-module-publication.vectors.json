@@ -93,7 +93,6 @@
         "attempt_count": 3,
         "max_attempts": 3,
         "generation": 1,
-        "activated": false,
         "created_at": "2026-12-31T10:29:00Z",
         "receipts": []
       }
@@ -113,7 +112,6 @@
         "attempt_count": 1,
         "max_attempts": 3,
         "generation": 1,
-        "activated": false,
         "created_at": "2026-12-31T10:29:00Z",
         "receipts": []
       }
@@ -133,7 +131,6 @@
         "attempt_count": 1,
         "max_attempts": 3,
         "generation": 1,
-        "activated": false,
         "created_at": "2026-12-31T10:29:00Z",
         "receipts": [
           {
