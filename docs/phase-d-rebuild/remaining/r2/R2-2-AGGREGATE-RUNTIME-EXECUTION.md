@@ -12,7 +12,7 @@
 3. Parser 已要求聚合 kind 声明 `aggregate_mutations` capability、至少一个 mutation、父/子 A3 动作和幂等 required=true。
 4. update/delete mutation 必须声明 `id_field` 与 `expected_version_field`；mutation 的 `input_field` 指向 required array-of-object；相应 ID/version 子字段必须为 required string/integer。
 5. `parent_binding` 绑定到同一 relationship_id，且指向 input_schema 中 required string 字段。
-6. 2027-01-02 已将 `child_update` 与 `child_delete` 接入专用 Runtime handler；`replace_child_collection` 仍在入口 501。两条聚合 Runtime 路径及其真实 PostgreSQL 测试源码均未编译/未执行。
+6. 2027-01-02 `child_update`、`child_delete` 已有专用 Runtime handler；`replace_child_collection` 后续也已接入首轮 handler。三条聚合 Runtime 路径及真实 PostgreSQL 测试源码均未编译/未执行。
 7. `IOperationTransaction` 已提供按 application/entity/record 读取和 FOR UPDATE 锁定记录的能力；`IBusinessDataWritePort` 已提供同一事务中的 create/update/delete；无需增加第二套 SQL 写路径。
 8. `OperationReplayOutputProjector.ProjectOutput` 已支持按 relationship_id 对 children 数组逐条应用子实体 FieldPolicy；`ProjectEventPayload` 可用相应实体的 FieldPolicy 投影事件。
 
@@ -166,7 +166,8 @@ R2-DEC-03 已由项目负责人批准。Runtime 必须按以下确定语义实�
 - `IOperationAggregateCollectionReader.LockRelatedRecordsAsync` 已增加并由 PostgreSQL Operation transaction 实现；查询仅返回当前 application/entity、relationship FK 指向目标 parent 的 active rows，按 UUID 排序后在当前事务中 `FOR UPDATE`。
 - Replace definition 增加 `item_operation_field`；`aggregate_mutation.operation=replace` 表示该 relationship 是声明式完整期望集合，item operation enum 仅允许 `create|update`。ID/version 字段在定义中声明，但在 item schema 中保持 optional，具体按 item operation 条件要求；Parser 拒绝字段名冲突与客户端 delete_mode。
 - 新增 parser 测试源码与 vectors；相关 Schema 严格 JSON 语法已修复并可解析。
-- 尚未将 replace 接入 Runtime，也未实现 item payload partition、现存集合差异、逐项授权/字段策略、BDM create/update/delete port、平台批量上限、审计/Outbox 和真实 PostgreSQL 测试。当前 replace 仍 501；状态仅为契约与锁定基础设施已实现、未验证。
+- replace 已接入 Runtime，并实现 item payload partition、现存集合差异、逐项授权/字段策略、BDM create/update/delete port、published relationship delete_policy、同事务审计/Outbox 与 parent version touch。
+- 仍缺平台固定批量上限；真实 PostgreSQL 测试未运行。当前为首轮 Runtime 已实现、未验证，不是 501。
 
 
 ### 8.5 DEC-03 replace_child_collection Runtime first vertical slice
