@@ -95,6 +95,22 @@ public sealed class BusinessModuleVersionReferenceResolverTests
         Assert.Equal(3, entityResolver.RequestedVersion);
         Assert.Equal(1, mappingResolver.ResolveExistingCallCount);
 
+        var resolvedMapping = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference("storage_mapping", entityCode, 3, mappingHash, 2));
+        Assert.NotNull(resolvedMapping);
+        Assert.Equal("storage_mapping", resolvedMapping!.TargetType);
+        Assert.Equal(mappingHash, resolvedMapping.ArtifactHash);
+        Assert.Equal(2, resolvedMapping.MappingVersion);
+        Assert.Equal(2, mappingResolver.ResolveExistingCallCount);
+
+        var wrongMappingHash = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference(
+                "storage_mapping", entityCode, 3,
+                "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", 2));
+        Assert.Null(wrongMappingHash);
+
         var wrongArtifact = await resolver.ResolveExactAsync(
             applicationCode,
             new BusinessModuleVersionReference(
