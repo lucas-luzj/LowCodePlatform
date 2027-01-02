@@ -21,14 +21,19 @@ public static class OperationSequenceMappingEvaluator
         ArgumentNullException.ThrowIfNull(mappings);
 
         var result = new JsonObject();
-        var targets = new HashSet<string>(StringComparer.Ordinal);
+        var targetPaths = new List<IReadOnlyList<string>>();
         foreach (var mapping in mappings)
         {
             if (mapping is null || string.IsNullOrEmpty(mapping.TargetPointer))
                 throw new OperationSequenceMappingException("Every input mapping requires a target JSON Pointer.");
-            if (!targets.Add(mapping.TargetPointer))
-                throw new OperationSequenceMappingException("Duplicate input mapping target pointer.");
 
+            var targetPath = ParsePointer(mapping.TargetPointer);
+            if (targetPath.Count == 0)
+                throw new OperationSequenceMappingException("A mapping target cannot replace the entire step input.");
+            if (targetPaths.Any(existing => PathsOverlap(existing, targetPath)))
+                throw new OperationSequenceMappingException("Input mapping target pointers must not overlap.");
+
+            targetPaths.Add(targetPath);
             var value = ResolveSource(mapping.Source, parentInput, completedStepOutputs);
             result = SetAtPointer(result, mapping.TargetPointer, value);
         }
@@ -162,6 +167,18 @@ public static class OperationSequenceMappingEvaluator
         }
 
         throw new OperationSequenceMappingException("Mapping target does not identify an existing object property or array item.");
+    }
+
+    private static bool PathsOverlap(IReadOnlyList<string> left, IReadOnlyList<string> right)
+    {
+        var commonLength = Math.Min(left.Count, right.Count);
+        for (var index = 0; index < commonLength; index++)
+        {
+            if (!string.Equals(left[index], right[index], StringComparison.Ordinal))
+                return false;
+        }
+
+        return true;
     }
 
     private static List<string> ParsePointer(string? pointer)
