@@ -30,9 +30,9 @@
 
 所有事件通过 ComponentHost → InteractionHost，不在组件内直接调用 Operation API；RuntimePageHost 不保留旧 ListRenderer/FormRenderer/DetailView 第二条生产路径。
 
-### 2.3 Query 精确版本绑定依赖尚未冻结
+### 2.3 Query 精确版本绑定（R2-DEC-09 已批准）
 
-View Schema 中 query_code/query_version 可表达精确引用，但 Query Definition 的持久化/发布契约（REM-BDM-010）属于 Batch B PROPOSED。当前不能证明 query_code@query_version 能解析为不可变已发布查询工件。因此可实现 adapter 的纯转换/校验边界，但依赖 Query 的生产数据绑定必须 fail-closed，不能回退到最新查询或私有 JSON 参数。
+R2-DEC-09 已批准：Query 引用统一为 query_id + query_version，只能解析不可变 Published Query Snapshot；snapshot 固定 Entity definition version、字段集合、filter/sort/page schema、compiler/runtime semantic version。禁止 latest/Draft fallback 与未声明 parameters。当前 R2 仅开放已冻结 list 查询子集；筛选/排序/聚合/导出等未批准能力仍不开放。Runtime BQM/A3 授权继续独立执行。
 
 ### 2.4 Operation 精确版本必须由服务端验证
 
@@ -44,18 +44,18 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - 后端 `UiDefinitionStore.CompilePreview` 不承担 RenderPlan 编译；已改为诚实的 validation-only 响应 `preview=false/mock=false`，有效定义附加 `UI_PREVIEW_NOT_COMPILED` warning。
 - 因此当前不存在“后端 mock 预览 + 前端另一套生产编译”的双编译语义；唯一 View Adapter 的 list/create-form 子集、业务组件与 RuntimePageHost 单 RenderPlan 路径已接通。完整筛选/排序/selection、detail/form query 参数、workspace、display_rules 与后端 RenderPlan/发布只读工件仍是独立缺口，不能宣称 R2-4 全部完成。
 
-### 2.6 条件求值需同源 fail-closed
+### 2.6 条件求值与 Display Rules（R2-DEC-10/11 已批准）
 
-`visible_when` 已在 `LayoutNodeRenderer` 中通过统一 `evaluateCondition` 求值；`RuntimePageHost` 与 `PreviewPanel` 均可注入 `conditionResolver`，缺失 resolver/求值失败 fail-closed，已有 renderer 与 Preview/Production 一致性测试。`presentation.display_rules` 仍未实现 target/effect 消费；本轮已在唯一 `compileRuntimePlan` 入口对非空 display_rules 返回 `DISPLAY_RULES_UNSUPPORTED`，使预览与生产编译均 fail-closed，避免静默忽略。仍需冻结 target 定位、effect 优先级与组件 ABI 属性映射后，才能实现 show/hide/enable/disable/require/readonly。
+`visible_when` 已在 `LayoutNodeRenderer` 中通过统一 `evaluateCondition` 求值；`RuntimePageHost` 与 `PreviewPanel` 均可注入 `conditionResolver`，缺失 resolver/求值失败 fail-closed，已有 renderer 与 Preview/Production 一致性测试。`presentation.display_rules` 仍未实现 target/effect 消费；当前对非空规则 fail-closed。DEC-10 已批准 target 仅允许 RenderPlan 稳定 node_id/component_id；effect 限定 visible/enabled/required/readonly；安全收紧优先，冲突取最严格，UI 规则不替代服务端授权。DEC-11 已批准 ConditionRef 必须精确 condition_id@version，来自不可变 Published snapshot，由服务端 resolver 构造上下文；true/false/error 三态，缺失/错误 fail-closed。
 
 ## 3. 建议实施顺序
 
-1. 定义 View Adapter 的输入快照 Contracts：ViewDefinition + exact Entity snapshot + exact Operation snapshot；Query resolver 在 Batch B 未冻结时明确 unavailable。
-2. 实现纯函数 adapter 与 vectors：list/form/detail/workspace；字段映射只使用 Entity snapshot 中已发布字段；缺失/隐藏/未知类型拒绝或按协议诊断，不默默丢字段。
+1. 定义 View Adapter 输入快照 Contracts：ViewDefinition + exact Entity/Operation/Query snapshots；Query 按 DEC-09 只解析 query_id@version Published Snapshot。
+2. 实现纯函数 adapter 与 vectors：list/create-form/detail；Detail/Form 按 DEC-12 显式 locator 与参数映射；字段映射只使用 Entity snapshot 中已发布字段；缺失/歧义/隐藏/未知类型拒绝。workspace 仍保持未启用。
 3. 完善 data.business_list 的 BQM 筛选/排序/分页/选择语义；实现 form.form、detail.detail manifests/components；全部统一通过 RenderPlanRenderer 与 InteractionHost。
-4. 补齐 visible_when/display_rules 统一 condition resolver，并让预览/生产调用同一编译与条件语义。
+4. 按 DEC-10/11 补齐 display_rules target/effect 合并与 ConditionRef exact-version resolver；预览/生产调用同一 resolver，且 UI 条件不承担授权。
 5. 保持后端 Preview API 为明确的 validation-only 响应；管理预览由前端同一 compileRuntimePlan 编译，后端只负责受权读取/保存/校验定义；响应不得声称返回了不存在的 RenderPlan。
-6. 实施 REM-UI-006 发布工件/已发布只读端点前，先确认它依赖的 REM-BDM-011/Query/Operation 版本协议均已冻结；未满足则只保留 Draft/Validate/Local Preview。
+6. REM-UI-006 Published read-only endpoint 只消费已发布 UiDefinition 与其 pinned Query/Operation snapshots；缺失任何精确引用时 fail-closed。
 7. 用真实 API + Playwright 验证预览 RenderPlan 与生产 RenderPlan 深度相等；移动/桌面视口均走同一 Plan。
 
 ## 4. 不得做的捷径
@@ -195,3 +195,12 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - 新增非 string 字段和缺失类型元数据负向测试，未执行。后续若扩展字段控件，需先补齐控件 ABI、输入规范化、客户端校验与服务端 Operation schema 一致性测试，再放宽 allowlist。
 - create-form 将实体 required 与 Operation input schema required 合并投影到 BusinessForm；hidden 字段不进入表单。当前 create-only adapter 没有 readonly 字段初始值绑定，因此可见 readonly 字段明确拒绝（`ADAPTER_FORM_READONLY_FIELD_UNSUPPORTED`），避免渲染空只读输入。新增负向测试，未执行。 表单还必须覆盖实体定义全部 required 字段，否则返回 `ADAPTER_FORM_REQUIRED_ENTITY_FIELD_MISSING`。
 - Interaction input mapping 现在在解析期拒绝重复 target、非法/空路径段及父子重叠 target；运行期 `resolveInputMapping` 再做一次相同冲突防御，防止映射顺序导致对象覆盖。RuntimePageHost 的 submit dispatch 还要求事件来源节点在当前 RenderPlan 中确实是 `form.form`，不只凭客户端传入的 node_id 匹配 Interaction。新增 parser/runtime 负向测试（未执行）。
+
+## 6. 2027-01-02 R2-DEC-09..13 批准后实施基线
+
+- DEC-09：Query 只按 query_id@version 解析不可变 Published Query Snapshot；固定 Entity version、fields、filter/sort/page schema 与 compiler/runtime semantic version；当前仅启用 list 子集。
+- DEC-10：display_rules target 只允许 RenderPlan node_id/component_id；effect 为 visible/enabled/required/readonly；安全收紧优先、冲突取最严格，UI 规则不是授权边界。
+- DEC-11：ConditionRef 精确 condition_id@version，服务端 resolver 读取 Published snapshot；true/false/error 三态；缺失、错误、版本漂移均 fail-closed。
+- DEC-12：Detail/Form locator 必须显式来自 route parameter、parent binding 或 selection context 之一；映射为 Query/Operation 显式参数，不透传任意 URL 参数。
+- DEC-13：Binding 固定 query/entity/field/module publication snapshots；字段权限投影由服务端 A3/BQM 生成，缺状态或快照不匹配拒绝。
+- 以上均已批准，但本文件列出的对应 Runtime/Query/ConditionRef/Detail/Form 生产调用链尚未全部实现，不能因协议获批而标记完成。
