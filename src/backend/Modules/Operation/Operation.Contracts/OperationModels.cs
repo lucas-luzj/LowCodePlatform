@@ -240,13 +240,91 @@ public sealed record OperationWorkflowBinding
     public string? Action { get; init; }
 }
 
-public sealed record OperationBusinessActionStep
+public sealed record OperationSequenceValueSource
+{
+    [JsonPropertyName("kind")]
+    public string Kind { get; init; } = string.Empty;
+
+    [JsonPropertyName("pointer")]
+    public string? Pointer { get; init; }
+
+    [JsonPropertyName("step_id")]
+    public string? StepId { get; init; }
+
+    [JsonPropertyName("value")]
+    public JsonElement? Value { get; init; }
+}
+
+public sealed record OperationSequenceInputMapping
+{
+    [JsonPropertyName("target_pointer")]
+    public string TargetPointer { get; init; } = string.Empty;
+
+    [JsonPropertyName("source")]
+    public OperationSequenceValueSource Source { get; init; } = new();
+}
+
+public sealed record OperationSequenceTargetMapping
+{
+    [JsonPropertyName("entity_id")]
+    public string EntityId { get; init; } = string.Empty;
+
+    [JsonPropertyName("record_id")]
+    public OperationSequenceValueSource RecordId { get; init; } = new();
+}
+
+public sealed record OperationSequenceOutputProjection
+{
+    [JsonPropertyName("output_key")]
+    public string OutputKey { get; init; } = string.Empty;
+
+    [JsonPropertyName("source_pointer")]
+    public string SourcePointer { get; init; } = string.Empty;
+}
+
+public sealed record OperationSequenceCompensation
 {
     [JsonPropertyName("operation_id")]
     public string OperationId { get; init; } = string.Empty;
 
     [JsonPropertyName("version")]
     public int Version { get; init; }
+
+    [JsonPropertyName("input_mapping")]
+    public IReadOnlyList<OperationSequenceInputMapping> InputMapping { get; init; } = [];
+
+    [JsonPropertyName("target_mapping")]
+    public OperationSequenceTargetMapping? TargetMapping { get; init; }
+
+    [JsonPropertyName("expected_version_mapping")]
+    public OperationSequenceValueSource? ExpectedVersionMapping { get; init; }
+}
+
+public sealed record OperationBusinessActionStep
+{
+    [JsonPropertyName("step_id")]
+    public string StepId { get; init; } = string.Empty;
+
+    [JsonPropertyName("operation_id")]
+    public string OperationId { get; init; } = string.Empty;
+
+    [JsonPropertyName("version")]
+    public int Version { get; init; }
+
+    [JsonPropertyName("input_mapping")]
+    public IReadOnlyList<OperationSequenceInputMapping> InputMapping { get; init; } = [];
+
+    [JsonPropertyName("target_mapping")]
+    public OperationSequenceTargetMapping? TargetMapping { get; init; }
+
+    [JsonPropertyName("expected_version_mapping")]
+    public OperationSequenceValueSource? ExpectedVersionMapping { get; init; }
+
+    [JsonPropertyName("output_projection")]
+    public IReadOnlyList<OperationSequenceOutputProjection> OutputProjection { get; init; } = [];
+
+    [JsonPropertyName("compensation")]
+    public OperationSequenceCompensation? Compensation { get; init; }
 }
 
 public sealed record OperationBusinessActionBinding
