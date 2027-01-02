@@ -221,6 +221,11 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
         Assert.Equal(2, current.ActivationRevision);
         Assert.Equal(publicationId, current.PublicationId);
 
+        var resolved = await publicationRepository.ResolveActivePublicationAsync(applicationCode, "publish_test");
+        Assert.NotNull(resolved);
+        Assert.Equal(publicationId, resolved.Publication.PublicationId);
+        Assert.Equal(2, resolved.Activation.ActivationRevision);
+
         await Assert.ThrowsAsync<BusinessModuleActivationConcurrencyException>(() =>
             publicationRepository.ActivateAsync(applicationCode, "publish_test", publicationId, 1, null));
 
