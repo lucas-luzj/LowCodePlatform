@@ -1005,7 +1005,7 @@ public static class OperationDefinitionParser
     }
 
     private static void ValidateAggregateInputSchema(
-        JsonElement inputSchema,
+        JsonElement? inputSchema,
         IReadOnlyList<OperationAggregateMutationDefinition> mutations,
         List<OperationDiagnostic> diagnostics)
     {
@@ -1014,8 +1014,9 @@ public static class OperationDefinitionParser
             return;
         }
 
-        if (inputSchema.ValueKind != JsonValueKind.Object
-            || !inputSchema.TryGetProperty("properties", out var inputProperties)
+        if (inputSchema is not { } schema
+            || schema.ValueKind != JsonValueKind.Object
+            || !schema.TryGetProperty("properties", out var inputProperties)
             || inputProperties.ValueKind != JsonValueKind.Object)
         {
             AddError(diagnostics, "$.input_schema.properties", "Aggregate mutations require an object input_schema with properties.");
@@ -1033,7 +1034,7 @@ public static class OperationDefinitionParser
             }
 
             var isReplaceCollection = string.Equals(mutation.Operation, "replace", StringComparison.Ordinal);
-            if (!isReplaceCollection && !HasRequiredInputField(inputSchema, mutation.InputField))
+            if (!isReplaceCollection && !HasRequiredInputField(schema, mutation.InputField))
             {
                 AddError(diagnostics, "$.input_schema.required", $"Aggregate input field '{mutation.InputField}' must be required.");
             }
@@ -1066,7 +1067,7 @@ public static class OperationDefinitionParser
                     && itemRequiredFields.ValueKind == JsonValueKind.Array
                     ? itemRequiredFields.EnumerateArray()
                         .Where(value => value.ValueKind == JsonValueKind.String)
-                        .Select(value => value.GetString())
+                        .Select(value => value.GetString()!)
                         .ToHashSet(StringComparer.Ordinal)
                     : new HashSet<string>(StringComparer.Ordinal);
                 if (mutation.IdField is not null && itemRequired.Contains(mutation.IdField))
