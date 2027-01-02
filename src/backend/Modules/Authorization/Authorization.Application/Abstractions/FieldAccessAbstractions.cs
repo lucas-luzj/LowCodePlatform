@@ -4,12 +4,17 @@ using LowCodePlatform.Authorization.Contracts;
 namespace LowCodePlatform.Authorization.Application.Abstractions;
 
 /// <summary>
-/// Field usage purpose evaluated by the authoritative A3 field access evaluator. Read and
-/// compute are independent permissions and never imply each other.
+/// Field usage purpose evaluated by the authoritative A3 field access evaluator. Each usage
+/// is independent; read does not imply write/compute/filter/sort/aggregate/export.
 /// </summary>
 public enum FieldAccessPurpose
 {
     Read,
+    Write,
+    Filter,
+    Sort,
+    Aggregate,
+    Export,
     Compute
 }
 
@@ -30,12 +35,13 @@ public sealed record FieldAccessDecision(
 /// Rules:
 /// <list type="bullet">
 /// <item>No explicit rule for a field: allowed (legacy policy compatibility).</item>
-/// <item><c>Hidden</c>/<c>WriteOnly</c>: denied for every purpose.</item>
-/// <item><c>Masked</c>: allowed for read (masked output), denied as a compute input so results
-/// cannot be used to reconstruct the raw value.</item>
-/// <item><c>Read</c>/<c>Edit</c>: base-allowed for read and compute.</item>
-/// <item>Non-null <c>usages</c> whitelist: read requires <c>read</c>; compute requires
-/// <c>compute</c>. The two usages are independent.</item>
+/// <item><c>Hidden</c>: denied for every purpose.</item>
+/// <item><c>WriteOnly</c>: allowed only for write.</item>
+/// <item><c>Masked</c>: allowed only for read (masked output); denied for write, compute and
+/// query usages so results cannot be used to reconstruct the raw value.</item>
+/// <item><c>Read</c>: base-allowed for read and query usages, but not write/compute.</item>
+/// <item><c>Edit</c>: base-allowed for read, write, compute and query usages.</item>
+/// <item>Non-null <c>usages</c> whitelist: each purpose requires its matching usage token.</item>
 /// <item>Undefined permission levels fail closed.</item>
 /// </list>
 /// </para>
