@@ -8,7 +8,7 @@ namespace LowCodePlatform.Definition.IntegrationTests.Api;
 public sealed class ManagementApiQueryDefinitionTests : ManagementApiTestBase
 {
     [PostgresFact]
-    public async Task QueryDefinition_ValidatesAndPublishesAgainstExactEntitySnapshot()
+    public async Task QueryDefinition_ValidatesAndPublishesAgainstPinnedEntitySnapshot()
     {
         const string applicationId = "query_app";
         await CreateApplicationAsync(applicationId);
