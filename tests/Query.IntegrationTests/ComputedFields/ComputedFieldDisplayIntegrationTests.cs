@@ -106,7 +106,17 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
             var items = body.GetProperty("items");
             Assert.Single(items.EnumerateArray());
             var data = items[0].GetProperty("data");
-            Assert.True(data.GetProperty("is_priority").GetBoolean());
+            var computedResult = data.GetProperty("is_priority");
+            Assert.Equal("result", computedResult.GetProperty("kind").GetString());
+            Assert.Equal("1.1.0", computedResult.GetProperty("protocol_version").GetString());
+            Assert.Equal("is_priority", computedResult.GetProperty("field_id").GetString());
+            Assert.True(computedResult.GetProperty("computed").GetBoolean());
+            Assert.False(computedResult.GetProperty("masked").GetBoolean());
+            Assert.Equal(1, computedResult.GetProperty("definition_version").GetInt32());
+            Assert.Equal("2.0.0", computedResult.GetProperty("engine_semantic_version").GetString());
+            var value = computedResult.GetProperty("value");
+            Assert.Equal("boolean", value.GetProperty("value_type").GetString());
+            Assert.True(value.GetProperty("value").GetBoolean());
             Assert.Single(data.EnumerateObject());
         }
 
