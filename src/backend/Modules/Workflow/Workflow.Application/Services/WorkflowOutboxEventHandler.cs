@@ -358,6 +358,16 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                     return OutboxDeliveryResult.NonRetryable("Workflow task action target does not match the pinned workflow binding.");
                 }
 
+                var applicationCode = ReadRequiredString(payload, "application_code");
+                var resolvedVersion = await _actionPort.ResolvePublishedWorkflowVersionAsync(
+                    evt.ApplicationId,
+                    applicationCode,
+                    workflowId,
+                    workflowVersion,
+                    token).ConfigureAwait(false);
+                if (resolvedVersion != workflowVersion)
+                    return OutboxDeliveryResult.NonRetryable("Workflow task action application identity does not match its accepted Operation execution.");
+
                 if (string.Equals(action, "complete", StringComparison.Ordinal))
                 {
                     if (_taskInputProtector is null)
