@@ -129,7 +129,7 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
             {
                 entity = await _identityResolver.ResolvePublishedEntityAsync(
                     applicationCode,
-                    binding.EntityId,
+                    entityId,
                     binding.EntityDefinitionVersion,
                     cancellationToken).ConfigureAwait(false);
             }
@@ -292,13 +292,14 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
         foreach (var binding in entityBindings)
         {
             var propertyName = binding.PropertyName;
+            var entityId = binding.EntityId;
             var fieldId = binding.FieldId;
             if (string.IsNullOrWhiteSpace(propertyName)
-                || string.IsNullOrWhiteSpace(binding.EntityId)
+                || string.IsNullOrWhiteSpace(entityId)
                 || string.IsNullOrWhiteSpace(fieldId)
                 || binding.EntityDefinitionVersion is not > 0
                 || !string.Equals(binding.Usage, "write", StringComparison.Ordinal)
-                || !string.Equals(binding.EntityId, taskTarget.TargetEntityId, StringComparison.Ordinal)
+                || !string.Equals(entityId, taskTarget.TargetEntityId, StringComparison.Ordinal)
                 || !fieldIds.Add(fieldId))
             {
                 RedactEntityProperties();
@@ -328,9 +329,9 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
             }
 
             if (entity.ApplicationDbId != applicationId
-                || !string.Equals(entity.EntityCode, binding.EntityId, StringComparison.Ordinal)
+                || !string.Equals(entity.EntityCode, entityId, StringComparison.Ordinal)
                 || entity.DefinitionVersion != binding.EntityDefinitionVersion
-                || !EntityContainsField(entity, binding.FieldId)
+                || !EntityContainsField(entity, fieldId)
                 || (resolvedEntity is not null
                     && (resolvedEntity.EntityDbId != entity.EntityDbId
                         || resolvedEntity.DefinitionVersion != entity.DefinitionVersion)))
