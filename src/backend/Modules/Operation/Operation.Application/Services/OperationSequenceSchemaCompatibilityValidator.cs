@@ -299,7 +299,100 @@ public static class OperationSequenceSchemaCompatibilityValidator
             if (!compatible)
                 throw new OperationSequenceDefinitionException($"{description} has incompatible source and target JSON types.");
         }
+
+        if (sourceTypes.Contains("object") && targetTypes.Contains("object"))
+            EnsureObjectCompatible(source, target, description);
+        if (sourceTypes.Contains("array") && targetTypes.Contains("array"))
+            EnsureArrayCompatible(source, target, description);
     }
+
+    private static void EnsureObjectCompatible(JsonElement source, JsonElement target, string description)
+    {
+        var sourceProperties = GetProperties(source);
+        var targetProperties = GetProperties(target);
+        var targetRequired = GetRequired(target);
+        var sourceRequired = GetRequired(source);
+
+        foreach (var requiredProperty in targetRequired)
+        {
+            if (!sourceRequired.Contains(requiredProperty))
+                throw new OperationSequenceDefinitionException(
+                    $"{description} does not guarantee required nested property '{requiredProperty}'.");
+        }
+
+        if (sourceProperties is not null)
+        {
+            foreach (var sourceProperty in sourceProperties.Value.EnumerateObject())
+            {
+                if (targetProperties is not null
+                    && targetProperties.Value.TryGetProperty(sourceProperty.Name, out var targetProperty))
+                {
+                    EnsureCompatible(
+                        sourceProperty.Value,
+                        targetProperty,
+                        description + "." + sourceProperty.Name);
+                    continue;
+                }
+
+                var additional = GetAdditionalProperties(target);
+                if (additional is { ValueKind: JsonValueKind.True })
+                    continue;
+                if (additional is { ValueKind: JsonValueKind.Object } additionalSchema)
+                {
+                    EnsureCompatible(sourceProperty.Value, additionalSchema, description + "." + sourceProperty.Name);
+                    continue;
+                }
+
+                throw new OperationSequenceDefinitionException(
+                    $"{description} may produce property '{sourceProperty.Name}' which the target schema does not allow.");
+            }
+        }
+
+        var sourceAdditional = GetAdditionalProperties(source);
+        var targetAdditional = GetAdditionalProperties(target);
+        var sourceAllowsUnknown = sourceAdditional is null or { ValueKind: JsonValueKind.True or JsonValueKind.Object };
+        var targetAllowsUnknown = targetAdditional is null or { ValueKind: JsonValueKind.True or JsonValueKind.Object };
+        if (sourceAllowsUnknown && !targetAllowsUnknown)
+            throw new OperationSequenceDefinitionException(
+                $"{description} may produce additional object properties which the target schema forbids.");
+        if (sourceAdditional is { ValueKind: JsonValueKind.Object } sourceAdditionalSchema
+            && targetAdditional is { ValueKind: JsonValueKind.Object } targetAdditionalSchema)
+            EnsureCompatible(sourceAdditionalSchema, targetAdditionalSchema, description + " additionalProperties");
+    }
+
+    private static void EnsureArrayCompatible(JsonElement source, JsonElement target, string description)
+    {
+        if (!target.TryGetProperty("items", out var targetItems))
+            return;
+        if (!source.TryGetProperty("items", out var sourceItems))
+            throw new OperationSequenceDefinitionException($"{description} has no provable source item schema.");
+        EnsureCompatible(sourceItems, targetItems, description + "[]");
+    }
+
+    private static JsonElement? GetProperties(JsonElement schema) =>
+        schema.ValueKind == JsonValueKind.Object
+        && schema.TryGetProperty("properties", out var properties)
+        && properties.ValueKind == JsonValueKind.Object
+            ? properties
+            : null;
+
+    private static HashSet<string> GetRequired(JsonElement schema)
+    {
+        if (schema.ValueKind != JsonValueKind.Object
+            || !schema.TryGetProperty("required", out var required)
+            || required.ValueKind != JsonValueKind.Array)
+            return new HashSet<string>(StringComparer.Ordinal);
+        return required.EnumerateArray()
+            .Where(item => item.ValueKind == JsonValueKind.String)
+            .Select(item => item.GetString()!)
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    private static JsonElement? GetAdditionalProperties(JsonElement schema) =>
+        schema.ValueKind == JsonValueKind.Object
+        && schema.TryGetProperty("additionalProperties", out var additional)
+            ? additional
+            : null;
 
     private static void EnsureAllowedTypes(JsonElement source, IReadOnlySet<string> allowedTypes, string description)
     {
