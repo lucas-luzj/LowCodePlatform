@@ -1,0 +1,312 @@
+{
+  "schema": "computation-protocol",
+  "schema_id": "https://schemas.lowcode-platform.local/remaining/computation-protocol/1.1.0",
+  "protocol": "REM-CF-005",
+  "vectors": [
+    {
+      "name": "valid_context",
+      "description": "正向：ComputationContext",
+      "expected": "valid",
+      "instance": {
+        "kind": "context",
+        "principal_id": "11111111-1111-1111-1111-111111111111",
+        "active_department_id": "22222222-2222-2222-2222-222222222222",
+        "application_code": "sales",
+        "entity_id": "SalesOrder",
+        "definition_version": 3,
+        "mode": "display",
+        "requested_usages": [
+          "read",
+          "compute"
+        ],
+        "correlation_id": "corr-001"
+      }
+    },
+    {
+      "name": "valid_result",
+      "description": "正向：ComputationResult",
+      "expected": "valid",
+      "instance": {
+        "kind": "result",
+        "field_id": "order_total",
+        "computed": true,
+        "masked": false,
+        "value": {
+          "value_type": "decimal",
+          "value": "128.5"
+        },
+        "definition_version": 3,
+        "engine_semantic_version": "2.0.0"
+      }
+    },
+    {
+      "name": "valid_error",
+      "description": "正向：ComputationError（不泄露值/存在性）",
+      "expected": "valid",
+      "instance": {
+        "kind": "error",
+        "code": "COMPUTED_FIELD_DEPENDENCY_FORBIDDEN",
+        "message": "Computed field dependency denied.",
+        "field_id": "order_total",
+        "usage": "read",
+        "correlation_id": "corr-001"
+      }
+    },
+    {
+      "name": "reject_error_with_value",
+      "description": "负向：错误对象不得携带字段值/中间结果",
+      "expected": "invalid",
+      "instance": {
+        "kind": "error",
+        "code": "COMPUTED_FIELD_EVALUATION_FAILED",
+        "message": "evaluation failed",
+        "correlation_id": "corr-001",
+        "value": "secret-value"
+      }
+    },
+    {
+      "name": "reject_unknown_error_code",
+      "description": "负向：未知错误码（必须使用冻结稳定错误码集合）",
+      "expected": "invalid",
+      "instance": {
+        "kind": "error",
+        "code": "SOME_RANDOM_ERROR",
+        "message": "failed",
+        "correlation_id": "corr-001"
+      }
+    },
+    {
+      "name": "reject_context_stored_mode",
+      "description": "负向：Context 模式为 stored（首版拒绝）",
+      "expected": "invalid",
+      "instance": {
+        "kind": "context",
+        "principal_id": "11111111-1111-1111-1111-111111111111",
+        "application_code": "sales",
+        "entity_id": "SalesOrder",
+        "mode": "stored",
+        "requested_usages": [
+          "read"
+        ],
+        "correlation_id": "corr-001"
+      }
+    },
+    {
+      "name": "reject_error_missing_correlation",
+      "description": "负向：错误对象缺少必填 correlation_id",
+      "expected": "invalid",
+      "instance": {
+        "kind": "error",
+        "code": "COMPUTED_FIELD_USAGE_FORBIDDEN",
+        "message": "usage denied"
+      }
+    },
+    {
+      "name": "valid_money_result",
+      "description": "正向：Money typed value with currency",
+      "expected": "valid",
+      "instance": {
+        "kind": "result",
+        "field_id": "order_total",
+        "computed": true,
+        "masked": false,
+        "definition_version": 3,
+        "engine_semantic_version": "2.0.0",
+        "value": {
+          "value_type": "money",
+          "amount": "128.50",
+          "currency": "USD"
+        }
+      }
+    },
+    {
+      "name": "valid_quantity_result",
+      "description": "正向：Quantity typed value with stable unit",
+      "expected": "valid",
+      "instance": {
+        "kind": "result",
+        "field_id": "order_total",
+        "computed": true,
+        "masked": false,
+        "definition_version": 3,
+        "engine_semantic_version": "2.0.0",
+        "value": {
+          "value_type": "quantity",
+          "value": "12.500",
+          "unit": "kg"
+        }
+      }
+    },
+    {
+      "name": "valid_null_result",
+      "description": "正向：explicit typed null",
+      "expected": "valid",
+      "instance": {
+        "kind": "result",
+        "field_id": "order_total",
+        "computed": true,
+        "masked": false,
+        "definition_version": 3,
+        "engine_semantic_version": "2.0.0",
+        "value": {
+          "value_type": "null"
+        }
+      }
+    },
+    {
+      "name": "valid_integer_result",
+      "description": "正向：integer remains an integer",
+      "expected": "valid",
+      "instance": {
+        "kind": "result",
+        "field_id": "order_total",
+        "computed": true,
+        "masked": false,
+        "definition_version": 3,
+        "engine_semantic_version": "2.0.0",
+        "value": {
+          "value_type": "integer",
+          "value": 128
+        }
+      }
+    },
+    {
+      "name": "reject_money_missing_currency",
+      "description": "负向：Money 缺少 currency",
+      "expected": "invalid",
+      "instance": {
+        "kind": "result",
+        "field_id": "order_total",
+        "computed": true,
+        "masked": false,
+        "definition_version": 3,
+        "engine_semantic_version": "2.0.0",
+        "value": {
+          "value_type": "money",
+          "amount": "12.50"
+        }
+      }
+    },
+    {
+      "name": "reject_money_invalid_currency",
+      "description": "负向：Money currency 不符合 ISO-4217 code shape",
+      "expected": "invalid",
+      "instance": {
+        "kind": "result",
+        "field_id": "order_total",
+        "computed": true,
+        "masked": false,
+        "definition_version": 3,
+        "engine_semantic_version": "2.0.0",
+        "value": {
+          "value_type": "money",
+          "amount": "12.50",
+          "currency": "US"
+        }
+      }
+    },
+    {
+      "name": "reject_quantity_missing_unit",
+      "description": "负向：Quantity 缺少 unit",
+      "expected": "invalid",
+      "instance": {
+        "kind": "result",
+        "field_id": "order_total",
+        "computed": true,
+        "masked": false,
+        "definition_version": 3,
+        "engine_semantic_version": "2.0.0",
+        "value": {
+          "value_type": "quantity",
+          "value": "12.5"
+        }
+      }
+    },
+    {
+      "name": "reject_quantity_invalid_unit",
+      "description": "负向：Quantity unit code 非法",
+      "expected": "invalid",
+      "instance": {
+        "kind": "result",
+        "field_id": "order_total",
+        "computed": true,
+        "masked": false,
+        "definition_version": 3,
+        "engine_semantic_version": "2.0.0",
+        "value": {
+          "value_type": "quantity",
+          "value": "12.5",
+          "unit": "KG"
+        }
+      }
+    },
+    {
+      "name": "reject_value_type_payload_mismatch",
+      "description": "负向：discriminator 与 payload 不匹配",
+      "expected": "invalid",
+      "instance": {
+        "kind": "result",
+        "field_id": "order_total",
+        "computed": true,
+        "masked": false,
+        "definition_version": 3,
+        "engine_semantic_version": "2.0.0",
+        "value": {
+          "value_type": "money",
+          "value": "12.50"
+        }
+      }
+    },
+    {
+      "name": "reject_decimal_json_number",
+      "description": "负向：decimal 必须使用十进制字符串，禁止 JSON binary float",
+      "expected": "invalid",
+      "instance": {
+        "kind": "result",
+        "field_id": "order_total",
+        "computed": true,
+        "masked": false,
+        "definition_version": 3,
+        "engine_semantic_version": "2.0.0",
+        "value": {
+          "value_type": "decimal",
+          "value": 128.5
+        }
+      }
+    },
+    {
+      "name": "reject_unknown_value_type",
+      "description": "负向：未知 value_type",
+      "expected": "invalid",
+      "instance": {
+        "kind": "result",
+        "field_id": "order_total",
+        "computed": true,
+        "masked": false,
+        "definition_version": 3,
+        "engine_semantic_version": "2.0.0",
+        "value": {
+          "value_type": "binary",
+          "value": "0101"
+        }
+      }
+    },
+    {
+      "name": "reject_null_with_payload",
+      "description": "负向：null value 不允许附带 payload",
+      "expected": "invalid",
+      "instance": {
+        "kind": "result",
+        "field_id": "order_total",
+        "computed": true,
+        "masked": false,
+        "definition_version": 3,
+        "engine_semantic_version": "2.0.0",
+        "value": {
+          "value_type": "null",
+          "value": null
+        }
+      }
+    }
+  ]
+}
