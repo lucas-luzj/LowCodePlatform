@@ -184,3 +184,10 @@ R2-DEC-03 已由项目负责人批准。Runtime 必须按以下确定语义实�
 - Replace 不再把所有遗漏项一律删除。按父子关系已发布的 `delete_policy` 执行：`restrict` 拒绝；`set_null` 通过 child update PDP/record/field auth + BDM update 清空 FK；`cascade`/`soft_delete` 通过 child delete PDP/record auth + BDM delete 软删除；未知策略拒绝。
 - 说明：BDM Delete port 执行的是被删除子实体自身 outgoing relationship policies；它不能替代父子关系本身的 delete_policy，因此 replace handler 显式处理父子关系策略，再委托 BDM 完成子记录物理/逻辑写入。
 - 新增 stale child version 整批回滚测试源码。所有测试仍未运行。
+
+
+#### 8.7 Replace integration scenarios added
+
+- 新增 PostgreSQL 集成测试源码：update + create + omitted-child cascade delete；stale child version 在前一个子项已执行 update 后触发，断言整个事务回滚；空 desired array 清空现存子集合。
+- 当前测试 fixture 的父子关系 delete_policy 为 cascade；restrict/set_null 分支已有 Runtime 实现但尚无对应真实 PostgreSQL 集成覆盖。
+- 所有测试源码仍未运行。
