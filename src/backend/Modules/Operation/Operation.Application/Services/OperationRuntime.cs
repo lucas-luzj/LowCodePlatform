@@ -3269,7 +3269,21 @@ public sealed class OperationRuntime : IOperationRuntime
                 continue;
             }
 
-            var stricter = (int)left.Level <= (int)right.Level ? left : right;
+            var leftKnown = left.Level is FieldPermissionLevel.Hidden
+                or FieldPermissionLevel.WriteOnly
+                or FieldPermissionLevel.Masked
+                or FieldPermissionLevel.Read
+                or FieldPermissionLevel.Edit;
+            var rightKnown = right.Level is FieldPermissionLevel.Hidden
+                or FieldPermissionLevel.WriteOnly
+                or FieldPermissionLevel.Masked
+                or FieldPermissionLevel.Read
+                or FieldPermissionLevel.Edit;
+            var stricter = !leftKnown
+                ? left with { Level = FieldPermissionLevel.Hidden }
+                : !rightKnown
+                    ? right with { Level = FieldPermissionLevel.Hidden }
+                    : (int)left.Level <= (int)right.Level ? left : right;
             IReadOnlyList<string>? usages;
             if (left.Usages is null)
                 usages = right.Usages;
