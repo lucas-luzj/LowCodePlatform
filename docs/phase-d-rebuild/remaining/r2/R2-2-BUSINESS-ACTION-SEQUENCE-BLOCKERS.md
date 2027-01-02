@@ -1,9 +1,11 @@
 # R2-2 Business Action operation_sequence 协议阻塞清单
 
 - 日期：2027-01-02
-- 状态：`APPROVED / IMPLEMENTATION_REQUIRED`
+- 状态：`IMPLEMENTED_NOT_VERIFIED`
 - 对应冻结范围：REM-OP-005；Operation Definition Schema 与 vectors
-- 目的：说明为什么当前只接通 BEP binding，不能擅自实现 operation_sequence。
+- 目的：记录 operation_sequence 的协议约束、实现边界、持久执行/补偿与验收状态。
+
+> 当前实现状态以 §12–§13 和 `R2-MASTER-STATUS.md` 为准；§1–§11 保留逐步实现历史，部分早期 fail-closed 描述已被后续实现替代。生产入口源码已接通，但未通过集中 build/unit/PostgreSQL/B5 验收，不能视为发布完成。
 
 ## 1. 当前可机读定义
 
