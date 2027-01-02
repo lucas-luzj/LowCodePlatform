@@ -577,6 +577,11 @@ public static class OperationDefinitionParser
             {
                 var step = binding.Steps[index];
                 var path = $"$.business_action.action_binding.steps[{index}]";
+                if (step is null)
+                {
+                    AddError(diagnostics, path, "Sequence step must be an object.");
+                    continue;
+                }
                 if (string.IsNullOrEmpty(step.StepId) || !SequenceStepIdRegex.IsMatch(step.StepId))
                     AddError(diagnostics, path + ".step_id", $"step_id must match {SequenceStepIdPattern}.");
                 else if (priorStepIds.Contains(step.StepId))
@@ -591,8 +596,10 @@ public static class OperationDefinitionParser
                 ValidateSequenceTargetMapping(step.TargetMapping, path + ".target_mapping", priorStepIds, diagnostics, allowCurrentStepOutput: false, currentStepId: step.StepId);
                 ValidateSequenceValueSource(step.ExpectedVersionMapping, path + ".expected_version_mapping", priorStepIds, diagnostics, allowCurrentStepOutput: false, currentStepId: step.StepId, required: false);
 
+                if (step.OutputProjection is null)
+                    AddError(diagnostics, path + ".output_projection", "output_projection must be an array.");
                 var projectionKeys = new HashSet<string>(StringComparer.Ordinal);
-                for (var projectionIndex = 0; projectionIndex < step.OutputProjection.Count; projectionIndex++)
+                for (var projectionIndex = 0; step.OutputProjection is not null && projectionIndex < step.OutputProjection.Count; projectionIndex++)
                 {
                     var projection = step.OutputProjection[projectionIndex];
                     var projectionPath = path + $".output_projection[{projectionIndex}]";
@@ -638,18 +645,29 @@ public static class OperationDefinitionParser
     }
 
     private static void ValidateSequenceInputMappings(
-        IReadOnlyList<OperationSequenceInputMapping> mappings,
+        IReadOnlyList<OperationSequenceInputMapping>? mappings,
         string path,
         IReadOnlySet<string> availableStepIds,
         List<OperationDiagnostic> diagnostics,
         bool allowCurrentStepOutput,
         string currentStepId)
     {
+        if (mappings is null)
+        {
+            AddError(diagnostics, path, "input_mapping must be an array.");
+            return;
+        }
+
         var targets = new HashSet<string>(StringComparer.Ordinal);
         for (var index = 0; index < mappings.Count; index++)
         {
             var mapping = mappings[index];
             var mappingPath = path + $"[{index}]";
+            if (mapping is null)
+            {
+                AddError(diagnostics, mappingPath, "Mapping entry must be an object.");
+                continue;
+            }
             if (!IsValidJsonPointer(mapping.TargetPointer) || mapping.TargetPointer.Length == 0)
                 AddError(diagnostics, mappingPath + ".target_pointer", "target_pointer must be a non-root RFC 6901 JSON Pointer.");
             else if (!targets.Add(mapping.TargetPointer))
