@@ -97,7 +97,7 @@ No Operation code may write `business.business_record` directly. BusinessData re
 - 输出使用最小 `{record_id, deleted:true}` 子记录回执；ReplayOutputProjector 仅接受严格的回执属性集合，不泄露删除前未授权字段。
 - 子删除事件携带删除前 child snapshot，由子实体 FieldPolicy 投影后返回；持久 Outbox、audit、execution/idempotency 与删除在同事务。
 - Replay 重新评估 parent/child A3，检查删除行仍为 deleted 状态并按 owner scope 授权；子事件通过 deleted-row identity 匹配授权实体。
-- 已新增真实 PostgreSQL 集成测试源码覆盖多子删除、软删除版本变化和幂等重放；未执行。
+- 已新增真实 PostgreSQL 集成测试源码覆盖多子删除、第二条子版本冲突整批回滚、软删除版本变化和幂等重放；显式 restrict/cascade override 另有 501 fail-closed 且无持久化副作用的负向测试；未执行。
 
 ## 5. replace_child_collection 第三切片：实施前必须解决的契约问题
 
