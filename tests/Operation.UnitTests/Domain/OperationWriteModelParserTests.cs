@@ -297,6 +297,65 @@ public sealed class OperationWriteModelParserTests
     }
 
     [Fact]
+    public void Parse_RejectsSequenceReferenceToUnprojectedStepOutput()
+    {
+        var node = BaseDefinition(null);
+        node["operation_kind"] = OperationContractConstants.OperationKindBusinessAction;
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["capabilities"] = new JsonArray("business_action");
+        node["idempotency_policy"]!["required"] = true;
+        node["effects"] = new JsonArray();
+        node["business_action"] = new JsonObject
+        {
+            ["failure_policy"] = "fail",
+            ["action_binding"] = new JsonObject
+            {
+                ["type"] = "operation_sequence",
+                ["steps"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["step_id"] = "first",
+                        ["operation_id"] = "create_order",
+                        ["version"] = 1,
+                        ["input_mapping"] = new JsonArray(),
+                        ["output_projection"] = new JsonArray
+                        {
+                            new JsonObject { ["output_key"] = "record_id", ["source_pointer"] = "/record_id" }
+                        }
+                    },
+                    new JsonObject
+                    {
+                        ["step_id"] = "second",
+                        ["operation_id"] = "create_order_line",
+                        ["version"] = 1,
+                        ["input_mapping"] = new JsonArray
+                        {
+                            new JsonObject
+                            {
+                                ["target_pointer"] = "/order_id",
+                                ["source"] = new JsonObject
+                                {
+                                    ["kind"] = "step_output_ref",
+                                    ["step_id"] = "first",
+                                    ["pointer"] = "/private_field"
+                                }
+                            }
+                        },
+                        ["output_projection"] = new JsonArray()
+                    }
+                }
+            }
+        };
+
+        var exception = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(node.ToJsonString()));
+
+        Assert.Contains(exception.Diagnostics, diagnostic =>
+            diagnostic.Path == "$.business_action.action_binding.steps[1].input_mapping[0].source.pointer");
+    }
+
+    [Fact]
     public void Parse_AcceptsCompensationMappingFromItsOwnStepOutput()
     {
         var node = BaseDefinition(null);
