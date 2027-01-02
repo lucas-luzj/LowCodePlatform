@@ -1270,13 +1270,6 @@ public sealed class OperationRuntime : IOperationRuntime
 
         var isBepBinding = string.Equals(binding.Type, "bep", StringComparison.Ordinal);
         var isSequenceBinding = string.Equals(binding.Type, "operation_sequence", StringComparison.Ordinal);
-        if (isSequenceBinding)
-        {
-            throw new OperationException(
-                OperationErrorCodes.Unsupported,
-                "operation_sequence remains fail-closed until compensation recovery and PostgreSQL acceptance/consumer tests are complete.",
-                501);
-        }
         if (!isBepBinding && !isSequenceBinding)
         {
             throw new OperationException(
@@ -1287,7 +1280,7 @@ public sealed class OperationRuntime : IOperationRuntime
 
         var supportedFailurePolicy = isBepBinding
             ? action.FailurePolicy is null or "fail"
-            : action.FailurePolicy is "fail" or "reject";
+            : action.FailurePolicy is "fail" or "reject" or "compensate";
         if ((isBepBinding && string.IsNullOrWhiteSpace(binding.BepId))
             || (isSequenceBinding && (binding.Steps is null || binding.Steps.Count is < 1 or > OperationContractConstants.OperationSequenceMaxSteps))
             || !definition.Capabilities.Contains("business_action", StringComparer.Ordinal)
