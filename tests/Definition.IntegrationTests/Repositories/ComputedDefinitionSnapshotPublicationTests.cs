@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LowCodePlatform.Definition.Application.Computation;
+using LowCodePlatform.Definition.Application.Schema;
 using LowCodePlatform.Definition.Contracts;
 using LowCodePlatform.Definition.Infrastructure.Hashing;
 using Npgsql;
@@ -124,13 +125,20 @@ public sealed class ComputedDefinitionSnapshotPublicationTests : IAsyncLifetime
         root["application_id"] = ApplicationCode;
         root["definition_id"] = definitionId;
         var fields = root["content"]!["fields"]!.AsArray();
+        fields.Insert(fields.Count - 1, new JsonObject
+        {
+            ["field_id"] = "is_active",
+            ["name"] = "Is Active",
+            ["type"] = "boolean",
+            ["required"] = false
+        });
         var computed = fields[^1]!["computed"]!;
         computed["expression"] = new JsonObject
         {
             ["kind"] = "field_ref",
-            ["field"] = "order_no"
+            ["field"] = "is_active"
         };
-        computed["dependencies"] = new JsonArray("order_no");
+        computed["dependencies"] = new JsonArray("is_active");
         return JsonSerializer.Deserialize<DefinitionDocument>(root.ToJsonString())!;
     }
 }
