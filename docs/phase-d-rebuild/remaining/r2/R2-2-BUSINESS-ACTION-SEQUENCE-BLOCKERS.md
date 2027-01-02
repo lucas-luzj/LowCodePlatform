@@ -134,3 +134,11 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - 新增 unit test 源码覆盖 fail-fast 执行、成功 receipt 重放、child 失败持久化、多个已成功步骤逆序补偿。未执行编译/单测；尚未新增真实 PostgreSQL sequence consumer/compensation integration tests。
 - **生产入口仍保持 501 fail-closed**：`OperationRuntime.ExecuteBusinessActionAsync` 明确拒绝 `operation_sequence`，直到本 executor 的单测、真实 PostgreSQL CAS/重投/补偿测试，以及 A3/record-scope/field-policy 闭环验收通过。
 - Commits: forward executor、service tests、compensation 与 projection recovery、timeout idempotency recovery；具体提交以 GitHub 历史为准。
+
+## 13. Publish-time dependency preflight (IMPLEMENTED_NOT_VERIFIED)
+
+- `OperationEndpoints.PublishOperationAsync` 在调用 repository Publish 前读取 current draft，解析 parent Operation；当 binding 为 `operation_sequence` 时调用 `OperationSequenceDefinitionResolver`，对所有 pinned child/compensation Published versions、同应用归属、同步 Operation kind、schema/type mapping、target/version mapping 与 recursion/nesting 约束执行完整预检。
+- 任一 child/compensation 缺失、未发布、跨应用、版本/文档身份不一致或 mapping schema 不兼容，publish endpoint 返回 422 `OPERATION_DEFINITION_INVALID`，不会调用 PublishAsync。
+- Runtime consumer 接入后仍会重复执行 resolver，防止历史发布定义/数据漂移绕过执行时校验。
+- 该 preflight 与 repository PublishAsync 目前是两个调用，存在并发 draft 更新的 TOCTOU 窗口；Runtime 会再次解析 immutable published record，故不会执行不兼容定义，但 publish-time 反馈仍需进一步以 expected content hash/revision 原子化。
+- 未执行编译、API tests 或 PostgreSQL 发布竞争测试；生产 runtime 入口仍 501 fail-closed。
