@@ -77,6 +77,21 @@ public sealed class OperationSequenceDefinitionResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_RejectsVersionedStepWithoutExpectedVersionMapping()
+    {
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2, concurrencyMode: "version"));
+        var resolver = new OperationSequenceDefinitionResolver(repository);
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            resolver.ResolveAsync(
+                "crm",
+                ApplicationId,
+                ParentDefinition(),
+                Binding(Step("archive", "archive_customer", 2))));
+    }
+
+    [Fact]
     public async Task ResolveAsync_RejectsFinalProjectionIncompatibleWithParentOutputSchema()
     {
         var repository = new FakeDefinitionRepository();
@@ -301,7 +316,7 @@ public sealed class OperationSequenceDefinitionResolverTests
     private static OperationBusinessActionStep Step(string stepId, string operationId, int version) =>
         new() { StepId = stepId, OperationId = operationId, Version = version };
 
-    private static OperationDefinitionRecord CreateRecord(string operationId, int version, Guid? applicationId = null, string inputType = "string", bool requireCustomerId = false, bool useArrayInput = false)
+    private static OperationDefinitionRecord CreateRecord(string operationId, int version, Guid? applicationId = null, string inputType = "string", bool requireCustomerId = false, bool useArrayInput = false, string concurrencyMode = "none")
     {
         var node = JsonNode.Parse(SchemaTestHelper.ReadRepoText(
             "definitions/schemas/operation/samples/valid-archive-customer.json"))!.AsObject();
@@ -322,6 +337,11 @@ public sealed class OperationSequenceDefinitionResolverTests
             inputSchema["required"] = new JsonArray { JsonValue.Create("customer_id") };
         node["input_schema"] = inputSchema;
         node["output_schema"] = JsonNode.Parse("""{"type":"object","properties":{"archived":{"type":"boolean"}},"additionalProperties":false}""");
+        node["concurrency_policy"] = new JsonObject
+        {
+            ["mode"] = concurrencyMode,
+            ["field_id"] = "version"
+        };
         var document = JsonSerializer.Deserialize<OperationDefinitionDocument>(node.ToJsonString())!;
         return new OperationDefinitionRecord
         {
