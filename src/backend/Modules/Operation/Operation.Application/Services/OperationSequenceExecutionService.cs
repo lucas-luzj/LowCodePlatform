@@ -20,7 +20,7 @@ public sealed record OperationSequenceExecutionResult(
 /// </summary>
 public sealed class OperationSequenceExecutionService
 {
-    private static readonly TimeSpan MaximumDuration = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan MaximumDuration = TimeSpan.FromSeconds(OperationContractConstants.OperationSequenceMaxDurationSeconds);
 
     private readonly IOperationRuntime _runtime;
     private readonly IOperationSequenceStepReceiptRepository _receipts;
