@@ -75,10 +75,9 @@ public sealed class OperationSequenceDefinitionResolver
                 || document.Version != step.Version)
                 throw new OperationSequenceDefinitionException(
                     $"Sequence step '{step.StepId}' document identity does not match its pinned published record.");
-            if (string.Equals(document.OperationKind, OperationContractConstants.OperationKindBusinessAction, StringComparison.Ordinal)
-                && string.Equals(document.BusinessAction?.ActionBinding.Type, "operation_sequence", StringComparison.Ordinal))
+            if (!IsSynchronousChildOperationKind(document.OperationKind))
                 throw new OperationSequenceDefinitionException(
-                    $"Sequence step '{step.StepId}' resolves to a nested operation_sequence; nesting is prohibited.");
+                    $"Sequence step '{step.StepId}' must resolve to a synchronous Operation kind.");
 
             OperationDefinitionRecord? compensationRecord = null;
             OperationDefinition? compensationDefinition = null;
@@ -108,10 +107,9 @@ public sealed class OperationSequenceDefinitionResolver
                     || compensationDefinition.Version != compensation.Version)
                     throw new OperationSequenceDefinitionException(
                         $"Sequence step '{step.StepId}' compensation document identity does not match its pinned published record.");
-                if (string.Equals(compensationDefinition.OperationKind, OperationContractConstants.OperationKindBusinessAction, StringComparison.Ordinal)
-                    && string.Equals(compensationDefinition.BusinessAction?.ActionBinding.Type, "operation_sequence", StringComparison.Ordinal))
+                if (!IsSynchronousChildOperationKind(compensationDefinition.OperationKind))
                     throw new OperationSequenceDefinitionException(
-                        $"Sequence step '{step.StepId}' compensation resolves to a nested operation_sequence; nesting is prohibited.");
+                        $"Sequence step '{step.StepId}' compensation must resolve to a synchronous Operation kind.");
             }
 
             resolved.Add(new OperationSequenceResolvedStep(
@@ -120,6 +118,14 @@ public sealed class OperationSequenceDefinitionResolver
 
         return resolved;
     }
+
+    private static bool IsSynchronousChildOperationKind(string operationKind) =>
+        string.Equals(operationKind, OperationContractConstants.OperationKindCreate, StringComparison.Ordinal)
+        || string.Equals(operationKind, OperationContractConstants.OperationKindUpdate, StringComparison.Ordinal)
+        || string.Equals(operationKind, OperationContractConstants.OperationKindDelete, StringComparison.Ordinal)
+        || string.Equals(operationKind, OperationContractConstants.OperationKindChildUpdate, StringComparison.Ordinal)
+        || string.Equals(operationKind, OperationContractConstants.OperationKindChildDelete, StringComparison.Ordinal)
+        || string.Equals(operationKind, OperationContractConstants.OperationKindReplaceChildCollection, StringComparison.Ordinal);
 }
 
 public sealed record OperationSequenceResolvedStep(
