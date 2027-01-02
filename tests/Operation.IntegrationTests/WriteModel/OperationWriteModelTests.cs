@@ -675,6 +675,25 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         Assert.NotNull(parentState);
         Assert.Equal(2, parentState!.Version);
 
+        var staleParentRequest = new JsonObject
+        {
+            ["target_record_id"] = parentId.ToString("D"),
+            ["expected_version"] = 1,
+            ["idempotency_key"] = "replace-child-collection-stale-parent",
+            ["input"] = new JsonObject
+            {
+                ["order_id"] = parentId.ToString("D"),
+                ["lines"] = new JsonArray()
+            }
+        };
+        using (var staleParent = await ExecuteForAppAsync(
+                   WriteApplication,
+                   "replace_w_parent_children",
+                   staleParentRequest.ToJsonString()))
+        {
+            await AssertErrorAsync(staleParent, 409, "OPERATION_CONCURRENCY_CONFLICT");
+        }
+
         Assert.Equal(2, await Database.CountExecutionAsync());
         Assert.Equal(2, await Database.CountIdempotencyAsync());
         Assert.Equal(2, await Database.CountAuditAsync());
