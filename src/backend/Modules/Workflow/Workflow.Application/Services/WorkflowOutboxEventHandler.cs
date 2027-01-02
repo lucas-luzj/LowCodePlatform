@@ -259,6 +259,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
             return OutboxDeliveryResult.NonRetryable("Workflow start requires a pinned positive workflow_version.");
 
         var resolvedVersion = await _actionPort.ResolvePublishedWorkflowVersionAsync(
+            evt.ApplicationId,
             applicationCode,
             workflowId,
             workflowVersion,
