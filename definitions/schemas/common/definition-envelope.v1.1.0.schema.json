@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/common/definition-envelope/1.1.0",
+  "title": "DefinitionEnvelope",
+  "description": "统一定义元数据信封（Contract 1.1.0）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "definition_id",
+    "definition_type",
+    "schema_version",
+    "definition_version",
+    "application_id",
+    "name",
+    "content"
+  ],
+  "properties": {
+    "definition_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$",
+      "description": "稳定标识，在所属应用和定义类型范围内唯一"
+    },
+    "definition_type": {
+      "type": "string",
+      "enum": ["application", "entity", "relationship"]
+    },
+    "schema_version": {
+      "type": "string",
+      "const": "1.1.0"
+    },
+    "definition_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "application_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "description": {
+      "type": ["string", "null"],
+      "maxLength": 2000
+    },
+    "content": {
+      "type": "object"
+    },
+    "extensions": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}
