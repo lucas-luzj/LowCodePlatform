@@ -149,7 +149,7 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - 任一 child/compensation 缺失、未发布、跨应用、版本/文档身份不一致或 mapping schema 不兼容，publish endpoint 返回 422 `OPERATION_DEFINITION_INVALID`，不会调用 PublishAsync。
 - Runtime consumer 接入后仍会重复执行 resolver，防止历史发布定义/数据漂移绕过执行时校验。
 - 为关闭 preflight 与 PublishAsync 之间的 draft TOCTOU，Operation Definition repository 新增 expected-content-hash Publish overload；API 将预检时读取的 current.ContentHash 传入，repository 在事务内锁定 definition/version 后比较 hash，不一致返回 409 `OPERATION_CONCURRENCY_CONFLICT`，不会发布未经预检的新 draft。旧 overload 保留供既有内部调用；生产 API 使用 hash-guarded overload。
-- 未执行编译、API tests 或 PostgreSQL 发布竞争测试；生产 runtime 入口仍 501 fail-closed。
+- 未执行编译、API tests 或 PostgreSQL 发布竞争测试；Business Action sequence runtime 入口已由 §12 接通但仍 `IMPLEMENTED_NOT_VERIFIED`。集中验收失败时必须先关闭入口，再修复和重新启用。
 
 ## 14. Schema compatibility soundness hardening (IMPLEMENTED_NOT_VERIFIED)
 
