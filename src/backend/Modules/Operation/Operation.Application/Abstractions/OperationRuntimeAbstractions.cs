@@ -75,7 +75,7 @@ public interface IOperationDefinitionRepository
         Guid? operatorId,
         CancellationToken cancellationToken = default);
 
-    Task<OperationDefinitionRecord> PublishAsync(
+    Task<OperationDefinitionRecord> PublishIfContentHashMatchesAsync(
         string applicationCode,
         string operationId,
         string expectedContentHash,
