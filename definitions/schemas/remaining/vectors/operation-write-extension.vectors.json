@@ -19,24 +19,42 @@
       "instance": {
         "schema_version": "1.0.0",
         "operation_kind": "child_update",
-        "capabilities": ["aggregate_mutations"],
-        "idempotency_policy": { "required": true },
+        "capabilities": [
+          "aggregate_mutations"
+        ],
+        "idempotency_policy": {
+          "required": true
+        },
         "input_schema": {
           "type": "object",
-          "required": ["lines", "order_id"],
+          "required": [
+            "lines",
+            "order_id"
+          ],
           "properties": {
             "lines": {
               "type": "array",
               "items": {
                 "type": "object",
-                "required": ["id", "version"],
+                "required": [
+                  "id",
+                  "version"
+                ],
                 "properties": {
-                  "id": { "type": "string", "minLength": 1 },
-                  "version": { "type": "integer", "minimum": 1 }
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
                 }
               }
             },
-            "order_id": { "type": "string" }
+            "order_id": {
+              "type": "string"
+            }
           }
         },
         "aggregate_mutations": [
@@ -46,10 +64,86 @@
             "operation": "update",
             "id_field": "id",
             "expected_version_field": "version",
-            "parent_binding": { "relationship_id": "order_lines", "input_field": "order_id" }
+            "parent_binding": {
+              "relationship_id": "order_lines",
+              "input_field": "order_id"
+            }
           }
         ],
-        "parent_authorization": { "action": "order.update" },
+        "parent_authorization": {
+          "action": "order.update"
+        },
+        "child_authorization": {
+          "create_action": "order_line.create",
+          "update_action": "order_line.update",
+          "delete_action": "order_line.delete"
+        }
+      }
+    },
+    {
+      "name": "valid_replace_child_collection_item_operations",
+      "description": "正向：replace_child_collection 显式声明每个输入项 create/update 操作，ID/版本仅对 update 项提供",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "replace_child_collection",
+        "capabilities": [
+          "aggregate_mutations"
+        ],
+        "idempotency_policy": {
+          "required": true
+        },
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "lines"
+          ],
+          "properties": {
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "item_operation"
+                ],
+                "properties": {
+                  "item_operation": {
+                    "type": "string",
+                    "enum": [
+                      "create",
+                      "update"
+                    ]
+                  },
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "aggregate_mutations": [
+          {
+            "relationship_id": "order_lines",
+            "input_field": "lines",
+            "operation": "replace",
+            "item_operation_field": "item_operation",
+            "id_field": "id",
+            "expected_version_field": "version"
+          }
+        ],
+        "parent_authorization": {
+          "action": "order.update"
+        },
         "child_authorization": {
           "create_action": "order_line.create",
           "update_action": "order_line.update",
@@ -64,9 +158,16 @@
       "instance": {
         "schema_version": "1.0.0",
         "operation_kind": "workflow_start",
-        "capabilities": ["workflow_actions"],
-        "workflow_binding": { "workflow_id": "order_approval", "workflow_version": 2 },
-        "idempotency_policy": { "required": true }
+        "capabilities": [
+          "workflow_actions"
+        ],
+        "workflow_binding": {
+          "workflow_id": "order_approval",
+          "workflow_version": 2
+        },
+        "idempotency_policy": {
+          "required": true
+        }
       }
     },
     {
@@ -76,11 +177,19 @@
       "instance": {
         "schema_version": "1.0.0",
         "operation_kind": "business_action",
-        "capabilities": ["business_action"],
+        "capabilities": [
+          "business_action"
+        ],
         "business_action": {
-          "action_binding": { "type": "bep", "bep_id": "price_approval", "bep_version": 1 }
+          "action_binding": {
+            "type": "bep",
+            "bep_id": "price_approval",
+            "bep_version": 1
+          }
         },
-        "idempotency_policy": { "required": true }
+        "idempotency_policy": {
+          "required": true
+        }
       }
     },
     {
@@ -90,7 +199,9 @@
       "instance": {
         "schema_version": "1.0.0",
         "operation_kind": "update",
-        "capabilities": ["aggregate_mutations"]
+        "capabilities": [
+          "aggregate_mutations"
+        ]
       }
     },
     {
@@ -100,11 +211,19 @@
       "instance": {
         "schema_version": "1.0.0",
         "operation_kind": "child_update",
-        "idempotency_policy": { "required": true },
+        "idempotency_policy": {
+          "required": true
+        },
         "aggregate_mutations": [
-          { "relationship_id": "order_lines", "input_field": "lines", "operation": "update" }
+          {
+            "relationship_id": "order_lines",
+            "input_field": "lines",
+            "operation": "update"
+          }
         ],
-        "parent_authorization": { "action": "order.update" },
+        "parent_authorization": {
+          "action": "order.update"
+        },
         "child_authorization": {
           "create_action": "order_line.create",
           "update_action": "order_line.update",
@@ -119,8 +238,12 @@
       "instance": {
         "schema_version": "1.0.0",
         "operation_kind": "child_update",
-        "capabilities": ["aggregate_mutations"],
-        "idempotency_policy": { "required": true },
+        "capabilities": [
+          "aggregate_mutations"
+        ],
+        "idempotency_policy": {
+          "required": true
+        },
         "aggregate_mutations": [
           {
             "relationship_id": "order_lines",
@@ -129,7 +252,9 @@
             "delete_mode": "cascade"
           }
         ],
-        "parent_authorization": { "action": "order.update" },
+        "parent_authorization": {
+          "action": "order.update"
+        },
         "child_authorization": {
           "create_action": "order_line.create",
           "update_action": "order_line.update",
@@ -144,12 +269,22 @@
       "instance": {
         "schema_version": "1.0.0",
         "operation_kind": "child_update",
-        "capabilities": ["aggregate_mutations"],
-        "idempotency_policy": { "required": true },
-        "aggregate_mutations": [
-          { "relationship_id": "order_lines", "input_field": "lines", "operation": "create" }
+        "capabilities": [
+          "aggregate_mutations"
         ],
-        "parent_authorization": { "action": "order.update" },
+        "idempotency_policy": {
+          "required": true
+        },
+        "aggregate_mutations": [
+          {
+            "relationship_id": "order_lines",
+            "input_field": "lines",
+            "operation": "create"
+          }
+        ],
+        "parent_authorization": {
+          "action": "order.update"
+        },
         "child_authorization": {
           "create_action": "order_line.create",
           "update_action": "order_line.update",
@@ -164,12 +299,22 @@
       "instance": {
         "schema_version": "1.0.0",
         "operation_kind": "child_update",
-        "capabilities": ["aggregate_mutations"],
-        "idempotency_policy": { "required": true },
-        "aggregate_mutations": [
-          { "relationship_id": "order_lines", "input_field": "lines", "operation": "update" }
+        "capabilities": [
+          "aggregate_mutations"
         ],
-        "parent_authorization": { "action": "order.update" },
+        "idempotency_policy": {
+          "required": true
+        },
+        "aggregate_mutations": [
+          {
+            "relationship_id": "order_lines",
+            "input_field": "lines",
+            "operation": "update"
+          }
+        ],
+        "parent_authorization": {
+          "action": "order.update"
+        },
         "child_authorization": {
           "create_action": "order_line.create",
           "update_action": "order_line.update",
@@ -184,7 +329,9 @@
       "instance": {
         "schema_version": "1.0.0",
         "operation_kind": "update",
-        "parent_authorization": { "action": "order.update" },
+        "parent_authorization": {
+          "action": "order.update"
+        },
         "child_authorization": {
           "create_action": "order_line.create",
           "update_action": "order_line.update",
@@ -199,10 +346,18 @@
       "instance": {
         "schema_version": "1.0.0",
         "operation_kind": "child_update",
-        "capabilities": ["aggregate_mutations"],
-        "idempotency_policy": { "required": true },
+        "capabilities": [
+          "aggregate_mutations"
+        ],
+        "idempotency_policy": {
+          "required": true
+        },
         "aggregate_mutations": [
-          { "relationship_id": "order_lines", "input_field": "lines", "operation": "update" }
+          {
+            "relationship_id": "order_lines",
+            "input_field": "lines",
+            "operation": "update"
+          }
         ]
       }
     },
@@ -213,12 +368,22 @@
       "instance": {
         "schema_version": "1.0.0",
         "operation_kind": "child_update",
-        "capabilities": ["aggregate_mutations"],
-        "idempotency_policy": { "required": false },
-        "aggregate_mutations": [
-          { "relationship_id": "order_lines", "input_field": "lines", "operation": "update" }
+        "capabilities": [
+          "aggregate_mutations"
         ],
-        "parent_authorization": { "action": "order.update" },
+        "idempotency_policy": {
+          "required": false
+        },
+        "aggregate_mutations": [
+          {
+            "relationship_id": "order_lines",
+            "input_field": "lines",
+            "operation": "update"
+          }
+        ],
+        "parent_authorization": {
+          "action": "order.update"
+        },
         "child_authorization": {
           "create_action": "order_line.create",
           "update_action": "order_line.update",
@@ -243,9 +408,14 @@
         "schema_version": "1.0.0",
         "operation_kind": "business_action",
         "business_action": {
-          "action_binding": { "type": "bep", "bep_id": "price_approval" }
+          "action_binding": {
+            "type": "bep",
+            "bep_id": "price_approval"
+          }
         },
-        "idempotency_policy": { "required": false }
+        "idempotency_policy": {
+          "required": false
+        }
       }
     },
     {
@@ -264,7 +434,41 @@
       "instance": {
         "schema_version": "1.0.0",
         "operation_kind": "relation_link",
-        "idempotency_policy": { "required": true }
+        "idempotency_policy": {
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "reject_replace_child_collection_missing_item_operation_field",
+      "description": "负向：replace mutation 必须声明 item_operation_field",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "replace_child_collection",
+        "capabilities": [
+          "aggregate_mutations"
+        ],
+        "idempotency_policy": {
+          "required": true
+        },
+        "aggregate_mutations": [
+          {
+            "relationship_id": "order_lines",
+            "input_field": "lines",
+            "operation": "replace",
+            "id_field": "id",
+            "expected_version_field": "version"
+          }
+        ],
+        "parent_authorization": {
+          "action": "order.update"
+        },
+        "child_authorization": {
+          "create_action": "order_line.create",
+          "update_action": "order_line.update",
+          "delete_action": "order_line.delete"
+        }
       }
     },
     {
