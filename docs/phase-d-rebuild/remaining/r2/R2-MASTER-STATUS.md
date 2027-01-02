@@ -173,7 +173,7 @@
 - D5 纯函数 `toBusinessModuleUiDefinition` 仅支持 list 与 create-form，输入要求精确快照。
 - `visible_when` 经统一 evaluateCondition；Preview/Runtime 可注入同一 ConditionRef resolver，缺失/失败 fail-closed。
 - 后端 CompilePreview 已明确为 validation-only，不伪称 RenderPlan 预览。
-- `presentation.display_rules` 已进入 RenderPlan，并由唯一 RenderPlanRenderer/LayoutNodeRenderer 路径执行；target 解析为全 View 范围唯一 node id/component id，show/hide 与 disabled/required/readonly ABI 投影采用限制优先合并；resolver 缺失/异常 fail-closed。C8 测试源码覆盖预览/生产一致性、target 歧义、ABI 投影与失败闭合，尚未执行。
+- `presentation.display_rules` 已进入 RenderPlan，并由唯一 RenderPlanRenderer/LayoutNodeRenderer 路径执行；target 解析为全 View 范围唯一 node id/component id，show/hide 与 disabled/required/readonly ABI 投影采用限制优先合并；show/enable 作为正向 gate，hide/disable 优先；resolver 缺失/异常 fail-closed。C8 测试源码覆盖预览/生产一致性、target 歧义、ABI 投影与失败闭合，尚未执行。
 - 2027-01-02 编译器 fail-closed 修复提交：`91444d6b2d573cad653a2eb7f9207dc7f95eb18d`；未运行前端测试/构建，仍标记 `NOT_RUN`。
 
 ### 未闭环项
