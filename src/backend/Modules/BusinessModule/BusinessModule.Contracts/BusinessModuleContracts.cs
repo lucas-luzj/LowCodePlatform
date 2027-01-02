@@ -11,6 +11,7 @@ public static class BusinessModuleContractConstants
 
     public const string BindingUnresolvable = "MODULE_BINDING_UNRESOLVABLE";
     public const string ArtifactHashMismatch = "MODULE_ARTIFACT_HASH_MISMATCH";
+    public const string ContentHashMismatch = "MODULE_CONTENT_HASH_MISMATCH";
     public const string InvalidDefinition = "MODULE_DEFINITION_INVALID";
 }
 
