@@ -13,6 +13,24 @@ public sealed class OperationSequenceDefinitionResolverTests
 {
     private static readonly Guid ApplicationId = Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
     [Fact]
+    public async Task ResolveAsync_RejectsNonBusinessActionParentBeforeResolvingChildren()
+    {
+        var repository = new FakeDefinitionRepository();
+        var resolver = new OperationSequenceDefinitionResolver(repository);
+        var parent = ParentDefinition() with
+        {
+            OperationKind = OperationContractConstants.OperationKindUpdate
+        };
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            resolver.ResolveAsync(
+                "crm",
+                ApplicationId,
+                parent,
+                Binding(Step("archive", "archive_customer", 2))));
+    }
+
+    [Fact]
     public async Task ResolveAsync_AcceptsStructurallyAndTypeCompatibleMappings()
     {
         var repository = new FakeDefinitionRepository();
