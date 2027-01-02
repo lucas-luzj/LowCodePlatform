@@ -1,6 +1,7 @@
 using System.Text.Json;
 using LowCodePlatform.BusinessModule.Application.Schema;
 using LowCodePlatform.BusinessModule.Application.Services;
+using LowCodePlatform.BusinessModule.Application.Services;
 using LowCodePlatform.BusinessModule.Contracts;
 using Xunit;
 
@@ -20,7 +21,7 @@ public sealed class BusinessModuleDraftServiceTests
 
         var result = await service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
             "sales", "order_center", 1, 0, document.RootElement,
-            "sha256:" + new string('a', 64)));
+            BusinessModuleContentHasher.Compute(document.RootElement)));
 
         Assert.True(result.Saved);
         Assert.NotNull(result.Draft);
@@ -47,7 +48,7 @@ public sealed class BusinessModuleDraftServiceTests
 
         var identityResult = await service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
             "sales", "order_center", 1, 0, wrongIdentity.RootElement,
-            "sha256:" + new string('a', 64)));
+            BusinessModuleContentHasher.Compute(wrongIdentity.RootElement)));
 
         using var wrongRevision = JsonDocument.Parse(Definition(
             applicationCode: "sales",
@@ -55,7 +56,7 @@ public sealed class BusinessModuleDraftServiceTests
             draftRevision: 3));
         var revisionResult = await service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
             "sales", "order_center", 1, 0, wrongRevision.RootElement,
-            "sha256:" + new string('a', 64)));
+            BusinessModuleContentHasher.Compute(wrongRevision.RootElement)));
 
         Assert.False(identityResult.Saved);
         Assert.False(revisionResult.Saved);
@@ -127,7 +128,7 @@ public sealed class BusinessModuleDraftServiceTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
                 "sales", "order_center", 1, 0, document.RootElement,
-                "sha256:" + new string('a', 64)), cancellation.Token));
+                BusinessModuleContentHasher.Compute(document.RootElement)), cancellation.Token));
 
         Assert.True(cancellation.IsCancellationRequested);
         Assert.Equal(0, repository.SaveCount);
