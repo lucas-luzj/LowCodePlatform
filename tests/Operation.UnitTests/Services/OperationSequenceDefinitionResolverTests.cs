@@ -337,11 +337,9 @@ public sealed class OperationSequenceDefinitionResolverTests
             inputSchema["required"] = new JsonArray { JsonValue.Create("customer_id") };
         node["input_schema"] = inputSchema;
         node["output_schema"] = JsonNode.Parse("""{"type":"object","properties":{"archived":{"type":"boolean"}},"additionalProperties":false}""");
-        node["concurrency_policy"] = new JsonObject
-        {
-            ["mode"] = concurrencyMode,
-            ["field_id"] = "version"
-        };
+        node["concurrency_policy"] = concurrencyMode == "none"
+            ? new JsonObject { ["mode"] = "none" }
+            : new JsonObject { ["mode"] = concurrencyMode, ["field_id"] = "version" };
         var document = JsonSerializer.Deserialize<OperationDefinitionDocument>(node.ToJsonString())!;
         return new OperationDefinitionRecord
         {
