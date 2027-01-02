@@ -61,17 +61,28 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         ArgumentNullException.ThrowIfNull(evt);
         if (!RegisteredEventTypes.Contains(evt.EventType))
             return OutboxDeliveryResult.NonRetryable("Workflow consumer received an unsupported event type.");
-        if (evt.ExecutionId is not { } executionId || evt.Payload.ValueKind != JsonValueKind.Object)
-            return OutboxDeliveryResult.NonRetryable("Workflow action event envelope is invalid.");
+        if (evt.ExecutionId is not { } executionId)
+            return OutboxDeliveryResult.NonRetryable("Workflow action event has no execution identity.");
 
         OperationExecutionRecord? acceptedExecution = null;
         try
         {
+            if (evt.Payload.ValueKind != JsonValueKind.Object)
+                return await RejectEnvelopeAndFinalizeAsync(
+                    evt,
+                    executionId,
+                    "Workflow action event payload is not an object.",
+                    cancellationToken).ConfigureAwait(false);
+
             var payload = evt.Payload;
             if (!TryGetGuid(payload, "operation_execution_id", out var payloadExecutionId)
                 || payloadExecutionId != executionId)
             {
-                return OutboxDeliveryResult.NonRetryable("Workflow action execution identity does not match its outbox record.");
+                return await RejectEnvelopeAndFinalizeAsync(
+                    evt,
+                    executionId,
+                    "Workflow action execution identity does not match its outbox record.",
+                    cancellationToken).ConfigureAwait(false);
             }
 
             // The outbox payload is not an authority for identity or roles. Re-read the
@@ -229,6 +240,30 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
             // Do not persist raw exception messages: they may contain submitted values or SQL details.
             return OutboxDeliveryResult.Retryable("Workflow action processing failed.");
         }
+    }
+
+    private async Task<OutboxDeliveryResult> RejectEnvelopeAndFinalizeAsync(
+        OutboxEvent evt,
+        Guid executionId,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        var acceptedExecution = await _operationTransactions.ExecuteAsync(
+            (transaction, token) => transaction.GetExecutionAsync(executionId, token),
+            cancellationToken).ConfigureAwait(false);
+        if (acceptedExecution is not null
+            && acceptedExecution.ApplicationId == evt.ApplicationId
+            && (string.Equals(acceptedExecution.Status, OperationContractConstants.ExecutionStatusAccepted, StringComparison.Ordinal)
+                || string.Equals(acceptedExecution.Status, OperationContractConstants.ExecutionStatusInProgress, StringComparison.Ordinal)))
+        {
+            return await RejectAndFinalizeAsync(
+                acceptedExecution,
+                evt,
+                message,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return OutboxDeliveryResult.NonRetryable(message);
     }
 
     private async Task<OutboxDeliveryResult> RejectAndFinalizeAsync(
