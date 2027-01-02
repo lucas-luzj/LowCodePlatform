@@ -12,7 +12,6 @@ using LowCodePlatform.Operation.IntegrationTests.Support;
 using LowCodePlatform.Workflow.Application.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace LowCodePlatform.Operation.IntegrationTests.Acceptance;
