@@ -54,10 +54,10 @@ public sealed class QueryDefinitionSchemaTests
     [Fact]
     public void Validate_ExactVersionQueryDefinition_Passes()
     {
-        var result = Validator.Validate(ValidQueryDefinition, DefinitionContractConstants.TypeQuery);
+        var result = Validator.Validate(ValidQueryDefinition, DefinitionContractConstants.TypeQueryDefinition);
 
         Assert.True(result.Valid, string.Join("; ", result.Diagnostics.Select(d => d.Message)));
-        Assert.Contains(DefinitionContractConstants.TypeQuery, DefinitionContractConstants.SupportedDefinitionTypes);
+        Assert.Contains(DefinitionContractConstants.TypeQueryDefinition, DefinitionContractConstants.SupportedDefinitionTypes);
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class QueryDefinitionSchemaTests
             "\"unexpected_version\": 3,",
             StringComparison.Ordinal);
 
-        var result = Validator.Validate(invalid, DefinitionContractConstants.TypeQuery);
+        var result = Validator.Validate(invalid, DefinitionContractConstants.TypeQueryDefinition);
 
         Assert.False(result.Valid);
     }
@@ -78,7 +78,7 @@ public sealed class QueryDefinitionSchemaTests
     {
         var invalid = ValidQueryDefinition.Replace("bqm-1.0.0", "bqm-latest", StringComparison.Ordinal);
 
-        var result = Validator.Validate(invalid, DefinitionContractConstants.TypeQuery);
+        var result = Validator.Validate(invalid, DefinitionContractConstants.TypeQueryDefinition);
 
         Assert.False(result.Valid);
     }
