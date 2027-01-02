@@ -355,6 +355,236 @@ public sealed class OperationSequenceExecutionService
         return version;
     }
 
+    private async Task<CompensationResult> CompensateAsync(
+        string applicationCode,
+        OperationExecutionRecord parentExecution,
+        JsonElement parentInput,
+        IReadOnlyDictionary<string, JsonElement> completedOutputs,
+        IReadOnlyList<OperationSequenceResolvedStep> steps,
+        PrincipalContext principal,
+        string correlationId,
+        CancellationToken cancellationToken)
+    {
+        foreach (var step in steps.Reverse())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var receipt = await _receipts.GetAsync(parentExecution.Id, step.Binding.StepId, cancellationToken)
+                .ConfigureAwait(false);
+            if (receipt is null || !string.Equals(receipt.Status, "Succeeded", StringComparison.Ordinal))
+                continue;
+
+            if (string.Equals(receipt.CompensationStatus, "Compensated", StringComparison.Ordinal))
+                continue;
+            if (string.Equals(receipt.CompensationStatus, "CompensationFailed", StringComparison.Ordinal))
+                return new CompensationResult(false);
+            if (step.Binding.Compensation is not { } compensation
+                || step.CompensationDefinition is null
+                || string.IsNullOrWhiteSpace(receipt.CompensationIdempotencyKey))
+                return new CompensationResult(false);
+
+            if (_timeProvider.GetUtcNow() - parentExecution.StartedAt >= MaximumDuration)
+            {
+                await SetCompensationFailedAsync(
+                    receipt,
+                    "OPERATION_SEQUENCE_TIMEOUT",
+                    "The sequence exceeded its maximum execution duration before compensation completed.",
+                    cancellationToken).ConfigureAwait(false);
+                return new CompensationResult(false);
+            }
+
+            try
+            {
+                var compensationInput = OperationSequenceMappingEvaluator.BuildInput(
+                    parentInput,
+                    completedOutputs,
+                    compensation.InputMapping);
+                _validator.ValidateInput(step.CompensationDefinition.InputSchema, compensationInput);
+                var targetRecordId = ResolveTargetRecordId(
+                    compensation.TargetMapping,
+                    parentInput,
+                    completedOutputs,
+                    parentExecution.TargetRecordId);
+                var expectedVersion = ResolveExpectedVersion(
+                    compensation.ExpectedVersionMapping,
+                    parentInput,
+                    completedOutputs);
+
+                if (receipt.CompensationStatus is null)
+                {
+                    receipt = await UpdateCompensationReceiptAsync(
+                        receipt,
+                        "Pending",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        cancellationToken).ConfigureAwait(false);
+                }
+
+                if (string.Equals(receipt.CompensationStatus, "Pending", StringComparison.Ordinal))
+                {
+                    receipt = await UpdateCompensationReceiptAsync(
+                        receipt,
+                        "Running",
+                        null,
+                        null,
+                        null,
+                        _timeProvider.GetUtcNow(),
+                        null,
+                        cancellationToken).ConfigureAwait(false);
+                }
+                else if (!string.Equals(receipt.CompensationStatus, "Running", StringComparison.Ordinal))
+                {
+                    return new CompensationResult(false);
+                }
+
+                var result = await _runtime.ExecuteAsync(
+                    new OperationExecuteCommand(
+                        applicationCode,
+                        new OperationRequest
+                        {
+                            OperationId = step.CompensationDefinition.OperationId,
+                            OperationVersion = step.CompensationDefinition.Version,
+                            Input = compensationInput,
+                            TargetRecordId = targetRecordId,
+                            ExpectedVersion = expectedVersion,
+                            IdempotencyKey = receipt.CompensationIdempotencyKey
+                        },
+                        principal,
+                        correlationId),
+                    cancellationToken).ConfigureAwait(false);
+
+                if (!string.Equals(result.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal))
+                {
+                    await SetCompensationFailedAsync(
+                        receipt,
+                        result.Error?.Code ?? "OPERATION_SEQUENCE_COMPENSATION_FAILED",
+                        "A compensation Operation did not complete successfully.",
+                        cancellationToken).ConfigureAwait(false);
+                    return new CompensationResult(false);
+                }
+
+                receipt = await UpdateCompensationReceiptAsync(
+                    receipt,
+                    "Compensated",
+                    result.ExecutionId,
+                    null,
+                    null,
+                    receipt.CompensationStartedAt ?? _timeProvider.GetUtcNow(),
+                    _timeProvider.GetUtcNow(),
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationException exception) when (exception.HttpStatusCode is >= 400 and < 500)
+            {
+                await SetCompensationFailedAsync(
+                    receipt,
+                    exception.Code,
+                    "A compensation Operation rejected its mapped input or target.",
+                    cancellationToken).ConfigureAwait(false);
+                return new CompensationResult(false);
+            }
+            catch (OperationSequenceMappingException)
+            {
+                await SetCompensationFailedAsync(
+                    receipt,
+                    "OPERATION_SEQUENCE_COMPENSATION_MAPPING_INVALID",
+                    "A compensation mapping could not be resolved.",
+                    cancellationToken).ConfigureAwait(false);
+                return new CompensationResult(false);
+            }
+        }
+
+        return new CompensationResult(true);
+    }
+
+    private async Task SetCompensationFailedAsync(
+        OperationSequenceStepReceiptRecord receipt,
+        string errorCode,
+        string errorMessage,
+        CancellationToken cancellationToken)
+    {
+        if (receipt.CompensationStatus is null)
+        {
+            receipt = await UpdateCompensationReceiptAsync(
+                receipt,
+                "Pending",
+                null,
+                null,
+                null,
+                null,
+                null,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        if (string.Equals(receipt.CompensationStatus, "Pending", StringComparison.Ordinal))
+        {
+            receipt = await UpdateCompensationReceiptAsync(
+                receipt,
+                "Running",
+                null,
+                null,
+                null,
+                _timeProvider.GetUtcNow(),
+                null,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!string.Equals(receipt.CompensationStatus, "Running", StringComparison.Ordinal))
+            throw new InvalidOperationException("Only a pending or running compensation receipt can fail.");
+
+        _ = await UpdateCompensationReceiptAsync(
+            receipt,
+            "CompensationFailed",
+            receipt.CompensationExecutionId,
+            errorCode,
+            errorMessage,
+            receipt.CompensationStartedAt ?? _timeProvider.GetUtcNow(),
+            _timeProvider.GetUtcNow(),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<OperationSequenceStepReceiptRecord> UpdateCompensationReceiptAsync(
+        OperationSequenceStepReceiptRecord receipt,
+        string compensationStatus,
+        Guid? compensationExecutionId,
+        string? compensationErrorCode,
+        string? compensationErrorMessage,
+        DateTimeOffset? compensationStartedAt,
+        DateTimeOffset? compensationCompletedAt,
+        CancellationToken cancellationToken)
+    {
+        var update = new OperationSequenceStepReceiptUpdate(
+            receipt.Status,
+            receipt.ChildExecutionId,
+            receipt.ProjectedOutput,
+            receipt.ErrorCode,
+            receipt.ErrorMessage,
+            compensationStatus,
+            compensationExecutionId,
+            compensationErrorCode,
+            compensationErrorMessage,
+            receipt.StartedAt,
+            receipt.CompletedAt,
+            compensationStartedAt,
+            compensationCompletedAt);
+
+        if (await _receipts.TryUpdateAsync(receipt.Id, receipt.Revision, update, cancellationToken).ConfigureAwait(false))
+            return (await _receipts.GetAsync(receipt.ParentExecutionId, receipt.StepId, cancellationToken).ConfigureAwait(false))
+                ?? throw new InvalidOperationException("Updated compensation receipt could not be reloaded.");
+
+        var current = await _receipts.GetAsync(receipt.ParentExecutionId, receipt.StepId, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Sequence receipt disappeared during compensation compare-and-swap.");
+        if (string.Equals(current.CompensationStatus, compensationStatus, StringComparison.Ordinal)
+            && current.CompensationExecutionId == compensationExecutionId
+            && string.Equals(current.CompensationErrorCode, compensationErrorCode, StringComparison.Ordinal))
+            return current;
+
+        throw new InvalidOperationException("Compensation receipt changed concurrently; retry delivery to resume.");
+    }
+
+    private sealed record CompensationResult(bool Succeeded);
+
     private async Task RecordPreExecutionFailureAsync(
         OperationExecutionRecord parentExecution,
         OperationSequenceResolvedStep step,
