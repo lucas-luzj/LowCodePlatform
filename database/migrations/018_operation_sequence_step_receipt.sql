@@ -40,6 +40,9 @@ CREATE TABLE IF NOT EXISTS operation.sequence_step_receipt (
     CONSTRAINT ck_operation_sequence_version CHECK (operation_version >= 1),
     CONSTRAINT ck_operation_sequence_input_hash CHECK (input_hash ~ '^[0-9a-f]{64}$'),
     CONSTRAINT ck_operation_sequence_step_status CHECK (status IN ('Pending', 'Running', 'Succeeded', 'Failed')),
+    CONSTRAINT ck_operation_sequence_failed_has_error CHECK (
+        status <> 'Failed' OR error_code IS NOT NULL
+    ),
     CONSTRAINT ck_operation_sequence_compensation_version CHECK (
         compensation_operation_version IS NULL OR compensation_operation_version >= 1
     ),
