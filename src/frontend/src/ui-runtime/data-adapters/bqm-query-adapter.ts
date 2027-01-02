@@ -135,28 +135,21 @@ export function parseQueryResultPage(raw: unknown): BqmQueryResultPage {
       if (!FIELD_ID_PATTERN.test(fieldId) || !isPlainRecord(value)) {
         throw createInvalidResponseError('查询响应 field_permissions 字段结构不合法');
       }
-      const booleanKeys = [
-        'can_read',
-        'can_write',
-        'can_filter',
-        'can_sort',
-        'can_aggregate',
-        'can_export',
-        'can_compute',
-        'masked',
-      ] as const;
+      const states = ['visible', 'masked', 'readonly', 'write_only', 'hidden'] as const;
+      if (typeof value['state'] !== 'string' || !(states as readonly string[]).includes(value['state'])) {
+        throw createInvalidResponseError(`查询响应 field_permissions.${fieldId}.state 不合法`);
+      }
+      const booleanKeys = ['can_filter', 'can_sort', 'can_aggregate', 'can_export', 'can_compute'] as const;
       if (booleanKeys.some((key) => typeof value[key] !== 'boolean')) {
-        throw createInvalidResponseError(`查询响应 field_permissions.${fieldId} 缺少布尔权限项`);
+        throw createInvalidResponseError(`查询响应 field_permissions.${fieldId} 缺少布尔能力项`);
       }
       fieldPermissions[fieldId] = {
-        can_read: value['can_read'] as boolean,
-        can_write: value['can_write'] as boolean,
+        state: value['state'] as BqmFieldPermissionProjection['state'],
         can_filter: value['can_filter'] as boolean,
         can_sort: value['can_sort'] as boolean,
         can_aggregate: value['can_aggregate'] as boolean,
         can_export: value['can_export'] as boolean,
         can_compute: value['can_compute'] as boolean,
-        masked: value['masked'] as boolean,
       };
     }
     page.field_permissions = fieldPermissions;
