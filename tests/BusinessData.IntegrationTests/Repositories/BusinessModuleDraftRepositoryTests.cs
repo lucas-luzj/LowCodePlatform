@@ -1,5 +1,6 @@
 using System.Text.Json;
 using LowCodePlatform.BusinessData.IntegrationTests.Support;
+using LowCodePlatform.BusinessModule.Application.Services;
 using LowCodePlatform.BusinessModule.Contracts;
 using LowCodePlatform.BusinessModule.Infrastructure.Persistence;
 using Xunit;
@@ -23,7 +24,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
                 "sales", "order_center", 1, int.MaxValue, content.RootElement,
-                "sha256:" + new string('a', 64))));
+                BusinessModuleContentHasher.Compute(content.RootElement))));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
                 "sales", "order_center", 1, -1, content.RootElement,
@@ -42,7 +43,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
 
         var created = await repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
             applicationCode, moduleCode, 1, 0, firstContent.RootElement,
-            "sha256:" + new string('a', 64)));
+            BusinessModuleContentHasher.Compute(firstContent.RootElement)));
 
         Assert.Equal(1, created.DraftRevision);
         Assert.Equal("Draft", created.Status);
@@ -50,7 +51,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
 
         var updated = await repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
             applicationCode, moduleCode, 1, 1, secondContent.RootElement,
-            "sha256:" + new string('b', 64)));
+            BusinessModuleContentHasher.Compute(secondContent.RootElement)));
 
         Assert.Equal(2, updated.DraftRevision);
         Assert.Equal("Order Center v2", updated.Content.GetProperty("name").GetString());
@@ -63,7 +64,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
         await Assert.ThrowsAsync<BusinessModuleDraftConcurrencyException>(() =>
             repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
                 applicationCode, moduleCode, 1, 1, firstContent.RootElement,
-                "sha256:" + new string('c', 64))));
+                BusinessModuleContentHasher.Compute(firstContent.RootElement))));
     }
 
     [PostgresFact]
@@ -78,11 +79,11 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
 
         await repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
             applicationCode, "concurrent_module", 1, 0, initial.RootElement,
-            "sha256:" + new string('a', 64)));
+            BusinessModuleContentHasher.Compute(initial.RootElement)));
 
         var writes = await Task.WhenAll(
-            TrySaveAsync(repository, applicationCode, left.RootElement, 'b'),
-            TrySaveAsync(repository, applicationCode, right.RootElement, 'c'));
+            TrySaveAsync(repository, applicationCode, left.RootElement),
+            TrySaveAsync(repository, applicationCode, right.RootElement));
 
         Assert.Equal(1, writes.Count(static result => result));
         var stored = await repository.GetDraftAsync(applicationCode, "concurrent_module", 1);
@@ -100,8 +101,8 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
         using var right = JsonDocument.Parse("""{"name":"Right"}""");
 
         var writes = await Task.WhenAll(
-            TryCreateAsync(repository, applicationCode, left.RootElement, 'a'),
-            TryCreateAsync(repository, applicationCode, right.RootElement, 'b'));
+            TryCreateAsync(repository, applicationCode, left.RootElement),
+            TryCreateAsync(repository, applicationCode, right.RootElement));
 
         Assert.Equal(1, writes.Count(static result => result));
         var stored = await repository.GetDraftAsync(applicationCode, "initial_race", 1);
@@ -133,7 +134,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
         using var content = JsonDocument.Parse("""{"name":"Immutable"}""");
         var draft = await repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
             applicationCode, "immutable_module", 1, 0, content.RootElement,
-            "sha256:" + new string('d', 64)));
+            BusinessModuleContentHasher.Compute(content.RootElement)));
 
         await using (var publish = new Npgsql.NpgsqlCommand(
             """
@@ -191,7 +192,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
             1,
             0,
             content.RootElement,
-            "sha256:" + new string('b', 64)));
+            BusinessModuleContentHasher.Compute(content.RootElement)));
 
         await using var connection = await _database.OpenConnectionAsync();
         await using var drift = new Npgsql.NpgsqlCommand(
@@ -216,14 +217,13 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
     private static async Task<bool> TryCreateAsync(
         PostgresBusinessModuleDraftRepository repository,
         string applicationCode,
-        JsonElement content,
-        char hashCharacter)
+        JsonElement content)
     {
         try
         {
             await repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
                 applicationCode, "initial_race", 1, 0, content,
-                "sha256:" + new string(hashCharacter, 64)));
+                BusinessModuleContentHasher.Compute(content)));
             return true;
         }
         catch (BusinessModuleDraftConcurrencyException)
