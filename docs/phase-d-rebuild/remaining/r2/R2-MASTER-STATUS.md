@@ -492,3 +492,11 @@
 - Compensation mapping 可引用本 step 的 projected output；普通 step mapping 不能自引用当前 step 或引用后序 step。
 - 新增 Parser 测试源码覆盖 16-step 上限、compensate 必须每步声明补偿、未投影输出引用拒绝；Schema vectors 已补齐 Operation Definition root required fields 与 vector metadata。
 - 仅静态源码/JSON 语法检查；测试未执行。
+
+
+### 11.35 DEC-04 durable step receipt persistence foundation (IMPLEMENTED_NOT_VERIFIED)
+
+- 新增 migration `018_operation_sequence_step_receipt.sql`：以 parent_execution_id + step_id/order 唯一保存固定 Operation 版本、step status、child idempotency/execution、input hash、projected output、错误信息与 compensation binding/status/execution；revision 用于 CAS 更新。
+- Operation Integration Test DB migration list 已加入 018；Migration README 已登记。
+- Application 增加 `IOperationSequenceStepReceiptRepository` / receipt record / create/update DTO；Infrastructure 新增 `PostgresOperationSequenceStepReceiptRepository`，实现 EnsurePending、Get、ListByParent 与 revision CAS TryUpdate，并完成 DI 注册。
+- 该仓库尚未接入 sequence consumer，也未运行 PostgreSQL migration/repository tests；不代表 durable orchestration 已完成。
