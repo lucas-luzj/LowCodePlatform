@@ -178,9 +178,13 @@ export function applyBindingDataToPlan(
           if (state.status === 'loading') {
             props['loading'] = true;
             props['error'] = null;
+            props['columns'] = [];
+            props['rows'] = [];
           } else if (state.status === 'error' || state.status === 'forbidden') {
             props['loading'] = false;
             props['error'] = state.error ?? '数据加载失败';
+            props['columns'] = [];
+            props['rows'] = [];
           } else if (state.status === 'success' || state.status === 'empty') {
             const rows = normalizeBindingRows(state.data);
             const fieldPermissions = readFieldPermissions(state.data);
