@@ -233,3 +233,9 @@ R2-1.6 Definition 发布快照接入的具体协议缺口见 [R2-1.6-PROTOCOL-BL
 
 - 新增 V2 evaluator 正向测试，验证 Date、DateTime（同一 UTC instant 的不同时区表示）、Uuid、Enum、Reference 五类 typed scalar 的 equality 结果稳定；不涉及将 Money/Quantity typed Result 对外序列化。
 - 该测试补齐纯 Engine 类型行为覆盖；Definition 发布快照、依赖图持久化、关系路径解析及 Query/BQM 生产接入仍受 R2-1.6 协议阻塞。
+
+## Definition schema 1.1.0 slice (IMPLEMENTED_NOT_VERIFIED)
+
+- Added immutable common envelope/field/entity 1.1.0 schema URIs. Entity-only version dispatch; Application and Relationship remain 1.0.0. Legacy schema files and URIs remain untouched.
+- Added ComputedFieldDefinitionValidator to the default Definition pipeline: identity/type/readonly/default checks, strict ComputationExpressionV2 parse, declared dependency parity, direct self-cycle rejection, and local-field static type checking. Relationship/aggregate/input refs remain fail-closed pending snapshot resolver.
+- Added valid computed entity sample and schema/semantic tests. Not executed.
