@@ -91,7 +91,7 @@ public sealed class BusinessModuleContentHasherTests
     [Fact]
     public void Compute_RejectsUnpairedUnicodeSurrogate()
     {
-        using var document = JsonDocument.Parse("""{"name":"\\uD800"}""");
+        using var document = JsonDocument.Parse("""{"name":"\uD800"}""");
 
         Assert.Throws<JsonException>(() => BusinessModuleContentHasher.Compute(document.RootElement));
     }
