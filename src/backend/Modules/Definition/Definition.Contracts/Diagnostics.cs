@@ -61,6 +61,7 @@ public static class DiagnosticCode
     public const string FieldTypeUnknown = "FIELD_TYPE_UNKNOWN";
     public const string FieldDefaultInvalid = "FIELD_DEFAULT_INVALID";
     public const string FieldSystemNameConflict = "FIELD_SYSTEM_NAME_CONFLICT";
+    public const string ComputedFieldDefinitionInvalid = "COMPUTED_FIELD_DEFINITION_INVALID";
     public const string ReferenceTargetEntityNotFound = "REFERENCE_TARGET_ENTITY_NOT_FOUND";
     public const string RelationshipSourceEntityNotFound = "RELATIONSHIP_SOURCE_ENTITY_NOT_FOUND";
     public const string RelationshipTargetEntityNotFound = "RELATIONSHIP_TARGET_ENTITY_NOT_FOUND";
