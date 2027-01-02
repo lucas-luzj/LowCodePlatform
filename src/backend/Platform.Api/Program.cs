@@ -4,6 +4,7 @@ using LowCodePlatform.Api.Middleware;
 using LowCodePlatform.Api.Workers;
 using LowCodePlatform.BusinessModule.Contracts;
 using LowCodePlatform.BusinessModule.Application.Services;
+using LowCodePlatform.BusinessModule.Application.Schema;
 using LowCodePlatform.BusinessModule.Infrastructure.Persistence;
 using LowCodePlatform.Authorization.Application.DependencyInjection;
 using LowCodePlatform.Authorization.Infrastructure.DependencyInjection;
