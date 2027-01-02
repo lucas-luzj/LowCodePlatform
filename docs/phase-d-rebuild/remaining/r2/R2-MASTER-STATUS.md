@@ -440,3 +440,17 @@
 - 新增 vector：replace definition 携带 `delete_mode` 必须 invalid。
 - 新增 Parser 单测：拒绝客户端 delete policy override，并修正该测试输入 schema，避免被 id/version 必填错误干扰目标断言。
 - vectors / Parser 测试尚未执行。
+
+
+### 11.28 Replace parent-version aggregate concurrency gate (IMPLEMENTED_NOT_VERIFIED)
+
+- 复核 DEC-03 后发现：仅锁父记录并比较 expected_version、但成功替换不递增父版本，会允许后续请求继续使用旧 parent version 成功执行，不能形成真正的乐观并发门禁。
+- Replace handler 现于子项全部成功后，通过同一 `IBusinessDataWritePort.UpdateInTransactionAsync` 对父记录执行空 patch touch：业务字段不变，BDM 将 parent version +1；输出返回新父版本，audit before/after 使用对应数据。
+- 新增/调整集成测试断言：成功 replace（含 empty/set_null）父版本递增；restrict 拒绝及 child stale 回滚时父版本不变。
+- 该版本门禁仅在 replace handler 实施；现有 child_update/child_delete 的父版本语义未在本轮改变。真实 PostgreSQL 测试仍未执行。
+
+### 11.29 Platform fixed aggregate batch limit (OPEN_BLOCKER)
+
+- DEC-03 要求平台配置固定最大批量上限，并在受理阶段拒绝超限请求；客户端不得放宽。
+- 当前仓库未找到可复用的 Operation aggregate batch limit 配置/常量。未擅自写入任意数值，也未让客户端可传上限。
+- replace handler 目前尚未执行 item count 上限检查；DEC-03 仍有此项待实现。需要由平台配置给出权威固定值/配置来源后接入 Runtime 与 Schema/API guardrail。
