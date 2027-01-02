@@ -514,3 +514,9 @@
 
 - 新增 PostgreSQL 集成测试源码：插入 parent/child/compensation execution，EnsurePending 幂等复用，Pending→Running→Succeeded CAS 更新，stale revision 与非法状态回退拒绝，精确 child Operation id/version 绑定，Running→Compensated 补偿状态推进与 parent receipt list 读取。
 - 该测试依赖 Migration 018；尚未在 PostgreSQL 执行，不能视为迁移或 repository 验证通过。
+
+
+### 11.38 Deterministic sequence child idempotency keys (SOURCE_UPDATED_NOT_RUN)
+
+- 新增 `OperationSequenceIdempotencyKey`：由 parent execution UUID + stable step_id 通过 SHA-256 派生，forward step 与 compensation 使用 domain-separated key；重复投递可复现同一 key，不同 step/parent/compensation 不同。
+- 新增 unit test source 覆盖确定性、step/parent 区分、compensation domain separation 与空 identity 拒绝。尚未运行。
