@@ -1928,7 +1928,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     private Task<Guid> CreateLegacyRecordAsync(string applicationCode, string entityCode, string dataJson) =>
         SeedBusinessRecordAsync(applicationCode, entityCode, RuntimeWriterId, dataJson);
 
-    private async Task SeedWriteApplicationAsync()
+    private async Task SeedWriteApplicationAsync(string deletePolicy = "cascade", bool parentReferenceRequired = true)
     {
         var documents = new[]
         {
@@ -1988,7 +1988,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                     "field_id": "parent_id",
                     "name": "父记录",
                     "type": "reference",
-                    "required": true,
+                    "required": {{parentReferenceRequired.ToString().ToLowerInvariant()}},
                     "type_config": { "target_entity_id": "w_parent" }
                   },
                   { "field_id": "label", "name": "标签", "type": "string", "required": true }
@@ -1996,7 +1996,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
               }
             }
             """,
-            """
+            $"""
             {
               "definition_id": "w_parent_children",
               "definition_type": "relationship",
@@ -2010,7 +2010,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                 "target": { "entity_id": "w_child" },
                 "mapping": { "source_key": "id", "target_field_id": "parent_id" },
                 "ownership": "aggregate_child",
-                "lifecycle": { "delete_policy": "cascade" }
+                "lifecycle": { "delete_policy": "{{deletePolicy}}" }
               }
             }
             """
