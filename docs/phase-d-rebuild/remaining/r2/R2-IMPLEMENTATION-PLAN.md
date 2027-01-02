@@ -9,9 +9,9 @@
 
 ## 1. 授权边界
 
-R2 只实施已冻结的 Batch A 34 项。实现必须遵守冻结 Schema、错误码、授权、事务、幂等/并发、版本和拒绝语义。
+R2 实施范围为 Batch A 34 项，加上项目负责人于 2027-01-02 明确批准的 R2-DEC-01 至 R2-DEC-13 协议修订及其严格限定的实现子集。R2-DEC-09..13 只授权提案中列明的 Query exact-version/list subset、display_rules、ConditionRef、Detail/Form locator 与 field permission projection，不代表 Batch B 整体获批。
 
-Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定/动作运行时、字段权限状态通道）及 Batch C 3 项（stored 重算、异步导出/下载令牌）均未获准；可以只读调查，不得新增生产行为。未批准的多对多关系写入、任意 SQL/JavaScript、第二套授权/查询/表达式/UI Runtime 和 Phase E 产品功能均不在本轮范围。
+Batch B 其余项目（例如完整导出、完整 Query 高级能力、stored 重算、异步导出/下载令牌）及 Batch C 仍未获准；可以只读调查，不得新增生产行为。未批准的多对多关系写入、任意 SQL/JavaScript、第二套授权/查询/表达式/UI Runtime 和 Phase E 产品功能均不在本轮范围。
 
 ## 2. 冻结协议工作包
 
@@ -28,7 +28,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 
 采用 **开发优先、验证后置**：开发期间不等待 GitHub Actions 排队或完成，不因 CI 状态阻塞后续功能实现；先完成 R2 Batch A 全部可实施功能，再集中执行后端测试、真实 PostgreSQL 集成测试、前端 typecheck/lint/test/build、Playwright E2E 与 GitHub Actions，并按根因集中修复。开发期间可做必要的代码阅读、静态推理和小范围本地检查，但不得将未执行的检查描述为通过。
 
-该执行策略只调整工作顺序，不豁免协议、安全、事务、并发、幂等、不可变性或 R2 出口验收要求。Batch B/C 依赖及未批准的 PCR 仍必须 fail-closed；受协议阻塞的能力应保留为明确阻塞项，不得擅自实现。
+该执行策略只调整工作顺序，不豁免协议、安全、事务、并发、幂等、不可变性或 R2 出口验收要求。R2-DEC-01..13 已批准范围可以按提案推进协议/实现；其他 Batch B/C 依赖及范围外 PCR 仍必须 fail-closed，不得擅自扩大批准边界。
 
 ### R2-0：主线基线确认（验证后置）
 
@@ -44,7 +44,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - 首版只允许冻结的 display 与 business 边界；query/stored fail-closed。business 只有在 Operation/BEP 读取与字段授权完整闭环后才可生产启用。
 - 依赖闭包由 A3 做权威 read + compute 判定；Hidden/WriteOnly/Masked 或用途不匹配一律拒绝。不能只调用一次 Compute 判定，也不能先读取原始值再事后过滤。
 - V2 预算使用冻结上限：表达式深度 16、节点 128；依赖深度 8、依赖节点 64、直接扇出 32。V1 原预算不得静默变化。
-- **已发现协议冲突**：冻结 computation-protocol.schema.json 的 Result.value 不接受 Money/Quantity 对象，与 REM-CF-001 正向向量及 D-ADR-003 类型语义不一致。PCR-CF-13 获批前只允许内部强类型计算/单元测试，禁止对外发布违反 Schema 的 typed Result；依赖该序列化能力的 BQM display 输出暂时 BLOCKED。
+- **已发现协议冲突**：冻结 computation-protocol.schema.json 的 Result.value 不接受 Money/Quantity 对象，与 REM-CF-001 正向向量及 D-ADR-003 类型语义不一致。R2-DEC-01 已获批准；在 typed union Schema/Contracts/vectors/serializer 与 Runtime 落地前，仍禁止对外发布不符合当前协议的 typed Result；依赖该序列化能力的 BQM display 暂时 BLOCKED。
 - 验收必须覆盖 R1 AST/Registry vectors、旧 V1 全量兼容回归、精确类型/币种/单位、依赖环和预算、A3 真实 PG/HTTP 权限负向、历史语义版本；不得用 Mock 证明权限/数据库行为。
 
 #### R2-1 开发进展（2027-01-01，CI 后置）
@@ -53,7 +53,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - 修复 V2 Function Registry 的 `min/max` 在 `null_semantics=skip` 后仅剩一个有效参数时错误拒绝的问题。原始调用参数数量仍由 Registry 签名在过滤前校验；所有参数被跳过时按既有规则返回 Null。提交：`11b2949a`。
 - 本次未执行测试或等待 CI；该修复进入 R2-5 集中回归队列。
 - `function-registry.1.0.0.json` 作为嵌入资源进入 Engine 程序集，`OperationApplicationServiceCollectionExtensions` 将固定 Registry 注册为单例；新增嵌入资源加载与 Operation DI 装配测试，未执行。
-- 新增 V2 evaluator 用例覆盖 min/max Null-skip 单有效参数/全空参数，以及 Money/Quantity 币种/单位不匹配和乘法两种操作数顺序；仅内部强类型语义，外部 Result 仍受 PCR-CF-13 阻塞，未执行。
+- 新增 V2 evaluator 用例覆盖 min/max Null-skip 单有效参数/全空参数，以及 Money/Quantity 币种/单位不匹配和乘法两种操作数顺序；仅内部强类型语义，外部 Result 仍受 R2-DEC-01 已批准但尚未落地，未执行。
 
 #### R2-2 开发进展（2027-01-01，源码复核）
 
