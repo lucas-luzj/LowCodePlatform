@@ -155,7 +155,7 @@ describe('BqmQueryAdapter 请求构造与响应解析', () => {
   it('缺省分页补齐 page_size=20，cursor 模式携带 cursor 且不传 page', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
       mockResponse({
-        body: { items: [], page: 1, page_size: 20, total_count: 0, has_more: false },
+        body: { items: [], page: 1, page_size: 20, total_count: 0, has_more: false, field_permissions: {} },
       }),
     );
     const adapter = makeAdapter(fetchImpl);
@@ -384,6 +384,12 @@ describe('BqmQueryAdapter 请求构造与响应解析', () => {
           page_size: 20,
           total_count: 1,
           has_more: false,
+          field_permissions: {
+            phone: {
+              state: 'masked', can_filter: false, can_sort: false,
+              can_aggregate: false, can_export: false, can_compute: false,
+            },
+          },
         },
       }),
     );
