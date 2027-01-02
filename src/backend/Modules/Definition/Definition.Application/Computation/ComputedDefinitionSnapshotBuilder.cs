@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LowCodePlatform.Definition.Contracts;
+using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Expressions.Contracts;
 using LowCodePlatform.Expressions.Engine.Dependency;
 using LowCodePlatform.Expressions.Engine.Functions;
@@ -169,7 +170,8 @@ public sealed class ComputedDefinitionSnapshotBuilder
             })
             .ToArray());
 
-        var snapshotJson = JsonDocument.Parse(snapshot.ToJsonString()).RootElement.Clone();
+        using var snapshotDocument = JsonDocument.Parse(snapshot.ToJsonString());
+        var snapshotJson = snapshotDocument.RootElement.Clone();
         var snapshotHash = _hasher.ComputeSha256(snapshotJson);
         return new ComputedDefinitionSnapshotBuildResult(snapshotId, snapshotJson, snapshotHash);
     }
