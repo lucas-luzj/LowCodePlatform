@@ -46,19 +46,35 @@ public static class OperationSequenceMappingEvaluator
         JsonElement childOutput,
         IReadOnlyList<OperationSequenceOutputProjection> projections)
     {
+        var result = ProjectOutputBestEffort(childOutput, projections);
+        if (!result.IsComplete)
+            throw new OperationSequenceMappingException("Child Operation output is missing a declared projection source.");
+        return result.Output;
+    }
+
+    public static OperationSequenceOutputProjectionResult ProjectOutputBestEffort(
+        JsonElement childOutput,
+        IReadOnlyList<OperationSequenceOutputProjection> projections)
+    {
         if (childOutput.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
             throw new OperationSequenceMappingException("Child Operation output is missing.");
         ArgumentNullException.ThrowIfNull(projections);
 
         var result = new JsonObject();
         var keys = new HashSet<string>(StringComparer.Ordinal);
+        var isComplete = true;
         foreach (var projection in projections)
         {
             if (projection is null || string.IsNullOrWhiteSpace(projection.OutputKey))
                 throw new OperationSequenceMappingException("Output projection requires a non-empty output key.");
             if (!keys.Add(projection.OutputKey))
                 throw new OperationSequenceMappingException("Duplicate output projection key.");
-            var value = ResolvePointer(childOutput, projection.SourcePointer);
+            if (!TryResolvePointer(childOutput, projection.SourcePointer, out var value))
+            {
+                isComplete = false;
+                continue;
+            }
+
             result.Add(projection.OutputKey, value);
         }
 
@@ -66,7 +82,7 @@ public static class OperationSequenceMappingEvaluator
         if (System.Text.Encoding.UTF8.GetByteCount(json) > OperationContractConstants.OperationSequenceMaxOutputProjectionBytes)
             throw new OperationSequenceMappingException("Projected step output exceeds the 64 KiB limit.");
         using var document = JsonDocument.Parse(json);
-        return document.RootElement.Clone();
+        return new OperationSequenceOutputProjectionResult(document.RootElement.Clone(), isComplete);
     }
 
     public static JsonElement ResolveValueSource(
@@ -112,6 +128,13 @@ public static class OperationSequenceMappingEvaluator
 
     private static JsonNode? ResolvePointer(JsonElement root, string? pointer)
     {
+        if (!TryResolvePointer(root, pointer, out var value))
+            throw new OperationSequenceMappingException("JSON Pointer does not resolve to a value.");
+        return value;
+    }
+
+    private static bool TryResolvePointer(JsonElement root, string? pointer, out JsonNode? value)
+    {
         var tokens = ParsePointer(pointer);
         var current = JsonNode.Parse(root.GetRawText());
         foreach (var token in tokens)
@@ -128,10 +151,12 @@ public static class OperationSequenceMappingEvaluator
                 continue;
             }
 
-            throw new OperationSequenceMappingException("JSON Pointer does not resolve to a value.");
+            value = null;
+            return false;
         }
 
-        return current?.DeepClone();
+        value = current?.DeepClone();
+        return true;
     }
 
     private static JsonObject SetAtPointer(JsonObject root, string pointer, JsonNode? value)
@@ -232,6 +257,8 @@ public static class OperationSequenceMappingEvaluator
             && index < count;
     }
 }
+
+public sealed record OperationSequenceOutputProjectionResult(JsonElement Output, bool IsComplete);
 
 public sealed class OperationSequenceMappingException : Exception
 {
