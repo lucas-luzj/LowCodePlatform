@@ -79,6 +79,8 @@ public static class OperationContractConstants
     public const string BusinessActionStartedResultCode = "OPERATION_BUSINESS_ACTION_STARTED";
     public const string BusinessActionSequenceCompletedResultCode = "OPERATION_BUSINESS_ACTION_SEQUENCE_COMPLETED";
     public const string BusinessActionFailedResultCode = "OPERATION_BUSINESS_ACTION_FAILED";
+    public const string BusinessActionRejectedResultCode = "OPERATION_BUSINESS_ACTION_REJECTED";
+    public const string BusinessActionOutcomeUnknownResultCode = "OPERATION_BUSINESS_ACTION_OUTCOME_UNKNOWN";
 
     // PDP actions used for aggregate child creation and parent binding authorization.
     public const string ChildPdpActionCreate = "create";
