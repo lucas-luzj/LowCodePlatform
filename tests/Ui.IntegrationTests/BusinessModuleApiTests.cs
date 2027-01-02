@@ -120,7 +120,7 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             "activate",
             "permit",
             BusinessRole);
-        var activationJson = $"""
+        var activationJson = $$"""
             {
               "publication_id": "{{publicationId:D}}",
               "expected_activation_revision": 0
@@ -188,7 +188,7 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
 
         var publicationId = Guid.NewGuid();
         using var snapshot = JsonDocument.Parse(
-            $"""
+            $$"""
             {
               "schema_version": "1.1.0",
               "application_code": "{{ApplicationCode}}",
