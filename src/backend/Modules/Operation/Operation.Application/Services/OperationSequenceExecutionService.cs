@@ -401,6 +401,11 @@ public sealed class OperationSequenceExecutionService
             finalOutput = projectedOutput;
         }
 
+        if (_timeProvider.GetUtcNow() - parentExecution.StartedAt >= MaximumDuration)
+            return await HandleFailureAsync(
+                "OPERATION_SEQUENCE_TIMEOUT",
+                "The sequence exceeded its maximum execution duration.").ConfigureAwait(false);
+
         var resultOutput = finalOutput ?? EmptyObject();
         try
         {
@@ -413,6 +418,11 @@ public sealed class OperationSequenceExecutionService
                 "OPERATION_SEQUENCE_OUTPUT_INVALID",
                 "The final projected output does not satisfy the parent Operation OutputSchema.").ConfigureAwait(false);
         }
+
+        if (_timeProvider.GetUtcNow() - parentExecution.StartedAt >= MaximumDuration)
+            return await HandleFailureAsync(
+                "OPERATION_SEQUENCE_TIMEOUT",
+                "The sequence exceeded its maximum execution duration.").ConfigureAwait(false);
 
         return new OperationSequenceExecutionResult(true, resultOutput, null, null);
     }
