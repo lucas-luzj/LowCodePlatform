@@ -408,3 +408,13 @@
   - 未知策略 fail-closed。
 - 客户端不能传入 delete_mode 覆盖该策略。新增 stale child version 的整批回滚集成测试源码。
 - 尚未执行真实 PostgreSQL 测试；set_null 可用性还需验证发布关系的 nullable 约束与 BDM update validator 一致。
+
+
+### 11.24 DEC-03 replace test expansion + static source re-read (SOURCE_UPDATED_NOT_RUN)
+
+- PostgreSQL integration test source 新增：
+  - update + create + omitted-child cascade delete 的混合替换成功路径；
+  - stale child expected_version 导致整次替换回滚；
+  - empty desired collection 清空现存子集合。
+- 回读主 Operation Schema、write-extension Schema、vectors 三份文件并分别执行严格 JSON.parse，均成功。
+- Runtime/transaction/test 源码已从 GitHub 重新读取确认对应变更存在；这不是 C# 编译或测试证据。真实 PostgreSQL 集成测试仍未执行。
