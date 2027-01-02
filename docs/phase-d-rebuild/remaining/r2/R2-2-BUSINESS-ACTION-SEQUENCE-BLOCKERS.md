@@ -82,3 +82,13 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - 新增 PostgreSQL repository 集成测试源码覆盖 receipt 创建/重复 EnsurePending、状态 CAS、stale revision 拒绝、精确 child execution 绑定与按 parent 排序读取；未执行。
 
 - 新增 deterministic child idempotency key helper：parent execution + step_id 的 SHA-256 派生 key，forward/compensation domain-separated；新增 unit test source，未运行。
+
+
+## 8. Deterministic mapping evaluator first runtime primitive (IMPLEMENTED_NOT_VERIFIED)
+
+- 新增 `OperationSequenceMappingEvaluator`，只执行 DEC-04 允许的三种 source：parent `input_ref`、已完成 step 的 `step_output_ref`、显式 `literal`；不执行表达式、不访问 IO。
+- Input mapping 通过 RFC 6901 pointer 读取来源并构造新的 child input；缺失来源、未完成 step 引用、非法 pointer、重复 target、目标路径无法安全构造均拒绝。
+- Output projection 只生成声明的 output_key，按 pointer 读取 child output；未声明字段不会进入下游可见输出；序列化后超过 64 KiB 拒绝。
+- 新增单测源码覆盖 parent/step 混合映射与 JSON 类型保持、未完成 step 拒绝、重复 target/非法 pointer 拒绝、output projection 脱敏边界及 64 KiB 限制。
+- 代码提交：`faebdd8d`（evaluator）、`d25fb6ab`（test source）、`9ec80fc4`（oversize fixture correction）。
+- **边界：** 该 evaluator 尚未接入 sequence consumer；尚未执行 dotnet build/单测。不能标记 DEC-04 完成，生产入口继续 501 fail-closed。
