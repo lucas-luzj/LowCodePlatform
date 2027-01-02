@@ -92,3 +92,13 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - 新增单测源码覆盖 parent/step 混合映射与 JSON 类型保持、未完成 step 拒绝、重复 target/非法 pointer 拒绝、output projection 脱敏边界及 64 KiB 限制。
 - 代码提交：`faebdd8d`（evaluator）、`d25fb6ab`（test source）、`9ec80fc4`（oversize fixture correction）。
 - **边界：** 该 evaluator 尚未接入 sequence consumer；尚未执行 dotnet build/单测。不能标记 DEC-04 完成，生产入口继续 501 fail-closed。
+
+## 9. Exact published step resolver first slice (IMPLEMENTED_NOT_VERIFIED)
+
+- 新增 `OperationSequenceDefinitionResolver`，逐步调用 `IOperationDefinitionRepository.GetPublishedAsync(applicationCode, operation_id, exact_version)`；不允许回退到 current/latest。
+- 对缺失发布版本、返回版本/Operation id 不匹配、非法/重复 step identity、直接递归引用 parent Operation、重复 pinned Operation 引用均 fail-closed。
+- 对解析出的 child definition 执行既有 `OperationDefinitionParser`，拒绝 child 本身再次声明 `operation_sequence`，落实最大嵌套深度 1 的第一道运行时防线。
+- 返回值同时保留原 step binding、已发布记录、解析后的 domain definition 和稳定 step order，供后续 mapping/schema compatibility 与 consumer 使用。
+- 代码提交：`89c0bb7f`（resolver）；`864656a9`（domain parsed definition 类型修正）。
+- **边界：** 尚未接入发布 API 的依赖图校验或 sequence consumer；尚未校验 input/output mapping 与子 Operation InputSchema/OutputSchema 的完整类型兼容；尚未实现 compensation Operation 的精确解析；未执行编译/测试。生产入口继续 501 fail-closed。
+
