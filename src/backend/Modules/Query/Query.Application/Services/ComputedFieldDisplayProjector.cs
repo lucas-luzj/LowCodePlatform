@@ -220,7 +220,11 @@ public sealed class ComputedFieldDisplayProjector
         {
             if (!computedFields.TryGetValue(fieldId, out var definition)
                 || !string.Equals(definition.Mode, "display", StringComparison.Ordinal)
+                || !dependencyFields.ContainsKey(fieldId)
                 || definition.TopologicalOrder.Any(id => !dependencyFields.ContainsKey(id))
+                || definition.TopologicalOrder.Any(id =>
+                    !computedFields.ContainsKey(id)
+                    && dependencyFields[id].TryGetProperty("computed", out _))
                 || definition.TopologicalOrder.Any(id =>
                     computedFields.TryGetValue(id, out var dependency)
                     && !string.Equals(dependency.Mode, "display", StringComparison.Ordinal)))
