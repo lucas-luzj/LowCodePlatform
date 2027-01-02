@@ -253,7 +253,7 @@ public sealed class OperationSequenceExecutionService
         return new OperationSequenceExecutionResult(true, resultOutput, null, null);
     }
 
-    private static (string Code, string Message)? TryPreflight(
+    private (string Code, string Message)? TryPreflight(
         JsonElement parentInput,
         IReadOnlyList<OperationSequenceResolvedStep> steps)
     {
@@ -265,7 +265,8 @@ public sealed class OperationSequenceExecutionService
                     "failure_policy=reject requires all step mappings to be resolvable before sequence execution.");
             try
             {
-                _ = OperationSequenceMappingEvaluator.BuildInput(parentInput, outputs, step.Binding.InputMapping);
+                var mappedInput = OperationSequenceMappingEvaluator.BuildInput(parentInput, outputs, step.Binding.InputMapping);
+                _validator.ValidateInput(step.Definition.InputSchema, mappedInput);
                 _ = ResolveTargetRecordId(step.Binding.TargetMapping, parentInput, outputs, null);
                 _ = ResolveExpectedVersion(step.Binding.ExpectedVersionMapping, parentInput, outputs);
             }
