@@ -87,7 +87,7 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         var immutableRevision1 = await uiStore.GetPublishedVersionAsync(ApplicationCode, "sales_order_list", 1);
         Assert.NotNull(immutableRevision1);
         Assert.Equal(publishedHash, immutableRevision1!.ContentHash);
-        Assert.Equal("销售订单", immutableRevision1.Content.GetProperty("title").GetString());
+        Assert.Equal("销售订单", immutableRevision1!.Content.GetProperty("title").GetString());
 
         await using (var connection = new NpgsqlConnection(Database.ConnectionString))
         {
@@ -151,7 +151,7 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         var retainedRevision1 = await uiStore.GetPublishedVersionAsync(ApplicationCode, "sales_order_list", 1);
         Assert.NotNull(retainedRevision1);
         Assert.Equal(publishedHash, retainedRevision1!.ContentHash);
-        Assert.Equal("销售订单", retainedRevision1.Content.GetProperty("title").GetString());
+        Assert.Equal("销售订单", retainedRevision1!.Content.GetProperty("title").GetString());
         Assert.Null(await uiStore.GetPublishedVersionAsync(ApplicationCode, "sales_order_list", 2));
 
         using (var invalidatedResponse = await SendAsync(
@@ -175,7 +175,7 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         var immutableRevision2 = await uiStore.GetPublishedVersionAsync(ApplicationCode, "sales_order_list", 2);
         Assert.NotNull(immutableRevision2);
         Assert.Equal("published", immutableRevision2!.Status);
-        Assert.Equal("销售订单（修订）", immutableRevision2.Content.GetProperty("title").GetString());
+        Assert.Equal("销售订单（修订）", immutableRevision2!.Content.GetProperty("title").GetString());
         Assert.NotEqual(immutableRevision1!.ContentHash, immutableRevision2!.ContentHash);
 
         using (var runtimeAgain = await SendAsync(
