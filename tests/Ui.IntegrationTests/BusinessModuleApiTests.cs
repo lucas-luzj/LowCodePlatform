@@ -49,9 +49,9 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
 
         Assert.Equal(200, (int)response.StatusCode);
         var body = await ReadJsonAsync(response);
-        Assert.Equal(ModuleCode, body.GetProperty("module_code").GetString());
-        Assert.Equal(1, body.GetProperty("module_version").GetInt32());
-        Assert.Equal(expected, body.GetProperty("content_hash").GetString());
+        Assert.Equal(ModuleCode, body.GetProperty("moduleCode").GetString());
+        Assert.Equal(1, body.GetProperty("moduleVersion").GetInt32());
+        Assert.Equal(expected, body.GetProperty("contentHash").GetString());
         Assert.Equal("value", body.GetProperty("content").GetProperty("some").GetString());
     }
 
