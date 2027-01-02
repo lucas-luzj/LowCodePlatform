@@ -96,8 +96,8 @@ BusinessModuleDefinition Schema 已升至 1.1.0，新增 x-content-hash amendmen
 
 - Platform.Api now references BusinessModule.Application and registers the offline BusinessModule JSON Schema validator, draft compiler/service, PostgreSQL draft repository and a fail-closed exact-reference resolver.
 - Added A3-protected routes:
-  - `POST /api/v1/management/applications/{applicationCode}/business-modules/{moduleCode}/versions/{moduleVersion}/draft` uses `edit_draft`, verifies application/module/version, expected next revision and canonical content hash, then persists a structurally valid Draft.
-  - `POST .../validate` and `POST .../compile-preview` use `read_draft` and return validation diagnostics/preview without publishing.
+  - `POST /api/v1/management/applications/{applicationCode}/business-modules/{moduleCode}/versions/{moduleVersion}/draft` uses `create` for initial module/version and `edit_draft` for subsequent revisions, verifies application/module/version, expected next revision and canonical content hash, then persists a structurally valid Draft.
+  - `POST .../validate` and `POST .../compile-preview` use `validate` and return validation diagnostics/preview without publishing.
 - Save Draft intentionally does **not** resolve upstream references: drafts may be authored before referenced entity/query/operation/workflow/UI artifacts are published. Validation and compile-preview still resolve every reference fail-closed. The current default resolver returns unavailable for all non-empty references until exact adapters for each target type are implemented; therefore a reference-bearing draft can be saved but cannot yet validate or compile successfully.
 - No BusinessModule publish endpoint is exposed. Activation remains limited to an existing immutable publication snapshot; this work does not provision upstream artifacts or bypass publication/activation gates.
 - Added Ui.IntegrationTests source for A3 denial-before-write, saving with unpublished references, validation/compile-preview rejection of unresolved references, and successful validate/compile-preview for a reference-free draft. Tests/build/CI not yet run.
