@@ -107,6 +107,55 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
     }
 
     [Fact]
+    public async Task DraftWithoutReferences_CanValidateAndCompilePreview()
+    {
+        await Database.CreateBusinessPrincipalWithRoleAsync(
+            "module.author.no_refs",
+            BusinessApiKey,
+            BusinessRole);
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            "business_module",
+            ModuleCode,
+            "edit_draft",
+            "permit",
+            BusinessRole);
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            "business_module",
+            ModuleCode,
+            "read_draft",
+            "permit",
+            BusinessRole);
+
+        var content = BuildDraftContent(includeUnpublishedReference: false);
+        using (var save = await SendAsync(
+                   HttpMethod.Post,
+                   DraftPath,
+                   BuildDraftSaveRequest(includeUnpublishedReference: false),
+                   apiKey: BusinessApiKey))
+        {
+            Assert.Equal(200, (int)save.StatusCode);
+        }
+
+        var validatePath = $"/api/v1/management/applications/{ApplicationCode}/business-modules/{ModuleCode}/versions/1/validate";
+        var previewPath = $"/api/v1/management/applications/{ApplicationCode}/business-modules/{ModuleCode}/versions/1/compile-preview";
+        using (var validation = await SendAsync(HttpMethod.Post, validatePath, content, apiKey: BusinessApiKey))
+        {
+            Assert.Equal(200, (int)validation.StatusCode);
+            Assert.True((await ReadJsonAsync(validation)).GetProperty("isValid").GetBoolean());
+        }
+
+        using (var preview = await SendAsync(HttpMethod.Post, previewPath, content, apiKey: BusinessApiKey))
+        {
+            Assert.Equal(200, (int)preview.StatusCode);
+            var result = await ReadJsonAsync(preview);
+            Assert.True(result.GetProperty("isValid").GetBoolean());
+            Assert.True(result.TryGetProperty("artifact", out var artifact) && artifact.ValueKind == JsonValueKind.Object);
+        }
+    }
+
+    [Fact]
     public async Task ValidateAndCompilePreview_RejectUnpublishedReferencesWithoutPublishing()
     {
         await Database.CreateBusinessPrincipalWithRoleAsync(
