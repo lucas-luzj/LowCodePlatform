@@ -101,7 +101,7 @@ public sealed class OperationSequenceMappingEvaluatorTests
                 Source = new OperationSequenceValueSource
                 {
                     Kind = "literal",
-                    Value = JsonDocument.Parse(""""child"""").RootElement.Clone()
+                    Value = JsonDocument.Parse("\"child\"").RootElement.Clone()
                 }
             }
         };
