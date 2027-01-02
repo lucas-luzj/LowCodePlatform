@@ -1373,6 +1373,22 @@ public sealed class OperationRuntime : IOperationRuntime
                 422);
         }
 
+        var requiresRecordVersion = string.Equals(
+            definition.ConcurrencyPolicy.Mode,
+            OperationContractConstants.ConcurrencyModeVersion,
+            StringComparison.Ordinal)
+            || string.Equals(
+                definition.ConcurrencyPolicy.Mode,
+                OperationContractConstants.ConcurrencyModeEtag,
+                StringComparison.Ordinal);
+        if (requiresRecordVersion && (request.ExpectedVersion is null || targetRecordId is null))
+        {
+            throw new OperationException(
+                OperationErrorCodes.ConcurrencyConflict,
+                "This Workflow action requires expected_version for an associated business record.",
+                409);
+        }
+
         var startedAt = _timeProvider.GetUtcNow();
         var executionId = Guid.NewGuid();
         var ruleVersions = BuildRuleVersions(definition);
@@ -1427,6 +1443,15 @@ public sealed class OperationRuntime : IOperationRuntime
                                 OperationErrorCodes.TargetNotFound,
                                 "The Business Action target record was not found.",
                                 404);
+                        }
+
+                        if (request.ExpectedVersion is { } expectedRecordVersion
+                            && targetSnapshot.Version != expectedRecordVersion)
+                        {
+                            throw new OperationException(
+                                OperationErrorCodes.ConcurrencyConflict,
+                                $"Expected version {expectedRecordVersion} does not match the current version {targetSnapshot.Version}.",
+                                409);
                         }
 
                         var recordAuthorization = EvaluateRecordAuthorization(
