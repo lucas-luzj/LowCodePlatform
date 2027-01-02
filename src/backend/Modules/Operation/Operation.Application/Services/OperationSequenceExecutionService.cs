@@ -126,9 +126,13 @@ public sealed class OperationSequenceExecutionService
             if (receipt is { Status: "Succeeded" })
             {
                 if (receipt.ErrorCode is not null)
+                {
+                    if (receipt.ProjectedOutput is { } partialOutput)
+                        outputs[step.Binding.StepId] = partialOutput;
                     return await HandleFailureAsync(
                         receipt.ErrorCode,
                         receipt.ErrorMessage ?? "A sequence step completed but its output projection failed.").ConfigureAwait(false);
+                }
                 if (receipt.ProjectedOutput is not { } savedOutput)
                     return await HandleFailureAsync(
                         "OPERATION_SEQUENCE_RECEIPT_INVALID",
@@ -161,10 +165,10 @@ public sealed class OperationSequenceExecutionService
                             && saved.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
                                 ? saved
                                 : EmptyObject();
-                        JsonElement recoveredProjection;
+                        OperationSequenceOutputProjectionResult recoveredProjection;
                         try
                         {
-                            recoveredProjection = OperationSequenceMappingEvaluator.ProjectOutput(
+                            recoveredProjection = OperationSequenceMappingEvaluator.ProjectOutputBestEffort(
                                 recoveredOutput,
                                 step.Binding.OutputProjection);
                         }
@@ -185,18 +189,36 @@ public sealed class OperationSequenceExecutionService
                                 "A recovered child output could not satisfy its declared projection.").ConfigureAwait(false);
                         }
 
+                        if (!recoveredProjection.IsComplete)
+                        {
+                            _ = await UpdateReceiptAsync(
+                                receipt,
+                                status: "Succeeded",
+                                childExecutionId: recoveredExecution.Id,
+                                projectedOutput: recoveredProjection.Output,
+                                errorCode: "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
+                                errorMessage: "A recovered child output could not satisfy its declared projection.",
+                                startedAt: receipt.StartedAt ?? _timeProvider.GetUtcNow(),
+                                completedAt: _timeProvider.GetUtcNow(),
+                                cancellationToken).ConfigureAwait(false);
+                            outputs[step.Binding.StepId] = recoveredProjection.Output;
+                            return await HandleFailureAsync(
+                                "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
+                                "A recovered child output could not satisfy its declared projection.").ConfigureAwait(false);
+                        }
+
                         _ = await UpdateReceiptAsync(
                             receipt,
                             status: "Succeeded",
                             childExecutionId: recoveredExecution.Id,
-                            projectedOutput: recoveredProjection,
+                            projectedOutput: recoveredProjection.Output,
                             errorCode: null,
                             errorMessage: null,
                             startedAt: receipt.StartedAt ?? _timeProvider.GetUtcNow(),
                             completedAt: _timeProvider.GetUtcNow(),
                             cancellationToken).ConfigureAwait(false);
-                        outputs[step.Binding.StepId] = recoveredProjection;
-                        finalOutput = recoveredProjection;
+                        outputs[step.Binding.StepId] = recoveredProjection.Output;
+                        finalOutput = recoveredProjection.Output;
                         continue;
                     }
 
@@ -206,9 +228,12 @@ public sealed class OperationSequenceExecutionService
                     {
                         await MarkFailedAsync(
                             receipt,
-                            "OPERATION_SEQUENCE_TIMEOUT",
-                            "The sequence exceeded its maximum execution duration.",
-                            cancellationToken).ConfigureAwait(false);
+                            recoveredExecution?.Error?.Code ?? "OPERATION_SEQUENCE_TIMEOUT",
+                            recoveredExecution is null
+                                ? "The sequence exceeded its maximum execution duration."
+                                : "The previously submitted child Operation did not complete successfully.",
+                            cancellationToken,
+                            recoveredExecution?.Id).ConfigureAwait(false);
                         return await HandleFailureAsync(
                             "OPERATION_SEQUENCE_TIMEOUT",
                             "The sequence exceeded its maximum execution duration.").ConfigureAwait(false);
@@ -248,6 +273,7 @@ public sealed class OperationSequenceExecutionService
             }
             catch (OperationException exception) when (exception.HttpStatusCode is >= 400 and < 500)
             {
+                ThrowIfRunningReceipt(receipt, "A running sequence step could not be safely remapped.");
                 await RecordPreExecutionFailureAsync(
                     parentExecution,
                     step,
@@ -258,6 +284,7 @@ public sealed class OperationSequenceExecutionService
             }
             catch (OperationSequenceMappingException)
             {
+                ThrowIfRunningReceipt(receipt, "A running sequence step could not be safely remapped.");
                 await RecordPreExecutionFailureAsync(
                     parentExecution,
                     step,
@@ -360,17 +387,17 @@ public sealed class OperationSequenceExecutionService
                 && output.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
                     ? output
                     : EmptyObject();
-            JsonElement projectedOutput;
+            OperationSequenceOutputProjectionResult projectionResult;
             try
             {
-                projectedOutput = OperationSequenceMappingEvaluator.ProjectOutput(
+                projectionResult = OperationSequenceMappingEvaluator.ProjectOutputBestEffort(
                     childOutput,
                     step.Binding.OutputProjection);
             }
             catch (OperationSequenceMappingException)
             {
                 // The child transaction has already committed. Preserve that fact in the receipt
-                // so compensate policy can still invoke this step's reverse Operation.
+                // so compensate policy can still invoke its reverse Operation where possible.
                 _ = await UpdateReceiptAsync(
                     receipt,
                     status: "Succeeded",
@@ -385,6 +412,26 @@ public sealed class OperationSequenceExecutionService
                     "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
                     "A child Operation output could not satisfy its declared projection.").ConfigureAwait(false);
             }
+
+            if (!projectionResult.IsComplete)
+            {
+                _ = await UpdateReceiptAsync(
+                    receipt,
+                    status: "Succeeded",
+                    childExecutionId: childResult.ExecutionId,
+                    projectedOutput: projectionResult.Output,
+                    errorCode: "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
+                    errorMessage: "A child Operation output could not satisfy its declared projection.",
+                    startedAt: receipt.StartedAt ?? _timeProvider.GetUtcNow(),
+                    completedAt: _timeProvider.GetUtcNow(),
+                    cancellationToken).ConfigureAwait(false);
+                outputs[step.Binding.StepId] = projectionResult.Output;
+                return await HandleFailureAsync(
+                    "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
+                    "A child Operation output could not satisfy its declared projection.").ConfigureAwait(false);
+            }
+
+            var projectedOutput = projectionResult.Output;
 
             receipt = await UpdateReceiptAsync(
                 receipt,
@@ -835,6 +882,19 @@ public sealed class OperationSequenceExecutionService
     }
 
     private sealed record CompensationResult(bool Succeeded);
+
+    private static void ThrowIfRunningReceipt(
+        OperationSequenceStepReceiptRecord? receipt,
+        string message)
+    {
+        if (receipt is { Status: "Running" })
+        {
+            throw new OperationException(
+                OperationErrorCodes.OutcomeUnknown,
+                message,
+                503);
+        }
+    }
 
     private async Task RecordPreExecutionFailureAsync(
         OperationExecutionRecord parentExecution,
