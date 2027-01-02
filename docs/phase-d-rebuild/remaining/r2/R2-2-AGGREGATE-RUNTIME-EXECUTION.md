@@ -213,10 +213,13 @@ R2-DEC-03 已由项目负责人批准。Runtime 必须按以下确定语义实�
 - 子项全部失败或关系 restrict 拒绝时，父版本 touch 不发生；set_null/cascade 成功路径会与子项修改同事务递增父版本。
 - 此行为仅接入 replace handler；child_update/child_delete 原有 parent version 语义未在本轮变更。
 
-#### 8.11 Remaining DEC-03 blocker: platform-fixed maximum batch size
+#### 8.11 DEC-03 platform-fixed maximum batch size (IMPLEMENTED_NOT_VERIFIED)
 
-- 仓库目前未定义可复用的 Operation aggregate fixed batch limit 配置/常量。为遵守 DEC-03，未自行编造数字。
-- Runtime 目前尚未对 desired collection item count 做平台上限检查；需要明确权威平台配置来源和值后补齐受理阶段拒绝及测试。
+- 复用 BusinessData 平台级 `BusinessDataContractConstants.MaxChildrenPerRequest = 200` 作为 replace collection 的单次受影响子记录总上限，不引入第二个可被客户端放宽的配置。
+- `OperationAggregateBatchBudget` 按每个 relationship 的锁定现存子记录数 + 显式 create item 数累计预算；更新项已经包含在现存集合中，不重复计数；跨多个 relationship 累加，超过 200 返回 422 `CHILD_COLLECTION_INVALID`。
+- 检查发生在每个 relationship 锁定现存集合之后、该 relationship 任何 create/update/delete 写入之前；超限异常使整个 Operation 事务回滚。
+- 新增 unit test 源码覆盖 200 边界、超限拒绝和跨 relationship 累计；尚未执行。
+- Commits: `1d6a00f9`（预算 helper）、`5d075fbc`（Runtime 接线）、`398c7450`（测试）。
 
 
 - 混合替换成功集成测试源码增加旧 parent expected_version 二次请求，预期在 parent lock 后 409 且无新增 side effects；测试未执行。
