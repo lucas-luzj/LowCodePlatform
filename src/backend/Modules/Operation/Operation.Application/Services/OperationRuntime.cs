@@ -1742,17 +1742,6 @@ public sealed class OperationRuntime : IOperationRuntime
                     404);
             }
 
-            if (string.Equals(binding.Action, "transfer", StringComparison.Ordinal)
-                && (!input.TryGetProperty("to_principal_id", out var transferTarget)
-                    || transferTarget.ValueKind != JsonValueKind.String
-                    || !Guid.TryParse(transferTarget.GetString(), out _)))
-            {
-                throw new OperationException(
-                    OperationErrorCodes.InputInvalid,
-                    "Workflow task transfer requires a valid to_principal_id.",
-                    400);
-            }
-
             if (string.Equals(binding.Action, "complete", StringComparison.Ordinal))
             {
                 JsonElement taskInput;
@@ -1787,9 +1776,7 @@ public sealed class OperationRuntime : IOperationRuntime
                         422);
                 }
             }
-            else if (input.TryGetProperty("input", out var unexpectedTaskInput)
-                     && unexpectedTaskInput.ValueKind == JsonValueKind.Object
-                     && unexpectedTaskInput.EnumerateObject().Any())
+            else if (input.TryGetProperty("input", out _))
             {
                 throw new OperationException(
                     OperationErrorCodes.InputInvalid,
@@ -1797,23 +1784,42 @@ public sealed class OperationRuntime : IOperationRuntime
                     400);
             }
 
-            if (input.TryGetProperty("reason", out var taskReason)
-                && taskReason.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+            if (string.Equals(binding.Action, "reject", StringComparison.Ordinal))
+            {
+                if (input.TryGetProperty("reason", out var taskReason)
+                    && taskReason.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.InputInvalid,
+                        "Workflow task rejection reason must be a string or null.",
+                        400);
+                }
+            }
+            else if (input.TryGetProperty("reason", out _))
             {
                 throw new OperationException(
                     OperationErrorCodes.InputInvalid,
-                    "Workflow task reason must be a string or null.",
+                    "Only Workflow task reject actions may supply a reason.",
                     400);
             }
 
-            if (input.TryGetProperty("to_principal_id", out var taskTransferTarget)
-                && (taskTransferTarget.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)
-                    || (taskTransferTarget.ValueKind == JsonValueKind.String
-                        && !Guid.TryParse(taskTransferTarget.GetString(), out _))))
+            if (string.Equals(binding.Action, "transfer", StringComparison.Ordinal))
+            {
+                if (!input.TryGetProperty("to_principal_id", out var transferTarget)
+                    || transferTarget.ValueKind != JsonValueKind.String
+                    || !Guid.TryParse(transferTarget.GetString(), out _))
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.InputInvalid,
+                        "Workflow task transfer requires a valid to_principal_id.",
+                        400);
+                }
+            }
+            else if (input.TryGetProperty("to_principal_id", out _))
             {
                 throw new OperationException(
                     OperationErrorCodes.InputInvalid,
-                    "Workflow task to_principal_id must be a valid UUID string or null.",
+                    "Only Workflow task transfer actions may supply to_principal_id.",
                     400);
             }
         }
