@@ -350,11 +350,16 @@ public static class OperationSequenceSchemaCompatibilityValidator
 
         var sourceAdditional = GetAdditionalProperties(source);
         var targetAdditional = GetAdditionalProperties(target);
-        var sourceAllowsUnknown = sourceAdditional is null or { ValueKind: JsonValueKind.True or JsonValueKind.Object };
-        var targetAllowsUnknown = targetAdditional is null or { ValueKind: JsonValueKind.True or JsonValueKind.Object };
-        if (sourceAllowsUnknown && !targetAllowsUnknown)
+        var sourceCanProduceAdditional = sourceAdditional is null
+            or { ValueKind: JsonValueKind.True or JsonValueKind.Object };
+        var targetAllowsAdditional = targetAdditional is null or { ValueKind: JsonValueKind.True };
+        if (sourceCanProduceAdditional && targetAdditional is { ValueKind: JsonValueKind.False })
             throw new OperationSequenceDefinitionException(
                 $"{description} may produce additional object properties which the target schema forbids.");
+        if (sourceAdditional is null or { ValueKind: JsonValueKind.True }
+            && targetAdditional is { ValueKind: JsonValueKind.Object })
+            throw new OperationSequenceDefinitionException(
+                $"{description} has unconstrained additional properties but the target schema constrains them.");
         if (sourceAdditional is { ValueKind: JsonValueKind.Object } sourceAdditionalSchema
             && targetAdditional is { ValueKind: JsonValueKind.Object } targetAdditionalSchema)
             EnsureCompatible(sourceAdditionalSchema, targetAdditionalSchema, description + " additionalProperties");
