@@ -58,6 +58,10 @@ public static class OperationSequenceSchemaCompatibilityValidator
                     $"Step '{step.Binding.StepId}' must explicitly map a target because its entity differs from the parent target.");
             }
 
+            if (RequiresExpectedVersion(step.Definition) && step.Binding.ExpectedVersionMapping is null)
+                throw new OperationSequenceDefinitionException(
+                    $"Step '{step.Binding.StepId}' must map expected_version because its pinned Operation requires version concurrency.");
+
             if (step.Binding.ExpectedVersionMapping is { } expectedVersion)
             {
                 var expectedVersionSchema = ResolveSourceSchema(expectedVersion, parent.InputSchema, projectedSchemas);
@@ -105,6 +109,11 @@ public static class OperationSequenceSchemaCompatibilityValidator
                 throw new OperationSequenceDefinitionException(
                     $"Step '{step.Binding.StepId}' compensation must explicitly map a target because its entity differs from the parent target.");
             }
+
+            if (RequiresExpectedVersion(step.CompensationDefinition)
+                && compensation.ExpectedVersionMapping is null)
+                throw new OperationSequenceDefinitionException(
+                    $"Step '{step.Binding.StepId}' compensation must map expected_version because its pinned Operation requires version concurrency.");
 
             if (compensation.ExpectedVersionMapping is { } expectedVersion)
             {
@@ -516,6 +525,10 @@ public static class OperationSequenceSchemaCompatibilityValidator
         && schema.TryGetProperty("additionalProperties", out var additional)
             ? additional
             : null;
+
+    private static bool RequiresExpectedVersion(OperationDefinition definition) =>
+        string.Equals(definition.ConcurrencyPolicy.Mode, OperationContractConstants.ConcurrencyModeVersion, StringComparison.Ordinal)
+        || string.Equals(definition.ConcurrencyPolicy.Mode, OperationContractConstants.ConcurrencyModeEtag, StringComparison.Ordinal);
 
     private static void EnsureAllowedTypes(JsonElement source, IReadOnlySet<string> allowedTypes, string description)
     {
