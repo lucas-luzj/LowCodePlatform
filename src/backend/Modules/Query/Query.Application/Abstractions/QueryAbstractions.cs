@@ -53,7 +53,9 @@ public sealed record ValidatedQueryPlan(
     RecordScopeAst RecordScope,
     IReadOnlyDictionary<string, FieldPolicyRule> FieldPolicies,
     IReadOnlyDictionary<string, QueryFieldMetadata> Fields,
-    int EntityDefinitionVersion = 0);
+    int EntityDefinitionVersion = 0,
+    long AuthorizationPolicyRevision = 0,
+    bool AuthorizationPolicyRevisionVerified = false);
 
 /// <summary>
 /// Decoded, integrity-verified cursor payload. <see cref="Binding"/> binds the cursor to the
