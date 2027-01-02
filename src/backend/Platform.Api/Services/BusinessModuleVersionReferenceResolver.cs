@@ -69,6 +69,7 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
             }
 
             if (uiDefinition is null
+                || !string.Equals(uiDefinition.PageId, reference.TargetCode, StringComparison.Ordinal)
                 || !string.Equals(uiDefinition.Status, "published", StringComparison.Ordinal)
                 || uiDefinition.Revision != reference.TargetVersion
                 || !string.Equals(uiDefinition.ContentHash, reference.TargetArtifactHash, StringComparison.Ordinal))
