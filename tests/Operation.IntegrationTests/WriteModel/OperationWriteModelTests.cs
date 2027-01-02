@@ -958,6 +958,68 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     }
 
     [PostgresFact]
+    public async Task ChildDelete_EnforcesChildRecordScopeBeforeSoftDelete()
+    {
+        await SeedWriteApplicationAsync();
+        await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.All());
+        await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.CurrentDepartment());
+        await GrantApplicationAccessAsync(WriteApplication, ViewerRole);
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_child_delete_scope",
+            BuildCreateParentDefinition("create_w_parent_for_child_delete_scope", withChildren: true));
+
+        using var created = await ExecuteForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_child_delete_scope",
+            BuildCreateExecuteBody(
+                """{ "title": "P-CHILD-DELETE-SCOPE", "items": [ { "label": "scope-protected" } ] }""",
+                "child-delete-scope-parent-create"));
+        Assert.Equal(200, (int)created.StatusCode);
+        var createdJson = await ReadJsonAsync(created);
+        var parentId = createdJson.GetProperty("output").GetProperty("record_id").GetGuid();
+        var childId = createdJson.GetProperty("output").GetProperty("children").GetProperty("w_parent_children")[0]
+            .GetProperty("record_id").GetGuid();
+
+        var otherDepartmentId = await Database.CreateDepartmentAsync("dept_child_delete_other", "子记录删除测试部门");
+        await Database.SetRecordOwnerDepartmentAsync(childId, otherDepartmentId);
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "delete_w_parent_children_scope",
+            BuildChildDeleteDefinition("delete_w_parent_children_scope"));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = parentId.ToString("D"),
+            ["expected_version"] = 1,
+            ["idempotency_key"] = "child-delete-record-scope",
+            ["input"] = new JsonObject
+            {
+                ["order_id"] = parentId.ToString("D"),
+                ["lines"] = new JsonArray
+                {
+                    new JsonObject { ["id"] = childId.ToString("D"), ["version"] = 1 }
+                }
+            }
+        };
+
+        using var response = await ExecuteForAppAsync(
+            WriteApplication,
+            "delete_w_parent_children_scope",
+            request.ToJsonString());
+        await AssertErrorAsync(response, 403, "OPERATION_CHILD_FORBIDDEN");
+
+        var childState = await Database.GetRecordDeleteStateAsync(childId);
+        Assert.NotNull(childState);
+        Assert.Null(childState!.DeletedAt);
+        Assert.Equal(1, childState.Version);
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
     public async Task ChildDelete_CannotDeleteAChildOwnedByAnotherParent()
     {
         await SeedWriteApplicationAsync();
