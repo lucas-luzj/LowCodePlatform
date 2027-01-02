@@ -136,7 +136,7 @@ const displayState = computed(() => {
 
   return {
     visible: hideRequested ? false : showRequested ? true : true,
-    disabled: disableRequested ? true : enableRequested ? false : undefined,
+    disabled: disableRequested ? true : enableRequested && !(props.node.type === 'component' && props.node.component.props?.['disabled'] === true) ? false : undefined,
     required: required ? true : undefined,
     readonly: readonly ? true : undefined,
     diagnostics: ruleDiagnostics,
