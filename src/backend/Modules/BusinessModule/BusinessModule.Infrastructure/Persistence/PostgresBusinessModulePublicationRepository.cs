@@ -200,7 +200,9 @@ public sealed class PostgresBusinessModulePublicationRepository : IBusinessModul
         {
             current.Parameters.AddWithValue("module_id", moduleId);
             var value = await current.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
-            actualRevision = value is null or DBNull ? null : Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture);
+            actualRevision = value is null || value is DBNull
+                ? null
+                : Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture);
         }
 
         if (actualRevision != expectedActivationRevision)
