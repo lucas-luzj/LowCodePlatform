@@ -5,6 +5,10 @@ using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.BusinessModule.Contracts;
 using LowCodePlatform.Definition.Contracts;
 using LowCodePlatform.Infrastructure.Ui;
+using LowCodePlatform.Operation.Application.Abstractions;
+using LowCodePlatform.Operation.Contracts;
+using LowCodePlatform.Workflow.Application.Abstractions;
+using LowCodePlatform.Workflow.Contracts;
 using Xunit;
 
 namespace LowCodePlatform.Ui.IntegrationTests;
@@ -75,7 +79,7 @@ public sealed class BusinessModuleVersionReferenceResolverTests
             mappingHash);
         var entityResolver = new FakeRecordIdentityResolver(resolvedEntity);
         var mappingResolver = new FakeStorageMappingResolver(mapping);
-        var resolver = new BusinessModuleVersionReferenceResolver(entityResolver, mappingResolver, new FakeUiDefinitionSnapshotReader(null));
+        var resolver = CreateResolver(entityResolver, mappingResolver, new FakeUiDefinitionSnapshotReader(null));
 
         var resolved = await resolver.ResolveExactAsync(
             applicationCode,
@@ -130,7 +134,7 @@ public sealed class BusinessModuleVersionReferenceResolverTests
             now,
             now);
         var uiReader = new FakeUiDefinitionSnapshotReader(published);
-        var resolver = new BusinessModuleVersionReferenceResolver(
+        var resolver = CreateResolver(
             new FakeRecordIdentityResolver(null!),
             new FakeStorageMappingResolver(null!),
             uiReader);
@@ -161,6 +165,188 @@ public sealed class BusinessModuleVersionReferenceResolverTests
             applicationCode,
             new BusinessModuleVersionReference("ui_definition", pageId, 4, artifactHash, 2));
         Assert.Null(wrongMapping);
+    }
+
+    [Fact]
+    public async Task ResolveExactAsync_SupportsExactPublishedOperationBepAndWorkflowReferences()
+    {
+        const string applicationCode = "sales_demo";
+        const string hash = "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+        var applicationId = Guid.Parse("33333333-3333-4333-8333-333333333333");
+        var operation = new OperationDefinitionRecord
+        {
+            Id = Guid.NewGuid(),
+            DefinitionId = Guid.NewGuid(),
+            ApplicationDbId = applicationId,
+            OperationId = "submit_order",
+            Version = 2,
+            Status = "published",
+            ContentHash = hash
+        };
+        var bep = new BepDefinitionRecord(
+            Guid.NewGuid(), applicationId, applicationCode, "order_approval", 3,
+            "published", "1.0.0", hash, null, DateTimeOffset.UtcNow, null, DateTimeOffset.UtcNow);
+        var workflow = new WorkflowDefinitionRecord
+        {
+            Id = Guid.NewGuid(),
+            ApplicationDbId = applicationId,
+            WorkflowId = "order_review",
+            Version = 4,
+            Status = "published",
+            ContentHash = hash
+        };
+
+        var operationRepository = new FakeOperationDefinitionRepository(operation);
+        var bepRepository = new FakeBepDefinitionRepository(bep);
+        var workflowRepository = new FakeWorkflowDefinitionRepository(workflow);
+        var resolver = CreateResolver(
+            new FakeRecordIdentityResolver(null!),
+            new FakeStorageMappingResolver(null!),
+            new FakeUiDefinitionSnapshotReader(null),
+            operationRepository,
+            bepRepository,
+            workflowRepository);
+
+        var operationResult = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference("operation", "submit_order", 2, hash, 1));
+        var bepResult = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference("bep", "order_approval", 3, hash, 1));
+        var workflowResult = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference("workflow", "order_review", 4, hash, 1));
+
+        Assert.NotNull(operationResult);
+        Assert.Equal("operation", operationResult!.TargetType);
+        Assert.Equal(2, operationResult.TargetVersion);
+        Assert.Equal(1, operationResult.MappingVersion);
+        Assert.NotNull(bepResult);
+        Assert.Equal("bep", bepResult!.TargetType);
+        Assert.Equal(3, bepResult.TargetVersion);
+        Assert.NotNull(workflowResult);
+        Assert.Equal("workflow", workflowResult!.TargetType);
+        Assert.Equal(4, workflowResult.TargetVersion);
+        Assert.Equal(2, operationRepository.RequestedVersion);
+        Assert.Equal(3, bepRepository.RequestedVersion);
+        Assert.Equal(4, workflowRepository.RequestedVersion);
+
+        var wrongVersion = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference("workflow", "order_review", 5, hash, 1));
+        Assert.Null(wrongVersion);
+        var wrongHash = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference("operation", "submit_order", 2,
+                "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 1));
+        Assert.Null(wrongHash);
+        var unsupportedMappingVersion = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference("bep", "order_approval", 3, hash, 2));
+        Assert.Null(unsupportedMappingVersion);
+    }
+
+    private static BusinessModuleVersionReferenceResolver CreateResolver(
+        IRecordIdentityResolver entities,
+        IStorageMappingResolver mappings,
+        IUiDefinitionSnapshotReader uiDefinitions,
+        IOperationDefinitionRepository? operations = null,
+        IBepDefinitionRepository? beps = null,
+        IWorkflowDefinitionRepository? workflows = null) =>
+        new(
+            entities,
+            mappings,
+            uiDefinitions,
+            operations ?? new FakeOperationDefinitionRepository(null),
+            beps ?? new FakeBepDefinitionRepository(null),
+            workflows ?? new FakeWorkflowDefinitionRepository(null));
+
+    private sealed class FakeOperationDefinitionRepository(OperationDefinitionRecord? record)
+        : IOperationDefinitionRepository
+    {
+        public int? RequestedVersion { get; private set; }
+
+        public Task<OperationDefinitionRecord?> GetPublishedAsync(
+            string applicationCode, string operationId, int? version,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RequestedVersion = version;
+            return Task.FromResult(record);
+        }
+
+        public Task<OperationDefinitionRecord?> GetCurrentAsync(
+            string applicationCode, string operationId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<OperationDefinitionRecord?>(null);
+
+        public Task<OperationDefinitionRecord> RegisterDraftAsync(
+            string applicationCode, OperationDefinitionDocument document, Guid? createdBy,
+            CancellationToken cancellationToken = default) =>
+            Task.FromException<OperationDefinitionRecord>(new NotSupportedException());
+
+        public Task<OperationDefinitionRecord> PublishAsync(
+            string applicationCode, string operationId, Guid? operatorId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromException<OperationDefinitionRecord>(new NotSupportedException());
+    }
+
+    private sealed class FakeBepDefinitionRepository(BepDefinitionRecord? record) : IBepDefinitionRepository
+    {
+        public int? RequestedVersion { get; private set; }
+
+        public Task<BepDefinitionRecord> RegisterDraftAsync(
+            string applicationCode, BepDefinitionDocument document, Guid? createdBy,
+            CancellationToken cancellationToken = default) =>
+            Task.FromException<BepDefinitionRecord>(new NotSupportedException());
+
+        public Task<BepDefinitionRecord> PublishAsync(
+            string applicationCode, string bepId, int version, Guid? operatorId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromException<BepDefinitionRecord>(new NotSupportedException());
+
+        public Task<BepDefinitionRecord?> GetPublishedAsync(
+            string applicationCode, string bepId, int? version,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RequestedVersion = version;
+            return Task.FromResult(record);
+        }
+    }
+
+    private sealed class FakeWorkflowDefinitionRepository(WorkflowDefinitionRecord? record)
+        : IWorkflowDefinitionRepository
+    {
+        public int? RequestedVersion { get; private set; }
+
+        public Task<WorkflowDefinitionRecord> RegisterDraftAsync(
+            string applicationCode, WorkflowDefinitionDocument document, Guid? createdBy,
+            CancellationToken cancellationToken = default) =>
+            Task.FromException<WorkflowDefinitionRecord>(new NotSupportedException());
+
+        public Task<WorkflowDefinitionRecord> PublishAsync(
+            string applicationCode, string workflowId, int version, Guid? operatorId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromException<WorkflowDefinitionRecord>(new NotSupportedException());
+
+        public Task<WorkflowDefinitionRecord?> GetPublishedAsync(
+            string applicationCode, string workflowId, int? version,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RequestedVersion = version;
+            return Task.FromResult(record);
+        }
+
+        public Task<WorkflowDefinitionRecord?> GetPublishedByApplicationIdAsync(
+            Guid applicationId, string workflowId, int? version,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<WorkflowDefinitionRecord?>(null);
+
+        public Task<WorkflowDefinitionRecord?> GetLatestAsync(
+            string applicationCode, string workflowId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<WorkflowDefinitionRecord?>(null);
     }
 
     private sealed class FakeRecordIdentityResolver(ResolvedEntityDefinition entity) : IRecordIdentityResolver
