@@ -1,0 +1,130 @@
+using System.Text.RegularExpressions;
+using LowCodePlatform.Api.Auth;
+using LowCodePlatform.Api.Middleware;
+using LowCodePlatform.Authorization.Application.Abstractions;
+using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.BusinessModule.Contracts;
+using LowCodePlatform.Definition.Application.Abstractions;
+using LowCodePlatform.Definition.Contracts;
+
+namespace LowCodePlatform.Api.Endpoints;
+
+/// <summary>
+/// BusinessModule management surface. Each module action is authorized by A3 against the
+/// application-scoped business_module resource; platform-admin authentication is not a bypass.
+/// </summary>
+public static class BusinessModuleEndpoints
+{
+    private const string BasePath = "/api/v1/management/applications/{applicationCode}/business-modules";
+    private static readonly Regex IdentifierPattern = new("^[a-z][a-z0-9_]{0,149}$", RegexOptions.Compiled);
+
+    public static IEndpointRouteBuilder MapBusinessModuleEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+
+        var group = endpoints.MapGroup(BasePath)
+            .WithTags("Management - Business Modules");
+
+        group.MapGet("/{moduleCode}/versions/{moduleVersion:int}/draft", GetDraftAsync)
+            .WithName("GetBusinessModuleDraft")
+            .Produces<BusinessModuleDraftRecord>(StatusCodes.Status200OK)
+            .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)
+            .RequireAuthorization();
+
+        return endpoints;
+    }
+
+    private static async Task<IResult> GetDraftAsync(
+        string applicationCode,
+        string moduleCode,
+        int moduleVersion,
+        HttpContext context,
+        IApplicationRepository applications,
+        IBusinessModuleDraftRepository drafts,
+        IAuthorizationService authorizationService,
+        CancellationToken cancellationToken)
+    {
+        // Resolve identity before validating identifiers or looking up the target, then authorize
+        // the exact application/module pair before reading draft existence or content.
+        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
+        if (!IsValidIdentifier(applicationCode)
+            || !IsValidIdentifier(moduleCode)
+            || moduleVersion < 1)
+        {
+            throw new DefinitionDomainException(
+                "INVALID_REQUEST",
+                "applicationCode, moduleCode and positive moduleVersion are required.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken)
+            .ConfigureAwait(false);
+        if (application is null)
+        {
+            throw DefinitionDomainException.NotFound(
+                DiagnosticCode.ApplicationNotFound,
+                $"Application '{applicationCode}' was not found.");
+        }
+
+        var decision = await authorizationService.EvaluateResourceAsync(
+                new ResourceAuthorizationRequest(
+                    principal,
+                    new AuthorizationResource(
+                        application.Id,
+                        AuthorizationContractConstants.ResourceTypeBusinessModule,
+                        moduleCode),
+                    AuthorizationContractConstants.ActionReadDraft,
+                    CorrelationId.GetOrCreate(context)),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        ThrowIfNotPermitted(decision);
+
+        var draft = await drafts.GetDraftAsync(
+                application.ApplicationCode,
+                moduleCode,
+                moduleVersion,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (draft is null)
+        {
+            throw DefinitionDomainException.NotFound(
+                "BUSINESS_MODULE_DRAFT_NOT_FOUND",
+                $"Draft '{moduleCode}' version {moduleVersion} was not found.");
+        }
+
+        return Results.Ok(draft);
+    }
+
+    private static bool IsValidIdentifier(string value) =>
+        !string.IsNullOrWhiteSpace(value) && IdentifierPattern.IsMatch(value);
+
+    private static void ThrowIfNotPermitted(ResourceAuthorizationDecision decision)
+    {
+        if (decision.Decision == AuthorizationDecisionType.Indeterminate)
+        {
+            if (decision.ReasonCodes.Any(code =>
+                    string.Equals(code, AuthorizationContractConstants.ReasonPolicyStoreUnavailable, StringComparison.Ordinal)
+                    || string.Equals(code, AuthorizationContractConstants.ReasonPolicyRevisionUnavailable, StringComparison.Ordinal)))
+            {
+                throw AuthorizationException.ServiceUnavailable(
+                    "Authorization service is temporarily unavailable.");
+            }
+
+            throw AuthorizationException.ResourceIndeterminate(
+                "BusinessModule authorization could not be determined.");
+        }
+
+        if (!decision.IsPermitted)
+        {
+            throw AuthorizationException.Forbidden(
+                AuthorizationErrorCodes.Forbidden,
+                "The principal is not authorized to read this BusinessModule draft.");
+        }
+    }
+}
