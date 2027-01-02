@@ -204,14 +204,12 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
 
             var fieldPermissions = body.GetProperty("field_permissions");
             var amountCopyPermissions = fieldPermissions.GetProperty("amount_copy");
-            Assert.True(amountCopyPermissions.GetProperty("can_read").GetBoolean());
+            Assert.Equal("readonly", amountCopyPermissions.GetProperty("state").GetString());
             Assert.True(amountCopyPermissions.GetProperty("can_aggregate").GetBoolean());
-            Assert.False(amountCopyPermissions.GetProperty("can_write").GetBoolean());
+            Assert.Equal("readonly", fieldPermissions.GetProperty("amount").GetProperty("state").GetString());
             Assert.True(fieldPermissions.GetProperty("amount").GetProperty("can_compute").GetBoolean());
-            Assert.False(fieldPermissions.TryGetProperty("internal_code", out _));
-            var privateNotePermissions = fieldPermissions.GetProperty("private_note");
-            Assert.False(privateNotePermissions.GetProperty("can_read").GetBoolean());
-            Assert.True(privateNotePermissions.GetProperty("can_write").GetBoolean());
+            Assert.Equal("hidden", fieldPermissions.GetProperty("internal_code").GetProperty("state").GetString());
+            Assert.Equal("write_only", fieldPermissions.GetProperty("private_note").GetProperty("state").GetString());
         }
 
         using (var maskedResponse = await QueryAsync(query, maskedApiKey))
