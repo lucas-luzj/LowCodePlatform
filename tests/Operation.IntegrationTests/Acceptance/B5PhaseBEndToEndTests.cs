@@ -962,6 +962,80 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task BusinessActionConsumer_BindingMismatchFinalizesFailedAndReplayReturnsFailure()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-BA-OP-03", "name": "Business Action Binding Mismatch", "contact_phone": "13800138013", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-BA-OP-03", customerId, RepId);
+
+        const string bepId = "bep_business_action_binding_mismatch";
+        await RegisterAndPublishBepAsync(bepId, BuildSimpleBusinessActionBepDefinition(bepId));
+        const string operationId = "start_business_action_binding_mismatch";
+        await RegisterAndPublishOperationAsync(
+            operationId,
+            BuildBusinessActionOperationDefinition(operationId, bepId));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = orderId.ToString("D"),
+            ["idempotency_key"] = "business-action-binding-mismatch",
+            ["input"] = new JsonObject { ["business_key"] = "SO-BA-OP-03" }
+        };
+
+        Guid executionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var accepted = await ReadJsonAsync(response);
+            Assert.Equal("Accepted", accepted.GetProperty("status").GetString());
+            executionId = accepted.GetProperty("execution_id").GetGuid();
+        }
+
+        // Simulate an invalid persisted envelope. The consumer must compare the event's
+        // pinned BEP version with the immutable published Operation binding and fail closed.
+        await Database.ExecuteSqlAsync($"""
+            UPDATE operation.outbox_event
+            SET payload = jsonb_set(payload, '{{bep_version}}', '2'::jsonb, false)
+            WHERE execution_id = '{executionId:D}'
+              AND event_type = 'business_action.execute.requested'
+            """);
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
+            await dispatcher.DispatchAsync(10, "b5-business-action-binding-mismatch");
+            var transactions = scope.ServiceProvider.GetRequiredService<IOperationTransactionRunner>();
+            var failed = await transactions.ExecuteAsync(
+                (transaction, token) => transaction.GetExecutionAsync(executionId, token));
+            Assert.NotNull(failed);
+            Assert.Equal("Failed", failed!.Status);
+            Assert.Equal("OPERATION_BUSINESS_ACTION_FAILED", failed.ResultCode);
+
+            var bepStore = scope.ServiceProvider.GetRequiredService<IBepExecutionStore>();
+            Assert.Null(await bepStore.GetInstanceByOperationExecutionIdAsync(executionId));
+        }
+
+        using (var replay = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)replay.StatusCode);
+            var result = await ReadJsonAsync(replay);
+            Assert.Equal("Failed", result.GetProperty("status").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
+        }
+
+        var audits = (await Database.ListAuditsAsync()).Where(row => row.ExecutionId == executionId).ToArray();
+        Assert.Equal(2, audits.Length);
+        Assert.Contains(audits, row => row.Result == "Accepted");
+        Assert.Contains(audits, row => row.Action == "business_action.bep.failed" && row.Result == "Failed");
+        Assert.Single((await Database.ListOutboxAsync()).Where(row => row.ExecutionId == executionId));
+    }
+
+    [PostgresFact]
     public async Task B5_SalesOrder_EndToEnd_Import_Records_Operation_Bep_Workflow_And_Guards()
     {
         // (a) Admin imports and publishes the sales-demo definition package.
