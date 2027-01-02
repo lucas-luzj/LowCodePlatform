@@ -1917,12 +1917,11 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             ApplicationId,
             "sales_order",
             [roleCode]));
-        var fieldPolicies = new Dictionary<string, FieldPolicyRule>(
-            policy.FieldPolicies,
-            StringComparer.Ordinal)
-        {
-            [fieldId] = new FieldPolicyRule(level, Usages: usages)
-        };
+        var fieldPolicies = policy.FieldPolicies.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value,
+            StringComparer.Ordinal);
+        fieldPolicies[fieldId] = new FieldPolicyRule(level, Usages: usages);
         await Database.Policies.SavePolicyAsync(policy with { FieldPolicies = fieldPolicies });
     }
 
