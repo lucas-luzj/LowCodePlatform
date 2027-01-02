@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.lowcode-platform.local/authorization/resource-policy/1.0.0",
+  "$id": "https://schemas.lowcode-platform.local/authorization/resource-policy/1.1.0",
   "title": "A3 Unified Resource Authorization Policy",
   "description": "Strict Phase 1 schema for auth.resource_policy per A3-RESOURCE-AUTH-SPEC-001.",
   "type": "object",
@@ -31,7 +31,7 @@
     },
     "resource_type": {
       "type": "string",
-      "enum": ["application", "page"]
+      "enum": ["application", "page", "business_module"]
     },
     "resource_id": {
       "type": "string",
@@ -41,7 +41,7 @@
     },
     "action": {
       "type": "string",
-      "enum": ["discover", "access", "admin", "read", "interact", "design", "publish"]
+      "enum": ["discover", "access", "admin", "read", "interact", "design", "publish", "create", "edit_draft", "validate", "activate", "read_draft", "read_history", "read_publication"]
     },
     "effect": {
       "type": "string",
@@ -107,6 +107,17 @@
       "then": {
         "properties": {
           "action": { "enum": ["read", "interact", "design", "publish"] }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "resource_type": { "const": "business_module" } },
+        "required": ["resource_type"]
+      },
+      "then": {
+        "properties": {
+          "action": { "enum": ["create", "edit_draft", "validate", "publish", "activate", "read_draft", "read_history", "read_publication"] }
         }
       }
     },
