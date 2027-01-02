@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using LowCodePlatform.Api.Auth;
 using LowCodePlatform.Api.Middleware;
@@ -17,7 +18,7 @@ public sealed record ActivateBusinessModuleRequest(
 
 public sealed record SaveBusinessModuleDraftRequest(
     [property: JsonPropertyName("expected_draft_revision")] long ExpectedDraftRevision,
-    [property: JsonPropertyName("content")] System.Text.Json.JsonElement Content,
+    [property: JsonPropertyName("content")] JsonElement Content,
     [property: JsonPropertyName("content_hash")] string ContentHash);
 
 /// <summary>
@@ -221,7 +222,7 @@ public static class BusinessModuleEndpoints
         string applicationCode,
         string moduleCode,
         int moduleVersion,
-        System.Text.Json.JsonElement content,
+        JsonElement content,
         HttpContext context,
         IApplicationRepository applications,
         BusinessModuleDraftCompiler compiler,
