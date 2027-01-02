@@ -319,7 +319,10 @@ public sealed class OperationSequenceExecutionServiceTests
 
         var result = await service.ExecuteAsync(
             "crm",
-            ParentDefinition([step], "compensate"),
+            ParentDefinition(
+                [step],
+                "compensate",
+                JsonNode.Parse("""{"type":"object","properties":{"id":{"type":"string"},"archived":{"type":"boolean"}},"additionalProperties":false}""")),
             ParentExecution(),
             Parse("""{}"""),
             Principal(),
@@ -380,10 +383,12 @@ public sealed class OperationSequenceExecutionServiceTests
 
     private static OperationDefinition ParentDefinition(
         IReadOnlyList<OperationBusinessActionStep>? steps = null,
-        string failurePolicy = "fail")
+        string failurePolicy = "fail",
+        JsonNode? outputSchemaOverride = null)
     {
         using var inputSchema = JsonDocument.Parse("""{"type":"object","additionalProperties":false}""");
-        using var outputSchema = JsonDocument.Parse("""{"type":"object","properties":{"archived":{"type":"boolean"}},"additionalProperties":false}""");
+        using var outputSchema = JsonDocument.Parse((outputSchemaOverride
+            ?? JsonNode.Parse("""{"type":"object","properties":{"archived":{"type":"boolean"}},"additionalProperties":false}"""))!.ToJsonString());
         return new OperationDefinition
         {
             OperationId = "submit_order",
