@@ -138,7 +138,46 @@ public static class BusinessModuleContentHasher
             }
         }
 
-        builder.Append(JsonSerializer.Serialize(value, StringOptions));
+        builder.Append('"');
+        foreach (var character in value)
+        {
+            switch (character)
+            {
+                case '"':
+                    builder.Append("\\\"");
+                    break;
+                case '\\\\':
+                    builder.Append("\\\\\\\\");
+                    break;
+                case '\\b':
+                    builder.Append("\\\\b");
+                    break;
+                case '\\t':
+                    builder.Append("\\\\t");
+                    break;
+                case '\\n':
+                    builder.Append("\\\\n");
+                    break;
+                case '\\f':
+                    builder.Append("\\\\f");
+                    break;
+                case '\\r':
+                    builder.Append("\\\\r");
+                    break;
+                default:
+                    if (character < 0x20)
+                    {
+                        builder.Append("\\\\u");
+                        builder.Append(((int)character).ToString("x4", CultureInfo.InvariantCulture));
+                    }
+                    else
+                    {
+                        builder.Append(character);
+                    }
+                    break;
+            }
+        }
+        builder.Append('"');
     }
 
     private static string CanonicalizeNumber(JsonElement value)
