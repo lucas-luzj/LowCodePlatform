@@ -374,3 +374,9 @@
 - 继续核对后发现生产主 Schema `definitions/schemas/operation/operation-definition.schema.json` 也保留旧的 aggregate mutation operation enum，且存在同类尾随逗号；仅更新 extension Schema 不足以保证生产定义校验接受 replace。
 - 已同步主 Schema：增加 `replace` operation 与 `item_operation_field`，并加入 replace 条件字段约束；修复尾随逗号。
 - 对主 Schema、write extension Schema、vectors 文件分别严格 JSON.parse，三份文件均通过 JSON 语法解析。JSON Schema 语义校验与 C# 测试仍未执行。
+
+
+### 11.20 Replace operation-kind/schema consistency (STATIC_JSON_VALIDATED)
+
+- 主 Schema 与 write-extension Schema 的 root-level 条件均已补齐：`operation_kind=replace_child_collection` 时，所有 aggregate_mutations 必须使用 `operation=replace`；其他 aggregate kind 不能借此启用 replace mutation。
+- 两份 Schema 与 vectors 再次严格 JSON.parse 成功。仍未运行 JSON Schema validator/vectors runner、C# build 或单测。
