@@ -307,7 +307,7 @@ public sealed class OperationSequenceExecutionServiceTests
         Assert.Equal("created-customer-1", receipt.ProjectedOutput!.Value.GetProperty("id").GetString());
         Assert.Equal(
             "created-customer-1",
-            runtime.Commands[1].OperationRequest.Input.GetProperty("customer_id").GetString());
+            runtime.Commands[1].OperationRequest.Input!.Value.GetProperty("customer_id").GetString());
     }
 
     [Fact]
