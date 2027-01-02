@@ -549,7 +549,7 @@
 - Schema source JSON Pointer 必须沿途保证 property required；output projection source 也必须保证存在。Projected output schema 将声明 key 标为 required。
 - Array pointer index 必须由 `minItems` 保证存在；array mapping 对 source/target `minItems` 与 `maxItems` 做保守包含关系校验，未知界限拒绝。
 - Create step/compensation 必须显式将 target record id 映射为 null；非-create 的显式 target mapping 只接受 string，防止 nullable id 运行时失败。
-- 新增 resolver tests 覆盖 optional source、source/target 嵌套 required（含 optional parent object）、additionalProperties、array cardinality/index、mapping target overlap 与 create/update target semantics。Sequence duration 与 projection byte limit 统一引用 Contracts 常量。
+- 新增 resolver tests 覆盖 optional source、source/target 嵌套 required（含 optional parent object）、additionalProperties、array cardinality/index、mapping target overlap、create/update target semantics 与 create compensation 必须引用本步创建 record id。Sequence duration 与 projection byte limit 统一引用 Contracts 常量。
 - 尚未执行 build/unit/PG/CI；DEC-04 继续 `IMPLEMENTED_NOT_VERIFIED`。
 
 ### 11.42 BusinessModule publication history read path (IMPLEMENTED_NOT_VERIFIED)
