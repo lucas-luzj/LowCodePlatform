@@ -2,6 +2,9 @@ using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.BusinessModule.Contracts;
 using LowCodePlatform.Infrastructure.Ui;
+using LowCodePlatform.Operation.Application.Abstractions;
+using LowCodePlatform.Operation.Contracts;
+using LowCodePlatform.Workflow.Application.Abstractions;
 
 namespace LowCodePlatform.Api.Services;
 
@@ -16,15 +19,24 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
     private readonly IRecordIdentityResolver _entities;
     private readonly IStorageMappingResolver _mappings;
     private readonly IUiDefinitionSnapshotReader _uiDefinitions;
+    private readonly IOperationDefinitionRepository _operations;
+    private readonly IBepDefinitionRepository _beps;
+    private readonly IWorkflowDefinitionRepository _workflows;
 
     public BusinessModuleVersionReferenceResolver(
         IRecordIdentityResolver entities,
         IStorageMappingResolver mappings,
-        IUiDefinitionSnapshotReader uiDefinitions)
+        IUiDefinitionSnapshotReader uiDefinitions,
+        IOperationDefinitionRepository operations,
+        IBepDefinitionRepository beps,
+        IWorkflowDefinitionRepository workflows)
     {
         _entities = entities ?? throw new ArgumentNullException(nameof(entities));
         _mappings = mappings ?? throw new ArgumentNullException(nameof(mappings));
         _uiDefinitions = uiDefinitions ?? throw new ArgumentNullException(nameof(uiDefinitions));
+        _operations = operations ?? throw new ArgumentNullException(nameof(operations));
+        _beps = beps ?? throw new ArgumentNullException(nameof(beps));
+        _workflows = workflows ?? throw new ArgumentNullException(nameof(workflows));
     }
 
     public async Task<BusinessModuleResolvedReference?> ResolveExactAsync(
@@ -84,6 +96,64 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
                 uiDefinition.ContentHash,
                 1,
                 IsPublished: true);
+        }
+
+        // These definition families have no storage mapping. mapping_version=1 pins
+        // this resolver adapter contract, while target_version pins the immutable artifact.
+        if (reference.MappingVersion != 1)
+            return null;
+
+        if (string.Equals(reference.TargetType, "operation", StringComparison.Ordinal))
+        {
+            var operation = await _operations.GetPublishedAsync(
+                applicationCode,
+                reference.TargetCode,
+                reference.TargetVersion,
+                cancellationToken).ConfigureAwait(false);
+            return operation is not null
+                && string.Equals(operation.OperationId, reference.TargetCode, StringComparison.Ordinal)
+                && operation.Version == reference.TargetVersion
+                && string.Equals(operation.Status, "published", StringComparison.Ordinal)
+                && string.Equals(operation.ContentHash, reference.TargetArtifactHash, StringComparison.Ordinal)
+                    ? new BusinessModuleResolvedReference("operation", operation.OperationId, operation.Version,
+                        operation.ContentHash, 1, IsPublished: true)
+                    : null;
+        }
+
+        if (string.Equals(reference.TargetType, "bep", StringComparison.Ordinal))
+        {
+            var bep = await _beps.GetPublishedAsync(
+                applicationCode,
+                reference.TargetCode,
+                reference.TargetVersion,
+                cancellationToken).ConfigureAwait(false);
+            return bep is not null
+                && string.Equals(bep.ApplicationCode, applicationCode, StringComparison.Ordinal)
+                && string.Equals(bep.BepId, reference.TargetCode, StringComparison.Ordinal)
+                && bep.Version == reference.TargetVersion
+                && string.Equals(bep.Status, "published", StringComparison.Ordinal)
+                && string.Equals(bep.ContentHash, reference.TargetArtifactHash, StringComparison.Ordinal)
+                    ? new BusinessModuleResolvedReference("bep", bep.BepId, bep.Version,
+                        bep.ContentHash, 1, IsPublished: true)
+                    : null;
+        }
+
+        if (string.Equals(reference.TargetType, "workflow", StringComparison.Ordinal))
+        {
+            var workflow = await _workflows.GetPublishedAsync(
+                applicationCode,
+                reference.TargetCode,
+                reference.TargetVersion,
+                cancellationToken).ConfigureAwait(false);
+            return workflow is not null
+                && workflow.ApplicationDbId != Guid.Empty
+                && string.Equals(workflow.WorkflowId, reference.TargetCode, StringComparison.Ordinal)
+                && workflow.Version == reference.TargetVersion
+                && string.Equals(workflow.Status, "published", StringComparison.Ordinal)
+                && string.Equals(workflow.ContentHash, reference.TargetArtifactHash, StringComparison.Ordinal)
+                    ? new BusinessModuleResolvedReference("workflow", workflow.WorkflowId, workflow.Version,
+                        workflow.ContentHash, 1, IsPublished: true)
+                    : null;
         }
 
         if (!string.Equals(reference.TargetType, "entity", StringComparison.Ordinal))
