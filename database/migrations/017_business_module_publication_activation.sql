@@ -49,23 +49,33 @@ CREATE INDEX IF NOT EXISTS ix_business_module_publication_history
 CREATE OR REPLACE FUNCTION business_module.validate_publication_snapshot()
 RETURNS TRIGGER AS $$
 DECLARE
+    v_application_code VARCHAR(150);
+    v_module_code VARCHAR(150);
     v_status VARCHAR(30);
     v_publication_id UUID;
     v_content_hash VARCHAR(71);
     v_artifact_hash VARCHAR(71);
     v_published_at TIMESTAMPTZ;
 BEGIN
-    SELECT status, publication_id, content_hash, artifact_hash, published_at
-      INTO v_status, v_publication_id, v_content_hash, v_artifact_hash, v_published_at
-    FROM business_module.module_version
-    WHERE module_id = NEW.module_id AND module_version = NEW.module_version;
+    SELECT m.application_code, m.module_code, mv.status, mv.publication_id,
+           mv.content_hash, mv.artifact_hash, mv.published_at
+      INTO v_application_code, v_module_code, v_status, v_publication_id,
+           v_content_hash, v_artifact_hash, v_published_at
+    FROM business_module.module_version mv
+    JOIN business_module.module m ON m.id = mv.module_id
+    WHERE mv.module_id = NEW.module_id AND mv.module_version = NEW.module_version;
 
     IF NOT FOUND
        OR v_status <> 'Published'
        OR v_publication_id IS DISTINCT FROM NEW.publication_id
        OR v_content_hash IS DISTINCT FROM NEW.content_hash
        OR v_artifact_hash IS DISTINCT FROM NEW.artifact_hash
-       OR v_published_at IS DISTINCT FROM NEW.published_at THEN
+       OR v_published_at IS DISTINCT FROM NEW.published_at
+       OR NEW.snapshot->>'schema_version' IS DISTINCT FROM NEW.schema_version
+       OR NEW.snapshot->>'application_code' IS DISTINCT FROM v_application_code
+       OR NEW.snapshot->>'module_code' IS DISTINCT FROM v_module_code
+       OR NEW.snapshot->>'module_version' IS DISTINCT FROM NEW.module_version::text
+       OR NEW.snapshot->>'content_hash' IS DISTINCT FROM NEW.content_hash THEN
         RAISE EXCEPTION 'BusinessModule publication snapshot does not match its published version (publication=%)', NEW.publication_id
             USING ERRCODE = 'integrity_constraint_violation';
     END IF;
