@@ -476,10 +476,13 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
             Assert.Equal(200, (int)publishOwn.StatusCode);
         }
 
+        var otherDefinition = ParseValidDefinition();
+        otherDefinition["application_id"] = "other_app";
+        otherDefinition["page_id"] = "other_page";
         using (var createOther = await SendAsync(
                    HttpMethod.Put,
                    "/api/v1/management/applications/other_app/ui-definitions/other_page",
-                   SaveBody(0, definition.ToJsonString()),
+                   SaveBody(0, otherDefinition.ToJsonString()),
                    apiKey: designerKey))
         {
             Assert.Equal(201, (int)createOther.StatusCode);
@@ -1458,6 +1461,7 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         var definition = new JsonObject
         {
             ["schema_version"] = "1.0.0",
+            ["application_id"] = ApplicationCode,
             ["page_id"] = pageId,
             ["title"] = "详情页",
             ["version"] = 1,
