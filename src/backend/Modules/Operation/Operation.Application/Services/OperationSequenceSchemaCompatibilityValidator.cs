@@ -128,6 +128,14 @@ public static class OperationSequenceSchemaCompatibilityValidator
                 throw new OperationSequenceDefinitionException(
                     $"Compensation for create step '{step.Binding.StepId}' must map the created record id from that step's projected output.");
 
+            if (step.Definition.IsCreate
+                && !string.Equals(
+                    step.CompensationDefinition.Target.EntityId,
+                    step.Definition.Target.EntityId,
+                    StringComparison.Ordinal))
+                throw new OperationSequenceDefinitionException(
+                    $"Compensation for create step '{step.Binding.StepId}' must target the same entity as the created record.");
+
             if (compensation.TargetMapping is { } targetMapping)
             {
                 if (!string.Equals(targetMapping.EntityId, step.CompensationDefinition.Target.EntityId, StringComparison.Ordinal))
