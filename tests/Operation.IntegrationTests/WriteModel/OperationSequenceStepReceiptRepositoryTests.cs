@@ -69,6 +69,14 @@ public sealed class OperationSequenceStepReceiptRepositoryTests : OperationApiTe
                 null, DateTimeOffset.UtcNow, null, null));
         Assert.False(staleUpdate);
 
+        var invalidTransition = await repository.TryUpdateAsync(
+            pending.Id,
+            expectedRevision: 2,
+            new OperationSequenceStepReceiptUpdate(
+                "Running", childExecutionId, outputDocument.RootElement.Clone(), null, null, null, null, null, null,
+                null, null, null, null));
+        Assert.False(invalidTransition);
+
         var receipt = await repository.GetAsync(parentExecutionId, "create_order");
         Assert.NotNull(receipt);
         Assert.Equal("Succeeded", receipt!.Status);
