@@ -420,6 +420,11 @@ public sealed class OperationSequenceExecutionService
             {
                 return ("OPERATION_SEQUENCE_PREFLIGHT_REJECTED", "The sequence could not be validated before execution.");
             }
+            catch (OperationException exception) when (exception.HttpStatusCode is >= 400 and < 500
+                || string.Equals(exception.Code, OperationErrorCodes.OutputInvalid, StringComparison.Ordinal))
+            {
+                return ("OPERATION_SEQUENCE_PREFLIGHT_REJECTED", "A mapped step input does not satisfy its published InputSchema.");
+            }
         }
 
         return null;
