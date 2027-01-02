@@ -37,9 +37,8 @@ public static class BusinessModuleContentHasher
         if (definition.ValueKind != JsonValueKind.Object)
             throw new ArgumentException("BusinessModule definition must be a JSON object.", nameof(definition));
 
-        var builder = new StringBuilder();
-        WriteObject(builder, definition, excludeServiceMetadata: true);
-        var digest = SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()));
+        var canonical = CanonicalizeContent(definition);
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
         return "sha256:" + Convert.ToHexString(digest).ToLowerInvariant();
     }
 
@@ -47,6 +46,16 @@ public static class BusinessModuleContentHasher
     {
         var builder = new StringBuilder();
         WriteValue(builder, value);
+        return builder.ToString();
+    }
+
+    public static string CanonicalizeContent(JsonElement definition)
+    {
+        if (definition.ValueKind != JsonValueKind.Object)
+            throw new ArgumentException("BusinessModule definition must be a JSON object.", nameof(definition));
+
+        var builder = new StringBuilder();
+        WriteObject(builder, definition, excludeServiceMetadata: true);
         return builder.ToString();
     }
 
