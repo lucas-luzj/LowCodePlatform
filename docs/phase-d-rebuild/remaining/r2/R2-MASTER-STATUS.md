@@ -460,3 +460,9 @@
 
 - 混合替换成功测试追加第二次请求：继续使用旧 parent expected_version=1，必须在父记录锁内返回 409 `OPERATION_CONCURRENCY_CONFLICT`。
 - 同时断言第二次拒绝不增加 execution/idempotency/audit/outbox。该测试源码验证父版本 touch 真正构成后续 aggregate replace 的并发门禁；未执行。
+
+
+### 11.31 Runtime operation-kind gate alignment (SOURCE_UPDATED_NOT_RUN)
+
+- 复核发现 Runtime 顶层 enabled-kind allowlist 原先未包含新接入的 `replace_child_collection`，导致虽有 handler 仍会在入口先返回 501。
+- 已将 replace kind 加入 allowlist，使其可进入后续专用 transaction handler；这项接线错误修复尚未通过运行测试验证。
