@@ -319,6 +319,65 @@ public sealed class OperationSequenceDefinitionResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_RequiresCreateStepToExplicitlyMapNullTargetRecord()
+    {
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("create_customer", 2, operationKind: "create"));
+        var resolver = new OperationSequenceDefinitionResolver(repository);
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            resolver.ResolveAsync(
+                "crm",
+                ApplicationId,
+                ParentDefinition(),
+                Binding(Step("create", "create_customer", 2))));
+    }
+
+    [Fact]
+    public async Task ResolveAsync_AcceptsCreateStepWithExplicitNullTargetMapping()
+    {
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("create_customer", 2, operationKind: "create"));
+        var step = Step("create", "create_customer", 2) with
+        {
+            TargetMapping = new OperationSequenceTargetMapping
+            {
+                EntityId = "customer",
+                RecordId = new OperationSequenceValueSource
+                {
+                    Kind = "literal",
+                    Value = JsonDocument.Parse("null").RootElement.Clone()
+                }
+            }
+        };
+
+        var resolved = await new OperationSequenceDefinitionResolver(repository).ResolveAsync(
+            "crm", ApplicationId, ParentDefinition(), Binding(step));
+
+        Assert.Single(resolved);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_RejectsNullableTargetRecordMappingForUpdateStep()
+    {
+        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"record_id":{"type":["string","null"]}},"required":["record_id"],"additionalProperties":false}""")!;
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2));
+        var step = Step("archive", "archive_customer", 2) with
+        {
+            TargetMapping = new OperationSequenceTargetMapping
+            {
+                EntityId = "customer",
+                RecordId = new OperationSequenceValueSource { Kind = "input_ref", Pointer = "/record_id" }
+            }
+        };
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            new OperationSequenceDefinitionResolver(repository).ResolveAsync(
+                "crm", ApplicationId, ParentDefinition(inputSchemaOverride: parentInput), Binding(step)));
+    }
+
+    [Fact]
     public async Task ResolveAsync_RejectsTargetMappingForDifferentEntity()
     {
         var repository = new FakeDefinitionRepository();
@@ -482,12 +541,13 @@ public sealed class OperationSequenceDefinitionResolverTests
     private static OperationBusinessActionStep Step(string stepId, string operationId, int version) =>
         new() { StepId = stepId, OperationId = operationId, Version = version };
 
-    private static OperationDefinitionRecord CreateRecord(string operationId, int version, Guid? applicationId = null, string inputType = "string", bool requireCustomerId = false, bool useArrayInput = false, string concurrencyMode = "none", JsonNode? inputSchemaOverride = null)
+    private static OperationDefinitionRecord CreateRecord(string operationId, int version, Guid? applicationId = null, string inputType = "string", bool requireCustomerId = false, bool useArrayInput = false, string concurrencyMode = "none", JsonNode? inputSchemaOverride = null, string operationKind = "update")
     {
         var node = JsonNode.Parse(SchemaTestHelper.ReadRepoText(
             "definitions/schemas/operation/samples/valid-archive-customer.json"))!.AsObject();
         node["operation_id"] = operationId;
         node["version"] = version;
+        node["operation_kind"] = operationKind;
         var inputSchema = useArrayInput
             ? JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"}},"additionalProperties":false}}},"additionalProperties":false}""")!.AsObject()
             : new JsonObject
