@@ -5,7 +5,7 @@ namespace LowCodePlatform.BusinessModule.Contracts;
 
 public static class BusinessModuleContractConstants
 {
-    public const string SchemaVersion = "1.0.0";
+    public const string SchemaVersion = "1.1.0";
     public const string CompilerVersion = "1.0.0";
     public const string StatusDraft = "Draft";
 
