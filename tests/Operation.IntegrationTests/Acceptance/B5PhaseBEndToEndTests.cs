@@ -604,43 +604,48 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
-    public async Task BusinessActionCompensationPolicy_RemainsFailClosedBeforeAcceptance()
+    public async Task BusinessActionUnsupportedFailurePolicies_RemainFailClosedBeforeAcceptance()
     {
         await ImportAndPublishSalesDemoAsync();
         await SeedAuthorizationAsync();
         var customerId = await CreateRecordAsync(
             "customer",
-            """{ "customer_code": "C-BA-OP-02", "name": "Business Action Compensation", "contact_phone": "13800138012", "address": "Test" }""",
+            """{ "customer_code": "C-BA-OP-02", "name": "Business Action Failure Policy", "contact_phone": "13800138012", "address": "Test" }""",
             RepId);
         var orderId = await CreateOrderAsync("SO-BA-OP-02", customerId, RepId);
 
-        const string bepId = "bep_business_action_compensation_blocked";
+        const string bepId = "bep_business_action_failure_policy_blocked";
         await RegisterAndPublishBepAsync(bepId, BuildSimpleBusinessActionBepDefinition(bepId));
 
-        const string operationId = "start_business_action_compensation_blocked";
-        var definition = BuildBusinessActionOperationDefinition(operationId, bepId);
-        ((JsonObject)definition["business_action"]!)["failure_policy"] = "compensate";
-        ((JsonObject)definition["compensation_policy"]!)["mode"] = "manual_recovery";
-        await RegisterAndPublishOperationAsync(operationId, definition);
-
-        var executionCount = await Database.CountExecutionAsync();
-        var idempotencyCount = await Database.CountIdempotencyAsync();
-        var auditCount = await Database.CountAuditAsync();
-        var outboxCount = await Database.CountOutboxAsync();
-        var request = new JsonObject
+        foreach (var failurePolicy in new[] { "reject", "compensate" })
         {
-            ["target_record_id"] = orderId.ToString("D"),
-            ["idempotency_key"] = "business-action-compensation-blocked",
-            ["input"] = new JsonObject { ["business_key"] = "SO-BA-OP-02" }
-        };
+            var operationId = "start_business_action_" + failurePolicy + "_blocked";
+            var definition = BuildBusinessActionOperationDefinition(operationId, bepId);
+            var action = (JsonObject)definition["business_action"]!;
+            action["failure_policy"] = failurePolicy;
+            if (failurePolicy == "compensate")
+                ((JsonObject)definition["compensation_policy"]!)["mode"] = "manual_recovery";
+            await RegisterAndPublishOperationAsync(operationId, definition);
 
-        using var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey);
-        await AssertErrorAsync(response, 501, "OPERATION_UNSUPPORTED");
+            var executionCount = await Database.CountExecutionAsync();
+            var idempotencyCount = await Database.CountIdempotencyAsync();
+            var auditCount = await Database.CountAuditAsync();
+            var outboxCount = await Database.CountOutboxAsync();
+            var request = new JsonObject
+            {
+                ["target_record_id"] = orderId.ToString("D"),
+                ["idempotency_key"] = "business-action-" + failurePolicy + "-blocked",
+                ["input"] = new JsonObject { ["business_key"] = "SO-BA-OP-02" }
+            };
 
-        Assert.Equal(executionCount, await Database.CountExecutionAsync());
-        Assert.Equal(idempotencyCount, await Database.CountIdempotencyAsync());
-        Assert.Equal(auditCount, await Database.CountAuditAsync());
-        Assert.Equal(outboxCount, await Database.CountOutboxAsync());
+            using var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey);
+            await AssertErrorAsync(response, 501, "OPERATION_UNSUPPORTED");
+
+            Assert.Equal(executionCount, await Database.CountExecutionAsync());
+            Assert.Equal(idempotencyCount, await Database.CountIdempotencyAsync());
+            Assert.Equal(auditCount, await Database.CountAuditAsync());
+            Assert.Equal(outboxCount, await Database.CountOutboxAsync());
+        }
     }
 
     [PostgresFact]
