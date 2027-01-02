@@ -10,6 +10,7 @@ namespace LowCodePlatform.Operation.UnitTests.Services;
 
 public sealed class OperationSequenceDefinitionResolverTests
 {
+    private static readonly Guid ApplicationId = Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
     [Fact]
     public async Task ResolveAsync_RequestsExactPublishedVersionForEachStep()
     {
@@ -19,6 +20,7 @@ public sealed class OperationSequenceDefinitionResolverTests
 
         var resolved = await resolver.ResolveAsync(
             "crm",
+            ApplicationId,
             "submit_order",
             7,
             Binding(Step("archive", "archive_customer", 2)));
@@ -42,6 +44,7 @@ public sealed class OperationSequenceDefinitionResolverTests
         await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
             resolver.ResolveAsync(
                 "crm",
+                ApplicationId,
                 "submit_order",
                 7,
                 Binding(Step("archive", "archive_customer", 2))));
@@ -65,7 +68,7 @@ public sealed class OperationSequenceDefinitionResolverTests
             }
         };
 
-        var resolved = await resolver.ResolveAsync("crm", "submit_order", 7, Binding(step));
+        var resolved = await resolver.ResolveAsync("crm", ApplicationId, "submit_order", 7, Binding(step));
 
         var item = Assert.Single(resolved);
         Assert.NotNull(item.CompensationRecord);
@@ -128,7 +131,7 @@ public sealed class OperationSequenceDefinitionResolverTests
         {
             Id = Guid.NewGuid(),
             DefinitionId = Guid.NewGuid(),
-            ApplicationDbId = Guid.NewGuid(),
+            ApplicationDbId = ApplicationId,
             OperationId = operationId,
             Version = version,
             Status = OperationContractConstants.LifecyclePublished,
