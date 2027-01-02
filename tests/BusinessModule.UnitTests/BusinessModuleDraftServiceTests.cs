@@ -151,7 +151,7 @@ public sealed class BusinessModuleDraftServiceTests
             : "[]";
         var json = $"""
         {
-          "schema_version": "1.0.0",
+          "schema_version": "1.1.0",
           "application_code": "{{applicationCode}}",
           "module_code": "{{moduleCode}}",
           "name": "订单中心",
