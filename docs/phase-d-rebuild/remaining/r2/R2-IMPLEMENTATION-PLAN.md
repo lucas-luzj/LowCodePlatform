@@ -137,6 +137,12 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - `child_update` 与 `child_delete` 已有专用 Runtime 首切片；`replace_child_collection` 仍 fail-closed。集合替换的差异/删除模式存在协议语义缺口，详见 `R2-2-AGGREGATE-RUNTIME-EXECUTION.md`，不得自行推断。
 - 新增 Workflow Start/Task Action、Business Action BEP、BEP duplicate start、规则拒绝/幂等重放等 PostgreSQL 集成测试源码；**所有这些新增测试尚未编译或执行**。真实 PostgreSQL、HTTP、前端、Playwright 和 CI 仍统一进入 R2-5。
 - 因此 R2-2 仍为 `PARTIAL / NOT_VERIFIED`，未达到 Gate R2 关闭条件。尚缺 operation_sequence 协议与执行链、replace collection 协议与 Runtime、任务输入 field-policy 映射、BEP 终态投影、完整跨入口审计/故障恢复验收。
+- 后续主线增量：Task target resolver 已与 WorkflowRuntime 对齐，允许有任务候选资格但非 instance owner/manager 的主体通过 Operation 受理；Task Action 输入按 claim/complete/reject/transfer 严格限制，complete 按 pinned Task InputSchema 校验，transfer 要求非空 UUID。B5 测试源码现覆盖四类动作、普通候选人、并发领取冲突、consumer failure 终态及 replay，尚未执行。
+- Business Action `failure_policy=reject|compensate` 与非 none compensation policy 仍在受理前 fail-closed；已补 PostgreSQL 负向测试源码验证无 execution/idempotency/audit/outbox 副作用。child_delete 仅启用 BusinessData 默认 soft-delete 路径，显式 restrict/cascade override fail-closed 并有负向测试源码。上述测试未执行。
+
+#### R2-1.4 算术失败边界增量（2027-01-02）
+
+- V2 evaluator 新增除零、取模零与 Int64 加法溢出测试源码，均要求稳定失败码；纯 Engine 测试未执行，不改变 Definition/Query/Operation 生产消费链仍未接通的状态。
 
 ### R2-3 开发增量（2027-01-01，CI 后置）
 
@@ -169,7 +175,7 @@ Batch B 17 项（导出、Query/UI/Permission 独立版本化、完整 UI 绑定
 - 已新增 `form.form` 与 `detail.detail` 内置组件/Manifest，并补齐 RenderPlan 绑定状态投影；表单 submit 经宿主唯一 Interaction 匹配、page.interact 授权后才调用 Operation。新增纯函数 `toBusinessModuleUiDefinition`，对实体/字段/Operation 精确引用进行校验，支持业务列表与 create-only 表单适配。详情记录定位、表单编辑 query 参数、workspace、字段权限状态通道因当前冻结 View/Query/UI 协议缺口保持 fail-closed。
 - 该组件与适配器增量不代表 REM-UI-003 完成；当时 RuntimePageHost 的双渲染生产分支尚未删除，后续已在 §5.12 收敛为唯一 RenderPlanRenderer 路径。
 - PreviewPanel 和 RuntimePageHost 已确认复用 `compileRuntimePlan`；后端 Preview API 现为 validation-only，不再伪称生成 RenderPlan。
-- `visible_when` 已由 LayoutNodeRenderer/PreviewPanel 使用同一 `evaluateCondition` 求值，RuntimePageHost 与 PreviewPanel 可注入 `conditionResolver`，缺失/失败 fail-closed；`presentation.display_rules` 与 C2 Form/List 私有可见性规则尚未统一，需明确 target/effect 语义后实施。
+- `visible_when` 已由 LayoutNodeRenderer/PreviewPanel 使用同一 `evaluateCondition` 求值，RuntimePageHost 与 PreviewPanel 可注入 `conditionResolver`，缺失/失败 fail-closed；resolver exception message 已从 UI diagnostics 移除，仅保留受限错误码与通用消息。`presentation.display_rules` 尚无 target/effect consumer，非空规则现由 `compileRuntimePlan` 返回 `DISPLAY_RULES_UNSUPPORTED`，Preview/Production 均 fail-closed，待 target/effect/ABI 语义冻结后实施。
 - 新增 Business Form/Detail 组件、View Adapter、绑定投影和 RenderPlan 表单授权提交测试；本次前端测试未执行，进入 R2-5 集中回归。
 - View Adapter 的 create-form 映射进一步要求精确 Operation 版本 input schema 与实体字段快照：拒绝未接受/类型不匹配的可编辑字段、缺失 Operation/entity required 字段、缺少控件 ABI 的非 string 字段、无初始值映射的 readonly 字段、重复 field/action ID、全隐藏字段、畸形上下文与不安全路由路径；新增对应负向测试，未执行。
 - RuntimePageHost 已统一为唯一 RenderPlanRenderer 生产渲染链，并增加 BQM offset 分页、binding retry、单记录绑定基数校验；刷新/重新加载增加 binding generation token，旧请求响应不能覆盖新页面状态。新增乱序响应集成测试，未执行。
