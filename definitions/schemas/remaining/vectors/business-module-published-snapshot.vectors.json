@@ -1,0 +1,47 @@
+{
+  "schema": "business-module-published-snapshot",
+  "schema_id": "https://schemas.lowcode-platform.local/remaining/business-module-published-snapshot/1.0.0",
+  "protocol": "R2-DEC-08",
+  "vectors": [
+    {
+      "name": "valid_immutable_snapshot",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "publication_id": "44444444-4444-4444-4444-444444444444",
+        "application_code": "sales",
+        "module_code": "order_center",
+        "module_version": 2,
+        "definition_schema_version": "1.1.0",
+        "compiler_version": "1.0.0",
+        "content_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "artifact_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "snapshot": {
+          "schema_version": "1.1.0",
+          "application_code": "sales",
+          "module_code": "order_center",
+          "module_version": 2,
+          "version_reference": []
+        },
+        "published_at": "2027-01-02T06:00:00Z",
+        "published_by": null
+      }
+    },
+    {
+      "name": "reject_missing_artifact_hash",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "publication_id": "44444444-4444-4444-4444-444444444444",
+        "application_code": "sales",
+        "module_code": "order_center",
+        "module_version": 2,
+        "definition_schema_version": "1.1.0",
+        "compiler_version": "1.0.0",
+        "content_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "snapshot": {},
+        "published_at": "2027-01-02T06:00:00Z"
+      }
+    }
+  ]
+}
