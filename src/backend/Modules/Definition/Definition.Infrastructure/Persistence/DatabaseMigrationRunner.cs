@@ -54,13 +54,17 @@ public sealed class DatabaseMigrationRunner
         var snapshotMigrationPath = Path.Combine(
             Path.GetDirectoryName(_migrationFilePath)!,
             ComputedSnapshotMigrationFileName);
-        if (File.Exists(snapshotMigrationPath))
+        if (!File.Exists(snapshotMigrationPath))
         {
-            var snapshotSql = await File.ReadAllTextAsync(snapshotMigrationPath, cancellationToken).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(snapshotSql))
-                throw new InvalidOperationException($"Migration file '{snapshotMigrationPath}' is empty.");
-            await ExecuteMigrationAsync(snapshotSql, cancellationToken).ConfigureAwait(false);
+            throw new FileNotFoundException(
+                $"Required computed snapshot migration file not found at '{snapshotMigrationPath}'.",
+                snapshotMigrationPath);
         }
+
+        var snapshotSql = await File.ReadAllTextAsync(snapshotMigrationPath, cancellationToken).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(snapshotSql))
+            throw new InvalidOperationException($"Migration file '{snapshotMigrationPath}' is empty.");
+        await ExecuteMigrationAsync(snapshotSql, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task ExecuteMigrationAsync(string sql, CancellationToken cancellationToken)
