@@ -76,6 +76,16 @@ public sealed record QueryResultRow(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, JsonElement?>?>? Relations = null);
 
+public sealed record QueryFieldPermissionProjection(
+    [property: JsonPropertyName("can_read")] bool CanRead,
+    [property: JsonPropertyName("can_write")] bool CanWrite,
+    [property: JsonPropertyName("can_filter")] bool CanFilter,
+    [property: JsonPropertyName("can_sort")] bool CanSort,
+    [property: JsonPropertyName("can_aggregate")] bool CanAggregate,
+    [property: JsonPropertyName("can_export")] bool CanExport,
+    [property: JsonPropertyName("can_compute")] bool CanCompute,
+    [property: JsonPropertyName("masked")] bool Masked);
+
 public sealed record QueryResultPage(
     [property: JsonPropertyName("items")] IReadOnlyList<QueryResultRow> Items,
     [property: JsonPropertyName("page")] int Page,
@@ -84,7 +94,10 @@ public sealed record QueryResultPage(
     [property: JsonPropertyName("next_cursor")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? NextCursor = null,
-    [property: JsonPropertyName("has_more")] bool HasMore = false);
+    [property: JsonPropertyName("has_more")] bool HasMore = false,
+    [property: JsonPropertyName("field_permissions")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyDictionary<string, QueryFieldPermissionProjection>? FieldPermissions = null);
 
 public sealed record AggregateResultRow(
     [property: JsonPropertyName("keys")] IReadOnlyDictionary<string, JsonElement?> Keys,
