@@ -3,6 +3,7 @@ using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.BusinessModule.Contracts;
 using LowCodePlatform.Infrastructure.Ui;
 using LowCodePlatform.Definition.Application.Abstractions;
+using LowCodePlatform.Definition.Contracts;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Workflow.Application.Abstractions;
@@ -185,11 +186,21 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
         if (!isStorageMapping && !string.Equals(reference.TargetType, "entity", StringComparison.Ordinal))
             return null;
 
-        var entity = await _entities.ResolvePublishedEntityAsync(
-            applicationCode,
-            reference.TargetCode,
-            reference.TargetVersion,
-            cancellationToken).ConfigureAwait(false);
+        ResolvedEntityDefinition entity;
+        try
+        {
+            entity = await _entities.ResolvePublishedEntityAsync(
+                applicationCode,
+                reference.TargetCode,
+                reference.TargetVersion,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (DefinitionDomainException exception) when (exception.HttpStatusCode == 404)
+        {
+            // Missing or unpublished exact target is a validation diagnostic, not an
+            // infrastructure failure. Other domain/infrastructure failures still propagate.
+            return null;
+        }
 
         if (entity.ApplicationDbId == Guid.Empty
             || !string.Equals(entity.ApplicationCode, applicationCode, StringComparison.Ordinal)
