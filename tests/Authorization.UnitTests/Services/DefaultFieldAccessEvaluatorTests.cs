@@ -72,6 +72,55 @@ public sealed class DefaultFieldAccessEvaluatorTests
     }
 
     [Fact]
+    public void WriteOnly_AllowsOnlyExplicitWritePurpose()
+    {
+        var policies = Policies(
+            "amount",
+            new FieldPolicyRule(
+                FieldPermissionLevel.WriteOnly,
+                null,
+                [AuthorizationContractConstants.FieldUsageWrite]));
+
+        Assert.True(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Write));
+        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Read));
+        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Compute));
+        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Filter));
+    }
+
+    [Fact]
+    public void UsageWhitelist_EnforcesFilterSortAggregateAndExportIndependently()
+    {
+        var policies = Policies(
+            "amount",
+            new FieldPolicyRule(
+                FieldPermissionLevel.Read,
+                null,
+                [
+                    AuthorizationContractConstants.FieldUsageFilter,
+                    AuthorizationContractConstants.FieldUsageAggregate
+                ]));
+
+        Assert.True(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Filter));
+        Assert.True(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Aggregate));
+        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Read));
+        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Sort));
+        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Export));
+        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Write));
+    }
+
+    [Fact]
+    public void Masked_DeniesEveryNonReadPurpose()
+    {
+        var policies = Policies("amount", new FieldPolicyRule(FieldPermissionLevel.Masked, "full"));
+
+        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Write));
+        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Filter));
+        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Sort));
+        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Aggregate));
+        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Export));
+    }
+
+    [Fact]
     public void UndefinedLevel_FailsClosed()
     {
         var policies = Policies("amount", new FieldPolicyRule((FieldPermissionLevel)999));
