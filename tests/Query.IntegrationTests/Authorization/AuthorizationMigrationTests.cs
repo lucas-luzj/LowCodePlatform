@@ -72,6 +72,7 @@ public sealed class AuthorizationMigrationTests : IAsyncLifetime
         Assert.True(File.Exists(Path.Combine(directory, "011_a3_resource_authorization.sql")));
         Assert.True(File.Exists(Path.Combine(directory, "012_auth_principal_department_trigger_no_reactivate.sql")));
         Assert.True(File.Exists(Path.Combine(directory, "013_auth_access_policy_revision_trigger.sql")));
+        Assert.True(File.Exists(Path.Combine(directory, "016_a3_business_module_resource_authorization.sql")));
     }
 
     [PostgresFact]
@@ -352,6 +353,46 @@ public sealed class AuthorizationMigrationTests : IAsyncLifetime
         command.Parameters.AddWithValue("department_scope", departmentScope);
         command.Parameters.AddWithValue("department_id", (object?)departmentId ?? DBNull.Value);
         await command.ExecuteNonQueryAsync();
+    }
+
+    [PostgresFact]
+    public async Task Migrations_016_EnableBusinessModuleResourceActions_AndRemainIdempotent()
+    {
+        var applicationId = await _database.CreateApplicationAsync($"a3_bm_{Guid.NewGuid():N}"[..24]);
+        await _database.MigrationRunner.MigrateAsync();
+        await _database.MigrationRunner.MigrateAsync();
+
+        await using var connection = await _database.OpenConnectionAsync();
+        await using (var valid = new NpgsqlCommand(
+                         """
+                         INSERT INTO auth.resource_policy
+                             (id, application_id, resource_type, resource_id, action, effect,
+                              subject_type, subject_id, department_scope, department_id, status)
+                         VALUES
+                             (@id, @application_id, 'business_module', 'sales_order', 'publish', 'permit',
+                              'role', 'sales_manager', 'global', NULL, 'active')
+                         """,
+                         connection))
+        {
+            valid.Parameters.AddWithValue("id", Guid.NewGuid());
+            valid.Parameters.AddWithValue("application_id", applicationId);
+            Assert.Equal(1, await valid.ExecuteNonQueryAsync());
+        }
+
+        await using var invalid = new NpgsqlCommand(
+            """
+            INSERT INTO auth.resource_policy
+                (id, application_id, resource_type, resource_id, action, effect,
+                 subject_type, subject_id, department_scope, department_id, status)
+            VALUES
+                (@id, @application_id, 'business_module', 'sales_order', 'delete', 'permit',
+                 'role', 'sales_manager', 'global', NULL, 'active')
+            """,
+            connection);
+        invalid.Parameters.AddWithValue("id", Guid.NewGuid());
+        invalid.Parameters.AddWithValue("application_id", applicationId);
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => invalid.ExecuteNonQueryAsync());
+        Assert.Equal("23514", exception.SqlState);
     }
 
     [PostgresFact]
