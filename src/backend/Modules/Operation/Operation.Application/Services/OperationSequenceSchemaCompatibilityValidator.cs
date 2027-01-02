@@ -111,6 +111,10 @@ public static class OperationSequenceSchemaCompatibilityValidator
 
     private static void ValidateFinalOutput(JsonElement parentOutputSchema, OperationSequenceResolvedStep finalStep)
     {
+        var parentTypes = GetTypes(parentOutputSchema);
+        if (parentTypes is null || !parentTypes.Contains("object"))
+            throw new OperationSequenceDefinitionException("The parent OutputSchema must accept an object produced by the final step projection.");
+
         var projected = BuildProjectedSchema(finalStep);
         var keys = projected.GetProperty("properties");
         var required = new HashSet<string>(StringComparer.Ordinal);
