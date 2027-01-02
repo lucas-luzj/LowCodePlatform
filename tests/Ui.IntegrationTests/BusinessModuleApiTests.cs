@@ -378,6 +378,49 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
         Assert.Equal(400, (int)invalidLimit.StatusCode);
     }
 
+    [Fact]
+    public async Task GetPublication_RequiresReadPublicationPermitAndEnforcesModuleScope()
+    {
+        var publicationId = await SeedPublicationAsync();
+        await Database.CreateBusinessPrincipalWithRoleAsync(
+            "module.publication.reader",
+            BusinessApiKey,
+            BusinessRole);
+
+        var path = $"/api/v1/management/applications/{ApplicationCode}/business-modules/{ModuleCode}/publications/{publicationId:D}";
+        using (var denied = await SendAsync(HttpMethod.Get, path, apiKey: BusinessApiKey))
+        {
+            Assert.Equal(403, (int)denied.StatusCode);
+        }
+
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            "business_module",
+            ModuleCode,
+            "read_publication",
+            "permit",
+            BusinessRole);
+
+        using (var permitted = await SendAsync(HttpMethod.Get, path, apiKey: BusinessApiKey))
+        {
+            Assert.Equal(200, (int)permitted.StatusCode);
+            var publication = await ReadJsonAsync(permitted);
+            Assert.Equal(publicationId, publication.GetProperty("publicationId").GetGuid());
+            Assert.Equal(ModuleCode, publication.GetProperty("moduleCode").GetString());
+        }
+
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            "business_module",
+            "different_module",
+            "read_publication",
+            "permit",
+            BusinessRole);
+        var crossModulePath = $"/api/v1/management/applications/{ApplicationCode}/business-modules/different_module/publications/{publicationId:D}";
+        using var crossModule = await SendAsync(HttpMethod.Get, crossModulePath, apiKey: BusinessApiKey);
+        Assert.Equal(404, (int)crossModule.StatusCode);
+    }
+
     private async Task<Guid> SeedPublicationAsync()
     {
         using var contentDocument = JsonDocument.Parse("{}");
