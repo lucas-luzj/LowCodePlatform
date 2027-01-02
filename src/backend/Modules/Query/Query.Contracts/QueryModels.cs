@@ -76,6 +76,15 @@ public sealed record QueryResultRow(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, JsonElement?>?>? Relations = null);
 
+public static class QueryFieldPermissionStates
+{
+    public const string Visible = "visible";
+    public const string Masked = "masked";
+    public const string ReadOnly = "readonly";
+    public const string WriteOnly = "write_only";
+    public const string Hidden = "hidden";
+}
+
 public sealed record QueryFieldPermissionProjection(
     [property: JsonPropertyName("state")] string State,
     [property: JsonPropertyName("can_filter")] bool CanFilter,
