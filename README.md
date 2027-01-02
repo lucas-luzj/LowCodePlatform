@@ -193,7 +193,7 @@ npm --prefix src/frontend run build
 
 - 检查时间：2027-01-02（UTC）。
 - 检查提交：`79557e039bdbbd8e633ee28b0fc792deaa259787`。
-- GitHub Actions：<badge color="success">全部通过</badge>；11 个 Job（前端、后端构建/单测、6 组真实 PostgreSQL 集成、Playwright E2E、merge gate）均成功。
+- GitHub Actions：**全部通过**；11 个 Job（前端、后端构建/单测、6 组真实 PostgreSQL 集成、Playwright E2E、merge gate）均成功。
 - [查看该次 CI 运行及各 Job 日志](https://github.com/lucas-luzj/LowCodePlatform/actions/runs/53284673474)。
 - 日志实测：后端单元/契约测试 2,043 项通过；真实 PostgreSQL 集成测试 532 项通过；前端 40 个测试文件、389 项通过；Chromium E2E 5/5 通过；后端构建、前端 typecheck/lint/build 均成功。
 - 该结果证明提交 `79557e0` 对应代码通过了当前 CI 覆盖的回归，但**不代表 R2-1～R2-4 的所有协议能力均已实现，也不等于 R2-5 最终验收已关闭**。当前 R2 仍为进行中，缺失的精确版本解析、计算快照消费和完整 UI 绑定能力仍需继续实现。
