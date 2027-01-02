@@ -14,7 +14,7 @@
 | R2-2 Aggregate Replace | R2-DEC-03 已批准全量替换、逐子项授权/版本与单事务语义；Runtime 尚未实现 | `replace_child_collection` 继续 501 fail-closed | `R2-2-AGGREGATE-RUNTIME-EXECUTION.md` |
 | R2-2 Business Action Sequence | R2-DEC-04 已批准；acceptance/consumer/executor/receipt/replay/compensation 源码已接通，PG E2E 与 unit tests 待执行 | 生产入口源码已允许 fail/reject/compensate；尚未验证，不得视为发布通过 | `R2-2-BUSINESS-ACTION-SEQUENCE-BLOCKERS.md` |
 | R2-2 Workflow Task Input Authorization | R2-DEC-05 已批准；workflow_only/entity_field 显式绑定、两阶段授权与 exact app/workflow binding checks 已接线，集成测试待执行 | 保留 Task visibility、目标记录 A3 与 pinned InputSchema 校验；不将 property name 推断为实体字段；无映射的任意字段不自动授权 | `R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md` |
-| R2-3 BusinessModule Authorization | R2-DEC-06 已批准；A3 Registry/schema/migration 与 Draft save/edit_draft、validate/compile-preview/read_draft PDP 已接线 | Draft 管理 API 按动作授权；publish API/发布审计未实现，不开放 | `R2-3-PROTOCOL-BLOCKERS.md` §2 |
+| R2-3 BusinessModule Authorization | R2-DEC-06 已批准；A3 Registry/schema/migration 与 Draft create/edit_draft save、validate/compile-preview PDP 已接线 | Draft 管理 API 按动作授权；publish API/发布审计未实现，不开放 | `R2-3-PROTOCOL-BLOCKERS.md` §2 |
 | R2-3 content_hash | R2-DEC-07 已批准；canonicalizer/schema 1.1.0/vectors 已提交并接入 Draft API，待编译与测试 | 服务端 canonical hash 校验已接线；未验证不视为完整性门禁通过 | `R2-3-PROTOCOL-BLOCKERS.md` §3 |
 | R2-3 Published Lifecycle | R2-DEC-08 已批准；snapshot/activation repository、publication read、activate 与 exact active snapshot runtime read 已存在 | 无 publish API/发布编排/完整生命周期审计；exact reference resolver 未完成，不启用新发布能力 | `R2-3-PROTOCOL-BLOCKERS.md` §4 |
 | R2-4 Query Binding | R2-DEC-09 已批准 query_id@version Published Snapshot；当前只开放 list 子集，待实现 | 不得用 latest 或私有 parameters fallback | `R2-4-SOURCE-MAP.md` §2.3 |
