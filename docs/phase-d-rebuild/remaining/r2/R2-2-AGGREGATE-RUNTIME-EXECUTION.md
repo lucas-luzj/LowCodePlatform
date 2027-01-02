@@ -12,7 +12,7 @@
 3. Parser 已要求聚合 kind 声明 `aggregate_mutations` capability、至少一个 mutation、父/子 A3 动作和幂等 required=true。
 4. update/delete mutation 必须声明 `id_field` 与 `expected_version_field`；mutation 的 `input_field` 指向 required array-of-object；相应 ID/version 子字段必须为 required string/integer。
 5. `parent_binding` 绑定到同一 relationship_id，且指向 input_schema 中 required string 字段。
-6. 2027-01-02 已将 `child_update` 接入专用 Runtime handler；`child_delete` 与 `replace_child_collection` 仍在入口 501。child_update 当前代码未编译/未执行测试。
+6. 2027-01-02 已将 `child_update` 与 `child_delete` 接入专用 Runtime handler；`replace_child_collection` 仍在入口 501。两条聚合 Runtime 路径及其真实 PostgreSQL 测试源码均未编译/未执行。
 7. `IOperationTransaction` 已提供按 application/entity/record 读取和 FOR UPDATE 锁定记录的能力；`IBusinessDataWritePort` 已提供同一事务中的 create/update/delete；无需增加第二套 SQL 写路径。
 8. `OperationReplayOutputProjector.ProjectOutput` 已支持按 relationship_id 对 children 数组逐条应用子实体 FieldPolicy；`ProjectEventPayload` 可用相应实体的 FieldPolicy 投影事件。
 
