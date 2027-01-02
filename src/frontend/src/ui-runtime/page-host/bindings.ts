@@ -5,6 +5,76 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+interface FieldPermissionProjection {
+  can_read?: boolean;
+  can_write?: boolean;
+}
+
+function readFieldPermissions(data: unknown): Record<string, FieldPermissionProjection> | null {
+  if (!isRecord(data) || !isRecord(data['field_permissions'])) {
+    return null;
+  }
+
+  const permissions: Record<string, FieldPermissionProjection> = {};
+  for (const [fieldId, value] of Object.entries(data['field_permissions'])) {
+    if (!isRecord(value)) {
+      continue;
+    }
+    permissions[fieldId] = {
+      can_read: value['can_read'] === true,
+      can_write: value['can_write'] === true,
+    };
+  }
+  return permissions;
+}
+
+function projectFields(
+  fields: unknown,
+  permissions: Record<string, FieldPermissionProjection>,
+  mode: 'read' | 'form',
+): unknown {
+  if (!Array.isArray(fields)) {
+    return fields;
+  }
+
+  return fields.flatMap((field) => {
+    if (!isRecord(field) || typeof field['field_id'] !== 'string') {
+      return [];
+    }
+    const permission = permissions[field['field_id']];
+    if (!permission) {
+      return [];
+    }
+    if (mode === 'read') {
+      return permission.can_read ? [field] : [];
+    }
+    if (!permission.can_read && !permission.can_write) {
+      return [];
+    }
+    return [{
+      ...field,
+      readonly: field['readonly'] === true || !permission.can_write,
+    }];
+  });
+}
+
+function projectReadableValues(
+  values: Record<string, unknown>,
+  permissions: Record<string, FieldPermissionProjection>,
+): Record<string, unknown> {
+  const projected: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (key === 'id' || key === 'version' || key === 'relations') {
+      projected[key] = value;
+      continue;
+    }
+    if (permissions[key]?.can_read === true) {
+      projected[key] = value;
+    }
+  }
+  return projected;
+}
+
 function normalizeRow(item: unknown): Record<string, unknown> {
   if (!isRecord(item)) {
     return {};
@@ -79,6 +149,10 @@ export function applyBindingDataToPlan(
             props['loading'] = false;
             props['error'] = null;
             props['rows'] = normalizeBindingRows(state.data);
+            const fieldPermissions = readFieldPermissions(state.data);
+            if (fieldPermissions) {
+              props['columns'] = projectFields(props['columns'], fieldPermissions, 'read');
+            }
             const metadata = isRecord(state.data) ? state.data : {};
             if (Number.isInteger(metadata['page']) && (metadata['page'] as number) >= 1) {
               props['page'] = metadata['page'];
@@ -106,6 +180,14 @@ export function applyBindingDataToPlan(
             props['error'] = state.error ?? '数据加载失败';
           } else if (state.status === 'success' || state.status === 'empty') {
             const rows = normalizeBindingRows(state.data);
+            const fieldPermissions = readFieldPermissions(state.data);
+            if (fieldPermissions) {
+              props['fields'] = projectFields(
+                props['fields'],
+                fieldPermissions,
+                componentId === 'form.form' ? 'form' : 'read',
+              );
+            }
             props['loading'] = false;
             if (rows.length !== 1) {
               props['error'] = 'SINGLE_RECORD_BINDING_REQUIRED';
@@ -114,9 +196,13 @@ export function applyBindingDataToPlan(
             } else {
               props['error'] = null;
               if (componentId === 'form.form') {
-                props['initial_values'] = rows[0];
+                props['initial_values'] = fieldPermissions
+                  ? projectReadableValues(rows[0]!, fieldPermissions)
+                  : rows[0];
               } else {
-                props['record'] = rows[0];
+                props['record'] = fieldPermissions
+                  ? projectReadableValues(rows[0]!, fieldPermissions)
+                  : rows[0];
               }
             }
           }
