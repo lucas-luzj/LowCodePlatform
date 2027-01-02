@@ -1,6 +1,9 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using LowCodePlatform.BusinessModule.Contracts;
 using LowCodePlatform.BusinessModule.Infrastructure.Persistence;
+using LowCodePlatform.Infrastructure.Ui;
+using Microsoft.Extensions.DependencyInjection;
 using LowCodePlatform.Ui.IntegrationTests.Support;
 using Npgsql;
 using Xunit;
@@ -172,6 +175,114 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             var result = await ReadJsonAsync(preview);
             Assert.True(result.GetProperty("isValid").GetBoolean());
             Assert.True(result.TryGetProperty("artifact", out var artifact) && artifact.ValueKind == JsonValueKind.Object);
+        }
+    }
+
+    [Fact]
+    public async Task DraftWithExactPublishedUiDefinitionReference_CanValidateAndCompilePreview()
+    {
+        await Database.CreateBusinessPrincipalWithRoleAsync(
+            "module.author.ui_reference",
+            BusinessApiKey,
+            BusinessRole);
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            "business_module",
+            ModuleCode,
+            "create",
+            "permit",
+            BusinessRole);
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            "business_module",
+            ModuleCode,
+            "validate",
+            "permit",
+            BusinessRole);
+
+        var uiStore = Services.GetRequiredService<UiDefinitionStore>();
+        var uiDefinition = ParseValidDefinition();
+        var savedUi = await uiStore.SaveAsync(
+            ApplicationCode,
+            "sales_order_list",
+            0,
+            uiDefinition,
+            DefaultOperatorId);
+        var publishedUi = await uiStore.PublishAsync(
+            ApplicationCode,
+            "sales_order_list",
+            savedUi.Revision,
+            DefaultOperatorId);
+
+        const string placeholderHash = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        var content = (JsonObject)JsonNode.Parse(BuildDraftContent(includeUnpublishedReference: false))!;
+        content["version_reference"] = new JsonArray(
+            new JsonObject
+            {
+                ["target_type"] = "ui_definition",
+                ["target_code"] = "sales_order_list",
+                ["target_version"] = 1,
+                ["target_artifact_hash"] = publishedUi.ContentHash,
+                ["mapping_version"] = 1
+            });
+        content["content_hash"] = placeholderHash;
+        var initialJson = content.ToJsonString();
+        using (var initialDocument = JsonDocument.Parse(initialJson))
+        {
+            content["content_hash"] = BusinessModuleContentHasher.Compute(initialDocument.RootElement);
+        }
+
+        var finalContent = content.ToJsonString();
+        using var finalDocument = JsonDocument.Parse(finalContent);
+        var contentHash = BusinessModuleContentHasher.Compute(finalDocument.RootElement);
+        var saveRequest = $"""
+            {
+              "expected_draft_revision": 0,
+              "content": {{finalContent}},
+              "content_hash": "{{contentHash}}"
+            }
+            """;
+
+        using (var save = await SendAsync(HttpMethod.Post, DraftPath, saveRequest, apiKey: BusinessApiKey))
+        {
+            Assert.Equal(200, (int)save.StatusCode);
+        }
+
+        var validatePath = $"/api/v1/management/applications/{ApplicationCode}/business-modules/{ModuleCode}/versions/1/validate";
+        var previewPath = $"/api/v1/management/applications/{ApplicationCode}/business-modules/{ModuleCode}/versions/1/compile-preview";
+        using (var validation = await SendAsync(HttpMethod.Post, validatePath, finalContent, apiKey: BusinessApiKey))
+        {
+            Assert.Equal(200, (int)validation.StatusCode);
+            Assert.True((await ReadJsonAsync(validation)).GetProperty("isValid").GetBoolean());
+        }
+
+        using (var preview = await SendAsync(HttpMethod.Post, previewPath, finalContent, apiKey: BusinessApiKey))
+        {
+            Assert.Equal(200, (int)preview.StatusCode);
+            Assert.True((await ReadJsonAsync(preview)).GetProperty("isValid").GetBoolean());
+        }
+
+        content["version_reference"]![0]!["target_version"] = 2;
+        content["content_hash"] = placeholderHash;
+        var wrongVersionJson = content.ToJsonString();
+        using (var wrongVersionDocument = JsonDocument.Parse(wrongVersionJson))
+        {
+            content["content_hash"] = BusinessModuleContentHasher.Compute(wrongVersionDocument.RootElement);
+        }
+
+        var wrongVersionContent = content.ToJsonString();
+        using (var wrongVersionValidation = await SendAsync(
+                   HttpMethod.Post,
+                   validatePath,
+                   wrongVersionContent,
+                   apiKey: BusinessApiKey))
+        {
+            Assert.Equal(200, (int)wrongVersionValidation.StatusCode);
+            var result = await ReadJsonAsync(wrongVersionValidation);
+            Assert.False(result.GetProperty("isValid").GetBoolean());
+            Assert.Contains(
+                result.GetProperty("diagnostics").EnumerateArray(),
+                item => item.GetProperty("code").GetString() == BusinessModuleContractConstants.BindingUnresolvable);
         }
     }
 
