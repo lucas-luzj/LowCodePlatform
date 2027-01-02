@@ -380,3 +380,10 @@
 
 - 主 Schema 与 write-extension Schema 的 root-level 条件均已补齐：`operation_kind=replace_child_collection` 时，所有 aggregate_mutations 必须使用 `operation=replace`；其他 aggregate kind 不能借此启用 replace mutation。
 - 两份 Schema 与 vectors 再次严格 JSON.parse 成功。仍未运行 JSON Schema validator/vectors runner、C# build 或单测。
+
+
+### 11.21 Replace fail-closed integration fixture alignment (SOURCE_UPDATED_NOT_RUN)
+
+- 既有 `NonCrudOperationKinds_FailClosedBeforeTheCrudExecutionPipeline` 集成测试原来用 child-update mutation 形状伪装 replace definition；新 Parser 会正确拒绝这种定义，导致测试不再真正覆盖 Runtime 501。
+- 已将 fixture 更新为合法的 `operation=replace + item_operation_field=create|update` 定义形状，继续验证 Runtime 在未实现前返回 501 且不产生 execution/idempotency/audit/outbox 副作用。
+- 仅更新测试源码，尚未运行。
