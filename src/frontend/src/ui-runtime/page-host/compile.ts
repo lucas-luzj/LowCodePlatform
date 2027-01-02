@@ -194,6 +194,15 @@ export function compileRuntimePlan(
   diagnostics.push(...schema.diagnostics);
 
   const doc = document as unknown as UiDefinition;
+  if (Array.isArray(doc.presentation?.display_rules) && doc.presentation.display_rules.length > 0) {
+    diagnostics.push(
+      errorDiagnostic(
+        'DISPLAY_RULES_UNSUPPORTED',
+        '页面包含 display_rules，但当前 Runtime 尚未实现其 target/effect 执行语义。',
+        '/presentation/display_rules',
+      ),
+    );
+  }
   const interactions = Array.isArray(doc.interactions) ? doc.interactions : [];
   for (const [index, raw] of interactions.entries()) {
     const parsed = parseInteractionDefinition(raw);
