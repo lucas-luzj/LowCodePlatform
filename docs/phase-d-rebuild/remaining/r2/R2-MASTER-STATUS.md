@@ -337,3 +337,10 @@
 - 集成测试源码现在通过 HTTP 调用 activation API，覆盖无 activate permit 返回 403、授权后 revision 0 → 1 成功、重复使用 revision 0 返回 409，并继续验证 runtime 只读出 activation pointer 指向的 publication。
 - 复核时发现之前 017 migration 的 dollar quote 修改没有真正写入；本轮用回读确认修复为合法 `DO $$ ... $$;`。同样修正了测试中两个 raw interpolated JSON 字符串的 `$"""` / `$$"""` 分隔符，避免把占位符当作字面文本。
 - 仍未运行 dotnet build / tests / PostgreSQL migrations。DEC-08 尚缺完整发布编排与运行时消费链路，状态仍为 `NOT_VERIFIED`。
+
+### 11.15 Activation API source review follow-up (NOT_RUN)
+
+- Activation 集成测试增加了缺少 `business_module.activate` permit 的 403、授权成功后 revision 0→1、重复旧 revision 的 409，以及 runtime exact pointer 返回断言。
+- Publication 测试 seed 改为在同一 PostgreSQL transaction 内分别执行 module 与 Ready module_version INSERT，避免依赖单条 Npgsql command 多语句行为；deferred current_version consistency trigger 在 commit 时检查完整聚合。
+- 重新回读确认 017 migration 已包含合法 `DO $$ ... $$;`，016 migration 不再自行 BEGIN/COMMIT。
+- 仍未执行测试或编译；所有 API 测试结果均为源码预期，不是运行结果。
