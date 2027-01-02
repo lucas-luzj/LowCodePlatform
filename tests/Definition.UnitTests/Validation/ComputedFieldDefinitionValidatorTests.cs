@@ -70,6 +70,39 @@ public sealed class ComputedFieldDefinitionValidatorTests
     }
 
     [Fact]
+    public async Task Validate_ExpressionResultTypeMustMatchFieldType()
+    {
+        var json = Mutate(Sample, root =>
+        {
+            root["content"]!["fields"]![^1]!["type"] = "string";
+            root["content"]!["fields"]![^1]!["computed"]!["result_type"] = "string";
+        });
+
+        var diagnostics = await ValidateAsync(json);
+
+        Assert.Contains(diagnostics, diagnostic =>
+            diagnostic.Code == DiagnosticCode.ComputedFieldDefinitionInvalid
+            && diagnostic.Path!.EndsWith(".result_type", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Validate_UnknownLocalFieldReferenceIsRejected()
+    {
+        var json = Mutate(Sample, root =>
+        {
+            root["content"]!["fields"]![^1]!["computed"]!["expression"] =
+                new JsonObject { ["kind"] = "field_ref", ["field"] = "missing_field" };
+            root["content"]!["fields"]![^1]!["computed"]!["dependencies"] = new JsonArray("missing_field");
+        });
+
+        var diagnostics = await ValidateAsync(json);
+
+        Assert.Contains(diagnostics, diagnostic =>
+            diagnostic.Code == DiagnosticCode.ComputedFieldDefinitionInvalid
+            && diagnostic.Path!.EndsWith(".expression", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Validate_ComputedFieldMustBeReadonlyAndCannotHaveDefault()
     {
         var json = Mutate(Sample, root =>
