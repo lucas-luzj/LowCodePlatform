@@ -49,7 +49,7 @@ public static class OperationSequenceSchemaCompatibilityValidator
                 if (!string.Equals(targetMapping.EntityId, step.Definition.Target.EntityId, StringComparison.Ordinal))
                     throw new OperationSequenceDefinitionException(
                         $"Step '{step.Binding.StepId}' target_mapping.entity_id must match its pinned Operation target entity.");
-                var recordIdSchema = ResolveSourceSchema(targetMapping.RecordId, parent.InputSchema, compensationAvailableSchemas);
+                var recordIdSchema = ResolveSourceSchema(targetMapping.RecordId, parent.InputSchema, projectedSchemas);
                 EnsureAllowedTypes(
                     recordIdSchema,
                     $"Step '{step.Binding.StepId}' target record mapping",
@@ -72,7 +72,7 @@ public static class OperationSequenceSchemaCompatibilityValidator
 
             if (step.Binding.ExpectedVersionMapping is { } expectedVersion)
             {
-                var expectedVersionSchema = ResolveSourceSchema(expectedVersion, parent.InputSchema, compensationAvailableSchemas);
+                var expectedVersionSchema = ResolveSourceSchema(expectedVersion, parent.InputSchema, projectedSchemas);
                 if (RequiresExpectedVersion(step.Definition))
                     EnsureAllowedTypes(
                         expectedVersionSchema,
@@ -133,7 +133,7 @@ public static class OperationSequenceSchemaCompatibilityValidator
                 if (!string.Equals(targetMapping.EntityId, step.CompensationDefinition.Target.EntityId, StringComparison.Ordinal))
                     throw new OperationSequenceDefinitionException(
                         $"Step '{step.Binding.StepId}' compensation target entity does not match its pinned Operation target.");
-                var recordIdSchema = ResolveSourceSchema(targetMapping.RecordId, parent.InputSchema, projectedSchemas);
+                var recordIdSchema = ResolveSourceSchema(targetMapping.RecordId, parent.InputSchema, compensationAvailableSchemas);
                 EnsureAllowedTypes(
                     recordIdSchema,
                     $"Step '{step.Binding.StepId}' compensation target record mapping",
@@ -157,7 +157,7 @@ public static class OperationSequenceSchemaCompatibilityValidator
 
             if (compensation.ExpectedVersionMapping is { } expectedVersion)
             {
-                var expectedVersionSchema = ResolveSourceSchema(expectedVersion, parent.InputSchema, projectedSchemas);
+                var expectedVersionSchema = ResolveSourceSchema(expectedVersion, parent.InputSchema, compensationAvailableSchemas);
                 if (RequiresExpectedVersion(step.CompensationDefinition))
                     EnsureAllowedTypes(
                         expectedVersionSchema,
