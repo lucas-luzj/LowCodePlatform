@@ -183,6 +183,7 @@ public sealed class OperationRuntime : IOperationRuntime
             or OperationContractConstants.OperationKindDelete
             or OperationContractConstants.OperationKindChildUpdate
             or OperationContractConstants.OperationKindChildDelete
+            or OperationContractConstants.OperationKindReplaceChildCollection
             or OperationContractConstants.OperationKindWorkflowStart
             or OperationContractConstants.OperationKindWorkflowTaskAction
             or OperationContractConstants.OperationKindBusinessAction))
