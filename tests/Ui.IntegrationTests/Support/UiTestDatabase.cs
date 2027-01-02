@@ -35,6 +35,7 @@ public sealed class UiTestDatabase : IAsyncLifetime
         "016_a3_business_module_resource_authorization.sql",
         "017_business_module_publication_activation.sql",
         "019_operation_execution_accepted_status.sql",
+        "020_computed_definition_snapshot.sql",
         "021_ui_definition_publication_snapshot.sql"
     ];
 
