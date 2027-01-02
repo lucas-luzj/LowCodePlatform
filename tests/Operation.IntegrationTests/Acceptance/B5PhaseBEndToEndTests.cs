@@ -1251,6 +1251,81 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task BusinessActionBep_FinalizesParentAsFailedWhenBepFails()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-BA-OP-FAIL", "name": "Business Action failure", "contact_phone": "13800138019", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-BA-OP-FAIL", customerId, RepId);
+
+        const string bepId = "bep_business_action_failure";
+        await RegisterAndPublishBepAsync(bepId, BuildFailingBusinessActionBepDefinition(bepId));
+
+        const string operationId = "start_failing_business_action_bep";
+        await RegisterAndPublishOperationAsync(
+            operationId,
+            BuildBusinessActionOperationDefinition(operationId, bepId));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = orderId.ToString("D"),
+            ["idempotency_key"] = "business-action-bep-failure",
+            ["input"] = new JsonObject { ["business_key"] = "SO-BA-OP-FAIL" }
+        };
+
+        Guid executionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var accepted = await ReadJsonAsync(response);
+            Assert.Equal("Accepted", accepted.GetProperty("status").GetString());
+            executionId = accepted.GetProperty("execution_id").GetGuid();
+        }
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
+            var dispatch = await dispatcher.DispatchAsync(10, "b5-business-action-bep-failure");
+            Assert.Equal(1, dispatch.Succeeded);
+
+            var bepStore = scope.ServiceProvider.GetRequiredService<IBepExecutionStore>();
+            var bepInstance = await bepStore.GetInstanceByOperationExecutionIdAsync(executionId);
+            Assert.NotNull(bepInstance);
+            Assert.Equal(OperationContractConstants.BepStatusFailed, bepInstance!.Status);
+
+            var transactions = scope.ServiceProvider.GetRequiredService<IOperationTransactionRunner>();
+            var execution = await transactions.ExecuteAsync(
+                (transaction, token) => transaction.GetExecutionAsync(executionId, token));
+            Assert.NotNull(execution);
+            Assert.Equal(OperationContractConstants.ExecutionStatusFailed, execution!.Status);
+            Assert.Equal(OperationContractConstants.BusinessActionFailedResultCode, execution.ResultCode);
+            Assert.Equal(
+                OperationContractConstants.BepStatusFailed,
+                execution.Output!.Value.GetProperty("bep_status").GetString());
+        }
+
+        using (var replay = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)replay.StatusCode);
+            var result = await ReadJsonAsync(replay);
+            Assert.Equal(OperationContractConstants.ExecutionStatusFailed, result.GetProperty("status").GetString());
+            Assert.Equal(OperationContractConstants.BusinessActionFailedResultCode, result.GetProperty("result_code").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
+        }
+
+        var audits = (await Database.ListAuditsAsync())
+            .Where(item => item.ExecutionId == executionId)
+            .ToArray();
+        Assert.Contains(audits, item =>
+            item.Action == "business_action.bep.failed"
+            && item.Result == OperationContractConstants.ExecutionStatusFailed);
+    }
+
+    [PostgresFact]
     public async Task BusinessActionSequence_AcceptsDispatchesChildAndFinalizesParentIdempotently()
     {
         await ImportAndPublishSalesDemoAsync();
@@ -2342,6 +2417,36 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
 
         return node.ToJsonString();
     }
+
+    private static string BuildFailingBusinessActionBepDefinition(string bepId) =>
+        $"""
+        {
+          "bep_id": "{{bepId}}",
+          "version": 1,
+          "name": "Business Action failure",
+          "nodes": [
+            {
+              "node_id": "n_failure",
+              "type": "compute",
+              "config": {
+                "assignments": [
+                  {
+                    "name": "result",
+                    "expression": {
+                      "kind": "binary",
+                      "op": "div",
+                      "left": { "kind": "literal", "value": 1 },
+                      "right": { "kind": "literal", "value": 0 }
+                    }
+                  }
+                ]
+              }
+            },
+            { "node_id": "n_end", "type": "end" }
+          ],
+          "edges": [ { "from": "n_failure", "to": "n_end" } ]
+        }
+        """;
 
     private static string BuildSimpleBusinessActionBepDefinition(string bepId) =>
         $$"""
