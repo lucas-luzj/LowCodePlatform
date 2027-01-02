@@ -1,0 +1,91 @@
+using LowCodePlatform.Operation.Application.Abstractions;
+using LowCodePlatform.Operation.Contracts;
+using LowCodePlatform.Operation.Domain.Operations;
+
+namespace LowCodePlatform.Operation.Application.Services;
+
+/// <summary>
+/// Resolves every operation_sequence child to the exact immutable published version.
+/// This is deliberately a read-only resolver: it never falls back to current/latest and
+/// rejects nested sequences before a consumer can execute any child operation.
+/// </summary>
+public sealed class OperationSequenceDefinitionResolver
+{
+    private readonly IOperationDefinitionRepository _definitions;
+
+    public OperationSequenceDefinitionResolver(IOperationDefinitionRepository definitions)
+    {
+        _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
+    }
+
+    public async Task<IReadOnlyList<OperationSequenceResolvedStep>> ResolveAsync(
+        string applicationCode,
+        string parentOperationId,
+        int parentOperationVersion,
+        OperationBusinessActionBinding binding,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(applicationCode))
+            throw new ArgumentException("Application code is required.", nameof(applicationCode));
+        if (string.IsNullOrWhiteSpace(parentOperationId))
+            throw new ArgumentException("Parent Operation id is required.", nameof(parentOperationId));
+        if (parentOperationVersion < 1)
+            throw new ArgumentOutOfRangeException(nameof(parentOperationVersion));
+        ArgumentNullException.ThrowIfNull(binding);
+
+        if (!string.Equals(binding.Type, "operation_sequence", StringComparison.Ordinal)
+            || binding.Steps is null
+            || binding.Steps.Count is < 1 or > OperationContractConstants.OperationSequenceMaxSteps)
+            throw new OperationSequenceDefinitionException("The operation_sequence binding is invalid.");
+
+        var resolved = new List<OperationSequenceResolvedStep>(binding.Steps.Count);
+        var stepIds = new HashSet<string>(StringComparer.Ordinal);
+        var operationVersions = new HashSet<(string OperationId, int Version)>();
+        for (var index = 0; index < binding.Steps.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var step = binding.Steps[index];
+            if (step is null
+                || string.IsNullOrWhiteSpace(step.StepId)
+                || !stepIds.Add(step.StepId)
+                || string.IsNullOrWhiteSpace(step.OperationId)
+                || step.Version < 1)
+                throw new OperationSequenceDefinitionException("A sequence step has an invalid or duplicate identity.");
+
+            if (string.Equals(step.OperationId, parentOperationId, StringComparison.Ordinal)
+                || !operationVersions.Add((step.OperationId, step.Version)))
+                throw new OperationSequenceDefinitionException("A sequence cannot directly recurse or execute the same pinned Operation more than once.");
+
+            var record = await _definitions.GetPublishedAsync(
+                applicationCode,
+                step.OperationId,
+                step.Version,
+                cancellationToken).ConfigureAwait(false);
+            if (record is null || record.Document is null || record.Version != step.Version
+                || !string.Equals(record.OperationId, step.OperationId, StringComparison.Ordinal))
+                throw new OperationSequenceDefinitionException(
+                    $"Sequence step '{step.StepId}' does not resolve to its exact published Operation version.");
+
+            var document = OperationDefinitionParser.Parse(record.Document);
+            if (string.Equals(document.OperationKind, OperationContractConstants.OperationKindBusinessAction, StringComparison.Ordinal)
+                && string.Equals(document.BusinessAction?.ActionBinding.Type, "operation_sequence", StringComparison.Ordinal))
+                throw new OperationSequenceDefinitionException(
+                    $"Sequence step '{step.StepId}' resolves to a nested operation_sequence; nesting is prohibited.");
+
+            resolved.Add(new OperationSequenceResolvedStep(step, record, document, index));
+        }
+
+        return resolved;
+    }
+}
+
+public sealed record OperationSequenceResolvedStep(
+    OperationBusinessActionStep Binding,
+    OperationDefinitionRecord PublishedRecord,
+    OperationDefinitionDocument Definition,
+    int Order);
+
+public sealed class OperationSequenceDefinitionException : Exception
+{
+    public OperationSequenceDefinitionException(string message) : base(message) { }
+}
