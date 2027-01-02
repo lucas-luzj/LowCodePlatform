@@ -78,3 +78,5 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 
 
 - Migration 018 的后续硬化增加 DB trigger，校验 parent/child/compensation execution 与 receipt application/Operation version 一致，锁定不可变 step identity/bindings，revision 单调 +1，限制 receipt 状态机并禁止删除。仍未执行数据库迁移测试。
+
+- 新增 PostgreSQL repository 集成测试源码覆盖 receipt 创建/重复 EnsurePending、状态 CAS、stale revision 拒绝、精确 child execution 绑定与按 parent 排序读取；未执行。
