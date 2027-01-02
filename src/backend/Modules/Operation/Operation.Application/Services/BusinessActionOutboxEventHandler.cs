@@ -8,9 +8,9 @@ using LowCodePlatform.Operation.Domain.Operations;
 namespace LowCodePlatform.Operation.Application.Services;
 
 /// <summary>
-/// Consumes Operation-owned Business Action BEP events. The Operation execution id is the
-/// idempotency identity passed into BepRuntime; repeated outbox delivery therefore resolves or
-/// resumes the same BEP instance rather than creating a second instance.
+/// Consumes Operation-owned Business Action events. BEP bindings resume by parent execution
+/// identity; sequence bindings use durable per-step receipts and deterministic child idempotency
+/// keys so repeated outbox delivery resumes the same sequence without repeating committed steps.
 /// </summary>
 public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
 {
