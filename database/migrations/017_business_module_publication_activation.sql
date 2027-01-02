@@ -4,8 +4,18 @@
 
 BEGIN;
 
-ALTER TABLE business_module.module_version
-    ADD CONSTRAINT uq_business_module_version_publication_id UNIQUE (publication_id);
+DO $
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'uq_business_module_version_publication_id'
+          AND conrelid = 'business_module.module_version'::regclass
+    ) THEN
+        ALTER TABLE business_module.module_version
+            ADD CONSTRAINT uq_business_module_version_publication_id UNIQUE (publication_id);
+    END IF;
+END;
+$;
 
 CREATE TABLE IF NOT EXISTS business_module.publication_snapshot (
     publication_id UUID PRIMARY KEY
