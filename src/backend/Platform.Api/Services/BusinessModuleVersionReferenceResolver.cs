@@ -94,6 +94,35 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
 
         // These definition families have no storage mapping. mapping_version=1 pins
         // their resolver adapter contract, while target_version pins the immutable artifact.
+        if (string.Equals(reference.TargetType, "query_definition", StringComparison.Ordinal))
+        {
+            if (reference.MappingVersion != 1)
+                return null;
+
+            var query = await _definitions.GetPublishedAsync(
+                applicationCode,
+                DefinitionContractConstants.TypeQueryDefinition,
+                reference.TargetCode,
+                reference.TargetVersion,
+                cancellationToken).ConfigureAwait(false);
+            return query is not null
+                && query.ApplicationDbId != Guid.Empty
+                && string.Equals(query.ApplicationId, applicationCode, StringComparison.Ordinal)
+                && string.Equals(query.DefinitionType, DefinitionContractConstants.TypeQueryDefinition, StringComparison.Ordinal)
+                && string.Equals(query.DefinitionId, reference.TargetCode, StringComparison.Ordinal)
+                && query.Version == reference.TargetVersion
+                && string.Equals(query.Status, DefinitionLifecycleStatus.Published, StringComparison.Ordinal)
+                && string.Equals(query.ContentHash, reference.TargetArtifactHash, StringComparison.Ordinal)
+                    ? new BusinessModuleResolvedReference(
+                        "query_definition",
+                        query.DefinitionId,
+                        query.Version,
+                        query.ContentHash,
+                        1,
+                        IsPublished: true)
+                    : null;
+        }
+
         if (string.Equals(reference.TargetType, "relationship", StringComparison.Ordinal))
         {
             if (reference.MappingVersion != 1)
