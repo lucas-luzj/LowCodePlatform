@@ -145,7 +145,7 @@ public sealed class BusinessModuleVersionReferenceResolverTests
         Assert.Equal(artifactHash, resolved.ArtifactHash);
         Assert.Equal(1, resolved.MappingVersion);
         Assert.True(resolved.IsPublished);
-        Assert.Equal(4, uiReader.RequestedRevision);
+        Assert.Equal(4L, uiReader.RequestedRevision);
 
         var wrongHash = await resolver.ResolveExactAsync(
             applicationCode,
