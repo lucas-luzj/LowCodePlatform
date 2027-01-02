@@ -40,7 +40,6 @@ public sealed class OperationSequenceDefinitionResolver
 
         var resolved = new List<OperationSequenceResolvedStep>(binding.Steps.Count);
         var stepIds = new HashSet<string>(StringComparer.Ordinal);
-        var operationVersions = new HashSet<(string OperationId, int Version)>();
         for (var index = 0; index < binding.Steps.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -52,9 +51,8 @@ public sealed class OperationSequenceDefinitionResolver
                 || step.Version < 1)
                 throw new OperationSequenceDefinitionException("A sequence step has an invalid or duplicate identity.");
 
-            if (string.Equals(step.OperationId, parentOperationId, StringComparison.Ordinal)
-                || !operationVersions.Add((step.OperationId, step.Version)))
-                throw new OperationSequenceDefinitionException("A sequence cannot directly recurse or execute the same pinned Operation more than once.");
+            if (string.Equals(step.OperationId, parentOperationId, StringComparison.Ordinal))
+                throw new OperationSequenceDefinitionException("A sequence cannot directly reference its parent Operation.");
 
             var record = await _definitions.GetPublishedAsync(
                 applicationCode,
