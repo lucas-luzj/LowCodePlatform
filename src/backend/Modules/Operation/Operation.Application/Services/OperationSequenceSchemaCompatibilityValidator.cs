@@ -50,7 +50,15 @@ public static class OperationSequenceSchemaCompatibilityValidator
                     throw new OperationSequenceDefinitionException(
                         $"Step '{step.Binding.StepId}' target_mapping.entity_id must match its pinned Operation target entity.");
                 var recordIdSchema = ResolveSourceSchema(targetMapping.RecordId, parent.InputSchema, projectedSchemas);
-                EnsureAllowedTypes(recordIdSchema, ["string", "null"], $"Step '{step.Binding.StepId}' target record mapping");
+                EnsureAllowedTypes(
+                    recordIdSchema,
+                    step.Definition.IsCreate ? ["null"] : ["string"],
+                    $"Step '{step.Binding.StepId}' target record mapping");
+            }
+            else if (step.Definition.IsCreate)
+            {
+                throw new OperationSequenceDefinitionException(
+                    $"Create step '{step.Binding.StepId}' must explicitly map a null target record id.");
             }
             else if (!string.Equals(parent.Target.EntityId, step.Definition.Target.EntityId, StringComparison.Ordinal))
             {
@@ -105,7 +113,15 @@ public static class OperationSequenceSchemaCompatibilityValidator
                     throw new OperationSequenceDefinitionException(
                         $"Step '{step.Binding.StepId}' compensation target entity does not match its pinned Operation target.");
                 var recordIdSchema = ResolveSourceSchema(targetMapping.RecordId, parent.InputSchema, projectedSchemas);
-                EnsureAllowedTypes(recordIdSchema, ["string", "null"], $"Step '{step.Binding.StepId}' compensation target record mapping");
+                EnsureAllowedTypes(
+                    recordIdSchema,
+                    step.CompensationDefinition.IsCreate ? ["null"] : ["string"],
+                    $"Step '{step.Binding.StepId}' compensation target record mapping");
+            }
+            else if (step.CompensationDefinition.IsCreate)
+            {
+                throw new OperationSequenceDefinitionException(
+                    $"Create compensation for step '{step.Binding.StepId}' must explicitly map a null target record id.");
             }
             else if (!string.Equals(parent.Target.EntityId, step.CompensationDefinition.Target.EntityId, StringComparison.Ordinal))
             {
