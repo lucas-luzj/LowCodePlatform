@@ -67,6 +67,53 @@ public sealed class OperationSequenceExecutionServiceTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_CompensatesSuccessfulStepsInReverseOrder()
+    {
+        var repository = new FakeDefinitionRepository(
+            CreateChildRecord("archive_first", 2),
+            CreateChildRecord("archive_second", 3),
+            CreateChildRecord("fail_third", 4),
+            CreateChildRecord("restore_first", 5),
+            CreateChildRecord("restore_second", 6),
+            CreateChildRecord("restore_third", 7));
+        var receipts = new FakeReceiptRepository();
+        var runtime = new FakeOperationRuntime
+        {
+            StatusSelector = command => string.Equals(
+                command.OperationRequest.OperationId,
+                "fail_third",
+                StringComparison.Ordinal)
+                    ? OperationContractConstants.ExecutionStatusFailed
+                    : OperationContractConstants.ExecutionStatusSucceeded,
+            ResultError = new OperationExecutionError { Code = "THIRD_STEP_FAILED", Message = "failed" }
+        };
+        var steps = new[]
+        {
+            StepWithCompensation("first", "archive_first", 2, "restore_first", 5),
+            StepWithCompensation("second", "archive_second", 3, "restore_second", 6),
+            StepWithCompensation("third", "fail_third", 4, "restore_third", 7)
+        };
+        var service = CreateService(runtime, receipts, repository);
+
+        var result = await service.ExecuteAsync(
+            "crm",
+            ParentDefinition(steps, "compensate"),
+            ParentExecution(),
+            Parse("""{}"""),
+            Principal(),
+            "sequence-test");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(
+            new[] { "archive_first", "archive_second", "fail_third", "restore_second", "restore_first" },
+            runtime.Commands.Select(command => command.OperationRequest.OperationId));
+        var stored = await receipts.ListByParentAsync(ParentExecutionId);
+        Assert.Equal("Compensated", Assert.Single(stored.Where(item => item.StepId == "first")).CompensationStatus);
+        Assert.Equal("Compensated", Assert.Single(stored.Where(item => item.StepId == "second")).CompensationStatus);
+        Assert.Equal("Failed", Assert.Single(stored.Where(item => item.StepId == "third")).Status);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_StopsAfterFirstFailedChildAndPersistsFailedReceipt()
     {
         var repository = new FakeDefinitionRepository(CreateChildRecord());
@@ -104,7 +151,9 @@ public sealed class OperationSequenceExecutionServiceTests
             OperationDefinitionValidator.CreateDefault(),
             TimeProvider.System);
 
-    private static OperationDefinition ParentDefinition()
+    private static OperationDefinition ParentDefinition(
+        IReadOnlyList<OperationBusinessActionStep>? steps = null,
+        string failurePolicy = "fail")
     {
         using var schema = JsonDocument.Parse("""{"type":"object","additionalProperties":false}""");
         return new OperationDefinition
@@ -120,17 +169,35 @@ public sealed class OperationSequenceExecutionServiceTests
                 ActionBinding = new OperationBusinessActionBinding
                 {
                     Type = "operation_sequence",
-                    Steps = [new OperationBusinessActionStep
+                    Steps = steps ?? [new OperationBusinessActionStep
                     {
                         StepId = "archive",
                         OperationId = "archive_customer",
                         Version = 2
                     }]
                 },
-                FailurePolicy = "fail"
+                FailurePolicy = failurePolicy
             }
         };
     }
+
+    private static OperationBusinessActionStep StepWithCompensation(
+        string stepId,
+        string operationId,
+        int version,
+        string compensationOperationId,
+        int compensationVersion) =>
+        new()
+        {
+            StepId = stepId,
+            OperationId = operationId,
+            Version = version,
+            Compensation = new OperationSequenceCompensation
+            {
+                OperationId = compensationOperationId,
+                Version = compensationVersion
+            }
+        };
 
     private static OperationExecutionRecord ParentExecution() =>
         new(
@@ -162,20 +229,20 @@ public sealed class OperationSequenceExecutionServiceTests
             ["business_user"],
             []);
 
-    private static OperationDefinitionRecord CreateChildRecord()
+    private static OperationDefinitionRecord CreateChildRecord(string operationId = "archive_customer", int version = 2)
     {
         var node = JsonNode.Parse(SchemaTestHelper.ReadRepoText(
             "definitions/schemas/operation/samples/valid-archive-customer.json"))!.AsObject();
-        node["operation_id"] = "archive_customer";
-        node["version"] = 2;
+        node["operation_id"] = operationId;
+        node["version"] = version;
         var document = JsonSerializer.Deserialize<OperationDefinitionDocument>(node.ToJsonString())!;
         return new OperationDefinitionRecord
         {
             Id = Guid.NewGuid(),
             DefinitionId = Guid.NewGuid(),
             ApplicationDbId = ApplicationId,
-            OperationId = "archive_customer",
-            Version = 2,
+            OperationId = operationId,
+            Version = version,
             Status = OperationContractConstants.LifecyclePublished,
             Document = document
         };
@@ -187,8 +254,13 @@ public sealed class OperationSequenceExecutionServiceTests
         return document.RootElement.Clone();
     }
 
-    private sealed class FakeDefinitionRepository(OperationDefinitionRecord record) : IOperationDefinitionRepository
+    private sealed class FakeDefinitionRepository : IOperationDefinitionRepository
     {
+        private readonly IReadOnlyDictionary<(string OperationId, int Version), OperationDefinitionRecord> _records;
+
+        public FakeDefinitionRepository(params OperationDefinitionRecord[] records) =>
+            _records = records.ToDictionary(record => (record.OperationId, record.Version));
+
         public Task<OperationDefinitionRecord?> GetPublishedAsync(
             string applicationCode,
             string operationId,
@@ -196,8 +268,8 @@ public sealed class OperationSequenceExecutionServiceTests
             CancellationToken cancellationToken = default) =>
             Task.FromResult<OperationDefinitionRecord?>(
                 string.Equals(applicationCode, "crm", StringComparison.Ordinal)
-                && string.Equals(operationId, record.OperationId, StringComparison.Ordinal)
-                && version == record.Version
+                && version is { } pinned
+                && _records.TryGetValue((operationId, pinned), out var record)
                     ? record
                     : null);
 
@@ -227,6 +299,7 @@ public sealed class OperationSequenceExecutionServiceTests
         public List<OperationExecuteCommand> Commands { get; } = [];
         public Guid ResultExecutionId { get; } = Guid.NewGuid();
         public string ResultStatus { get; init; } = OperationContractConstants.ExecutionStatusSucceeded;
+        public Func<OperationExecuteCommand, string>? StatusSelector { get; init; }
         public OperationExecutionError? ResultError { get; init; }
 
         public Task<OperationExecutionResult> ExecuteAsync(
@@ -237,7 +310,7 @@ public sealed class OperationSequenceExecutionServiceTests
             return Task.FromResult(new OperationExecutionResult
             {
                 ExecutionId = ResultExecutionId,
-                Status = ResultStatus,
+                Status = StatusSelector?.Invoke(command) ?? ResultStatus,
                 OperationId = command.OperationRequest.OperationId,
                 OperationVersion = command.OperationRequest.OperationVersion ?? 0,
                 Output = Parse("""{}"""),
