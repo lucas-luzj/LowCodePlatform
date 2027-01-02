@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json;
 using Npgsql;
+using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Query.Contracts;
 using LowCodePlatform.Query.IntegrationTests.Api;
 using LowCodePlatform.Query.IntegrationTests.Support;
 using Xunit;
@@ -20,8 +22,10 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
     public async Task PublishedDisplayComputedField_IsEvaluatedWithoutPersistingItsValue()
     {
         const string entityCode = "computed_sales_order";
-        const string roleCode = "computed_sales_order_reader";
-        const string apiKey = "sk-computed-sales-order-reader";
+        const string deniedRoleCode = "computed_sales_order_reader_without_compute";
+        const string deniedApiKey = "sk-computed-sales-order-reader-denied";
+        const string allowedRoleCode = "computed_sales_order_reader_with_compute";
+        const string allowedApiKey = "sk-computed-sales-order-reader-allowed";
 
         const string definitionRequest = """
             {
@@ -46,18 +50,24 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
                       "required": true
                     },
                     {
-                      "field_id": "is_priority",
-                      "name": "Is Priority",
-                      "type": "boolean",
+                      "field_id": "amount",
+                      "name": "Amount",
+                      "type": "integer",
+                      "required": true
+                    },
+                    {
+                      "field_id": "amount_copy",
+                      "name": "Amount Copy",
+                      "type": "integer",
                       "required": false,
                       "readonly": true,
                       "computed": {
                         "schema_version": "1.0.0",
-                        "field_id": "is_priority",
+                        "field_id": "amount_copy",
                         "mode": "display",
-                        "result_type": "boolean",
-                        "expression": { "kind": "literal", "value": true },
-                        "dependencies": [],
+                        "result_type": "integer",
+                        "expression": { "kind": "field_ref", "field": "amount" },
+                        "dependencies": ["amount"],
                         "expression_version": 2
                       }
                     }
@@ -89,42 +99,70 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
         }
 
         var applicationId = await GetApplicationDbIdAsync();
-        await SavePermitPolicyAsync(applicationId, entityCode, roleCode);
-        await CreatePrincipalAsync("computed.sales.order.reader", apiKey, roleCode);
+        var deniedFieldPolicies = new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+        {
+            ["amount"] = new(
+                FieldPermissionLevel.Read,
+                null,
+                [AuthorizationContractConstants.FieldUsageRead])
+        };
+        var allowedFieldPolicies = new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+        {
+            ["amount"] = new(
+                FieldPermissionLevel.Read,
+                null,
+                [
+                    AuthorizationContractConstants.FieldUsageRead,
+                    AuthorizationContractConstants.FieldUsageCompute
+                ])
+        };
+        await SavePermitPolicyAsync(applicationId, entityCode, deniedRoleCode, fieldPolicies: deniedFieldPolicies);
+        await SavePermitPolicyAsync(applicationId, entityCode, allowedRoleCode, fieldPolicies: allowedFieldPolicies);
+        await CreatePrincipalAsync("computed.sales.order.reader.denied", deniedApiKey, deniedRoleCode);
+        await CreatePrincipalAsync("computed.sales.order.reader.allowed", allowedApiKey, allowedRoleCode);
 
-        var recordId = await CreateRecordAsync(entityCode, """{ "order_no": "CF-SO-001" }""");
+        var recordId = await CreateRecordAsync(entityCode, """{ "order_no": "CF-SO-001", "amount": 7 }""");
 
         const string query = """
             {
               "source": { "entity_id": "computed_sales_order" },
-              "projection": [ { "field_id": "is_priority" } ]
+              "projection": [ { "field_id": "amount_copy" } ]
             }
             """;
-        using (var response = await QueryAsync(query, apiKey))
+        using (var deniedResponse = await QueryAsync(query, deniedApiKey))
+        {
+            var denied = await AssertErrorAsync(
+                deniedResponse,
+                403,
+                QueryErrorCodes.QueryFieldUsageForbidden);
+            Assert.False(denied.TryGetProperty("items", out _));
+        }
+
+        using (var response = await QueryAsync(query, allowedApiKey))
         {
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             var body = await ReadJsonAsync(response);
             var items = body.GetProperty("items");
             Assert.Single(items.EnumerateArray());
             var data = items[0].GetProperty("data");
-            var computedResult = data.GetProperty("is_priority");
+            var computedResult = data.GetProperty("amount_copy");
             Assert.Equal("result", computedResult.GetProperty("kind").GetString());
             Assert.Equal("1.1.0", computedResult.GetProperty("protocol_version").GetString());
-            Assert.Equal("is_priority", computedResult.GetProperty("field_id").GetString());
+            Assert.Equal("amount_copy", computedResult.GetProperty("field_id").GetString());
             Assert.True(computedResult.GetProperty("computed").GetBoolean());
             Assert.False(computedResult.GetProperty("masked").GetBoolean());
             Assert.Equal(1, computedResult.GetProperty("definition_version").GetInt32());
             Assert.Equal("2.0.0", computedResult.GetProperty("engine_semantic_version").GetString());
             var value = computedResult.GetProperty("value");
-            Assert.Equal("boolean", value.GetProperty("value_type").GetString());
-            Assert.True(value.GetProperty("value").GetBoolean());
+            Assert.Equal("integer", value.GetProperty("value_type").GetString());
+            Assert.Equal(7, value.GetProperty("value").GetInt32());
             Assert.Single(data.EnumerateObject());
         }
 
         // The computed result is a display projection, never a persisted business field.
         await using (var connection = await Database.OpenConnectionAsync())
         await using (var command = new NpgsqlCommand(
-            "SELECT data ? 'is_priority' FROM business.business_record WHERE id = @record_id",
+            "SELECT data ? 'amount_copy' FROM business.business_record WHERE id = @record_id",
             connection))
         {
             command.Parameters.AddWithValue("record_id", recordId);
@@ -137,8 +175,8 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
               "source": { "entity_id": "computed_sales_order" },
               "filter": {
                 "operator": "eq",
-                "field_id": "is_priority",
-                "value": true
+                "field_id": "amount_copy",
+                "value": 7
               }
             }
             """;
