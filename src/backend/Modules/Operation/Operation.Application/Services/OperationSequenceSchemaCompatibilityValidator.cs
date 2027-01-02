@@ -352,7 +352,6 @@ public static class OperationSequenceSchemaCompatibilityValidator
         var targetAdditional = GetAdditionalProperties(target);
         var sourceCanProduceAdditional = sourceAdditional is null
             or { ValueKind: JsonValueKind.True or JsonValueKind.Object };
-        var targetAllowsAdditional = targetAdditional is null or { ValueKind: JsonValueKind.True };
         if (sourceCanProduceAdditional && targetAdditional is { ValueKind: JsonValueKind.False })
             throw new OperationSequenceDefinitionException(
                 $"{description} may produce additional object properties which the target schema forbids.");
