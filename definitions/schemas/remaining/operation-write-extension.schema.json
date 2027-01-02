@@ -141,7 +141,7 @@
             "required": ["operation"]
           },
           "else": { "not": { "required": ["delete_mode"] } }
-        },
+        }
       ]
     },
     "business_action": {
