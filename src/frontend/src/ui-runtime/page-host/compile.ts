@@ -138,7 +138,7 @@ function validateDisplayRules(
       continue;
     }
 
-    const target = [...matches][0];
+    const target = [...matches][0]!;
     const activeMatches = new Set<LayoutNode>();
     collectDisplayRuleTargets(activeLayout, rule.target, activeMatches);
     if (!activeMatches.has(target)) {
@@ -307,7 +307,8 @@ export function compileRuntimePlan(
   diagnostics.push(...schema.diagnostics);
 
   const doc = document as unknown as UiDefinition;
-  const displayRules = Array.isArray(doc.presentation?.display_rules) ? doc.presentation.display_rules : [];
+  const rawDisplayRules = doc.presentation?.display_rules;
+  const displayRules = Array.isArray(rawDisplayRules) ? rawDisplayRules : [];
   const interactions = Array.isArray(doc.interactions) ? doc.interactions : [];
   for (const [index, raw] of interactions.entries()) {
     const parsed = parseInteractionDefinition(raw);
