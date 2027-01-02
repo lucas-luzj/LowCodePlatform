@@ -508,3 +508,9 @@
 - step identity、固定 Operation/compensation binding、child idempotency key、input hash 与创建时间不可更新；revision 每次更新必须恰好 +1；receipt 禁止删除。
 - 数据库状态机约束 Pending/Running/Succeeded/Failed 与 compensation Pending/Running/Compensated/CompensationFailed 的合法迁移，并要求成功 step 有 child execution + projected output、补偿成功/失败有相应 execution/error 证据。
 - migration SQL 与 repository 尚未在 PostgreSQL 执行；这些 trigger/constraint 仍待真实数据库验证。
+
+
+### 11.37 Sequence receipt repository integration test source (SOURCE_UPDATED_NOT_RUN)
+
+- 新增 PostgreSQL 集成测试源码：插入 parent/child execution，EnsurePending 幂等复用，Pending→Running→Succeeded CAS 更新，stale revision 拒绝，精确 child Operation id/version 绑定与 parent receipt list 读取。
+- 该测试依赖 Migration 018；尚未在 PostgreSQL 执行，不能视为迁移或 repository 验证通过。
