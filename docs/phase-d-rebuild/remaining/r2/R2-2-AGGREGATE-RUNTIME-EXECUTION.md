@@ -216,3 +216,6 @@ R2-DEC-03 已由项目负责人批准。Runtime 必须按以下确定语义实�
 
 - 仓库目前未定义可复用的 Operation aggregate fixed batch limit 配置/常量。为遵守 DEC-03，未自行编造数字。
 - Runtime 目前尚未对 desired collection item count 做平台上限检查；需要明确权威平台配置来源和值后补齐受理阶段拒绝及测试。
+
+
+- 混合替换成功集成测试源码增加旧 parent expected_version 二次请求，预期在 parent lock 后 409 且无新增 side effects；测试未执行。
