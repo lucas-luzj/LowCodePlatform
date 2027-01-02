@@ -149,8 +149,8 @@ R2-DEC-03 已由项目负责人批准。Runtime 必须按以下确定语义实�
 
 ### 8.2 当前明确不支持的语义
 
-- `replace_child_collection` 仍不进入 Runtime。
-- child_update/child_delete 定义若包含 parent-side effects、state transitions、preconditions、invariants 或 rules，当前仍 fail-closed。不能假定这些规则只针对 parent 或 child，也不能把 pre-effect 规则与 aggregate post-state invariant 混为一谈。
+- `replace_child_collection` 已进入专用 Runtime first slice；当前实现状态与剩余缺口见 §8.4–§8.12。平台固定最大批量上限尚未接入，测试未运行，不能标记完成。
+- child_update/child_delete/replace_child_collection 定义若包含 parent-side effects、state transitions、preconditions、invariants 或 rules，当前仍 fail-closed。不能假定这些规则只针对 parent 或 child，也不能把 pre-effect 规则与 aggregate post-state invariant 混为一谈。
 - child_delete 的 `delete_mode` 只允许当前明确支持的 `soft_delete`；显式 restrict/cascade override 不支持，BusinessData 继续执行实体已发布的删除策略。
 - 不得把 DTO/Schema 中存在的 delete_mode 或 replace mutation 直接解释成 Runtime 语义。
 
