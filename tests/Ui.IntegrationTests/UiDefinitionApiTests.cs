@@ -149,7 +149,7 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         Assert.NotNull(immutableRevision2);
         Assert.Equal("published", immutableRevision2!.Status);
         Assert.Equal("销售订单（修订）", immutableRevision2.Content.GetProperty("title").GetString());
-        Assert.NotEqual(immutableRevision1.ContentHash, immutableRevision2.ContentHash);
+        Assert.NotEqual(immutableRevision1!.ContentHash, immutableRevision2!.ContentHash);
 
         using (var runtimeAgain = await SendAsync(
                    HttpMethod.Get,
