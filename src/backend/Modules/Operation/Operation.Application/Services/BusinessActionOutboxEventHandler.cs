@@ -298,6 +298,17 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
         {
             throw;
         }
+        catch (OperationSequenceDefinitionException)
+        {
+            if (acceptedExecution is null)
+                return OutboxDeliveryResult.NonRetryable("Business Action sequence definition is invalid.");
+
+            return await RejectAndFinalizeAsync(
+                acceptedExecution,
+                evt,
+                "Business Action sequence definition is invalid.",
+                cancellationToken).ConfigureAwait(false);
+        }
         catch (OperationException exception)
         {
             var delivery = exception.HttpStatusCode is >= 400 and < 500
