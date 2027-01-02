@@ -958,6 +958,76 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     }
 
     [PostgresFact]
+    public async Task ChildDelete_CannotDeleteAChildOwnedByAnotherParent()
+    {
+        await SeedWriteApplicationAsync();
+        await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.All());
+        await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.All());
+        await GrantApplicationAccessAsync(WriteApplication, ViewerRole);
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_child_delete_ownership",
+            BuildCreateParentDefinition("create_w_parent_for_child_delete_ownership", withChildren: true));
+
+        async Task<(Guid ParentId, Guid ChildId)> CreateParentWithChildAsync(string title, string key)
+        {
+            using var response = await ExecuteForAppAsync(
+                WriteApplication,
+                "create_w_parent_for_child_delete_ownership",
+                BuildCreateExecuteBody(
+                    JsonSerializer.Serialize(new { title, items = new[] { new { label = title + "-child" } } }),
+                    key));
+            Assert.Equal(200, (int)response.StatusCode);
+            var json = await ReadJsonAsync(response);
+            var output = json.GetProperty("output");
+            return (
+                output.GetProperty("record_id").GetGuid(),
+                output.GetProperty("children").GetProperty("w_parent_children")[0].GetProperty("record_id").GetGuid());
+        }
+
+        var first = await CreateParentWithChildAsync("P-DELETE-OWNER-1", "child-delete-owner-parent-1");
+        var second = await CreateParentWithChildAsync("P-DELETE-OWNER-2", "child-delete-owner-parent-2");
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "delete_w_parent_children_ownership",
+            BuildChildDeleteDefinition("delete_w_parent_children_ownership"));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = second.ParentId.ToString("D"),
+            ["expected_version"] = 1,
+            ["idempotency_key"] = "child-delete-cross-parent",
+            ["input"] = new JsonObject
+            {
+                ["order_id"] = second.ParentId.ToString("D"),
+                ["lines"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["id"] = first.ChildId.ToString("D"),
+                        ["version"] = 1
+                    }
+                }
+            }
+        };
+
+        using var response = await ExecuteForAppAsync(
+            WriteApplication,
+            "delete_w_parent_children_ownership",
+            request.ToJsonString());
+        await AssertErrorAsync(response, 404, "OPERATION_CHILD_NOT_FOUND");
+
+        var childState = await Database.GetRecordDeleteStateAsync(first.ChildId);
+        Assert.NotNull(childState);
+        Assert.Null(childState!.DeletedAt);
+        Assert.Equal(1, childState.Version);
+        Assert.Equal(2, await Database.CountExecutionAsync());
+        Assert.Equal(2, await Database.CountIdempotencyAsync());
+        Assert.Equal(2, await Database.CountAuditAsync());
+        Assert.Equal(2, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
     public async Task ParentBinding_RequiresAuthorizedVisibleParent_AndInjectsForeignKey()
     {
         await SeedWriteApplicationAsync();
