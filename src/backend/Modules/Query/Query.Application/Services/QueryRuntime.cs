@@ -25,6 +25,7 @@ public sealed class QueryRuntime : IQueryRuntime
     private readonly IQueryExecutor _executor;
     private readonly IFieldMasker _fieldMasker;
     private readonly ComputedFieldDisplayProjector? _computedFieldDisplayProjector;
+    private readonly IFieldAccessEvaluator? _fieldAccessEvaluator;
 
     public QueryRuntime(
         IBqmSchemaValidator schemaValidator,
@@ -33,7 +34,8 @@ public sealed class QueryRuntime : IQueryRuntime
         IAggregateSqlCompiler aggregateSqlCompiler,
         IQueryExecutor executor,
         IFieldMasker fieldMasker,
-        ComputedFieldDisplayProjector? computedFieldDisplayProjector = null)
+        ComputedFieldDisplayProjector? computedFieldDisplayProjector = null,
+        IFieldAccessEvaluator? fieldAccessEvaluator = null)
     {
         _schemaValidator = schemaValidator ?? throw new ArgumentNullException(nameof(schemaValidator));
         _validator = validator ?? throw new ArgumentNullException(nameof(validator));
@@ -42,6 +44,7 @@ public sealed class QueryRuntime : IQueryRuntime
         _executor = executor ?? throw new ArgumentNullException(nameof(executor));
         _fieldMasker = fieldMasker ?? throw new ArgumentNullException(nameof(fieldMasker));
         _computedFieldDisplayProjector = computedFieldDisplayProjector;
+        _fieldAccessEvaluator = fieldAccessEvaluator;
     }
 
     public async Task<QueryResultPage> QueryAsync(
@@ -243,7 +246,52 @@ public sealed class QueryRuntime : IQueryRuntime
             items.Add(new QueryResultRow(row.Id, row.Version, data, relations));
         }
 
-        return page with { Items = items };
+        return page with
+        {
+            Items = items,
+            FieldPermissions = ProjectFieldPermissions(plan)
+        };
+    }
+
+    private IReadOnlyDictionary<string, QueryFieldPermissionProjection>? ProjectFieldPermissions(
+        ValidatedQueryPlan plan)
+    {
+        if (_fieldAccessEvaluator is null)
+        {
+            return null;
+        }
+
+        var result = new Dictionary<string, QueryFieldPermissionProjection>(StringComparer.Ordinal);
+        foreach (var fieldId in plan.Fields.Keys.OrderBy(value => value, StringComparer.Ordinal))
+        {
+            var canRead = _fieldAccessEvaluator.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Read);
+            var canWrite = _fieldAccessEvaluator.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Write);
+            var canFilter = _fieldAccessEvaluator.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Filter);
+            var canSort = _fieldAccessEvaluator.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Sort);
+            var canAggregate = _fieldAccessEvaluator.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Aggregate);
+            var canExport = _fieldAccessEvaluator.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Export);
+            var canCompute = _fieldAccessEvaluator.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Compute);
+
+            // Do not disclose field identifiers for fields with no permitted usage.
+            if (!canRead && !canWrite && !canFilter && !canSort && !canAggregate && !canExport && !canCompute)
+            {
+                continue;
+            }
+
+            var masked = plan.FieldPolicies.TryGetValue(fieldId, out var policy)
+                && policy.Level == FieldPermissionLevel.Masked;
+            result[fieldId] = new QueryFieldPermissionProjection(
+                canRead,
+                canWrite,
+                canFilter,
+                canSort,
+                canAggregate,
+                canExport,
+                canCompute,
+                masked);
+        }
+
+        return result;
     }
 
     private static Dictionary<string, QueryRelationshipPlan> CollectProjectRelationshipPlans(ValidatedQueryPlan plan)
