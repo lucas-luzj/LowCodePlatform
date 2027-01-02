@@ -701,6 +701,61 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     }
 
     [PostgresFact]
+    public async Task ReplaceChildCollection_MissingRelationshipFieldLeavesCollectionUnchanged()
+    {
+        await SeedWriteApplicationAsync();
+        await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.All());
+        await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.All());
+        await GrantApplicationAccessAsync(WriteApplication, ViewerRole);
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_replace_missing",
+            BuildCreateParentDefinition("create_w_parent_for_replace_missing", withChildren: true));
+
+        using var created = await ExecuteForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_replace_missing",
+            BuildCreateExecuteBody(
+                """{ "title": "P-REPLACE-MISSING", "items": [ { "label": "leave-alone" } ] }""",
+                "replace-missing-parent-create"));
+        Assert.Equal(200, (int)created.StatusCode);
+        var createdJson = await ReadJsonAsync(created);
+        var parentId = createdJson.GetProperty("output").GetProperty("record_id").GetGuid();
+        var childId = createdJson.GetProperty("output").GetProperty("children").GetProperty("w_parent_children")[0]
+            .GetProperty("record_id").GetGuid();
+
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "replace_w_parent_children_missing",
+            BuildReplaceChildCollectionDefinition("replace_w_parent_children_missing"));
+        var request = new JsonObject
+        {
+            ["target_record_id"] = parentId.ToString("D"),
+            ["expected_version"] = 1,
+            ["idempotency_key"] = "replace-child-collection-missing",
+            ["input"] = new JsonObject { ["order_id"] = parentId.ToString("D") }
+        };
+        using var response = await ExecuteForAppAsync(WriteApplication, "replace_w_parent_children_missing", request.ToJsonString());
+        Assert.Equal(200, (int)response.StatusCode);
+        var json = await ReadJsonAsync(response);
+        Assert.False(json.GetProperty("output").GetProperty("children").TryGetProperty("w_parent_children", out _));
+
+        var childState = await Database.GetRecordStateAsync(childId);
+        var parentState = await Database.GetRecordStateAsync(parentId);
+        Assert.NotNull(childState);
+        Assert.NotNull(parentState);
+        Assert.Equal(1, childState!.Version);
+        Assert.Equal(1, parentState!.Version);
+        using var childData = JsonDocument.Parse(childState.DataJson);
+        Assert.Equal("leave-alone", childData.RootElement.GetProperty("label").GetString());
+        Assert.Equal(parentId, childData.RootElement.GetProperty("parent_id").GetGuid());
+        Assert.Equal(2, await Database.CountExecutionAsync());
+        Assert.Equal(2, await Database.CountIdempotencyAsync());
+        Assert.Equal(2, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
     public async Task ReplaceChildCollection_EmptyDesiredCollectionClearsExistingChildren()
     {
         await SeedWriteApplicationAsync();
