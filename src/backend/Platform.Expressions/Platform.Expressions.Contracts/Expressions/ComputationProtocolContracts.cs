@@ -109,6 +109,8 @@ public sealed class ComputationResultValueJsonConverter : JsonConverter<Computat
                 writer.WriteString("value_type", "null");
                 break;
             case ComputationResultValue.StringValue item:
+                if (item.Value is null)
+                    throw new JsonException("String computation values cannot be null.");
                 writer.WriteString("value_type", "string");
                 writer.WriteString("value", item.Value);
                 break;
@@ -138,6 +140,8 @@ public sealed class ComputationResultValueJsonConverter : JsonConverter<Computat
                 writer.WriteString("value", item.Value.ToString("D"));
                 break;
             case ComputationResultValue.EnumValue item:
+                if (item.Value is null)
+                    throw new JsonException("Enum computation values cannot be null.");
                 writer.WriteString("value_type", "enum");
                 writer.WriteString("value", item.Value);
                 break;
