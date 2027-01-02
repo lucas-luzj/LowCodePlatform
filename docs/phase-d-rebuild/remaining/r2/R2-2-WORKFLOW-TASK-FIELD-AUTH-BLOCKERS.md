@@ -49,3 +49,11 @@ JSON property name 不等于 Definition field_id。不能仅因名称相同就�
 ## 5. 验收要求（DEC-05 已批准）
 
 真实 PostgreSQL + HTTP 测试至少覆盖：无映射的 Workflow 专属输入、映射字段的 read/write usage、Hidden/WriteOnly/Masked、跨部门/跨应用 Task、受理后策略变更、Outbox 重投、审计脱敏和失败结果幂等重放。测试必须同时验证 Operation acceptance 与 Workflow consumer，不得只测试 InputSchema validator。
+
+## 9. Workflow Operation application/binding identity hardening (IMPLEMENTED_NOT_VERIFIED)
+
+- `IWorkflowActionPort.ResolvePublishedWorkflowVersionAsync` now requires both authoritative application UUID and application code. The Workflow adapter resolves application UUID through `IApplicationRepository`, verifies the supplied code, then resolves the exact published Workflow version by application UUID.
+- Operation acceptance and Outbox consumption pass the same application UUID; this closes the case where a tampered event payload supplies another application's code while retaining the original Operation execution id.
+- Workflow Outbox consumer now reloads the exact published parent Operation definition by accepted execution operation_id/version and verifies ApplicationDbId, lifecycle, operation_kind, workflow_id, pinned workflow_version (start), and action (task action) against the immutable binding before invoking Workflow runtime.
+- Malformed/mismatched accepted envelopes now terminally finalize the parent Operation execution rather than leaving it Accepted indefinitely. Retryable runtime/authorization failures remain unfinalized and retryable.
+- Added PostgreSQL acceptance test source that tampers workflow_id in the persisted Outbox payload and asserts parent failure + idempotent replay; added cross-application port lookup assertion. Tests not yet run.
