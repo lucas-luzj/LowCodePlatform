@@ -176,7 +176,7 @@ public sealed class BusinessModuleDraftCompilerTests
     {
         const string json = """
         {
-          "schema_version": "1.0.0",
+          "schema_version": "1.1.0",
           "application_code": "sales",
           "module_code": "order_center",
           "name": "订单中心",
@@ -246,7 +246,7 @@ public sealed class BusinessModuleDraftCompilerTests
         const string placeholder = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         var json = $$"""
         {
-          "schema_version": "1.0.0",
+          "schema_version": "1.1.0",
           "application_code": "sales",
           "module_code": "order_center",
           "name": "订单中心",
