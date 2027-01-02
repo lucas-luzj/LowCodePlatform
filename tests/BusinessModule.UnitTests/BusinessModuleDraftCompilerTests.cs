@@ -52,13 +52,15 @@ public sealed class BusinessModuleDraftCompilerTests
         using var reorderedDocument = JsonDocument.Parse(Draft([secondReference, firstReference]));
 
         var first = await compiler.CompilePreviewAsync(firstDocument.RootElement);
+        var repeated = await compiler.CompilePreviewAsync(firstDocument.RootElement);
         var reordered = await compiler.CompilePreviewAsync(reorderedDocument.RootElement);
 
         Assert.True(first.IsValid);
         Assert.Empty(first.Diagnostics);
         Assert.NotNull(first.ArtifactHash);
         Assert.NotNull(first.Artifact);
-        Assert.Equal(first.ArtifactHash, reordered.ArtifactHash);
+        Assert.Equal(first.ArtifactHash, repeated.ArtifactHash);
+        Assert.NotEqual(first.ArtifactHash, reordered.ArtifactHash);
         var bindings = first.Artifact!.Value.GetProperty("bindings");
         Assert.Equal(2, bindings.GetArrayLength());
         Assert.Equal("entity", bindings[0].GetProperty("target_type").GetString());
@@ -241,7 +243,8 @@ public sealed class BusinessModuleDraftCompilerTests
               "mapping_version": {{reference.MappingVersion}}
             }
             """));
-        return $$"""
+        const string placeholder = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        var json = $$"""
         {
           "schema_version": "1.0.0",
           "application_code": "sales",
@@ -251,10 +254,12 @@ public sealed class BusinessModuleDraftCompilerTests
           "status": "{{status}}",
           "draft_revision": 1,
           "version_reference": [{{refs}}],
-          "content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "content_hash": "{{placeholder}}",
           "updated_at": "2027-01-01T00:00:00Z"
         }
         """;
+        using var document = JsonDocument.Parse(json);
+        return json.Replace(placeholder, BusinessModuleContentHasher.Compute(document.RootElement), StringComparison.Ordinal);
     }
 
     private sealed class ThrowingReferenceResolver : IBusinessModuleVersionReferenceResolver
