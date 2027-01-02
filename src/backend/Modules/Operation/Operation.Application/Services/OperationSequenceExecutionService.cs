@@ -227,8 +227,9 @@ public sealed class OperationSequenceExecutionService
                         || string.Equals(recoveredExecution.Status, OperationContractConstants.ExecutionStatusRejected, StringComparison.Ordinal))
                     {
                         var recoveredFailureCode = recoveredExecution?.ResultCode ?? "OPERATION_SEQUENCE_TIMEOUT";
-                        var recoveredFailureMessage = recoveredExecution?.ResultMessage
-                            ?? "The sequence exceeded its maximum execution duration.";
+                        var recoveredFailureMessage = recoveredExecution is null
+                            ? "The sequence exceeded its maximum execution duration."
+                            : recoveredExecution.ResultMessage ?? "The previously submitted child Operation did not complete successfully.";
                         await MarkFailedAsync(
                             receipt,
                             recoveredFailureCode,
