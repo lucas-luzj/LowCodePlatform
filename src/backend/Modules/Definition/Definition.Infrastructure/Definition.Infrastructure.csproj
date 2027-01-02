@@ -11,14 +11,4 @@
   <ItemGroup>
     <PackageReference Include="Npgsql" Version="10.0.2" />
   </ItemGroup>
-  <ItemGroup>
-    <Content Include="..\..\..\..\..\database\migrations\001_definition_schema.sql"
-             Link="database\migrations\001_definition_schema.sql"
-             CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="..\..\..\..\..\database\migrations\020_computed_definition_snapshot.sql"
-             Link="database\migrations\020_computed_definition_snapshot.sql"
-             CopyToOutputDirectory="PreserveNewest"
-             CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
 </Project>
