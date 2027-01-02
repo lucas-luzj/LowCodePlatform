@@ -93,6 +93,18 @@ public sealed class ComputedFieldAuthorizationEvaluatorTests
     }
 
     [Fact]
+    public async Task EvaluateAsync_PropagatesRootMaskWithoutRevealingComputedValue()
+    {
+        var policies = RootPolicies();
+        policies["order_total"] = new(FieldPermissionLevel.Masked, Usages: ["read"]);
+        var result = await CreateFixture(policies).Evaluator.EvaluateAsync(CreateRequest());
+
+        Assert.True(result.Allowed);
+        Assert.True(result.Masked);
+        Assert.Null(result.ErrorCode);
+    }
+
+    [Fact]
     public async Task EvaluateAsync_PreservesLegacyNullUsagesCompatibility()
     {
         var fixture = CreateFixture(new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
