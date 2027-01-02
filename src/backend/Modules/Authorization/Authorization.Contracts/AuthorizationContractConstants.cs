@@ -60,6 +60,7 @@ public static class AuthorizationContractConstants
 
     public const string ResourceTypeApplication = "application";
     public const string ResourceTypePage = "page";
+    public const string ResourceTypeBusinessModule = "business_module";
 
     public const string ActionDiscover = "discover";
     public const string ActionAccess = "access";
@@ -68,6 +69,13 @@ public static class AuthorizationContractConstants
     public const string ActionInteract = "interact";
     public const string ActionDesign = "design";
     public const string ActionPublish = "publish";
+    public const string ActionCreate = "create";
+    public const string ActionEditDraft = "edit_draft";
+    public const string ActionValidate = "validate";
+    public const string ActionActivate = "activate";
+    public const string ActionReadDraft = "read_draft";
+    public const string ActionReadHistory = "read_history";
+    public const string ActionReadPublication = "read_publication";
 
     public const string SubjectTypeRole = "role";
 
@@ -110,7 +118,8 @@ public static class AuthorizationContractConstants
         new HashSet<string>(StringComparer.Ordinal)
         {
             ResourceTypeApplication,
-            ResourceTypePage
+            ResourceTypePage,
+            ResourceTypeBusinessModule
         };
 
     /// <summary>
