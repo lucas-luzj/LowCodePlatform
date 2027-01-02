@@ -46,6 +46,7 @@ public sealed class ComputationProtocolContractsTests
     }
 
     [Theory]
+    [InlineData("null")]
     [InlineData("""{"value_type":"money","value":"12.50"}""")]
     [InlineData("""{"value_type":"money","amount":"12.50"}""")]
     [InlineData("""{"value_type":"money","amount":"12.50","currency":"US"}""")]
