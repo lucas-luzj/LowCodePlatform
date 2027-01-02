@@ -22,6 +22,7 @@
 - `013_auth_access_policy_revision_trigger.sql`：将 `auth.access_policy` 的 INSERT/UPDATE/DELETE 纳入同一 `auth.resource_policy_revision` 应用级单调版本；覆盖存储层、管理写入口和直接 SQL，作为授权缓存的失效依据。
 - `014_business_module_draft.sql`：REM-BDM-001 第一批草稿持久化（`business_module.module`、`business_module.module_version`），包含精确模块/版本唯一键、草稿修订号、内容与哈希约束、版本指针一致性检查及已发布/归档版本不可变触发器；不包含发布 Job、租约、上游预备、激活指针或运行时解析。
 - `015_bep_operation_execution_idempotency.sql`：为 `operation.bep_instance` 增加可空 `operation_execution_id` 与非空唯一索引；仅 Operation Business Action 触发的 BEP start 使用该身份，保证 Outbox 至少一次投递不会创建重复 BEP 实例。
+- `016_a3_business_module_resource_authorization.sql`：R2-DEC-06（负责人 2027-01-02 批准）扩展 `auth.resource_policy` 允许 `business_module` resource type 与 `create/edit_draft/validate/publish/activate/read_draft/read_history/read_publication` actions；不自动授予任何主体权限，未知动作仍拒绝。
 
 ## 本地开发库初始化
 - 一键建库并按序执行 `001` → `002` → `003` → `004` → `005`（可选种子基础授权数据）：
