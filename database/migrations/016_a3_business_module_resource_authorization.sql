@@ -2,8 +2,6 @@
 -- Purpose: Enable the approved A3 business_module resource/action vocabulary.
 -- Idempotent: safe to re-run.
 
-BEGIN;
-
 ALTER TABLE auth.resource_policy
     DROP CONSTRAINT IF EXISTS chk_resource_policy_resource_type;
 
@@ -31,4 +29,3 @@ ALTER TABLE auth.resource_policy
         ))
     );
 
-COMMIT;
