@@ -12,6 +12,27 @@ public sealed record WorkflowTransition
     public JsonElement? When { get; init; }
 }
 
+public sealed record WorkflowTaskInputPropertyBinding
+{
+    [JsonPropertyName("property_name")]
+    public string PropertyName { get; init; } = string.Empty;
+
+    [JsonPropertyName("kind")]
+    public string Kind { get; init; } = string.Empty;
+
+    [JsonPropertyName("entity_id")]
+    public string? EntityId { get; init; }
+
+    [JsonPropertyName("field_id")]
+    public string? FieldId { get; init; }
+
+    [JsonPropertyName("entity_definition_version")]
+    public int? EntityDefinitionVersion { get; init; }
+
+    [JsonPropertyName("usage")]
+    public string? Usage { get; init; }
+}
+
 public sealed record WorkflowTaskDefinition
 {
     [JsonPropertyName("title")]
@@ -34,6 +55,9 @@ public sealed record WorkflowTaskDefinition
 
     [JsonPropertyName("input_schema")]
     public JsonElement? InputSchema { get; init; }
+
+    [JsonPropertyName("input_property_bindings")]
+    public IReadOnlyList<WorkflowTaskInputPropertyBinding> InputPropertyBindings { get; init; } = [];
 }
 
 public sealed record WorkflowWaitDefinition
