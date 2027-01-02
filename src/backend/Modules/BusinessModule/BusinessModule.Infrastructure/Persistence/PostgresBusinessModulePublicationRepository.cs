@@ -306,6 +306,46 @@ public sealed class PostgresBusinessModulePublicationRepository : IBusinessModul
             reader.GetFieldValue<DateTimeOffset>(4), reader.IsDBNull(5) ? null : reader.GetGuid(5));
     }
 
+    public async Task<BusinessModuleActivePublicationRecord?> ResolveActivePublicationAsync(
+        string applicationCode,
+        string moduleCode,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(applicationCode);
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleCode);
+
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT p.publication_id, m.application_code, m.module_code, p.module_version,
+                   p.schema_version, p.compiler_version, p.content_hash, p.artifact_hash,
+                   p.snapshot::text, p.published_at, p.published_by,
+                   a.activation_revision, a.activated_at, a.activated_by
+            FROM business_module.module m
+            JOIN business_module.activation_pointer a ON a.module_id = m.id
+            JOIN business_module.publication_snapshot p
+              ON p.module_id = a.module_id AND p.publication_id = a.publication_id
+            WHERE m.application_code = @application_code
+              AND m.module_code = @module_code
+            """,
+            connection);
+        command.Parameters.AddWithValue("application_code", applicationCode);
+        command.Parameters.AddWithValue("module_code", moduleCode);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) return null;
+
+        using var snapshot = JsonDocument.Parse(reader.GetString(8));
+        var publication = new BusinessModulePublishedSnapshotRecord(
+            reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3),
+            reader.GetString(4), reader.GetString(5), reader.GetString(6), reader.GetString(7),
+            snapshot.RootElement.Clone(), reader.GetFieldValue<DateTimeOffset>(9),
+            reader.IsDBNull(10) ? null : reader.GetGuid(10));
+        var activation = new BusinessModuleActivationPointerRecord(
+            reader.GetString(1), reader.GetString(2), reader.GetGuid(0), reader.GetInt64(11),
+            reader.GetFieldValue<DateTimeOffset>(12), reader.IsDBNull(13) ? null : reader.GetGuid(13));
+        return new BusinessModuleActivePublicationRecord(publication, activation);
+    }
+
     private static bool IsSha256(string value) =>
         value is { Length: 71 }
         && value.StartsWith("sha256:", StringComparison.Ordinal)
