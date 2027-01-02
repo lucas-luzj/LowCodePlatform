@@ -64,3 +64,13 @@
 - R2-DEC-04 已批准；新增最小 Schema/Contracts mapping 字段与持久 step receipt，按批准的预算限制执行。
 - 在 sequence consumer、step receipt、重放/补偿、A3/record-scope/field-policy 完整闭环前，生产入口继续 501 fail-closed。
 - 不把父 input 原样传递给所有步骤；不把 BEP node checkpoint 当作 Operation sequence step receipt。
+
+
+## 6. 2027-01-02 DEC-04 schema/Contracts/Parser first slice (IMPLEMENTED_NOT_VERIFIED)
+
+- Contracts 已增加 `step_id`、`input_mapping`、`target_mapping`、`expected_version_mapping`、`output_projection` 与精确版本 `compensation` DTO。
+- Mapping source 限定为 `input_ref`、`step_output_ref`、`literal`；JSON Pointer 采用 RFC 6901 语法。普通 step 只能引用前序 step 的 declared output_projection key；compensation mapping 可引用本 step 的已投影 output。
+- Parser 已增加 step_id 格式/唯一性、16 steps 上限、mapping pointer/target 唯一性、previous-step 顺序、output projection key 引用、compensation policy consistency 与 null structure fail-closed 检查。
+- Schema 已补充相应结构定义、failure_policy 必填与 compensate 时每步必须绑定 compensation；新增 schema vectors 覆盖正常映射、补偿映射、缺失 step_id、缺失 compensation、超过 16 steps。
+- 新增 Parser 单测源码覆盖正常前序输出引用、禁止 forward reference、禁止引用未投影输出、补偿映射引用本 step output。
+- **仍未实现**：精确 published Operation 版本解析/依赖图 cycle 与 sequence nesting 检查、step executor、持久 step receipt、deterministic child idempotency key、fail partial receipt、逆序 compensation consumer、10 分钟预算与 64 KiB projected output runtime enforcement。生产入口仍保持 501 fail-closed。所有新增 tests/vectors 未执行。
