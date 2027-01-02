@@ -51,6 +51,7 @@ public sealed class OperationRuntime : IOperationRuntime
     private readonly IBusinessDataWritePort _businessDataWritePort;
     private readonly IWorkflowActionPort _workflowActionPort;
     private readonly IWorkflowTaskInputAuthorizationPort? _workflowTaskInputAuthorizationPort;
+    private readonly IWorkflowTaskInputProtector? _workflowTaskInputProtector;
     private readonly IBepDefinitionRepository _bepDefinitions;
     private readonly OperationDefinitionValidator _validator;
     private readonly OperationReplayOutputProjector _replayOutputProjector;
@@ -73,7 +74,8 @@ public sealed class OperationRuntime : IOperationRuntime
         OperationReplayOutputProjector replayOutputProjector,
         IOperationFaultInjector faultInjector,
         TimeProvider timeProvider,
-        IWorkflowTaskInputAuthorizationPort? workflowTaskInputAuthorizationPort = null)
+        IWorkflowTaskInputAuthorizationPort? workflowTaskInputAuthorizationPort = null,
+        IWorkflowTaskInputProtector? workflowTaskInputProtector = null)
     {
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _applications = applications ?? throw new ArgumentNullException(nameof(applications));
@@ -90,6 +92,7 @@ public sealed class OperationRuntime : IOperationRuntime
             ?? throw new ArgumentNullException(nameof(businessDataWritePort));
         _workflowActionPort = workflowActionPort ?? throw new ArgumentNullException(nameof(workflowActionPort));
         _workflowTaskInputAuthorizationPort = workflowTaskInputAuthorizationPort;
+        _workflowTaskInputProtector = workflowTaskInputProtector;
         _bepDefinitions = bepDefinitions ?? throw new ArgumentNullException(nameof(bepDefinitions));
         _validator = validator ?? throw new ArgumentNullException(nameof(validator));
         _replayOutputProjector = replayOutputProjector
@@ -1753,6 +1756,7 @@ public sealed class OperationRuntime : IOperationRuntime
         Guid? targetRecordId = request.TargetRecordId;
         WorkflowTaskAuthorizationTarget? taskTarget = null;
         var taskExpectedVersion = (int?)null;
+        JsonElement? taskInputForCompletion = null;
 
         if (isStart
             && input.ValueKind == JsonValueKind.Object
@@ -1853,6 +1857,8 @@ public sealed class OperationRuntime : IOperationRuntime
                         "The pinned Workflow task has no input schema for non-empty completion input.",
                         422);
                 }
+
+                taskInputForCompletion = taskInput;
 
                 if (_workflowTaskInputAuthorizationPort is not null)
                 {
@@ -2055,10 +2061,18 @@ public sealed class OperationRuntime : IOperationRuntime
                 idempotencyKey,
                 correlationId)
             : BuildWorkflowTaskActionEventPayload(
+                applicationCode,
                 binding.WorkflowId,
                 workflowVersion,
                 binding.Action!,
                 input,
+                taskInputForCompletion is { } completedTaskInput
+                    ? (_workflowTaskInputProtector
+                        ?? throw new OperationException(
+                            OperationErrorCodes.Unsupported,
+                            "Workflow task input encryption is not configured.",
+                            503)).Protect(completedTaskInput)
+                    : null,
                 executionId,
                 correlationId);
         var eventPayload = JsonElementFromNode(eventPayloadNode);
@@ -2419,10 +2433,12 @@ public sealed class OperationRuntime : IOperationRuntime
     }
 
     private static JsonObject BuildWorkflowTaskActionEventPayload(
+        string applicationCode,
         string workflowId,
         int workflowVersion,
         string action,
         JsonElement input,
+        string? protectedTaskInput,
         Guid executionId,
         string correlationId)
     {
@@ -2430,6 +2446,7 @@ public sealed class OperationRuntime : IOperationRuntime
         var expectedVersion = input.GetProperty("expected_version").GetInt32();
         var payload = new JsonObject
         {
+            ["application_code"] = applicationCode,
             ["task_id"] = taskId.ToString("D"),
             ["action"] = action,
             ["expected_version"] = expectedVersion,
@@ -2438,8 +2455,8 @@ public sealed class OperationRuntime : IOperationRuntime
             ["operation_execution_id"] = executionId.ToString("D"),
             ["correlation_id"] = correlationId
         };
-        if (input.TryGetProperty("input", out var taskInput))
-            payload["input"] = JsonNode.Parse(taskInput.GetRawText());
+        if (protectedTaskInput is not null)
+            payload["input_protected"] = protectedTaskInput;
         if (input.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String)
             payload["reason"] = reason.GetString();
         if (input.TryGetProperty("to_principal_id", out var toPrincipalId) && toPrincipalId.ValueKind == JsonValueKind.String)
