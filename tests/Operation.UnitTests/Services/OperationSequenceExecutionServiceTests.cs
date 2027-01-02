@@ -17,6 +17,27 @@ public sealed class OperationSequenceExecutionServiceTests
     private static readonly Guid ParentExecutionId = Guid.Parse("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
 
     [Fact]
+    public async Task ExecuteAsync_RejectsParentDefinitionIdentityMismatch()
+    {
+        var repository = new FakeDefinitionRepository(CreateChildRecord());
+        var receipts = new FakeReceiptRepository();
+        var runtime = new FakeOperationRuntime();
+        var service = CreateService(runtime, receipts, repository);
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            service.ExecuteAsync(
+                "crm",
+                ParentDefinition() with { Version = 8 },
+                ParentExecution(),
+                Parse("""{}"""),
+                Principal(),
+                "sequence-test"));
+
+        Assert.Empty(runtime.Commands);
+        Assert.Empty(await receipts.ListByParentAsync(ParentExecutionId));
+    }
+
+    [Fact]
     public async Task ExecuteAsync_ExecutesPinnedChildAndPersistsProjectedReceipt()
     {
         var repository = new FakeDefinitionRepository(CreateChildRecord());
