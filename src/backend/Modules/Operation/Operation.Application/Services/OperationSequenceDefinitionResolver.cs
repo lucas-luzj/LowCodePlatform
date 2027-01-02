@@ -34,6 +34,12 @@ public sealed class OperationSequenceDefinitionResolver
             throw new ArgumentException("Parent Operation id is required.", nameof(parentDefinition));
         if (parentDefinition.Version < 1)
             throw new ArgumentOutOfRangeException(nameof(parentDefinition));
+        if (!string.Equals(
+                parentDefinition.OperationKind,
+                OperationContractConstants.OperationKindBusinessAction,
+                StringComparison.Ordinal))
+            throw new OperationSequenceDefinitionException(
+                "An operation_sequence parent must be a business_action Operation.");
         ArgumentNullException.ThrowIfNull(binding);
 
         if (!string.Equals(binding.Type, "operation_sequence", StringComparison.Ordinal)
