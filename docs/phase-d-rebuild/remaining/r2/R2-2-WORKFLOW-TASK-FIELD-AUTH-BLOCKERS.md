@@ -1,9 +1,9 @@
 # R2-2 Workflow Task Input 字段授权协议阻塞
 
 - 日期：2027-01-02
-- 状态：`PROTOCOL_CLARIFICATION_REQUIRED / NOT_IMPLEMENTED`
+- 状态：`APPROVED / IMPLEMENTATION_REQUIRED`
 - 对应冻结协议：REM-OP-004、REM-OP-009、A3 authorization-contract/1.0.0
-- 目的：明确 Workflow Task Action 的 InputSchema 校验与 A3 字段用途授权之间缺失的绑定语义；不修改冻结协议，不由 Runtime 实现者猜测字段映射。
+- 目的：明确 Workflow Task Action 的 InputSchema 校验与 A3 字段用途授权之间缺失的绑定语义；按已批准 R2-DEC-05 实施显式字段绑定；禁止运行时按 property name 猜测。
 
 ## 1. 当前已实现且边界明确的能力
 
@@ -28,7 +28,7 @@ REM-OP-004 要求目标记录/任务关联记录 PDP、记录级授权和字段�
 
 JSON property name 不等于 Definition field_id。不能仅因名称相同就将 Workflow InputSchema 属性传给 `IFieldAccessEvaluator`；也不能把整个 Task input 作为 target entity patch 写入或套用所有目标实体字段策略。
 
-## 3. 必须批准的协议决策
+## 3. 已批准的协议决策（R2-DEC-05）
 
 | ID | 决策 | 必须明确的内容 |
 |---|---|---|
@@ -44,8 +44,8 @@ JSON property name 不等于 Definition field_id。不能仅因名称相同就�
 - 不把 JSON property name 自动转换成 Entity field_id。
 - 不将 Task input 当作业务记录 patch，不在 Operation 或 Workflow 中自行写业务记录。
 - 不以 Task candidate role/department 代替 A3。
-- 在协议决策批准前，不宣称 REM-OP-004 的字段策略部分已经完整验收；需要依赖字段用途判断的新增行为保持 fail-closed。
+- DEC-05 已批准：workflow_only 属性不映射 Entity field；entity_field 属性必须绑定精确 entity_id + field_id + entity_definition_version，默认用途 write。acceptance 与 consumer 两阶段均执行授权，consumer 使用当前策略重新授权；策略收紧则拒绝。实现完成前相关输入继续 fail-closed。
 
-## 5. 验收要求（协议批准后）
+## 5. 验收要求（DEC-05 已批准）
 
 真实 PostgreSQL + HTTP 测试至少覆盖：无映射的 Workflow 专属输入、映射字段的 read/write usage、Hidden/WriteOnly/Masked、跨部门/跨应用 Task、受理后策略变更、Outbox 重投、审计脱敏和失败结果幂等重放。测试必须同时验证 Operation acceptance 与 Workflow consumer，不得只测试 InputSchema validator。
