@@ -268,3 +268,13 @@
 - Draft compiler 也会校验 definition 内 content_hash 与服务端重算值一致；不只在 SaveDraft 入口校验。
 - 相关追加提交：ab40c23, 4485f6a, 0496469, 4e262d8, 0adabd0, 16a82f6, 29b8e67, 7a89447, 93f846c, a7043d9, c6a40ed, e721ca3, a581ac3, c2e5f18, d1c1513, 36218a7, 743e752。
 - 所有新增测试仍未执行；DEC-07 当前状态仍为 IMPLEMENTED_NOT_VERIFIED。接下来应先做静态编译风险复核，再进入 DEC-08 发布快照/激活指针实现。
+
+### 11.4 R2-DEC-08 Published / Activation / Runtime lifecycle — implementation slice (NOT_VERIFIED)
+
+- 新增 migration 017_business_module_publication_activation.sql：不可变 publication_snapshot、独立 activation_pointer、模块版本绑定外键、publication 快照 hash 一致性 trigger、快照不可变 trigger、activation revision 单调递增 trigger。
+- BusinessModuleMigrationRunner 已按顺序执行 014 + 017；migration README 已登记 017。
+- 新增 BusinessModulePublishedSnapshot 与 BusinessModuleActivationPointer Schema/vectors；原 publication job schema 升至 1.1.0，删除 activated/activated_at 权威字段，避免发布与激活耦合。
+- 新增 IBusinessModulePublicationRepository 合同及 PostgresBusinessModulePublicationRepository：PublishAsync 只接受 Ready 版本，在同一事务内完成 module_version Published 转换与 snapshot 插入；ActivateAsync 锁定模块并检查 expected activation revision，更新独立 pointer。
+- 新增 PostgreSQL 集成测试源码覆盖 publication snapshot 写入/读取/不可变、activation revision 更新和 stale revision 拒绝。
+- 相关提交：ec3e6f5, 20a2560, fd75ac1, 5be791a, 1778afe, 2224400, b6217c1, 27c2286, a566430, 1a14a23, fd3bb16, ecb0df2, 4023e30, c5b93d3, d9fd46d, 2f8cfa3, dfd9e45, b1fe82f。
+- 尚未执行编译、Schema vectors、真实 PostgreSQL 集成测试；Runtime resolver、A3 publish/activate API 接线、publication job orchestration 与审计尚未完成。状态 IMPLEMENTED_NOT_VERIFIED。
