@@ -427,3 +427,9 @@
 - 新增 set_null 正向测试：遗漏 child 后保留子记录、parent_id 置 null、子记录版本递增。
 - 修复 fixture 中 C# interpolated raw string delimiter，两个动态 JSON 文档使用 `$$"""` 与 `{{expression}}` 配对。
 - 测试仍未运行。
+
+
+### 11.26 Replace field-policy merge fail-closed hardening (SOURCE_UPDATED_NOT_RUN)
+
+- 混合 create/update/delete 的输出字段策略合并已进一步处理未定义 `FieldPermissionLevel`：任一 action policy 出现未知枚举值时，合并结果按 Hidden 处理，不允许因数值比较把未知值提升为 Edit/Read。
+- Usages 继续采用交集，策略等级取最严格；测试尚未运行。
