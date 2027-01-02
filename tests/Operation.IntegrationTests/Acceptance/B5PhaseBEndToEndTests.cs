@@ -436,7 +436,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
 
         var instance = await GetWorkflowInstanceRowAsync(instanceId);
         Assert.NotNull(instance);
-        Assert.Equal("Succeeded", instance!.Status);
+        Assert.Equal("Completed", instance!.Status);
 
         using (var replay = await ExecuteOperationAsync(operationId, request.ToJsonString(), ManagerApiKey))
         {
