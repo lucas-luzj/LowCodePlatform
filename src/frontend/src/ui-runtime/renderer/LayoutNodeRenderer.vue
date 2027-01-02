@@ -299,6 +299,7 @@ function childKey(child: LayoutNode, index: number): string {
       :key="childKey(child, index)"
       :node="child"
       :condition-evaluator="conditionEvaluator"
+      :display-rules="displayRules"
       @component-event="emit('component-event', $event)"
     />
   </div>
@@ -314,6 +315,7 @@ function childKey(child: LayoutNode, index: number): string {
         :key="childKey(child, index)"
         :node="child"
         :condition-evaluator="conditionEvaluator"
+        :display-rules="displayRules"
         @component-event="emit('component-event', $event)"
       />
     </template>
