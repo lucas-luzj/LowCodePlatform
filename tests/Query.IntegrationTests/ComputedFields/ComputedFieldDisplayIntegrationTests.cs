@@ -58,6 +58,18 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
                       "required": true
                     },
                     {
+                      "field_id": "internal_code",
+                      "name": "Internal Code",
+                      "type": "string",
+                      "required": false
+                    },
+                    {
+                      "field_id": "private_note",
+                      "name": "Private Note",
+                      "type": "string",
+                      "required": false
+                    },
+                    {
                       "field_id": "amount_copy",
                       "name": "Amount Copy",
                       "type": "integer",
@@ -110,6 +122,11 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
         };
         var allowedFieldPolicies = new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
         {
+            ["internal_code"] = new(FieldPermissionLevel.Hidden),
+            ["private_note"] = new(
+                FieldPermissionLevel.WriteOnly,
+                null,
+                [AuthorizationContractConstants.FieldUsageWrite]),
             ["amount_copy"] = new(
                 FieldPermissionLevel.Read,
                 null,
@@ -184,6 +201,17 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
             Assert.Equal("integer", value.GetProperty("value_type").GetString());
             Assert.Equal(7, value.GetProperty("value").GetInt32());
             Assert.Single(data.EnumerateObject());
+
+            var fieldPermissions = body.GetProperty("field_permissions");
+            var amountCopyPermissions = fieldPermissions.GetProperty("amount_copy");
+            Assert.True(amountCopyPermissions.GetProperty("can_read").GetBoolean());
+            Assert.True(amountCopyPermissions.GetProperty("can_aggregate").GetBoolean());
+            Assert.False(amountCopyPermissions.GetProperty("can_write").GetBoolean());
+            Assert.True(fieldPermissions.GetProperty("amount").GetProperty("can_compute").GetBoolean());
+            Assert.False(fieldPermissions.TryGetProperty("internal_code", out _));
+            var privateNotePermissions = fieldPermissions.GetProperty("private_note");
+            Assert.False(privateNotePermissions.GetProperty("can_read").GetBoolean());
+            Assert.True(privateNotePermissions.GetProperty("can_write").GetBoolean());
         }
 
         using (var maskedResponse = await QueryAsync(query, maskedApiKey))
