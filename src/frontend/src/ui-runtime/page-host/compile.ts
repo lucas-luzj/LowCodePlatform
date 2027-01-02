@@ -194,7 +194,8 @@ export function compileRuntimePlan(
   diagnostics.push(...schema.diagnostics);
 
   const doc = document as unknown as UiDefinition;
-  if (Array.isArray(doc.presentation?.display_rules) && doc.presentation.display_rules.length > 0) {
+  const displayRules = doc.presentation?.display_rules;
+  if (Array.isArray(displayRules) && displayRules.length > 0) {
     diagnostics.push(
       errorDiagnostic(
         'DISPLAY_RULES_UNSUPPORTED',
