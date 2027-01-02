@@ -36,7 +36,7 @@ public sealed class OperationSequenceStepReceiptRepositoryTests : OperationApiTe
 
         var pending = await repository.EnsurePendingAsync(request);
         Assert.Equal("Pending", pending.Status);
-        Assert.Equal(0, pending.Revision);
+        Assert.Equal(0L, pending.Revision);
         Assert.Equal("create_order", pending.OperationId);
         Assert.Equal(3, pending.OperationVersion);
 
@@ -73,7 +73,7 @@ public sealed class OperationSequenceStepReceiptRepositoryTests : OperationApiTe
         Assert.NotNull(receipt);
         Assert.Equal("Succeeded", receipt!.Status);
         Assert.Equal(childExecutionId, receipt.ChildExecutionId);
-        Assert.Equal(2, receipt.Revision);
+        Assert.Equal(2L, receipt.Revision);
         Assert.Equal("cancel_order", receipt.CompensationOperationId);
         Assert.Equal(1, receipt.CompensationOperationVersion);
 
