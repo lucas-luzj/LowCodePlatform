@@ -118,16 +118,6 @@ public sealed class QueryValidator : IQueryValidator
         var aggregates = request.Aggregates ?? [];
         var groupBy = request.GroupBy ?? [];
         var isAggregate = aggregates.Count > 0 || groupBy.Count > 0;
-        if (isAggregate && request.Projection?.Any(item =>
-                item is not null
-                && fields.TryGetValue(item.FieldId, out var metadata)
-                && metadata.IsDerived) == true)
-        {
-            throw QueryException.Unprocessable(
-                QueryErrorCodes.QueryDerivedFieldUnsupported,
-                "Computed display fields cannot be projected from aggregate queries.");
-        }
-
         var decision = await AuthorizeAsync(entity, principal, isAggregate, cache, cancellationToken)
             .ConfigureAwait(false);
         if (isAggregate && request.Relationships is { Count: > 0 })
@@ -140,6 +130,15 @@ public sealed class QueryValidator : IQueryValidator
         }
 
         var fields = QueryFieldCatalog.Build(entity);
+        if (isAggregate && request.Projection?.Any(item =>
+                item is not null
+                && fields.TryGetValue(item.FieldId, out var metadata)
+                && metadata.IsDerived) == true)
+        {
+            throw QueryException.Unprocessable(
+                QueryErrorCodes.QueryDerivedFieldUnsupported,
+                "Computed display fields cannot be projected from aggregate queries.");
+        }
 
         var projection = ValidateProjection(request.Projection, fields, decision.FieldPolicies, "projection");
         var filter = ParseAndValidateFilter(request.Filter, fields, decision.FieldPolicies, "filter");
