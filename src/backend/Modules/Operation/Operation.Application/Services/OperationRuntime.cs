@@ -1262,15 +1262,21 @@ public sealed class OperationRuntime : IOperationRuntime
                 422);
         }
 
-        if (!string.Equals(binding.Type, "bep", StringComparison.Ordinal))
+        var isBepBinding = string.Equals(binding.Type, "bep", StringComparison.Ordinal);
+        var isSequenceBinding = string.Equals(binding.Type, "operation_sequence", StringComparison.Ordinal);
+        if (!isBepBinding && !isSequenceBinding)
         {
             throw new OperationException(
                 OperationErrorCodes.Unsupported,
-                "Only the pinned BEP Business Action binding is enabled; operation_sequence remains fail-closed.",
+                "The Business Action binding type is not enabled by this runtime.",
                 501);
         }
 
-        if (string.IsNullOrWhiteSpace(binding.BepId)
+        var supportedFailurePolicy = isBepBinding
+            ? action.FailurePolicy is null or "fail"
+            : action.FailurePolicy is "fail" or "reject";
+        if ((isBepBinding && string.IsNullOrWhiteSpace(binding.BepId))
+            || (isSequenceBinding && (binding.Steps is null || binding.Steps.Count is < 1 or > OperationContractConstants.OperationSequenceMaxSteps))
             || !definition.Capabilities.Contains("business_action", StringComparer.Ordinal)
             || definition.Effects.Count > 0
             || definition.StateTransitions.Count > 0
@@ -1278,12 +1284,11 @@ public sealed class OperationRuntime : IOperationRuntime
             || definition.AggregateMutations.Count > 0
             || definition.ChildCollections.Count > 0
             || !string.Equals(definition.CompensationPolicy.Mode, OperationContractConstants.CompensationModeNone, StringComparison.Ordinal)
-            || (action.FailurePolicy is not null
-                && !string.Equals(action.FailurePolicy, "fail", StringComparison.Ordinal)))
+            || !supportedFailurePolicy)
         {
             throw new OperationException(
                 OperationErrorCodes.Unsupported,
-                "This Business Action runtime slice requires a pinned BEP binding without effects, state transitions, custom domain events or compensation.",
+                "This Business Action runtime slice requires a supported binding without parent-side effects, state transitions, custom domain events or top-level compensation.",
                 501);
         }
 
@@ -1379,21 +1384,25 @@ public sealed class OperationRuntime : IOperationRuntime
             }
         }
 
-        var bepDefinition = await _bepDefinitions.GetPublishedAsync(
-            applicationCode,
-            binding.BepId,
-            binding.BepVersion,
-            cancellationToken).ConfigureAwait(false);
-        if (bepDefinition is null
-            || bepDefinition.Document is null
-            || bepDefinition.Version < 1
-            || !string.Equals(bepDefinition.BepId, binding.BepId, StringComparison.Ordinal)
-            || bepDefinition.ApplicationDbId != applicationId)
+        BepDefinitionRecord? bepDefinition = null;
+        if (isBepBinding)
         {
-            throw new OperationException(
-                OperationErrorCodes.NotPublished,
-                "The Business Action's pinned published BEP version is unavailable.",
-                422);
+            bepDefinition = await _bepDefinitions.GetPublishedAsync(
+                applicationCode,
+                binding.BepId!,
+                binding.BepVersion,
+                cancellationToken).ConfigureAwait(false);
+            if (bepDefinition is null
+                || bepDefinition.Document is null
+                || bepDefinition.Version < 1
+                || !string.Equals(bepDefinition.BepId, binding.BepId, StringComparison.Ordinal)
+                || bepDefinition.ApplicationDbId != applicationId)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.NotPublished,
+                    "The Business Action's pinned published BEP version is unavailable.",
+                    422);
+            }
         }
 
         var requiresRecordVersion = string.Equals(
@@ -1434,13 +1443,16 @@ public sealed class OperationRuntime : IOperationRuntime
         var payloadNode = new JsonObject
         {
             ["application_code"] = applicationCode,
-            ["bep_id"] = bepDefinition.BepId,
-            ["bep_version"] = bepDefinition.Version,
             ["input"] = JsonNode.Parse(input.GetRawText()),
             ["context"] = contextNode,
             ["operation_execution_id"] = executionId.ToString("D"),
             ["correlation_id"] = correlationId
         };
+        if (bepDefinition is not null)
+        {
+            payloadNode["bep_id"] = bepDefinition.BepId;
+            payloadNode["bep_version"] = bepDefinition.Version;
+        }
         if (input.ValueKind == JsonValueKind.Object
             && input.TryGetProperty("business_key", out var inputBusinessKey)
             && inputBusinessKey.ValueKind == JsonValueKind.String)
