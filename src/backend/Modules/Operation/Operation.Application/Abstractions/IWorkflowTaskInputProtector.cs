@@ -7,6 +7,6 @@ namespace LowCodePlatform.Operation.Application.Abstractions;
 /// </summary>
 public interface IWorkflowTaskInputProtector
 {
-    string Protect(JsonElement input);
-    JsonElement Unprotect(string protectedPayload);
+    string Protect(JsonElement input, Guid applicationId, Guid operationExecutionId);
+    JsonElement Unprotect(string protectedPayload, Guid applicationId, Guid operationExecutionId);
 }
