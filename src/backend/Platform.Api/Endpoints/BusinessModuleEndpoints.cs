@@ -178,7 +178,7 @@ public static class BusinessModuleEndpoints
                 principal.ActiveDepartmentId,
                 "business_module.read_publication",
                 AuthorizationContractConstants.ResourceTypeBusinessModule,
-                $"{application.ApplicationCode}/{moduleCode}",
+                $"{moduleCode}",
                 "Succeeded",
                 CorrelationId.GetOrCreate(context),
                 new Dictionary<string, string>(StringComparer.Ordinal)
@@ -253,7 +253,7 @@ public static class BusinessModuleEndpoints
                 principal.ActiveDepartmentId,
                 "business_module.read_history",
                 AuthorizationContractConstants.ResourceTypeBusinessModule,
-                $"{application.ApplicationCode}/{moduleCode}",
+                $"{moduleCode}",
                 "Succeeded",
                 CorrelationId.GetOrCreate(context),
                 new Dictionary<string, string>(StringComparer.Ordinal)
@@ -332,7 +332,7 @@ public static class BusinessModuleEndpoints
                 principal.ActiveDepartmentId,
                 "business_module.read_draft",
                 AuthorizationContractConstants.ResourceTypeBusinessModule,
-                $"{application.ApplicationCode}/{moduleCode}",
+                $"{moduleCode}",
                 "Succeeded",
                 CorrelationId.GetOrCreate(context),
                 new Dictionary<string, string>(StringComparer.Ordinal)
@@ -402,7 +402,7 @@ public static class BusinessModuleEndpoints
                     principal.ActiveDepartmentId,
                     request.ExpectedDraftRevision == 0 ? "business_module.create" : "business_module.edit_draft",
                     AuthorizationContractConstants.ResourceTypeBusinessModule,
-                    $"{application.ApplicationCode}/{moduleCode}",
+                    $"{moduleCode}",
                     "Succeeded",
                     CorrelationId.GetOrCreate(context),
                     new Dictionary<string, string>(StringComparer.Ordinal)
@@ -464,7 +464,7 @@ public static class BusinessModuleEndpoints
                 principal.ActiveDepartmentId,
                 "business_module.validate",
                 AuthorizationContractConstants.ResourceTypeBusinessModule,
-                $"{application.ApplicationCode}/{moduleCode}",
+                $"{moduleCode}",
                 validation.IsValid ? "Succeeded" : "Rejected",
                 CorrelationId.GetOrCreate(context),
                 new Dictionary<string, string>(StringComparer.Ordinal)
@@ -526,7 +526,7 @@ public static class BusinessModuleEndpoints
                 principal.ActiveDepartmentId,
                 "business_module.compile_preview",
                 AuthorizationContractConstants.ResourceTypeBusinessModule,
-                $"{application.ApplicationCode}/{moduleCode}",
+                $"{moduleCode}",
                 preview.IsValid ? "Succeeded" : "Rejected",
                 CorrelationId.GetOrCreate(context),
                 new Dictionary<string, string>(StringComparer.Ordinal)
@@ -688,7 +688,7 @@ public static class BusinessModuleEndpoints
                     principal.ActiveDepartmentId,
                     "business_module.activate",
                     AuthorizationContractConstants.ResourceTypeBusinessModule,
-                    $"{application.ApplicationCode}/{moduleCode}",
+                    $"{moduleCode}",
                     "Succeeded",
                     CorrelationId.GetOrCreate(context),
                     new Dictionary<string, string>(StringComparer.Ordinal)
@@ -783,7 +783,7 @@ public static class BusinessModuleEndpoints
                 principal.ActiveDepartmentId,
                 "business_module.read_active_publication",
                 AuthorizationContractConstants.ResourceTypeBusinessModule,
-                $"{application.ApplicationCode}/{moduleCode}",
+                $"{moduleCode}",
                 "Succeeded",
                 correlationId,
                 new Dictionary<string, string>(StringComparer.Ordinal)
