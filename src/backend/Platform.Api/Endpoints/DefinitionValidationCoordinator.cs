@@ -278,7 +278,7 @@ public sealed class DefinitionValidationCoordinator
                         $"Operator '{operation}' is supported only for string fields."));
                 }
 
-                if ((operation is "gt" or "gte" or "lt" or "lte")
+                if ((operation is "gt" or "gte" or "lt" or "lte" or "between")
                     && fieldType is not ("integer" or "decimal" or "money" or "quantity" or "date" or "datetime"))
                 {
                     diagnostics.Add(QueryDiagnostic(
