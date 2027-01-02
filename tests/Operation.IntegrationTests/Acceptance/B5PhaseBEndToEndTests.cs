@@ -700,6 +700,96 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task WorkflowTaskResult_ReadProjectionHidesWriteOnlyEntityFieldValues()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-WF-OP-MASK", "name": "Masked task result", "contact_phone": "13800138008", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-WF-OP-MASK", customerId, RepId);
+        await RegisterAndPublishWorkflowAsync(WorkflowId, BuildEntityFieldTaskWorkflow("business_status"));
+
+        Guid instanceId;
+        Guid taskId;
+        using (var started = await StartWorkflowAsync(orderId, RepApiKey))
+        {
+            Assert.Equal(200, (int)started.StatusCode);
+            var detail = await ReadJsonAsync(started);
+            instanceId = GetPropertyIgnoreCase(detail, "instance").GetProperty("id").GetGuid();
+            taskId = GetPropertyIgnoreCase(detail, "humanTasks")[0].GetProperty("id").GetGuid();
+        }
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var directory = scope.ServiceProvider.GetRequiredService<IPrincipalDirectory>();
+            var manager = await directory.GetByIdAsync(ManagerId, DepartmentId);
+            Assert.NotNull(manager);
+            var workflow = scope.ServiceProvider.GetRequiredService<IWorkflowRuntime>();
+            await workflow.ClaimTaskAsync(taskId, manager!, 1);
+        }
+
+        const string operationId = "complete_writeonly_sales_order_field_task";
+        await RegisterAndPublishOperationAsync(
+            operationId,
+            BuildWorkflowTaskActionOperationDefinition(operationId, "complete"));
+        await SetSalesOrderFieldPolicyAsync(
+            SalesManagerRole,
+            "business_status",
+            FieldPermissionLevel.WriteOnly,
+            ["write"]);
+        var request = new JsonObject
+        {
+            ["idempotency_key"] = "workflow-task-writeonly-result",
+            ["input"] = new JsonObject
+            {
+                ["task_id"] = taskId.ToString("D"),
+                ["expected_version"] = 2,
+                ["input"] = new JsonObject
+                {
+                    ["decision"] = "approved",
+                    ["comment"] = "Workflow-only comment remains visible."
+                }
+            }
+        };
+
+        Guid executionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), ManagerApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            executionId = (await ReadJsonAsync(response)).GetProperty("execution_id").GetGuid();
+        }
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
+            await dispatcher.DispatchAsync(10, "b5-workflow-task-writeonly");
+            var transactions = scope.ServiceProvider.GetRequiredService<IOperationTransactionRunner>();
+            var execution = await transactions.ExecuteAsync(
+                (transaction, token) => transaction.GetExecutionAsync(executionId, token));
+            Assert.NotNull(execution);
+            Assert.Equal("Succeeded", execution!.Status);
+        }
+
+        using (var response = await SendAsync(
+            HttpMethod.Get,
+            $"/api/v1/runtime/workflows/instances/{instanceId:D}",
+            apiKey: ManagerApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var detail = await ReadJsonAsync(response);
+            var task = GetPropertyIgnoreCase(detail, "humanTasks").EnumerateArray()
+                .Single(item => GetPropertyIgnoreCase(item, "id").GetGuid() == taskId);
+            var result = GetPropertyIgnoreCase(task, "result");
+            Assert.False(result.TryGetProperty("decision", out _));
+            Assert.Equal(
+                "Workflow-only comment remains visible.",
+                result.GetProperty("comment").GetString());
+        }
+    }
+
+    [PostgresFact]
     public async Task WorkflowTaskRejectOperation_RejectsTaskAndReplays()
     {
         await ImportAndPublishSalesDemoAsync();
