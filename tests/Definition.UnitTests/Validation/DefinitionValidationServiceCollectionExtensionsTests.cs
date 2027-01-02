@@ -72,7 +72,7 @@ public sealed class DefinitionValidationServiceCollectionExtensionsTests
             provider.GetService(typeof(IDefinitionValidator)));
         Assert.Same(pipeline, abstraction);
 
-        Assert.Equal(6, pipeline.Validators.Count);
+        Assert.Equal(7, pipeline.Validators.Count);
 
         var diagnostics = await abstraction.ValidateAsync(Context(ValidPackage()));
         Assert.Empty(diagnostics);
