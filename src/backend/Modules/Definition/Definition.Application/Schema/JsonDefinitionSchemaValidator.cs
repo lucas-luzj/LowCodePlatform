@@ -256,10 +256,13 @@ public sealed class JsonDefinitionSchemaValidator : IDefinitionSchemaValidator
         }
 
         var declaredType = ReadStringProperty(document, "definition_type") ?? expectedDefinitionType;
-        var versionSupported = string.Equals(
-            schemaVersion,
-            DefinitionContractConstants.CurrentSchemaVersion,
-            StringComparison.Ordinal)
+        var declaredTypeSupported = declaredType is null
+            || DefinitionContractConstants.SupportedDefinitionTypes.Contains(declaredType);
+        var versionSupported = !declaredTypeSupported
+            || string.Equals(
+                schemaVersion,
+                DefinitionContractConstants.CurrentSchemaVersion,
+                StringComparison.Ordinal)
             || (string.Equals(declaredType, DefinitionContractConstants.TypeEntity, StringComparison.Ordinal)
                 && string.Equals(schemaVersion, DefinitionContractConstants.ComputedEntitySchemaVersion, StringComparison.Ordinal));
         if (!versionSupported)
