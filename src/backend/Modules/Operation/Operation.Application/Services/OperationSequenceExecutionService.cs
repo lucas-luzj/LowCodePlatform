@@ -120,10 +120,14 @@ public sealed class OperationSequenceExecutionService
 
             if (receipt is { Status: "Succeeded" })
             {
+                if (receipt.ErrorCode is not null)
+                    return await HandleFailureAsync(
+                        receipt.ErrorCode,
+                        receipt.ErrorMessage ?? "A sequence step completed but its output projection failed.").ConfigureAwait(false);
                 if (receipt.ProjectedOutput is not { } savedOutput)
                     return await HandleFailureAsync(
-                        "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
-                        "A succeeded sequence step has no valid projected output.").ConfigureAwait(false);
+                        "OPERATION_SEQUENCE_RECEIPT_INVALID",
+                        "A succeeded sequence step has no projected output.").ConfigureAwait(false);
                 outputs[step.Binding.StepId] = savedOutput;
                 finalOutput = savedOutput;
                 continue;
@@ -165,9 +169,9 @@ public sealed class OperationSequenceExecutionService
                                 receipt,
                                 status: "Succeeded",
                                 childExecutionId: recoveredExecution.Id,
-                                projectedOutput: null,
-                                errorCode: null,
-                                errorMessage: null,
+                                projectedOutput: EmptyObject(),
+                                errorCode: "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
+                                errorMessage: "A recovered child output could not satisfy its declared projection.",
                                 startedAt: receipt.StartedAt ?? _timeProvider.GetUtcNow(),
                                 completedAt: _timeProvider.GetUtcNow(),
                                 cancellationToken).ConfigureAwait(false);
@@ -342,9 +346,9 @@ public sealed class OperationSequenceExecutionService
                     receipt,
                     status: "Succeeded",
                     childExecutionId: childResult.ExecutionId,
-                    projectedOutput: null,
-                    errorCode: null,
-                    errorMessage: null,
+                    projectedOutput: EmptyObject(),
+                    errorCode: "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
+                    errorMessage: "A child Operation output could not satisfy its declared projection.",
                     startedAt: receipt.StartedAt ?? _timeProvider.GetUtcNow(),
                     completedAt: _timeProvider.GetUtcNow(),
                     cancellationToken).ConfigureAwait(false);
