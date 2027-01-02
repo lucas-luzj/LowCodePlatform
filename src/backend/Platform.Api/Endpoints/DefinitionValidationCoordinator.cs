@@ -89,7 +89,7 @@ public sealed class DefinitionValidationCoordinator
         };
 
         var diagnostics = (await _semanticValidator.ValidateAsync(context, cancellationToken).ConfigureAwait(false)).ToList();
-        if (string.Equals(candidate.DefinitionType, DefinitionContractConstants.TypeQuery, StringComparison.Ordinal))
+        if (string.Equals(candidate.DefinitionType, DefinitionContractConstants.TypeQueryDefinition, StringComparison.Ordinal))
         {
             diagnostics.AddRange(await ValidateQueryDefinitionAsync(applicationId, candidate, cancellationToken).ConfigureAwait(false));
         }
