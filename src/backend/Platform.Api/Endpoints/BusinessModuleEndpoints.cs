@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Text.Json.Serialization;
 using LowCodePlatform.Api.Auth;
 using LowCodePlatform.Api.Middleware;
 using LowCodePlatform.Authorization.Application.Abstractions;
@@ -8,6 +9,10 @@ using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Definition.Contracts;
 
 namespace LowCodePlatform.Api.Endpoints;
+
+public sealed record ActivateBusinessModuleRequest(
+    [property: JsonPropertyName("publication_id")] Guid? PublicationId,
+    [property: JsonPropertyName("expected_activation_revision")] long? ExpectedActivationRevision);
 
 /// <summary>
 /// BusinessModule management surface. Each module action is authorized by A3 against the
@@ -42,6 +47,17 @@ public static class BusinessModuleEndpoints
             .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
             .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)
+            .RequireAuthorization();
+
+        group.MapPost("/{moduleCode}/activate", ActivateAsync)
+            .WithName("ActivateBusinessModule")
+            .Produces<BusinessModuleActivationPointerRecord>(StatusCodes.Status200OK)
+            .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
             .Produces<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)
             .RequireAuthorization();
 
@@ -179,6 +195,90 @@ public static class BusinessModuleEndpoints
         }
 
         return Results.Ok(publication);
+    }
+
+    private static async Task<IResult> ActivateAsync(
+        string applicationCode,
+        string moduleCode,
+        ActivateBusinessModuleRequest? request,
+        HttpContext context,
+        IApplicationRepository applications,
+        IBusinessModulePublicationRepository publications,
+        IAuthorizationService authorizationService,
+        CancellationToken cancellationToken)
+    {
+        var principal = AdminIdentity.RequirePrincipalContext(context);
+        if (!IsValidIdentifier(applicationCode) || !IsValidIdentifier(moduleCode))
+        {
+            throw new DefinitionDomainException(
+                "INVALID_REQUEST",
+                "applicationCode and moduleCode are required.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        if (request?.PublicationId is not { } publicationId
+            || publicationId == Guid.Empty
+            || request.ExpectedActivationRevision is not { } expectedRevision
+            || expectedRevision < 0)
+        {
+            throw new DefinitionDomainException(
+                "INVALID_REQUEST",
+                "publication_id and non-negative expected_activation_revision are required.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken)
+            .ConfigureAwait(false);
+        if (application is null)
+        {
+            throw DefinitionDomainException.NotFound(
+                DiagnosticCode.ApplicationNotFound,
+                $"Application '{applicationCode}' was not found.");
+        }
+
+        var decision = await authorizationService.EvaluateResourceAsync(
+                new ResourceAuthorizationRequest(
+                    principal,
+                    new AuthorizationResource(
+                        application.Id,
+                        AuthorizationContractConstants.ResourceTypeBusinessModule,
+                        moduleCode),
+                    AuthorizationContractConstants.ActionActivate,
+                    CorrelationId.GetOrCreate(context)),
+                cancellationToken)
+            .ConfigureAwait(false);
+        ThrowIfNotPermitted(decision, AuthorizationContractConstants.ActionActivate);
+
+        var publication = await publications.GetPublicationAsync(publicationId, cancellationToken)
+            .ConfigureAwait(false);
+        if (publication is null
+            || !string.Equals(publication.ApplicationCode, application.ApplicationCode, StringComparison.Ordinal)
+            || !string.Equals(publication.ModuleCode, moduleCode, StringComparison.Ordinal))
+        {
+            throw DefinitionDomainException.NotFound(
+                "BUSINESS_MODULE_PUBLICATION_NOT_FOUND",
+                $"Publication '{publicationId:D}' was not found for module '{moduleCode}'.");
+        }
+
+        try
+        {
+            var activation = await publications.ActivateAsync(
+                    application.ApplicationCode,
+                    moduleCode,
+                    publicationId,
+                    expectedRevision,
+                    principal.PrincipalId,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return Results.Ok(activation);
+        }
+        catch (BusinessModuleActivationConcurrencyException exception)
+        {
+            throw new DefinitionDomainException(
+                "BUSINESS_MODULE_ACTIVATION_CONFLICT",
+                exception.Message,
+                StatusCodes.Status409Conflict);
+        }
     }
 
     private static async Task<IResult> GetActivePublicationAsync(
