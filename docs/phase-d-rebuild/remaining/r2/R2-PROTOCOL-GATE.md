@@ -18,7 +18,7 @@
 | R2-3 content_hash | canonical JSON、hash preimage、排除字段、跨语言向量未冻结 | content_hash 只作为不可信元数据，不可用于完整性证明或生产发布 | `R2-3-PROTOCOL-BLOCKERS.md` §3 |
 | R2-3 Published Lifecycle | published snapshot、activation pointer、精确版本 Runtime resolution 的生命周期未闭环 | 不启用 Published/Activation/Runtime resolution | `R2-3-PROTOCOL-BLOCKERS.md` §4 |
 | R2-4 Query Binding | Query Definition 发布/精确版本契约属于 Batch B | 不得用 latest 或私有 parameters fallback | `R2-4-SOURCE-MAP.md` §2.3 |
-| R2-4 Display Rules | target selector、effect priority、组件 ABI 属性映射未冻结 | 不实现 show/hide/enable/disable/require/readonly 的私有语义 | `R2-4-SOURCE-MAP.md` §2.6 |
+| R2-4 Display Rules | target selector、effect priority、组件 ABI 属性映射未冻结 | 非空 display_rules 在 compileRuntimePlan 以 DISPLAY_RULES_UNSUPPORTED fail-closed；不实现私有语义 | `R2-4-SOURCE-MAP.md` §2.6 |
 | R2-4 Detail/Form | detail record locator、form query/update 参数协议缺失 | adapter 只支持已冻结的 list/create-form 子集 | `R2-4-SOURCE-MAP.md` §2.1–2.2 |
 
 ## 2. 建议的最小决策顺序
