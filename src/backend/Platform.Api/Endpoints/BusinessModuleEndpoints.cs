@@ -5,6 +5,7 @@ using LowCodePlatform.Api.Middleware;
 using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessModule.Contracts;
+using LowCodePlatform.BusinessModule.Application.Services;
 using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Definition.Contracts;
 
@@ -13,6 +14,11 @@ namespace LowCodePlatform.Api.Endpoints;
 public sealed record ActivateBusinessModuleRequest(
     [property: JsonPropertyName("publication_id")] Guid? PublicationId,
     [property: JsonPropertyName("expected_activation_revision")] long? ExpectedActivationRevision);
+
+public sealed record SaveBusinessModuleDraftRequest(
+    [property: JsonPropertyName("expected_draft_revision")] long ExpectedDraftRevision,
+    [property: JsonPropertyName("content")] System.Text.Json.JsonElement Content,
+    [property: JsonPropertyName("content_hash")] string ContentHash);
 
 /// <summary>
 /// BusinessModule management surface. Each module action is authorized by A3 against the
@@ -38,6 +44,29 @@ public static class BusinessModuleEndpoints
             .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
             .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
             .Produces<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)
+            .RequireAuthorization();
+
+        group.MapPost("/{moduleCode}/versions/{moduleVersion:int}/draft", SaveDraftAsync)
+            .WithName("SaveBusinessModuleDraft")
+            .Produces<BusinessModuleDraftSaveResult>(StatusCodes.Status200OK)
+            .Produces<BusinessModuleDraftSaveResult>(StatusCodes.Status400BadRequest)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
+            .Produces<ApiErrorResponse>(StatusCodes.Status409Conflict)
+            .RequireAuthorization();
+
+        group.MapPost("/{moduleCode}/versions/{moduleVersion:int}/validate", ValidateDraftAsync)
+            .WithName("ValidateBusinessModuleDraft")
+            .Produces<BusinessModuleValidationResult>(StatusCodes.Status200OK)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
+            .RequireAuthorization();
+
+        group.MapPost("/{moduleCode}/versions/{moduleVersion:int}/compile-preview", CompileDraftPreviewAsync)
+            .WithName("CompileBusinessModuleDraftPreview")
+            .Produces<BusinessModuleCompilePreviewResult>(StatusCodes.Status200OK)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
             .RequireAuthorization();
 
         group.MapGet("/{moduleCode}/publications/{publicationId:guid}", GetPublicationAsync)
@@ -138,6 +167,155 @@ public static class BusinessModuleEndpoints
         }
 
         return Results.Ok(draft);
+    }
+
+    private static async Task<IResult> SaveDraftAsync(
+        string applicationCode,
+        string moduleCode,
+        int moduleVersion,
+        SaveBusinessModuleDraftRequest request,
+        HttpContext context,
+        IApplicationRepository applications,
+        BusinessModuleDraftService drafts,
+        IAuthorizationService authorizationService,
+        CancellationToken cancellationToken)
+    {
+        var principal = AdminIdentity.RequirePrincipalContext(context);
+        ValidateModuleRoute(applicationCode, moduleCode, moduleVersion);
+
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken)
+            .ConfigureAwait(false);
+        if (application is null)
+        {
+            throw DefinitionDomainException.NotFound(
+                DiagnosticCode.ApplicationNotFound,
+                $"Application '{applicationCode}' was not found.");
+        }
+
+        var decision = await authorizationService.EvaluateResourceAsync(
+                new ResourceAuthorizationRequest(
+                    principal,
+                    new AuthorizationResource(
+                        application.Id,
+                        AuthorizationContractConstants.ResourceTypeBusinessModule,
+                        moduleCode),
+                    AuthorizationContractConstants.ActionEditDraft,
+                    CorrelationId.GetOrCreate(context)),
+                cancellationToken)
+            .ConfigureAwait(false);
+        ThrowIfNotPermitted(decision, AuthorizationContractConstants.ActionEditDraft);
+
+        var result = await drafts.SaveDraftAsync(
+            new BusinessModuleDraftWriteRequest(
+                application.ApplicationCode,
+                moduleCode,
+                moduleVersion,
+                request.ExpectedDraftRevision,
+                request.Content,
+                request.ContentHash),
+            cancellationToken).ConfigureAwait(false);
+        return result.Saved ? Results.Ok(result) : Results.BadRequest(result);
+    }
+
+    private static async Task<IResult> ValidateDraftAsync(
+        string applicationCode,
+        string moduleCode,
+        int moduleVersion,
+        System.Text.Json.JsonElement content,
+        HttpContext context,
+        IApplicationRepository applications,
+        BusinessModuleDraftCompiler compiler,
+        IAuthorizationService authorizationService,
+        CancellationToken cancellationToken)
+    {
+        var principal = AdminIdentity.RequirePrincipalContext(context);
+        ValidateModuleRoute(applicationCode, moduleCode, moduleVersion);
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        if (application is null)
+            throw DefinitionDomainException.NotFound(DiagnosticCode.ApplicationNotFound, $"Application '{applicationCode}' was not found.");
+
+        var decision = await authorizationService.EvaluateResourceAsync(
+                new ResourceAuthorizationRequest(
+                    principal,
+                    new AuthorizationResource(application.Id, AuthorizationContractConstants.ResourceTypeBusinessModule, moduleCode),
+                    AuthorizationContractConstants.ActionReadDraft,
+                    CorrelationId.GetOrCreate(context)),
+                cancellationToken)
+            .ConfigureAwait(false);
+        ThrowIfNotPermitted(decision, AuthorizationContractConstants.ActionReadDraft);
+
+        var definition = content.Deserialize<BusinessModuleDefinition>();
+        if (definition is null
+            || !string.Equals(definition.ApplicationCode, application.ApplicationCode, StringComparison.Ordinal)
+            || !string.Equals(definition.ModuleCode, moduleCode, StringComparison.Ordinal)
+            || definition.ModuleVersion != moduleVersion)
+        {
+            return Results.BadRequest(new BusinessModuleValidationResult(
+                false,
+                [new BusinessModuleDiagnostic(
+                    BusinessModuleContractConstants.InvalidDefinition,
+                    "Draft content identity does not match the authorized application/module route.")]));
+        }
+
+        return Results.Ok(await compiler.ValidateDraftAsync(content, cancellationToken).ConfigureAwait(false));
+    }
+
+    private static async Task<IResult> CompileDraftPreviewAsync(
+        string applicationCode,
+        string moduleCode,
+        int moduleVersion,
+        System.Text.Json.JsonElement content,
+        HttpContext context,
+        IApplicationRepository applications,
+        BusinessModuleDraftCompiler compiler,
+        IAuthorizationService authorizationService,
+        CancellationToken cancellationToken)
+    {
+        var principal = AdminIdentity.RequirePrincipalContext(context);
+        ValidateModuleRoute(applicationCode, moduleCode, moduleVersion);
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken).ConfigureAwait(false);
+        if (application is null)
+            throw DefinitionDomainException.NotFound(DiagnosticCode.ApplicationNotFound, $"Application '{applicationCode}' was not found.");
+
+        var decision = await authorizationService.EvaluateResourceAsync(
+                new ResourceAuthorizationRequest(
+                    principal,
+                    new AuthorizationResource(application.Id, AuthorizationContractConstants.ResourceTypeBusinessModule, moduleCode),
+                    AuthorizationContractConstants.ActionReadDraft,
+                    CorrelationId.GetOrCreate(context)),
+                cancellationToken)
+            .ConfigureAwait(false);
+        ThrowIfNotPermitted(decision, AuthorizationContractConstants.ActionReadDraft);
+
+        var definition = content.Deserialize<BusinessModuleDefinition>();
+        if (definition is null
+            || !string.Equals(definition.ApplicationCode, application.ApplicationCode, StringComparison.Ordinal)
+            || !string.Equals(definition.ModuleCode, moduleCode, StringComparison.Ordinal)
+            || definition.ModuleVersion != moduleVersion)
+        {
+            return Results.BadRequest(new BusinessModuleCompilePreviewResult(
+                false,
+                null,
+                null,
+                [new BusinessModuleDiagnostic(
+                    BusinessModuleContractConstants.InvalidDefinition,
+                    "Draft content identity does not match the authorized application/module route.")]));
+        }
+
+        return Results.Ok(await compiler.CompilePreviewAsync(content, cancellationToken).ConfigureAwait(false));
+    }
+
+    private static void ValidateModuleRoute(string applicationCode, string moduleCode, int moduleVersion)
+    {
+        if (!IsValidIdentifier(applicationCode)
+            || !IsValidIdentifier(moduleCode)
+            || moduleVersion < 1)
+        {
+            throw new DefinitionDomainException(
+                "INVALID_REQUEST",
+                "applicationCode, moduleCode and positive moduleVersion are required.",
+                StatusCodes.Status400BadRequest);
+        }
     }
 
     private static async Task<IResult> GetPublicationAsync(
