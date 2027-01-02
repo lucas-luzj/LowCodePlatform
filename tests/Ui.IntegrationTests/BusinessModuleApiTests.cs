@@ -138,6 +138,15 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             Assert.Equal(1, activation.GetProperty("activationRevision").GetInt64());
         }
 
+        using (var staleActivation = await SendAsync(
+                   HttpMethod.Post,
+                   activationPath,
+                   activationJson,
+                   apiKey: BusinessApiKey))
+        {
+            Assert.Equal(409, (int)staleActivation.StatusCode);
+        }
+
         var runtimePath = $"/api/v1/runtime/applications/{ApplicationCode}/business-modules/{ModuleCode}";
         using var runtime = await SendAsync(HttpMethod.Get, runtimePath, apiKey: BusinessApiKey);
         Assert.Equal(200, (int)runtime.StatusCode);
