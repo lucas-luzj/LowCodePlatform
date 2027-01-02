@@ -497,6 +497,54 @@ public sealed class OperationSequenceDefinitionResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_RejectsCompensationMappingFromFutureStepOutput()
+    {
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2));
+        repository.Add(CreateRecord("restore_customer", 4));
+
+        var first = Step("first", "archive_customer", 2) with
+        {
+            OutputProjection =
+            [
+                new OperationSequenceOutputProjection { OutputKey = "id", SourcePointer = "/id" }
+            ],
+            Compensation = new OperationSequenceCompensation
+            {
+                OperationId = "restore_customer",
+                Version = 4,
+                InputMapping =
+                [
+                    new OperationSequenceInputMapping
+                    {
+                        TargetPointer = "/customer_id",
+                        Source = new OperationSequenceValueSource
+                        {
+                            Kind = "step_output_ref",
+                            StepId = "second",
+                            Pointer = "/id"
+                        }
+                    }
+                ]
+            }
+        };
+        var second = Step("second", "archive_customer", 2) with
+        {
+            OutputProjection =
+            [
+                new OperationSequenceOutputProjection { OutputKey = "archived", SourcePointer = "/archived" }
+            ]
+        };
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            new OperationSequenceDefinitionResolver(repository).ResolveAsync(
+                "crm",
+                ApplicationId,
+                ParentDefinition(),
+                Binding(first, second)));
+    }
+
+    [Fact]
     public async Task ResolveAsync_RequiresCreateStepToExplicitlyMapNullTargetRecord()
     {
         var repository = new FakeDefinitionRepository();
