@@ -346,7 +346,7 @@ public sealed class OperationSequenceDefinitionResolverTests
                 RecordId = new OperationSequenceValueSource
                 {
                     Kind = "literal",
-                    Value = JsonDocument.Parse("null").RootElement.Clone()
+                    Value = Parse("null")
                 }
             }
         };
