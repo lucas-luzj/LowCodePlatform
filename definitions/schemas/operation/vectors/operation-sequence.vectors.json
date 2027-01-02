@@ -69,6 +69,57 @@
               }
             ]
           }
+        },
+        "operation_id": "business_action_sequence",
+        "version": 1,
+        "name": "Business Action Sequence",
+        "description": null,
+        "target": {
+          "entity_id": "sales_order"
+        },
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "customer_id": {
+              "type": "string"
+            },
+            "product_id": {
+              "type": "string"
+            }
+          }
+        },
+        "output_schema": {
+          "type": "object"
+        },
+        "preconditions": [],
+        "authorization": {
+          "action": "sales_order.write"
+        },
+        "invariants": [],
+        "rules": [],
+        "state_transitions": [],
+        "transaction_policy": {
+          "mode": "single_transaction"
+        },
+        "concurrency_policy": {
+          "mode": "version",
+          "field_id": "version"
+        },
+        "effects": [],
+        "domain_events": [],
+        "audit_policy": {
+          "strong": true,
+          "sensitive_fields": []
+        },
+        "failure_policy": {
+          "business_rejection": "Rejected",
+          "technical_failure": "Failed",
+          "outcome_unknown": "OutcomeUnknown",
+          "retry_on_unknown": false
+        },
+        "compensation_policy": {
+          "mode": "none"
         }
       }
     },
@@ -125,6 +176,57 @@
               }
             ]
           }
+        },
+        "operation_id": "business_action_sequence",
+        "version": 1,
+        "name": "Business Action Sequence",
+        "description": null,
+        "target": {
+          "entity_id": "sales_order"
+        },
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "customer_id": {
+              "type": "string"
+            },
+            "product_id": {
+              "type": "string"
+            }
+          }
+        },
+        "output_schema": {
+          "type": "object"
+        },
+        "preconditions": [],
+        "authorization": {
+          "action": "sales_order.write"
+        },
+        "invariants": [],
+        "rules": [],
+        "state_transitions": [],
+        "transaction_policy": {
+          "mode": "single_transaction"
+        },
+        "concurrency_policy": {
+          "mode": "version",
+          "field_id": "version"
+        },
+        "effects": [],
+        "domain_events": [],
+        "audit_policy": {
+          "strong": true,
+          "sensitive_fields": []
+        },
+        "failure_policy": {
+          "business_rejection": "Rejected",
+          "technical_failure": "Failed",
+          "outcome_unknown": "OutcomeUnknown",
+          "retry_on_unknown": false
+        },
+        "compensation_policy": {
+          "mode": "none"
         }
       }
     },
@@ -153,6 +255,57 @@
               }
             ]
           }
+        },
+        "operation_id": "business_action_sequence",
+        "version": 1,
+        "name": "Business Action Sequence",
+        "description": null,
+        "target": {
+          "entity_id": "sales_order"
+        },
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "customer_id": {
+              "type": "string"
+            },
+            "product_id": {
+              "type": "string"
+            }
+          }
+        },
+        "output_schema": {
+          "type": "object"
+        },
+        "preconditions": [],
+        "authorization": {
+          "action": "sales_order.write"
+        },
+        "invariants": [],
+        "rules": [],
+        "state_transitions": [],
+        "transaction_policy": {
+          "mode": "single_transaction"
+        },
+        "concurrency_policy": {
+          "mode": "version",
+          "field_id": "version"
+        },
+        "effects": [],
+        "domain_events": [],
+        "audit_policy": {
+          "strong": true,
+          "sensitive_fields": []
+        },
+        "failure_policy": {
+          "business_rejection": "Rejected",
+          "technical_failure": "Failed",
+          "outcome_unknown": "OutcomeUnknown",
+          "retry_on_unknown": false
+        },
+        "compensation_policy": {
+          "mode": "none"
         }
       }
     },
@@ -182,6 +335,57 @@
               }
             ]
           }
+        },
+        "operation_id": "business_action_sequence",
+        "version": 1,
+        "name": "Business Action Sequence",
+        "description": null,
+        "target": {
+          "entity_id": "sales_order"
+        },
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "customer_id": {
+              "type": "string"
+            },
+            "product_id": {
+              "type": "string"
+            }
+          }
+        },
+        "output_schema": {
+          "type": "object"
+        },
+        "preconditions": [],
+        "authorization": {
+          "action": "sales_order.write"
+        },
+        "invariants": [],
+        "rules": [],
+        "state_transitions": [],
+        "transaction_policy": {
+          "mode": "single_transaction"
+        },
+        "concurrency_policy": {
+          "mode": "version",
+          "field_id": "version"
+        },
+        "effects": [],
+        "domain_events": [],
+        "audit_policy": {
+          "strong": true,
+          "sensitive_fields": []
+        },
+        "failure_policy": {
+          "business_rejection": "Rejected",
+          "technical_failure": "Failed",
+          "outcome_unknown": "OutcomeUnknown",
+          "retry_on_unknown": false
+        },
+        "compensation_policy": {
+          "mode": "none"
         }
       }
     },
@@ -323,6 +527,57 @@
               }
             ]
           }
+        },
+        "operation_id": "business_action_sequence",
+        "version": 1,
+        "name": "Business Action Sequence",
+        "description": null,
+        "target": {
+          "entity_id": "sales_order"
+        },
+        "input_schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "customer_id": {
+              "type": "string"
+            },
+            "product_id": {
+              "type": "string"
+            }
+          }
+        },
+        "output_schema": {
+          "type": "object"
+        },
+        "preconditions": [],
+        "authorization": {
+          "action": "sales_order.write"
+        },
+        "invariants": [],
+        "rules": [],
+        "state_transitions": [],
+        "transaction_policy": {
+          "mode": "single_transaction"
+        },
+        "concurrency_policy": {
+          "mode": "version",
+          "field_id": "version"
+        },
+        "effects": [],
+        "domain_events": [],
+        "audit_policy": {
+          "strong": true,
+          "sensitive_fields": []
+        },
+        "failure_policy": {
+          "business_rejection": "Rejected",
+          "technical_failure": "Failed",
+          "outcome_unknown": "OutcomeUnknown",
+          "retry_on_unknown": false
+        },
+        "compensation_policy": {
+          "mode": "none"
         }
       }
     }
