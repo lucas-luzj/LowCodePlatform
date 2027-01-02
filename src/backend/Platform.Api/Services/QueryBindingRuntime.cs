@@ -253,8 +253,7 @@ public sealed class QueryBindingRuntime
             var definition = new ParameterDefinition(
                 GetRequiredString(parameter, "type"),
                 GetString(parameter, "items_type"),
-                GetBoolean(parameter, "required") ?? false,
-                GetBoolean(parameter, "nullable") ?? false);
+                GetBoolean(parameter, "required") ?? false);
             if (!result.TryAdd(name, definition))
             {
                 throw QueryException.Unprocessable(
@@ -310,7 +309,7 @@ public sealed class QueryBindingRuntime
     {
         if (value.ValueKind == JsonValueKind.Null)
         {
-            return definition.Nullable;
+            return false;
         }
 
         if (definition.Type == "array")
@@ -351,6 +350,26 @@ public sealed class QueryBindingRuntime
         var compiledConditions = new List<Dictionary<string, object?>>();
         foreach (var condition in GetArray(filterDefinition, "conditions").EnumerateArray())
         {
+            var operation = GetRequiredString(condition, "operator");
+            var compiledCondition = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["field_id"] = GetRequiredString(condition, "field_id"),
+                ["operator"] = operation
+            };
+
+            if (operation is "is_null" or "is_not_null")
+            {
+                if (condition.TryGetProperty("parameter", out _))
+                {
+                    throw QueryException.Unprocessable(
+                        QueryErrorCodes.QueryDefinitionSnapshotInvalid,
+                        $"Null operator '{operation}' must not declare a parameter.");
+                }
+
+                compiledConditions.Add(compiledCondition);
+                continue;
+            }
+
             var parameterName = GetRequiredString(condition, "parameter");
             if (!definitions.ContainsKey(parameterName))
             {
@@ -371,13 +390,7 @@ public sealed class QueryBindingRuntime
                 continue;
             }
 
-            var operation = GetRequiredString(condition, "operator");
-            var compiledCondition = new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["field_id"] = GetRequiredString(condition, "field_id"),
-                ["operator"] = operation
-            };
-            if (operation is "in" or "not_in")
+            if (operation is "in" or "not_in" or "between")
             {
                 compiledCondition["values"] = value;
             }
@@ -594,5 +607,5 @@ public sealed class QueryBindingRuntime
         && value[0] is >= 'a' and <= 'z'
         && value.All(character => character is >= 'a' and <= 'z' or >= '0' and <= '9' or '_');
 
-    private sealed record ParameterDefinition(string Type, string? ItemsType, bool Required, bool Nullable);
+    private sealed record ParameterDefinition(string Type, string? ItemsType, bool Required);
 }
