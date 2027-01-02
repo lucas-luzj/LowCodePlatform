@@ -111,8 +111,8 @@ BEGIN
         SELECT 1
           FROM jsonb_array_elements(
               COALESCE(NEW.content #> '{content,fields}', '[]'::jsonb)
-          ) AS field
-         WHERE field ? 'computed'
+          ) AS fields(field_json)
+         WHERE field_json ? 'computed'
     ) INTO v_has_computed_fields;
 
     IF v_has_computed_fields
