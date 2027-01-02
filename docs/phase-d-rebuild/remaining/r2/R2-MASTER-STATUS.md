@@ -466,3 +466,12 @@
 
 - 复核发现 Runtime 顶层 enabled-kind allowlist 原先未包含新接入的 `replace_child_collection`，导致虽有 handler 仍会在入口先返回 501。
 - 已将 replace kind 加入 allowlist，使其可进入后续专用 transaction handler；这项接线错误修复尚未通过运行测试验证。
+
+
+### 11.32 Replace missing-field no-op semantics (IMPLEMENTED_NOT_VERIFIED)
+
+- 复核 DEC-03 发现之前 Parser 强制 replace collection input field 必填，Runtime 也把字段缺失当成 422；这与已批准“字段缺失表示不修改、空数组表示清空”冲突。
+- Parser 现允许 replace collection property 在 input_schema 中声明但不列入 required；child_update/child_delete 仍保持必填。
+- Runtime 在 property 缺失时跳过该 relationship，不解析/锁定/修改子集合；显式空数组仍执行全量清空。父版本仅在实际 create/update/delete/set_null 发生时通过 BDM touch 递增。
+- 新增 Parser 正向测试与 PostgreSQL 集成测试源码：缺失 relationship field 后 child/parent 版本与关系值不变，且不新增 child event。
+- 测试未运行。
