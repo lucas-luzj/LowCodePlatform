@@ -204,3 +204,15 @@ R2-DEC-03 已由项目负责人批准。Runtime 必须按以下确定语义实�
 
 - 新增 vectors 与 Parser 单测，明确 replace definition 不得声明 `delete_mode`；运行时只读取已发布关系的 delete_policy。
 - 静态源码已提交，vectors/单测未执行。
+
+
+#### 8.10 Parent version as aggregate optimistic concurrency gate
+
+- Replace 成功后通过 BDM write port 对父记录执行空 patch touch，使 parent version +1；后续 replace 必须提供新的 parent expected_version。父记录锁仍保证并发请求按顺序执行，旧 expected_version 的后续请求在锁内失败。
+- 子项全部失败或关系 restrict 拒绝时，父版本 touch 不发生；set_null/cascade 成功路径会与子项修改同事务递增父版本。
+- 此行为仅接入 replace handler；child_update/child_delete 原有 parent version 语义未在本轮变更。
+
+#### 8.11 Remaining DEC-03 blocker: platform-fixed maximum batch size
+
+- 仓库目前未定义可复用的 Operation aggregate fixed batch limit 配置/常量。为遵守 DEC-03，未自行编造数字。
+- Runtime 目前尚未对 desired collection item count 做平台上限检查；需要明确权威平台配置来源和值后补齐受理阶段拒绝及测试。
