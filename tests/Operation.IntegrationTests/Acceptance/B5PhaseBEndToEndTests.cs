@@ -879,6 +879,12 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
         }
 
+        using (var preDispatchScope = _factory!.Services.CreateScope())
+        {
+            var preDispatchStore = preDispatchScope.ServiceProvider.GetRequiredService<IBepExecutionStore>();
+            Assert.Null(await preDispatchStore.GetInstanceByOperationExecutionIdAsync(executionId));
+        }
+
         using var scope = _factory!.Services.CreateScope();
         var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
         var dispatch = await dispatcher.DispatchAsync(10, "b5-business-action-consumer");
