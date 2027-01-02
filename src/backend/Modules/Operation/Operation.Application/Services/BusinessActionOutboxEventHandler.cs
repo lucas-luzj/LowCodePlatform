@@ -313,6 +313,7 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
         catch (OperationException exception)
         {
             var delivery = exception.HttpStatusCode is >= 400 and < 500
+                || string.Equals(exception.Code, OperationErrorCodes.Unsupported, StringComparison.Ordinal)
                 ? OutboxDeliveryResult.NonRetryable($"Business Action rejected ({exception.Code}).")
                 : OutboxDeliveryResult.Retryable($"Business Action processing failed ({exception.Code}).");
             if (acceptedExecution is not null && delivery.Outcome != OutboxDeliveryOutcome.RetryableFailure)
