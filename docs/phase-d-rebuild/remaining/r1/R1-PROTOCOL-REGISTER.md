@@ -638,3 +638,14 @@ R1 产出的可机读 Schema（`definitions/schemas/remaining/`）与测试向�
 - R2 实施计划：[R2-IMPLEMENTATION-PLAN.md](../r2/R2-IMPLEMENTATION-PLAN.md)
 
 > 冻结声明：Batch A 34 项已于 2027-01-01 经项目负责人批准冻结；Batch B 17 项仍为 `PROPOSED`；Batch C 3 项仍为 `DEFERRED`。R2 仅可实施 Batch A，不得越界实现 B/C。原 JSON Schema `$id` URI 保持原样以维持引用稳定，其冻结状态以本登记册与 DECISION-001 §9 为准。
+
+---
+
+## R2 协议决策批准增补（2027-01-02）
+
+- 批准来源：项目负责人于 2027-01-02 在 ChatGPT 对 `R2-PROTOCOL-DECISION-PROPOSALS.md` 中 R2-DEC-01 至 R2-DEC-13 的全部推荐方案作出明确整体批准。
+- 批准范围：仅上述 13 项 R2 决策；**不等于** R1 Batch B 其余 17 项或 Batch C 3 项整体获批。
+- 执行效力：上述 13 项作为 R2 实施的已批准协议修订基线。各项落地时必须在对应 REM 协议条目、Schema、vectors、Contracts 与测试中形成可追踪修订记录。
+- 冲突处理：如与既有 Batch A FROZEN 条目冲突，保留历史版本并新增明确 amendment（关联 R2-DEC 编号）；禁止静默改写或绕过冻结合同。
+- 版本/兼容：每项 Schema/Contract 变更均须声明版本与兼容策略；消费者不得通过 latest/Draft fallback 规避精确版本约束。
+- 详细决策与批准表：见 [R2-PROTOCOL-DECISION-PROPOSALS.md](../r2/R2-PROTOCOL-DECISION-PROPOSALS.md) §17。
