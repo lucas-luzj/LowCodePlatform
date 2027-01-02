@@ -13,6 +13,7 @@ public static class BusinessModuleContractConstants
     public const string ArtifactHashMismatch = "MODULE_ARTIFACT_HASH_MISMATCH";
     public const string ContentHashMismatch = "MODULE_CONTENT_HASH_MISMATCH";
     public const string InvalidDefinition = "MODULE_DEFINITION_INVALID";
+    public const int MaxPublicationHistoryItems = 100;
 }
 
 public sealed record BusinessModuleVersionReference(
@@ -169,6 +170,12 @@ public interface IBusinessModulePublicationRepository
 
     Task<BusinessModulePublishedSnapshotRecord?> GetPublicationAsync(
         Guid publicationId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<BusinessModulePublishedSnapshotRecord>> ListPublicationsAsync(
+        string applicationCode,
+        string moduleCode,
+        int limit = BusinessModuleContractConstants.MaxPublicationHistoryItems,
         CancellationToken cancellationToken = default);
 
     Task<BusinessModuleActivationPointerRecord?> GetActivationAsync(
