@@ -2,6 +2,7 @@ using System.Text.Json;
 using LowCodePlatform.BusinessModule.Contracts;
 using LowCodePlatform.BusinessModule.Infrastructure.Persistence;
 using LowCodePlatform.Ui.IntegrationTests.Support;
+using Npgsql;
 using Xunit;
 
 namespace LowCodePlatform.Ui.IntegrationTests;
@@ -53,6 +54,97 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
         Assert.Equal(1, body.GetProperty("moduleVersion").GetInt32());
         Assert.Equal(expected, body.GetProperty("contentHash").GetString());
         Assert.Equal("value", body.GetProperty("content").GetProperty("some").GetString());
+    }
+
+
+    [Fact]
+    public async Task GetPublication_RequiresExactA3Permit_AndReturnsImmutableSnapshot()
+    {
+        var publicationId = await SeedPublicationAsync();
+        await Database.CreateBusinessPrincipalWithRoleAsync(
+            "module.publication.reader",
+            BusinessApiKey,
+            BusinessRole);
+
+        var path = $"/api/v1/management/applications/{ApplicationCode}/business-modules/{ModuleCode}/publications/{publicationId:D}";
+        using (var denied = await SendAsync(HttpMethod.Get, path, apiKey: BusinessApiKey))
+        {
+            Assert.Equal(403, (int)denied.StatusCode);
+        }
+
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            "business_module",
+            ModuleCode,
+            "read_publication",
+            "permit",
+            BusinessRole);
+
+        using var permitted = await SendAsync(HttpMethod.Get, path, apiKey: BusinessApiKey);
+        Assert.Equal(200, (int)permitted.StatusCode);
+        var body = await ReadJsonAsync(permitted);
+        Assert.Equal(publicationId, body.GetProperty("publicationId").GetGuid());
+        Assert.Equal(ApplicationCode, body.GetProperty("applicationCode").GetString());
+        Assert.Equal(ModuleCode, body.GetProperty("moduleCode").GetString());
+        Assert.Equal(1, body.GetProperty("moduleVersion").GetInt32());
+    }
+
+    private async Task<Guid> SeedPublicationAsync()
+    {
+        using var contentDocument = JsonDocument.Parse("{}");
+        var contentHash = BusinessModuleContentHasher.Compute(contentDocument.RootElement);
+        var artifactHash = "sha256:" + new string('a', 64);
+        var moduleId = Guid.NewGuid();
+        var moduleVersionId = Guid.NewGuid();
+
+        await using (var connection = new NpgsqlConnection(Database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var transaction = await connection.BeginTransactionAsync();
+            await using var command = new NpgsqlCommand(
+                """
+                INSERT INTO business_module.module (id, application_code, module_code, current_version)
+                VALUES (@module_id, @application_code, @module_code, 1);
+                INSERT INTO business_module.module_version
+                    (id, module_id, module_version, status, draft_revision, content, content_hash)
+                VALUES (@version_id, @module_id, 1, 'Ready', 1, '{}'::jsonb, @content_hash);
+                """,
+                connection,
+                transaction);
+            command.Parameters.AddWithValue("module_id", moduleId);
+            command.Parameters.AddWithValue("application_code", ApplicationCode);
+            command.Parameters.AddWithValue("module_code", ModuleCode);
+            command.Parameters.AddWithValue("version_id", moduleVersionId);
+            command.Parameters.AddWithValue("content_hash", contentHash);
+            await command.ExecuteNonQueryAsync();
+            await transaction.CommitAsync();
+        }
+
+        var publicationId = Guid.NewGuid();
+        using var snapshot = JsonDocument.Parse(
+            $"""
+            {
+              "schema_version": "1.1.0",
+              "application_code": "{{ApplicationCode}}",
+              "module_code": "{{ModuleCode}}",
+              "module_version": 1,
+              "content_hash": "{{contentHash}}"
+            }
+            """);
+        var repository = new PostgresBusinessModulePublicationRepository(Database.ConnectionString);
+        await repository.PublishAsync(new BusinessModulePublicationWriteRequest(
+            publicationId,
+            ApplicationCode,
+            ModuleCode,
+            1,
+            1,
+            BusinessModuleContractConstants.SchemaVersion,
+            BusinessModuleContractConstants.CompilerVersion,
+            contentHash,
+            artifactHash,
+            snapshot.RootElement,
+            null));
+        return publicationId;
     }
 
     private async Task<string> SeedDraftAsync()
