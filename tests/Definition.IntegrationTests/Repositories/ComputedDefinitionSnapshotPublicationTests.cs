@@ -73,6 +73,10 @@ public sealed class ComputedDefinitionSnapshotPublicationTests : IAsyncLifetime
         Assert.Equal(published.Id, stored.DefinitionVersionId);
         Assert.Equal("computed_order", stored.EntityId);
         Assert.Equal(ApplicationCode, stored.ApplicationId);
+        var byId = await repository.GetComputedDefinitionSnapshotByIdAsync(stored.SnapshotId);
+        Assert.NotNull(byId);
+        Assert.Equal(stored.SnapshotHash, byId!.SnapshotHash);
+        Assert.Equal(stored.DefinitionVersionId, byId.DefinitionVersionId);
 
         await using var connection = await _database.OpenConnectionAsync();
         await using var tamper = new NpgsqlCommand(
