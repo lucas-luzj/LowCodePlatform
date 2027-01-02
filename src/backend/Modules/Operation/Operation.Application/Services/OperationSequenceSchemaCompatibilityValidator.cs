@@ -21,8 +21,17 @@ public static class OperationSequenceSchemaCompatibilityValidator
             throw new OperationSequenceDefinitionException("An operation_sequence must contain at least one step.");
 
         var projectedSchemas = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        var requiresCompensation = string.Equals(
+            parent.BusinessAction?.FailurePolicy,
+            "compensate",
+            StringComparison.Ordinal);
+
         foreach (var step in steps)
         {
+            if (requiresCompensation && step.Binding.Compensation is null)
+                throw new OperationSequenceDefinitionException(
+                    $"Step '{step.Binding.StepId}' must declare compensation when failure_policy=compensate.");
+
             foreach (var mapping in step.Binding.InputMapping)
             {
                 var sourceSchema = ResolveSourceSchema(mapping.Source, parent.InputSchema, projectedSchemas);
