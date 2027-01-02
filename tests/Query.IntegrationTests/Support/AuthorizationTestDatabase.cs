@@ -1,5 +1,6 @@
 using LowCodePlatform.Authorization.Infrastructure.Migrations;
 using LowCodePlatform.Authorization.Infrastructure.Persistence;
+using LowCodePlatform.Definition.Infrastructure.Persistence;
 using LowCodePlatform.IntegrationTestSupport;
 using Npgsql;
 using Xunit;
@@ -91,6 +92,9 @@ internal sealed class AuthorizationTestDatabase : IAsyncLifetime
             await ExecuteSqlAsync(sql).ConfigureAwait(false);
         }
 
+        // Definition migrations are shared with the API host; computed publication requires
+        // the immutable snapshot table before management endpoints are constructed.
+        await new DatabaseMigrationRunner(ConnectionString).MigrateAsync().ConfigureAwait(false);
         await MigrationRunner.MigrateAsync().ConfigureAwait(false);
     }
 
