@@ -55,7 +55,25 @@ public sealed class BusinessModuleDraftCompiler
             ]);
         }
 
+        string canonicalContentHash;
+        try
+        {
+            canonicalContentHash = definition is null
+                ? string.Empty
+                : BusinessModuleContentHasher.Compute(document);
+        }
+        catch (JsonException)
+        {
+            return Invalid(
+            [
+                new BusinessModuleDiagnostic(
+                    BusinessModuleContractConstants.ContentHashMismatch,
+                    "BusinessModule content cannot be canonicalized for hash verification.")
+            ]);
+        }
+
         if (definition is null
+            || !string.Equals(definition.ContentHash, canonicalContentHash, StringComparison.Ordinal)
             || !string.Equals(definition.Status, BusinessModuleContractConstants.StatusDraft, StringComparison.Ordinal)
             || definition.VersionReferences is null)
         {
