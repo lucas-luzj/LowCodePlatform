@@ -110,6 +110,13 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
         };
         var allowedFieldPolicies = new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
         {
+            ["amount_copy"] = new(
+                FieldPermissionLevel.Read,
+                null,
+                [
+                    AuthorizationContractConstants.FieldUsageRead,
+                    AuthorizationContractConstants.FieldUsageAggregate
+                ]),
             ["amount"] = new(
                 FieldPermissionLevel.Read,
                 null,
