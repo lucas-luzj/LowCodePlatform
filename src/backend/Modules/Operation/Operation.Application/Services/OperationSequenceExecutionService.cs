@@ -60,11 +60,6 @@ public sealed class OperationSequenceExecutionService
             throw new OperationSequenceDefinitionException("The parent Operation does not contain an operation_sequence binding.");
 
         var failurePolicy = parentDefinition.BusinessAction?.FailurePolicy;
-        if (string.Equals(failurePolicy, "compensate", StringComparison.Ordinal))
-            throw new OperationException(
-                OperationErrorCodes.Unsupported,
-                "operation_sequence compensate policy is not enabled until the reverse compensation executor is available.",
-                501);
         if (!string.Equals(failurePolicy, "fail", StringComparison.Ordinal)
             && !string.Equals(failurePolicy, "reject", StringComparison.Ordinal))
             throw new OperationException(
@@ -91,6 +86,28 @@ public sealed class OperationSequenceExecutionService
         var outputs = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         JsonElement? finalOutput = null;
 
+        async Task<OperationSequenceExecutionResult> HandleFailureAsync(string code, string message)
+        {
+            if (string.Equals(failurePolicy, "compensate", StringComparison.Ordinal))
+            {
+                var compensation = await CompensateAsync(
+                    applicationCode,
+                    parentExecution,
+                    parentInput,
+                    outputs,
+                    steps,
+                    principal,
+                    correlationId,
+                    cancellationToken).ConfigureAwait(false);
+                if (!compensation.Succeeded)
+                    return Failed(
+                        "OPERATION_SEQUENCE_COMPENSATION_FAILED",
+                        "The sequence failed and at least one reverse compensation did not complete.");
+            }
+
+            return Failed(code, message);
+        }
+
         foreach (var step in steps)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -100,23 +117,23 @@ public sealed class OperationSequenceExecutionService
             if (receipt is { Status: "Succeeded" })
             {
                 if (receipt.ProjectedOutput is not { } savedOutput)
-                    return Failed("OPERATION_SEQUENCE_RECEIPT_INVALID", "A succeeded sequence step has no projected output.");
+                    return await HandleFailureAsync("OPERATION_SEQUENCE_RECEIPT_INVALID", "A succeeded sequence step has no projected output.").ConfigureAwait(false);
                 outputs[step.Binding.StepId] = savedOutput;
                 finalOutput = savedOutput;
                 continue;
             }
 
             if (receipt is { Status: "Failed" })
-                return Failed(
+                return await HandleFailureAsync(
                     receipt.ErrorCode ?? "OPERATION_SEQUENCE_STEP_FAILED",
-                    receipt.ErrorMessage ?? "A sequence step previously failed.");
+                    receipt.ErrorMessage ?? "A sequence step previously failed.").ConfigureAwait(false);
 
             if (_timeProvider.GetUtcNow() - parentExecution.StartedAt >= MaximumDuration)
             {
                 if (receipt is not null)
                     await MarkFailedAsync(receipt, "OPERATION_SEQUENCE_TIMEOUT", "The sequence exceeded its maximum execution duration.", cancellationToken)
                         .ConfigureAwait(false);
-                return Failed("OPERATION_SEQUENCE_TIMEOUT", "The sequence exceeded its maximum execution duration.");
+                return await HandleFailureAsync("OPERATION_SEQUENCE_TIMEOUT", "The sequence exceeded its maximum execution duration.").ConfigureAwait(false);
             }
 
             JsonElement mappedInput;
@@ -147,7 +164,7 @@ public sealed class OperationSequenceExecutionService
                     "OPERATION_SEQUENCE_STEP_INPUT_INVALID",
                     "A sequence step input or target mapping is invalid.",
                     cancellationToken).ConfigureAwait(false);
-                return Failed("OPERATION_SEQUENCE_STEP_INPUT_INVALID", "A sequence step input or target mapping is invalid.");
+                return await HandleFailureAsync("OPERATION_SEQUENCE_STEP_INPUT_INVALID", "A sequence step input or target mapping is invalid.").ConfigureAwait(false);
             }
             catch (OperationSequenceMappingException)
             {
@@ -157,7 +174,7 @@ public sealed class OperationSequenceExecutionService
                     "OPERATION_SEQUENCE_MAPPING_INVALID",
                     "A sequence step mapping could not be resolved.",
                     cancellationToken).ConfigureAwait(false);
-                return Failed("OPERATION_SEQUENCE_MAPPING_INVALID", "A sequence step mapping could not be resolved.");
+                return await HandleFailureAsync("OPERATION_SEQUENCE_MAPPING_INVALID", "A sequence step mapping could not be resolved.").ConfigureAwait(false);
             }
 
             var inputHash = OperationInputHasher.ComputeSha256Hex(mappedInput);
@@ -182,7 +199,7 @@ public sealed class OperationSequenceExecutionService
             }
             else if (!string.Equals(receipt.Status, "Running", StringComparison.Ordinal))
             {
-                return Failed("OPERATION_SEQUENCE_RECEIPT_STATE_INVALID", "A sequence step receipt has an unsupported state.");
+                return await HandleFailureAsync("OPERATION_SEQUENCE_RECEIPT_STATE_INVALID", "A sequence step receipt has an unsupported state.").ConfigureAwait(false);
             }
 
             OperationExecutionResult childResult;
@@ -211,7 +228,7 @@ public sealed class OperationSequenceExecutionService
                     exception.Code,
                     "A child Operation rejected the sequence step.",
                     cancellationToken).ConfigureAwait(false);
-                return Failed(exception.Code, "A child Operation rejected the sequence step.");
+                return await HandleFailureAsync(exception.Code, "A child Operation rejected the sequence step.").ConfigureAwait(false);
             }
 
             if (!string.Equals(childResult.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal))
@@ -222,7 +239,7 @@ public sealed class OperationSequenceExecutionService
                     errorCode,
                     "A child Operation did not complete successfully.",
                     cancellationToken).ConfigureAwait(false);
-                return Failed(errorCode, "A child Operation did not complete successfully.");
+                return await HandleFailureAsync(errorCode, "A child Operation did not complete successfully.").ConfigureAwait(false);
             }
 
             var childOutput = childResult.Output is { } output
@@ -243,9 +260,9 @@ public sealed class OperationSequenceExecutionService
                     "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
                     "A child Operation output could not satisfy its declared projection.",
                     cancellationToken).ConfigureAwait(false);
-                return Failed(
+                return await HandleFailureAsync(
                     "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
-                    "A child Operation output could not satisfy its declared projection.");
+                    "A child Operation output could not satisfy its declared projection.").ConfigureAwait(false);
             }
 
             receipt = await UpdateReceiptAsync(
