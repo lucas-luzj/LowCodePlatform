@@ -1,6 +1,7 @@
 using System.Text.Json;
 using LowCodePlatform.Api.Auth;
 using LowCodePlatform.Api.Middleware;
+using LowCodePlatform.Api.Services;
 using LowCodePlatform.Query.Application.Abstractions;
 using LowCodePlatform.Query.Contracts;
 
@@ -18,6 +19,21 @@ public static class QueryEndpoints
 
         group.MapPost("", QueryAsync)
             .WithName("ExecuteQuery")
+            .Produces<QueryResultPage>(StatusCodes.Status200OK)
+            .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces<ApiErrorResponse>(StatusCodes.Status413PayloadTooLarge)
+            .Produces<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)
+            .Produces<ApiErrorResponse>(StatusCodes.Status504GatewayTimeout)
+            .RequireAuthorization();
+
+        endpoints.MapPost(
+                "/api/v1/runtime/applications/{applicationCode}/query-bindings",
+                QueryBindingAsync)
+            .WithName("ExecuteQueryBinding")
+            .WithTags("Runtime - Query")
             .Produces<QueryResultPage>(StatusCodes.Status200OK)
             .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
             .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
@@ -53,6 +69,20 @@ public static class QueryEndpoints
         var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
         var result = await runtime
             .QueryAsync(applicationCode, rawRequest, principal, cancellationToken)
+            .ConfigureAwait(false);
+        return Results.Ok(result);
+    }
+
+    private static async Task<IResult> QueryBindingAsync(
+        string applicationCode,
+        HttpContext context,
+        QueryBindingRuntime runtime,
+        CancellationToken cancellationToken)
+    {
+        var rawRequest = await QueryApiSupport.ReadJsonBodyAsync(context, cancellationToken).ConfigureAwait(false);
+        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
+        var result = await runtime
+            .ExecuteAsync(applicationCode, rawRequest, principal, cancellationToken)
             .ConfigureAwait(false);
         return Results.Ok(result);
     }
