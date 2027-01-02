@@ -24,4 +24,11 @@ public static class QueryErrorCodes
     public const string QuerySortInvalid = "QUERY_SORT_INVALID";
     public const string QueryTimeout = "QUERY_TIMEOUT";
     public const string QueryRequestSizeExceeded = "QUERY_REQUEST_SIZE_EXCEEDED";
+    public const string QueryDefinitionNotFound = "QUERY_DEFINITION_NOT_FOUND";
+    public const string QueryDefinitionSnapshotInvalid = "QUERY_DEFINITION_SNAPSHOT_INVALID";
+    public const string QueryModulePublicationNotFound = "QUERY_MODULE_PUBLICATION_NOT_FOUND";
+    public const string QueryBindingNotInModulePublication = "QUERY_BINDING_NOT_IN_MODULE_PUBLICATION";
+    public const string QueryParameterInvalid = "QUERY_PARAMETER_INVALID";
+    public const string QueryParameterMissing = "QUERY_PARAMETER_MISSING";
+    public const string QueryParameterUndeclared = "QUERY_PARAMETER_UNDECLARED";
 }
