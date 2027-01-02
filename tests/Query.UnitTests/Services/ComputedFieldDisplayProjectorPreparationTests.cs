@@ -27,7 +27,6 @@ public sealed class ComputedFieldDisplayProjectorPreparationTests
             repository,
             authorization,
             policyStore,
-            JsonExpressionFunctionRegistryLoader.LoadEmbeddedDefault(),
             new CanonicalJsonHasher());
 
         var prepared = await projector.PrepareAsync(CreateQueryPlan());
@@ -54,7 +53,6 @@ public sealed class ComputedFieldDisplayProjectorPreparationTests
             CreateRepository(CreateSnapshotRecord()),
             authorization,
             CreatePolicyStore(7),
-            JsonExpressionFunctionRegistryLoader.LoadEmbeddedDefault(),
             new CanonicalJsonHasher());
 
         var exception = await Assert.ThrowsAsync<QueryException>(() =>
