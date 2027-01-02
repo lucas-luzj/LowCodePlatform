@@ -43,3 +43,12 @@
 - 受阻能力不得标记完成，不得用 mock、最新版本 fallback、admin bypass 或私有 JSON 参数绕过。
 - R2-5 集中验收只能证明已实现且协议允许的范围；测试通过不能替代协议批准。
 - Gate R2 最终状态应区分：`IMPLEMENTED_AND_VERIFIED`、`IMPLEMENTED_NOT_VERIFIED`、`PROTOCOL_BLOCKED`，不能将后两者合并为“完成”。
+
+
+## 5. 决策提案入口（2027-01-02）
+
+- 已将本门禁中的协议阻塞逐项转换为正式提案：[`R2-PROTOCOL-DECISION-PROPOSALS.md`](R2-PROTOCOL-DECISION-PROPOSALS.md)。
+- 提案共 13 项：R2-DEC-01 至 R2-DEC-13；每项包含推荐语义、协议修改范围、验收条件和解锁范围。
+- 当前所有提案状态均为 `PENDING`，本次提交**没有自行批准或修改 R1 冻结协议**。
+- 批准记录必须由项目负责人逐项确认；未批准项继续 fail-closed。
+- 不依赖协议批准的实现工作不停止，按提案 §16 与 R2-MASTER-STATUS 执行；不得以提案文档提交替代生产代码闭环。
