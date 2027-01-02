@@ -256,7 +256,7 @@ public sealed class PostgresDefinitionRepository : IDefinitionRepository
             JOIN definition.definition d ON d.id = dv.definition_id
             JOIN definition.application a ON a.id = d.application_id
             WHERE s.snapshot_id = @snapshot_id
-              AND dv.status = 'published'
+              AND dv.status IN ('published', 'deprecated')
             LIMIT 1
             """;
 
