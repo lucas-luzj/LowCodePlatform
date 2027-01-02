@@ -195,10 +195,16 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
                 reference.TargetVersion,
                 cancellationToken).ConfigureAwait(false);
         }
+        catch (BusinessDataException exception) when (exception.HttpStatusCode == 404)
+        {
+            // RecordIdentityResolver reports missing/unpublished exact entities as
+            // BusinessDataException(404). Convert only this expected absence to a
+            // validation diagnostic; infrastructure and other domain failures propagate.
+            return null;
+        }
         catch (DefinitionDomainException exception) when (exception.HttpStatusCode == 404)
         {
-            // Missing or unpublished exact target is a validation diagnostic, not an
-            // infrastructure failure. Other domain/infrastructure failures still propagate.
+            // A missing application is likewise an unresolved binding at this boundary.
             return null;
         }
 
