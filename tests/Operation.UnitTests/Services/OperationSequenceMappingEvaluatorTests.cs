@@ -76,6 +76,31 @@ public sealed class OperationSequenceMappingEvaluatorTests
     }
 
     [Fact]
+    public void BuildInput_RejectsOverlappingTargetPointers()
+    {
+        using var parent = JsonDocument.Parse("""{"id":"x","name":"n"}""");
+        var mappings = new[]
+        {
+            new OperationSequenceInputMapping
+            {
+                TargetPointer = "/customer",
+                Source = new OperationSequenceValueSource { Kind = "input_ref", Pointer = "/id" }
+            },
+            new OperationSequenceInputMapping
+            {
+                TargetPointer = "/customer/id",
+                Source = new OperationSequenceValueSource { Kind = "input_ref", Pointer = "/name" }
+            }
+        };
+
+        Assert.Throws<OperationSequenceMappingException>(() =>
+            OperationSequenceMappingEvaluator.BuildInput(
+                parent.RootElement,
+                new Dictionary<string, JsonElement>(),
+                mappings));
+    }
+
+    [Fact]
     public void ProjectOutput_OnlyExposesDeclaredProjectionKeys()
     {
         using var child = JsonDocument.Parse("""{"id":"c-1","secret":"private","nested":{"status":"ok"}}""");
