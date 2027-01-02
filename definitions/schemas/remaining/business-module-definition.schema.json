@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.lowcode-platform.local/remaining/business-module-definition/1.0.0-draft",
+  "$id": "https://schemas.lowcode-platform.local/remaining/business-module-definition/1.1.0",
   "title": "BusinessModuleDefinition",
   "description": "Gate R1 协议 REM-BDM-001/REM-BDM-002（BusinessModuleDefinition / BusinessModuleVersion 精确引用绑定，v1.0-draft，Batch A）。模块版本是聚合版本，必须精确引用平台已发布定义版本；禁止 latest/current 动态引用；状态机含异常路径；未满足发布前置（绑定/发布标识/时间）不得为 Published。REM-BDM-013 并入本版本依赖模型，不再建立独立版本轴。",
   "type": "object",
@@ -19,7 +19,7 @@
   ],
   "properties": {
     "schema_version": {
-      "const": "1.0.0"
+      "const": "1.1.0"
     },
     "application_code": {
       "type": "string",
