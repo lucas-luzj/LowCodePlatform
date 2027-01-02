@@ -99,7 +99,7 @@ Batch B 其余项目（例如完整导出、完整 Query 高级能力、stored �
 - Parser 进一步拒绝 action kind 声明直接业务字段 effects/state transitions；Business Action 选择 `failure_policy=compensate` 时必须声明非 none compensation policy。
 - 补充 workflow start/task action、BEP fixed-version Business Action 的 parser 正向/负向测试；新增真实 PostgreSQL API 测试覆盖 workflow_start、workflow_task_action、business_action 三类 action kind，确保均不进入 CRUD，也不写 execution/idempotency/audit/outbox。测试未执行。
 - 补齐冻结错误码 `OPERATION_WORKFLOW_TASK_CONFLICT` / `OPERATION_ACTION_FAILED` 与结果码 `OPERATION_WORKFLOW_ACCEPTED`。这些常量不代表 action executor 或 Outbox consumer 已完成。
-- **仍未完成**：REM-OP-004 Workflow start/task action acceptance + `operation_execution_id` 幂等消费者；REM-OP-005 BEP/operation-sequence Business Action 执行消费者；REM-OP-002 child_update/child_delete 规则语义与验收、replace Runtime、完整审计/事件回归；REM-OP-009 任务/关系目标授权。Workflow/Business Action 与未实现的聚合 kind 继续 fail-closed。
+- **仍未完成**：REM-OP-004 Workflow start/task action acceptance + `operation_execution_id` 幂等消费者；REM-OP-005 BEP/operation-sequence Business Action 执行消费者；REM-OP-002 child_update/child_delete/replace Runtime 真实 PostgreSQL 验收与完整审计/事件回归（replace 已有首轮实现，仍缺平台固定批量上限）；REM-OP-009 任务/关系目标授权。Workflow/Business Action operation_sequence 与未实现的 action kinds 继续 fail-closed。
 #### R2-2 aggregate mutation contract groundwork（2027-01-02，定义层完成；child_update Runtime 首切片已提交，未验证）
 
 - Operation.Contracts 新增 REM-OP-002 的 `aggregate_mutations` DTO，覆盖 relationship_id/input_field/operation/id_field/expected_version_field/parent_binding/delete_mode；Operation Domain 增加对应不可变定义模型。
