@@ -75,3 +75,6 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - Receipt revision 用于 CAS 更新；Application repository contract 和 PostgreSQL repository 已实现 EnsurePending/Get/ListByParent/TryUpdate，并注册 DI。
 - 仍未实现 sequence consumer、mapping evaluator、child Operation executor、per-step reauthorization integration、fail partial receipt finalization、reverse compensation worker、timeout/output-size budget；生产入口继续 fail-closed。
 - Migration/repository tests 未执行。
+
+
+- Migration 018 的后续硬化增加 DB trigger，校验 parent/child/compensation execution 与 receipt application/Operation version 一致，锁定不可变 step identity/bindings，revision 单调 +1，限制 receipt 状态机并禁止删除。仍未执行数据库迁移测试。
