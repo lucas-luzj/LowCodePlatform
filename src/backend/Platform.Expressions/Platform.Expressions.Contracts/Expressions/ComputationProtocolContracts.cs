@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace LowCodePlatform.Expressions.Contracts;
 
@@ -50,6 +51,12 @@ public abstract record ComputationResultValue
 /// <summary>Closed tagged-union JSON converter for ComputationResultValue.</summary>
 public sealed class ComputationResultValueJsonConverter : JsonConverter<ComputationResultValue>
 {
+    private static readonly Regex DecimalPattern = new(
+        "^-?(0|[1-9][0-9]*)(\\\\.[0-9]+)?$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex DateTimeOffsetPattern = new(
+        "(Z|[+-][0-9]{2}:[0-9]{2})$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
     public override ComputationResultValue Read(
         ref Utf8JsonReader reader,
         Type typeToConvert,
@@ -210,10 +217,12 @@ public sealed class ComputationResultValueJsonConverter : JsonConverter<Computat
     private static ComputationResultValue ReadDateTime(Dictionary<string, JsonElement> properties)
     {
         EnsureProperties(properties, "value_type", "value");
-        if (!DateTimeOffset.TryParse(
-                ReadRequiredString(properties, "value"),
+        var raw = ReadRequiredString(properties, "value");
+        if (!DateTimeOffsetPattern.IsMatch(raw)
+            || !DateTimeOffset.TryParse(
+                raw,
                 CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind,
+                DateTimeStyles.None,
                 out var value))
             throw new JsonException("DateTime computation values must be ISO-8601 timestamps with an explicit offset.");
         return new ComputationResultValue.DateTimeValue(value);
@@ -279,10 +288,10 @@ public sealed class ComputationResultValueJsonConverter : JsonConverter<Computat
     private static void ValidateDecimalString(string value)
     {
         if (string.IsNullOrWhiteSpace(value)
-            || !decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _)
-            || value.Contains('e', StringComparison.OrdinalIgnoreCase)
-            || value.StartsWith("+", StringComparison.Ordinal))
-            throw new JsonException("Decimal computation values must use a finite invariant decimal string.");
+            || !DecimalPattern.IsMatch(value)
+            || !decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var parsed)
+            || (parsed == 0m && value.StartsWith("-", StringComparison.Ordinal)))
+            throw new JsonException("Decimal computation values must use a canonical finite invariant decimal string.");
     }
 
     private static void ValidateCurrency(string currency)
