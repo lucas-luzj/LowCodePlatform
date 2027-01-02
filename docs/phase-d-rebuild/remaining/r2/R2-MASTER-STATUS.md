@@ -605,7 +605,7 @@
 - DefinitionEndpoints.PublishDefinitionAsync now builds the immutable computed-definition snapshot and calls PublishWithComputedSnapshotAsync with the exact definition version; snapshot persistence remains atomic with publication.
 - ComputedFieldDisplayProjector is registered in Platform.Api and called by QueryRuntime before SQL execution for derived display projections. It reads the immutable snapshot by exact application/entity/definition-version, verifies identity/snapshot hash/Registry version+hash/Engine semantic version, calls A3 for root read and dependency read+compute, intersects returned record scopes, and evaluates through the shared V2 Engine.
 - Computed display output is serialized through ComputedFieldV2ResultSerializer as the typed computation-protocol/1.1.0 result. It is not persisted and remains unavailable for filter/sort/group/aggregate.
-- Added ComputedFieldDisplayIntegrationTests against real PostgreSQL + Platform.Api HTTP: published local dependency snapshot, dependency read-without-compute denial, authorized typed integer result, masked typed null, no JSONB persistence, and derived-field filter rejection.
+- Added ComputedFieldDisplayIntegrationTests against real PostgreSQL + Platform.Api HTTP: published local dependency snapshot, dependency read-without-compute denial, authorized typed integer result, masked typed null, no JSONB persistence, and derived-field filter/sort/aggregate rejection.
 - NOT_RUN: the integration test has not yet completed a non-cancelled CI run. DEC-02 external snapshot_id pin semantics, relationship/aggregate dependency resolution and historical Registry/Engine drift tests remain open.
 
 ### 11.46 R2-3 exact BusinessModule reference resolver expansion (SOURCE_UPDATED_NOT_RUN)
