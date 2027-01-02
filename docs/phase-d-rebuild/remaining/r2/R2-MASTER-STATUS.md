@@ -81,7 +81,7 @@
 ### 4.2 关键未闭环项
 | ID | 功能 | 当前断点 | 必须完成的生产闭环 |
 |---|---|---|---|
-| OP-AGG-01 | 子记录 update/delete/replace collection | 三种 Runtime 路径均已有源码；replace 已实现全量替换与 published delete_policy，但平台固定最大批量上限仍未接入 | 真实 PostgreSQL 验收逐子记录授权/版本、BDM 同事务、整批回滚、审计/Outbox、安全重放与 parent version concurrency；batch cap 未闭环前 DEC-03 不完成 |
+| OP-AGG-01 | 子记录 update/delete/replace collection | 三种 Runtime 路径均已有源码；replace 已实现全量替换、published delete_policy、父版本 touch 与固定 200 条受影响子记录上限 | 真实 PostgreSQL 验收逐子记录授权/版本、BDM 同事务、整批回滚、审计/Outbox、安全重放与 parent version concurrency；DEC-03 未验证前不关闭 |
 | OP-WF-01 | Workflow Start/Task Action | 精确 Workflow/Task target、A3 entity/record scope、pinned task InputSchema、action rules、受理/幂等/审计/Outbox、consumer durable receipt 与 Operation execution 终态回写均有源码实现 | A3 field-usage policy 到 task input 字段映射已由 DEC-05 批准，Runtime 接线尚未完成；真实 PG + outbox consumer E2E 验收未执行 |
 | OP-BA-01 | Business Action | pinned BEP binding 已有固定版本受理/Outbox consumer；operation_sequence 的 DTO/Schema/Parser mapping 首切片已提交 | sequence 已实现精确 Published 版本解析、同应用/文档身份校验、同步 child kind 限制及 input/output/target/version mapping 的 schema/type 静态兼容检查；durable step receipt 与 deterministic idempotency key 基础设施已有。已新增 durable forward executor、child Operation 调用、receipt 重放/恢复、fail/reject/逆序 compensation 源码与 10 分钟预算/idempotency outcome recovery；新增单测源码。Operation Publish API 已增加 pinned dependency/schema preflight；生产 runtime 入口已接通 Outbox consumer/executor/receipt/compensation，但尚未执行编译/单测或真实 PostgreSQL consumer/compensation 验收；Publish preflight 通过 expected-content-hash 事务内比较关闭 TOCTOU |
 | OP-AUTH-01 | REM-OP-009 目标授权 | Workflow Task Action 与 Business Action 已在 Operation acceptance 对目标实体/记录执行 A3；Workflow consumer 重新检查任务/实例访问；旧关系写入口固定拒绝 | 关系 link 写入尚无 Operation 替代类型；剩余目标类型/动作需按冻结 REM-OP-009 逐项验收，不得以 principal context 代替 PDP |
