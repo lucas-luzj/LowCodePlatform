@@ -337,6 +337,47 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
         Assert.Equal(1, runtimeBody.GetProperty("activation").GetProperty("activationRevision").GetInt64());
     }
 
+    [Fact]
+    public async Task GetPublicationHistory_RequiresReadHistoryPermitAndReturnsBoundedExactSnapshots()
+    {
+        var publicationId = await SeedPublicationAsync();
+        await Database.CreateBusinessPrincipalWithRoleAsync(
+            "module.history.reader",
+            BusinessApiKey,
+            BusinessRole);
+
+        var path = $"/api/v1/management/applications/{ApplicationCode}/business-modules/{ModuleCode}/history";
+        using (var denied = await SendAsync(HttpMethod.Get, path, apiKey: BusinessApiKey))
+        {
+            Assert.Equal(403, (int)denied.StatusCode);
+        }
+
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            "business_module",
+            ModuleCode,
+            "read_history",
+            "permit",
+            BusinessRole);
+
+        using (var permitted = await SendAsync(HttpMethod.Get, path, apiKey: BusinessApiKey))
+        {
+            Assert.Equal(200, (int)permitted.StatusCode);
+            var history = await ReadJsonAsync(permitted);
+            var publication = Assert.Single(history.EnumerateArray());
+            Assert.Equal(publicationId, publication.GetProperty("publicationId").GetGuid());
+            Assert.Equal(ApplicationCode, publication.GetProperty("applicationCode").GetString());
+            Assert.Equal(ModuleCode, publication.GetProperty("moduleCode").GetString());
+            Assert.Equal(1, publication.GetProperty("moduleVersion").GetInt32());
+        }
+
+        using var invalidLimit = await SendAsync(
+            HttpMethod.Get,
+            path + "?limit=" + (BusinessModuleContractConstants.MaxPublicationHistoryItems + 1),
+            apiKey: BusinessApiKey);
+        Assert.Equal(400, (int)invalidLimit.StatusCode);
+    }
+
     private async Task<Guid> SeedPublicationAsync()
     {
         using var contentDocument = JsonDocument.Parse("{}");
