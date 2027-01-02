@@ -74,7 +74,7 @@ public static class OperationSequenceMappingEvaluator
         }
 
         var json = result.ToJsonString();
-        if (System.Text.Encoding.UTF8.GetByteCount(json) > 64 * 1024)
+        if (System.Text.Encoding.UTF8.GetByteCount(json) > OperationContractConstants.OperationSequenceMaxOutputProjectionBytes)
             throw new OperationSequenceMappingException("Projected step output exceeds the 64 KiB limit.");
         using var document = JsonDocument.Parse(json);
         return document.RootElement.Clone();
