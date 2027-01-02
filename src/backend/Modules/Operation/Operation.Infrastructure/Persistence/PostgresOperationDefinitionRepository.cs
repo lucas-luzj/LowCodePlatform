@@ -350,7 +350,7 @@ public sealed class PostgresOperationDefinitionRepository : IOperationDefinition
         CancellationToken cancellationToken = default) =>
         PublishAsyncCore(applicationCode, operationId, null, operatorId, cancellationToken);
 
-    public Task<OperationDefinitionRecord> PublishAsync(
+    public Task<OperationDefinitionRecord> PublishIfContentHashMatchesAsync(
         string applicationCode,
         string operationId,
         string expectedContentHash,
