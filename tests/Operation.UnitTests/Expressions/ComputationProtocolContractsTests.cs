@@ -1,5 +1,6 @@
 using System.Text.Json;
 using LowCodePlatform.Expressions.Contracts;
+using LowCodePlatform.Expressions.Engine.Evaluation;
 using Xunit;
 
 namespace LowCodePlatform.Operation.UnitTests.Expressions;
@@ -88,6 +89,40 @@ public sealed class ComputationProtocolContractsTests
         Assert.Equal("1.1.0", document.RootElement.GetProperty("protocol_version").GetString());
         Assert.Equal("money", document.RootElement.GetProperty("value").GetProperty("value_type").GetString());
         Assert.Equal("128.50", document.RootElement.GetProperty("value").GetProperty("amount").GetString());
+    }
+
+    [Fact]
+    public void EngineResultSerializer_EmitsTypedMoneyAndProtocolVersion()
+    {
+        var json = ComputedFieldV2ResultSerializer.Serialize(
+            "order_total",
+            new ExpressionValue.MoneyValue(128.50m, "USD"),
+            computed: true,
+            masked: false,
+            definitionVersion: 3,
+            engineSemanticVersion: "2.0.0");
+
+        using var document = JsonDocument.Parse(json);
+        Assert.Equal("1.1.0", document.RootElement.GetProperty("protocol_version").GetString());
+        Assert.Equal("money", document.RootElement.GetProperty("value").GetProperty("value_type").GetString());
+        Assert.Equal("128.50", document.RootElement.GetProperty("value").GetProperty("amount").GetString());
+    }
+
+    [Fact]
+    public void EngineResultSerializer_NeverSerializesMaskedRawValue()
+    {
+        var json = ComputedFieldV2ResultSerializer.Serialize(
+            "customer_name",
+            new ExpressionValue.StringValue("sensitive-customer-name"),
+            computed: false,
+            masked: true,
+            definitionVersion: 3,
+            engineSemanticVersion: "2.0.0");
+
+        using var document = JsonDocument.Parse(json);
+        Assert.DoesNotContain("sensitive-customer-name", json, StringComparison.Ordinal);
+        Assert.Equal("null", document.RootElement.GetProperty("value").GetProperty("value_type").GetString());
+        Assert.True(document.RootElement.GetProperty("masked").GetBoolean());
     }
 
     [Fact]
