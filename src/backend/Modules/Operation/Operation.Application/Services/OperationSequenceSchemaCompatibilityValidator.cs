@@ -175,27 +175,55 @@ public static class OperationSequenceSchemaCompatibilityValidator
         IReadOnlyList<OperationSequenceInputMapping> mappings,
         string description)
     {
-        if (!inputSchema.TryGetProperty("required", out var required)
+        var targetPaths = mappings
+            .Select(mapping => (IReadOnlyList<string>)ParsePointer(mapping.TargetPointer))
+            .ToArray();
+        ValidateRequiredObjectProperties(inputSchema, [], targetPaths, description);
+    }
+
+    private static void ValidateRequiredObjectProperties(
+        JsonElement schema,
+        IReadOnlyList<string> currentPath,
+        IReadOnlyList<IReadOnlyList<string>> targetPaths,
+        string description)
+    {
+        if (schema.ValueKind != JsonValueKind.Object
+            || !schema.TryGetProperty("required", out var required)
             || required.ValueKind != JsonValueKind.Array)
             return;
 
-        var suppliedTopLevelProperties = mappings
-            .Select(mapping => ParsePointer(mapping.TargetPointer))
-            .Where(tokens => tokens.Count > 0)
-            .Select(tokens => tokens[0])
-            .ToHashSet(StringComparer.Ordinal);
-
         foreach (var item in required.EnumerateArray())
         {
-            if (item.ValueKind == JsonValueKind.String
-                && item.GetString() is { } property
-                && !suppliedTopLevelProperties.Contains(property))
-            {
+            if (item.ValueKind != JsonValueKind.String || item.GetString() is not { } property)
+                continue;
+
+            var requiredPath = currentPath.Append(property).ToArray();
+            var exactMappingExists = targetPaths.Any(path => PathsEqual(path, requiredPath));
+            if (exactMappingExists)
+                continue;
+
+            var descendantMappings = targetPaths
+                .Where(path => IsPathPrefix(requiredPath, path))
+                .ToArray();
+            if (descendantMappings.Length == 0)
                 throw new OperationSequenceDefinitionException(
-                    $"{description} does not map required input property '{property}'.");
-            }
+                    $"{description} does not map required input property '{string.Join("/", requiredPath)}'.");
+
+            var childSchema = ResolveSchemaProperty(schema, property);
+            if (GetTypes(childSchema)?.Contains("object") != true)
+                throw new OperationSequenceDefinitionException(
+                    $"{description} maps a nested path beneath non-object required input property '{string.Join("/", requiredPath)}'.");
+
+            ValidateRequiredObjectProperties(childSchema, requiredPath, targetPaths, description);
         }
     }
+
+    private static bool PathsEqual(IReadOnlyList<string> left, IReadOnlyList<string> right) =>
+        left.Count == right.Count && left.SequenceEqual(right, StringComparer.Ordinal);
+
+    private static bool IsPathPrefix(IReadOnlyList<string> prefix, IReadOnlyList<string> path) =>
+        prefix.Count < path.Count
+        && prefix.SequenceEqual(path.Take(prefix.Count), StringComparer.Ordinal);
 
     private static JsonElement BuildProjectedSchema(OperationSequenceResolvedStep step)
     {
