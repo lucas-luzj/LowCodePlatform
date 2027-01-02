@@ -1,8 +1,10 @@
+using System.Reflection;
 using System.Text.Json;
 using LowCodePlatform.Api.Services;
 using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.BusinessModule.Contracts;
+using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Definition.Contracts;
 using LowCodePlatform.Infrastructure.Ui;
 using LowCodePlatform.Operation.Application.Abstractions;
@@ -184,6 +186,74 @@ public sealed class BusinessModuleVersionReferenceResolverTests
     }
 
     [Fact]
+    public async Task ResolveExactAsync_ResolvesExactPublishedRelationshipArtifactWithoutLatestFallback()
+    {
+        const string applicationCode = "sales_demo";
+        const string relationshipCode = "customer_orders";
+        const string hash = "sha256:abababababababababababababababababababababababababababababababab";
+        var applicationId = Guid.Parse("44444444-4444-4444-8444-444444444444");
+        var now = DateTimeOffset.UtcNow;
+        var document = new DefinitionDocument
+        {
+            DefinitionId = relationshipCode,
+            DefinitionType = DefinitionContractConstants.TypeRelationship,
+            SchemaVersion = DefinitionContractConstants.CurrentSchemaVersion,
+            DefinitionVersion = 2,
+            ApplicationId = applicationCode,
+            Name = "Customer Orders",
+            Content = JsonDocument.Parse("""{"source_entity_id":"customer","target_entity_id":"sales_order"}""").RootElement.Clone()
+        };
+        var record = new StoredDefinitionRecord(
+            Guid.NewGuid(),
+            applicationId,
+            applicationCode,
+            relationshipCode,
+            DefinitionContractConstants.TypeRelationship,
+            2,
+            1,
+            document.SchemaVersion,
+            DefinitionLifecycleStatus.Published,
+            hash,
+            document,
+            now,
+            null,
+            now,
+            now);
+        var definitionRepository = CreateDefinitionRepository(record);
+        var resolver = CreateResolver(
+            new FakeRecordIdentityResolver(null!),
+            new FakeStorageMappingResolver(null!),
+            new FakeUiDefinitionSnapshotReader(null),
+            definitions: definitionRepository);
+
+        var resolved = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference("relationship", relationshipCode, 2, hash, 1));
+
+        Assert.NotNull(resolved);
+        Assert.Equal("relationship", resolved!.TargetType);
+        Assert.Equal(relationshipCode, resolved.TargetCode);
+        Assert.Equal(2, resolved.TargetVersion);
+        Assert.Equal(hash, resolved.ArtifactHash);
+        Assert.Equal(1, resolved.MappingVersion);
+
+        var wrongVersion = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference("relationship", relationshipCode, 3, hash, 1));
+        Assert.Null(wrongVersion);
+
+        var wrongHash = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference(
+                "relationship",
+                relationshipCode,
+                2,
+                "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+                1));
+        Assert.Null(wrongHash);
+    }
+
+    [Fact]
     public async Task ResolveExactAsync_SupportsExactPublishedOperationBepAndWorkflowReferences()
     {
         const string applicationCode = "sales_demo";
@@ -268,14 +338,38 @@ public sealed class BusinessModuleVersionReferenceResolverTests
         IUiDefinitionSnapshotReader uiDefinitions,
         IOperationDefinitionRepository? operations = null,
         IBepDefinitionRepository? beps = null,
-        IWorkflowDefinitionRepository? workflows = null) =>
+        IWorkflowDefinitionRepository? workflows = null,
+        IDefinitionRepository? definitions = null) =>
         new(
             entities,
             mappings,
             uiDefinitions,
+            definitions ?? CreateDefinitionRepository(null),
             operations ?? new FakeOperationDefinitionRepository(null),
             beps ?? new FakeBepDefinitionRepository(null),
             workflows ?? new FakeWorkflowDefinitionRepository(null));
+
+    private static IDefinitionRepository CreateDefinitionRepository(StoredDefinitionRecord? record)
+    {
+        var repository = DispatchProxy.Create<IDefinitionRepository, FakeDefinitionRepository>();
+        ((FakeDefinitionRepository)(object)repository).PublishedRecord = record;
+        return repository;
+    }
+
+    private class FakeDefinitionRepository : DispatchProxy
+    {
+        public StoredDefinitionRecord? PublishedRecord { get; set; }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod?.Name == nameof(IDefinitionRepository.GetPublishedAsync))
+            {
+                return Task.FromResult(PublishedRecord);
+            }
+
+            throw new NotSupportedException($"Unexpected Definition repository call: {targetMethod?.Name}");
+        }
+    }
 
     private sealed class FakeOperationDefinitionRepository(OperationDefinitionRecord? record)
         : IOperationDefinitionRepository
