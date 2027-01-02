@@ -46,7 +46,7 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 
 ### 2.6 条件求值需同源 fail-closed
 
-`visible_when` 已在 `LayoutNodeRenderer` 中通过统一 `evaluateCondition` 求值；`RuntimePageHost` 与 `PreviewPanel` 均可注入 `conditionResolver`，缺失 resolver/求值失败 fail-closed，已有 renderer 与 Preview/Production 一致性测试。当前缺口是 `presentation.display_rules` 尚无运行时消费者，且 C2 Form/List 的私有 `visible_when` 规则尚未统一到 ConditionRef/同一 resolver。需要冻结 target 定位、effect 优先级与属性映射后，才能安全实现 show/hide/enable/disable/require/readonly。
+`visible_when` 已在 `LayoutNodeRenderer` 中通过统一 `evaluateCondition` 求值；`RuntimePageHost` 与 `PreviewPanel` 均可注入 `conditionResolver`，缺失 resolver/求值失败 fail-closed，已有 renderer 与 Preview/Production 一致性测试。`presentation.display_rules` 仍未实现 target/effect 消费；本轮已在唯一 `compileRuntimePlan` 入口对非空 display_rules 返回 `DISPLAY_RULES_UNSUPPORTED`，使预览与生产编译均 fail-closed，避免静默忽略。仍需冻结 target 定位、effect 优先级与组件 ABI 属性映射后，才能实现 show/hide/enable/disable/require/readonly。
 
 ## 3. 建议实施顺序
 
