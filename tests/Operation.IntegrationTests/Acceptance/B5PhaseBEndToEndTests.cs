@@ -346,6 +346,92 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task WorkflowTaskCompleteOperation_ValidatesPinnedInputAndCompletesWorkflow()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-WF-OP-05", "name": "Workflow Complete", "contact_phone": "13800138005", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-WF-OP-05", customerId, RepId);
+        await RegisterAndPublishWorkflowAsync(WorkflowId, BuildStandaloneTaskWorkflow());
+
+        Guid instanceId;
+        Guid taskId;
+        using (var started = await StartWorkflowAsync(orderId, RepApiKey))
+        {
+            Assert.Equal(200, (int)started.StatusCode);
+            var detail = await ReadJsonAsync(started);
+            instanceId = GetPropertyIgnoreCase(detail, "instance").GetProperty("id").GetGuid();
+            taskId = GetPropertyIgnoreCase(detail, "humanTasks")[0].GetProperty("id").GetGuid();
+        }
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var directory = scope.ServiceProvider.GetRequiredService<IPrincipalDirectory>();
+            var manager = await directory.GetByIdAsync(ManagerId, DepartmentId);
+            Assert.NotNull(manager);
+            var workflow = scope.ServiceProvider.GetRequiredService<IWorkflowRuntime>();
+            await workflow.ClaimTaskAsync(taskId, manager!, 1);
+        }
+
+        const string operationId = "complete_sales_order_approval_task";
+        await RegisterAndPublishOperationAsync(
+            operationId,
+            BuildWorkflowTaskActionOperationDefinition(operationId, "complete"));
+        var request = new JsonObject
+        {
+            ["idempotency_key"] = "workflow-task-complete-operation",
+            ["input"] = new JsonObject
+            {
+                ["task_id"] = taskId.ToString("D"),
+                ["expected_version"] = 2,
+                ["input"] = new JsonObject
+                {
+                    ["decision"] = "approved",
+                    ["comment"] = "Reviewed by the assigned manager."
+                }
+            }
+        };
+
+        Guid executionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), ManagerApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var result = await ReadJsonAsync(response);
+            Assert.Equal("Accepted", result.GetProperty("status").GetString());
+            executionId = result.GetProperty("execution_id").GetGuid();
+        }
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
+            var dispatch = await dispatcher.DispatchAsync(10, "b5-workflow-task-complete");
+            Assert.Equal(1, dispatch.Succeeded);
+            var transactions = scope.ServiceProvider.GetRequiredService<IOperationTransactionRunner>();
+            var execution = await transactions.ExecuteAsync(
+                (transaction, token) => transaction.GetExecutionAsync(executionId, token));
+            Assert.NotNull(execution);
+            Assert.Equal("Succeeded", execution!.Status);
+            Assert.Equal("OPERATION_WORKFLOW_ACTION_SUCCEEDED", execution.ResultCode);
+        }
+
+        var instance = await GetWorkflowInstanceRowAsync(instanceId);
+        Assert.NotNull(instance);
+        Assert.Equal("Succeeded", instance!.Status);
+
+        using (var replay = await ExecuteOperationAsync(operationId, request.ToJsonString(), ManagerApiKey))
+        {
+            Assert.Equal(200, (int)replay.StatusCode);
+            var result = await ReadJsonAsync(replay);
+            Assert.Equal("Succeeded", result.GetProperty("status").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
+        }
+    }
+
+    [PostgresFact]
     public async Task WorkflowTaskAction_AllowsVisibleCandidateWithoutInstanceOwnerAccess()
     {
         await ImportAndPublishSalesDemoAsync();
@@ -1929,6 +2015,47 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
           "output_mapping": {
             "business_status": { "kind": "field_ref", "field": "business_status" }
           }
+        }
+        """;
+
+    private static string BuildStandaloneTaskWorkflow() =>
+        $"""
+        {
+          "workflow_id": "{{WorkflowId}}",
+          "version": 1,
+          "name": "独立任务完成流程",
+          "description": "通过 Operation Task Action 完成任务并结束流程。",
+          "steps": [
+            {
+              "step_id": "manager_approval",
+              "type": "human_task",
+              "name": "经理审批",
+              "task": {
+                "title": "销售订单审批",
+                "description": "请填写审批结果。",
+                "candidate_roles": [ "sales_manager" ],
+                "candidate_departments": [],
+                "due_seconds": 3600,
+                "priority": 100,
+                "input_schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [ "decision" ],
+                  "properties": {
+                    "decision": { "type": "string", "enum": [ "approved", "rejected" ] },
+                    "comment": { "type": "string" }
+                  }
+                }
+              },
+              "transitions": [ { "to": "done" } ]
+            },
+            {
+              "step_id": "done",
+              "type": "end",
+              "name": "结束",
+              "transitions": []
+            }
+          ]
         }
         """;
 
