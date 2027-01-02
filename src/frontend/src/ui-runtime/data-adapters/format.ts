@@ -19,6 +19,27 @@ export function formatFieldValue(value: unknown, format?: DisplayFormat): string
     return value.map((item) => formatFieldValue(item)).join(', ');
   }
   if (isPlainRecord(value)) {
+    if (value['kind'] === 'result' && value['protocol_version'] === '1.1.0') {
+      if (value['masked'] === true) {
+        return '—';
+      }
+      const typedValue = value['value'];
+      if (!isPlainRecord(typedValue) || typedValue['value_type'] === 'null') {
+        return '—';
+      }
+      const innerValue = typedValue['value'];
+      if (typedValue['value_type'] === 'quantity' && isPlainRecord(innerValue)) {
+        const amount = innerValue['value'];
+        const unit = innerValue['unit'];
+        return typeof unit === 'string' && unit.length > 0
+          ? `${String(amount ?? '')} ${unit}`.trim()
+          : String(amount ?? '');
+      }
+      if (typedValue['value_type'] === 'money') {
+        return formatFieldValue(innerValue, 'money');
+      }
+      return formatFieldValue(innerValue, format);
+    }
     if (format === 'money' && 'amount' in value) {
       const amount = value['amount'];
       const currency = value['currency'];
