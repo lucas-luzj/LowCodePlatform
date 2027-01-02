@@ -195,11 +195,6 @@ public sealed class OperationSequenceDefinitionResolverTests
         Assert.Equal(2, repository.Lookups.Count);
     }
 
-    private static OperationDefinition ParentDefinition()
-    {
-        return ParentDefinition(outputType: "boolean");
-    }
-
     private static OperationDefinition ParentDefinition(string outputType = "boolean")
     {
         using var input = JsonDocument.Parse("""{"type":"object","properties":{"customer_id":{"type":"string"}},"additionalProperties":false}""");
