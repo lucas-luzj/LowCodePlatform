@@ -517,9 +517,9 @@ public sealed class OperationSequenceDefinitionResolverTests
     [Fact]
     public async Task ResolveAsync_RejectsCreateCompensationTargetingDifferentEntity()
     {
-        var repository = new FakeDefinitionRepository(
-            CreateRecord("create_customer", 2, operationKind: "create"),
-            CreateRecord("delete_order", 3, operationKind: "delete", targetEntityId: "order"));
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("create_customer", 2, operationKind: "create"));
+        repository.Add(CreateRecord("delete_order", 3, operationKind: "delete", targetEntityId: "order"));
         var step = Step("create", "create_customer", 2) with
         {
             TargetMapping = new OperationSequenceTargetMapping
