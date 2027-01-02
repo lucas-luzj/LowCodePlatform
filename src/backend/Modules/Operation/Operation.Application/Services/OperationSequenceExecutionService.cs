@@ -117,7 +117,9 @@ public sealed class OperationSequenceExecutionService
             if (receipt is { Status: "Succeeded" })
             {
                 if (receipt.ProjectedOutput is not { } savedOutput)
-                    return await HandleFailureAsync("OPERATION_SEQUENCE_RECEIPT_INVALID", "A succeeded sequence step has no projected output.").ConfigureAwait(false);
+                    return await HandleFailureAsync(
+                        "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
+                        "A succeeded sequence step has no valid projected output.").ConfigureAwait(false);
                 outputs[step.Binding.StepId] = savedOutput;
                 finalOutput = savedOutput;
                 continue;
@@ -255,10 +257,17 @@ public sealed class OperationSequenceExecutionService
             }
             catch (OperationSequenceMappingException)
             {
-                await MarkFailedAsync(
+                // The child transaction has already committed. Preserve that fact in the receipt
+                // so compensate policy can still invoke this step's reverse Operation.
+                _ = await UpdateReceiptAsync(
                     receipt,
-                    "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
-                    "A child Operation output could not satisfy its declared projection.",
+                    status: "Succeeded",
+                    childExecutionId: childResult.ExecutionId,
+                    projectedOutput: null,
+                    errorCode: null,
+                    errorMessage: null,
+                    startedAt: receipt.StartedAt ?? _timeProvider.GetUtcNow(),
+                    completedAt: _timeProvider.GetUtcNow(),
                     cancellationToken).ConfigureAwait(false);
                 return await HandleFailureAsync(
                     "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
@@ -281,7 +290,17 @@ public sealed class OperationSequenceExecutionService
         }
 
         var resultOutput = finalOutput ?? EmptyObject();
-        _validator.ValidateOutput(parentDefinition.OutputSchema, resultOutput);
+        try
+        {
+            _validator.ValidateOutput(parentDefinition.OutputSchema, resultOutput);
+        }
+        catch (OperationException exception) when (exception.HttpStatusCode is >= 400 and < 500)
+        {
+            return await HandleFailureAsync(
+                "OPERATION_SEQUENCE_OUTPUT_INVALID",
+                "The final projected output does not satisfy the parent Operation OutputSchema.").ConfigureAwait(false);
+        }
+
         return new OperationSequenceExecutionResult(true, resultOutput, null, null);
     }
 
