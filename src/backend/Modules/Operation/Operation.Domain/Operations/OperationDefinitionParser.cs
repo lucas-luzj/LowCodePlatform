@@ -18,12 +18,14 @@ public static class OperationDefinitionParser
     public const string EntityIdPattern = "^[A-Za-z][A-Za-z0-9_]{0,149}$";
     public const string RelationshipIdPattern = "^[A-Za-z][A-Za-z0-9_-]{0,149}$";
     public const string EventTypePattern = "^[a-z][a-z0-9_.]{0,199}$";
+    public const string SequenceStepIdPattern = "^[a-z][a-z0-9_]{0,63}$";
 
     private static readonly Regex OperationIdRegex = new(OperationIdPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex FieldIdRegex = new(FieldIdPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex EntityIdRegex = new(EntityIdPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex RelationshipIdRegex = new(RelationshipIdPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex EventTypeRegex = new(EventTypePattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex SequenceStepIdRegex = new(SequenceStepIdPattern, RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -559,33 +561,180 @@ public static class OperationDefinitionParser
         }
         else if (string.Equals(binding.Type, "operation_sequence", StringComparison.Ordinal))
         {
+            if (action.FailurePolicy is null)
+                AddError(diagnostics, "$.business_action.failure_policy", "operation_sequence requires an explicit failure_policy.");
+
             if (binding.Steps is not { Count: > 0 })
             {
                 AddError(diagnostics, "$.business_action.action_binding.steps", "operation_sequence requires at least one fixed-version step.");
                 return;
             }
+            if (binding.Steps.Count > OperationContractConstants.OperationSequenceMaxSteps)
+                AddError(diagnostics, "$.business_action.action_binding.steps", $"operation_sequence cannot exceed {OperationContractConstants.OperationSequenceMaxSteps} steps.");
 
+            var priorStepIds = new HashSet<string>(StringComparer.Ordinal);
             for (var index = 0; index < binding.Steps.Count; index++)
             {
                 var step = binding.Steps[index];
+                var path = $"$.business_action.action_binding.steps[{index}]";
+                if (string.IsNullOrEmpty(step.StepId) || !SequenceStepIdRegex.IsMatch(step.StepId))
+                    AddError(diagnostics, path + ".step_id", $"step_id must match {SequenceStepIdPattern}.");
+                else if (!priorStepIds.Add(step.StepId))
+                    AddError(diagnostics, path + ".step_id", $"Duplicate step_id '{step.StepId}'.");
+
                 if (string.IsNullOrEmpty(step.OperationId) || !OperationIdRegex.IsMatch(step.OperationId))
-                {
-                    AddError(diagnostics, $"$.business_action.action_binding.steps[{index}].operation_id", $"operation_id must match {OperationIdPattern}.");
-                }
+                    AddError(diagnostics, path + ".operation_id", $"operation_id must match {OperationIdPattern}.");
                 if (step.Version < 1)
+                    AddError(diagnostics, path + ".version", "version must be >= 1.");
+
+                ValidateSequenceInputMappings(step.InputMapping, path + ".input_mapping", priorStepIds, diagnostics, allowCurrentStepOutput: false, currentStepId: step.StepId);
+                ValidateSequenceTargetMapping(step.TargetMapping, path + ".target_mapping", priorStepIds, diagnostics, allowCurrentStepOutput: false, currentStepId: step.StepId);
+                ValidateSequenceValueSource(step.ExpectedVersionMapping, path + ".expected_version_mapping", priorStepIds, diagnostics, allowCurrentStepOutput: false, currentStepId: step.StepId, required: false);
+
+                var projectionKeys = new HashSet<string>(StringComparer.Ordinal);
+                for (var projectionIndex = 0; projectionIndex < step.OutputProjection.Count; projectionIndex++)
                 {
-                    AddError(diagnostics, $"$.business_action.action_binding.steps[{index}].version", "version must be >= 1.");
+                    var projection = step.OutputProjection[projectionIndex];
+                    var projectionPath = path + $".output_projection[{projectionIndex}]";
+                    if (string.IsNullOrWhiteSpace(projection.OutputKey) || !FieldIdRegex.IsMatch(projection.OutputKey))
+                        AddError(diagnostics, projectionPath + ".output_key", $"output_key must match {FieldIdPattern}.");
+                    else if (!projectionKeys.Add(projection.OutputKey))
+                        AddError(diagnostics, projectionPath + ".output_key", $"Duplicate output_key '{projection.OutputKey}'.");
+                    if (!IsValidJsonPointer(projection.SourcePointer))
+                        AddError(diagnostics, projectionPath + ".source_pointer", "source_pointer must be a valid RFC 6901 JSON Pointer.");
                 }
+
+                if (step.Compensation is not null)
+                {
+                    var compensation = step.Compensation;
+                    var compensationPath = path + ".compensation";
+                    if (string.IsNullOrEmpty(compensation.OperationId) || !OperationIdRegex.IsMatch(compensation.OperationId))
+                        AddError(diagnostics, compensationPath + ".operation_id", $"operation_id must match {OperationIdPattern}.");
+                    if (compensation.Version < 1)
+                        AddError(diagnostics, compensationPath + ".version", "version must be >= 1.");
+                    ValidateSequenceInputMappings(compensation.InputMapping, compensationPath + ".input_mapping", priorStepIds, diagnostics, allowCurrentStepOutput: true, currentStepId: step.StepId);
+                    ValidateSequenceTargetMapping(compensation.TargetMapping, compensationPath + ".target_mapping", priorStepIds, diagnostics, allowCurrentStepOutput: true, currentStepId: step.StepId);
+                    ValidateSequenceValueSource(compensation.ExpectedVersionMapping, compensationPath + ".expected_version_mapping", priorStepIds, diagnostics, allowCurrentStepOutput: true, currentStepId: step.StepId, required: false);
+                }
+
+                if (string.Equals(action.FailurePolicy, "compensate", StringComparison.Ordinal) && step.Compensation is null)
+                    AddError(diagnostics, path + ".compensation", "Every operation_sequence step requires an exact compensation binding when failure_policy is compensate.");
+                if (!string.Equals(action.FailurePolicy, "compensate", StringComparison.Ordinal) && step.Compensation is not null)
+                    AddError(diagnostics, path + ".compensation", "Compensation bindings are only valid when failure_policy is compensate.");
             }
             if (binding.BepId is not null || binding.BepVersion is not null)
-            {
                 AddError(diagnostics, "$.business_action.action_binding", "operation_sequence must not declare BEP fields.");
-            }
         }
         else
         {
             AddError(diagnostics, "$.business_action.action_binding.type", "action_binding.type must be bep or operation_sequence.");
         }
+    }
+
+    private static void ValidateSequenceInputMappings(
+        IReadOnlyList<OperationSequenceInputMapping> mappings,
+        string path,
+        IReadOnlySet<string> availableStepIds,
+        List<OperationDiagnostic> diagnostics,
+        bool allowCurrentStepOutput,
+        string currentStepId)
+    {
+        var targets = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < mappings.Count; index++)
+        {
+            var mapping = mappings[index];
+            var mappingPath = path + $"[{index}]";
+            if (!IsValidJsonPointer(mapping.TargetPointer) || mapping.TargetPointer.Length == 0)
+                AddError(diagnostics, mappingPath + ".target_pointer", "target_pointer must be a non-root RFC 6901 JSON Pointer.");
+            else if (!targets.Add(mapping.TargetPointer))
+                AddError(diagnostics, mappingPath + ".target_pointer", "Duplicate target_pointer in input_mapping.");
+            ValidateSequenceValueSource(mapping.Source, mappingPath + ".source", availableStepIds, diagnostics, allowCurrentStepOutput, currentStepId, required: true);
+        }
+    }
+
+    private static void ValidateSequenceTargetMapping(
+        OperationSequenceTargetMapping? mapping,
+        string path,
+        IReadOnlySet<string> availableStepIds,
+        List<OperationDiagnostic> diagnostics,
+        bool allowCurrentStepOutput,
+        string currentStepId)
+    {
+        if (mapping is null)
+            return;
+        if (string.IsNullOrWhiteSpace(mapping.EntityId) || !EntityIdRegex.IsMatch(mapping.EntityId))
+            AddError(diagnostics, path + ".entity_id", $"entity_id must match {EntityIdPattern}.");
+        ValidateSequenceValueSource(mapping.RecordId, path + ".record_id", availableStepIds, diagnostics, allowCurrentStepOutput, currentStepId, required: true);
+    }
+
+    private static void ValidateSequenceValueSource(
+        OperationSequenceValueSource? source,
+        string path,
+        IReadOnlySet<string> availableStepIds,
+        List<OperationDiagnostic> diagnostics,
+        bool allowCurrentStepOutput,
+        string currentStepId,
+        bool required)
+    {
+        if (source is null)
+        {
+            if (required)
+                AddError(diagnostics, path, "A mapping source is required.");
+            return;
+        }
+
+        if (string.Equals(source.Kind, "input_ref", StringComparison.Ordinal))
+        {
+            if (!IsValidJsonPointer(source.Pointer))
+                AddError(diagnostics, path + ".pointer", "input_ref requires a valid JSON Pointer.");
+            if (source.StepId is not null || source.Value is not null)
+                AddError(diagnostics, path, "input_ref must not contain step_id or value.");
+            return;
+        }
+
+        if (string.Equals(source.Kind, "step_output_ref", StringComparison.Ordinal))
+        {
+            if (!IsValidJsonPointer(source.Pointer))
+                AddError(diagnostics, path + ".pointer", "step_output_ref requires a valid JSON Pointer.");
+            if (string.IsNullOrWhiteSpace(source.StepId)
+                || !SequenceStepIdRegex.IsMatch(source.StepId)
+                || (!availableStepIds.Contains(source.StepId)
+                    && !(allowCurrentStepOutput && string.Equals(source.StepId, currentStepId, StringComparison.Ordinal))))
+                AddError(diagnostics, path + ".step_id", "step_output_ref must reference an allowed completed step.");
+            if (source.Value is not null)
+                AddError(diagnostics, path, "step_output_ref must not contain literal value.");
+            return;
+        }
+
+        if (string.Equals(source.Kind, "literal", StringComparison.Ordinal))
+        {
+            if (source.Value is null)
+                AddError(diagnostics, path + ".value", "literal source requires an explicit value property.");
+            if (source.Pointer is not null || source.StepId is not null)
+                AddError(diagnostics, path, "literal source must not contain pointer or step_id.");
+            return;
+        }
+
+        AddError(diagnostics, path + ".kind", "Mapping source kind must be input_ref, step_output_ref or literal.");
+    }
+
+    private static bool IsValidJsonPointer(string? pointer)
+    {
+        if (pointer is null)
+            return false;
+        if (pointer.Length == 0)
+            return true;
+        if (pointer[0] != '/')
+            return false;
+        for (var index = 0; index < pointer.Length; index++)
+        {
+            if (pointer[index] != '~')
+                continue;
+            if (index + 1 >= pointer.Length || (pointer[index + 1] != '0' && pointer[index + 1] != '1'))
+                return false;
+            index++;
+        }
+        return true;
     }
 
     private static List<OperationConditionDefinition> ParseConditions(
