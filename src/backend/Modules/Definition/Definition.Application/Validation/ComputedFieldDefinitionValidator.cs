@@ -124,9 +124,7 @@ public sealed class ComputedFieldDefinitionValidator : IDefinitionValidator
         {
             ExpressionNodeReferenceVisitor.Visit(
                 parsed,
-                new ExpressionNodeTraversalBudget(
-                    ExpressionDependencyBudget.ComputedFieldV2.MaxExpressionDepth,
-                    ExpressionDependencyBudget.ComputedFieldV2.MaxExpressionNodes),
+                ExpressionNodeTraversalBudget.ComputedFieldV2,
                 onField: fieldReference => actualDependencies.Add(fieldReference.FieldId),
                 onFieldPath: fieldPath => actualDependencies.Add(fieldPath.FieldId),
                 onAggregate: aggregate =>
