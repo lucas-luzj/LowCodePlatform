@@ -27,6 +27,7 @@ public sealed class DefinitionValidationPipeline : IDefinitionValidator
             new ApplicationValidator(),
             new EntityValidator(),
             new FieldValidator(),
+            new ComputedFieldDefinitionValidator(),
             new ReferenceValidator(),
             new RelationshipValidator(),
             new VersionValidator()
