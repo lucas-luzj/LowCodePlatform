@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Operation.Application.Abstractions;
@@ -37,7 +38,7 @@ public sealed class WorkflowTaskResultProjector : IWorkflowTaskResultProjector
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(detail);
-        var tasks = await ProjectTasksAsync(detail.HumanTasks, detail.Instance.ApplicationDbId, principal, cancellationToken)
+        var tasks = await ProjectTasksAsync(detail.HumanTasks, principal, cancellationToken)
             .ConfigureAwait(false);
         return detail with { HumanTasks = tasks };
     }
