@@ -75,7 +75,6 @@ public sealed class ComputedFieldDisplayProjectorPreparationTests
             CreateRepository(CreateSnapshotRecord()),
             authorization,
             CreatePolicyStore(7),
-            JsonExpressionFunctionRegistryLoader.LoadEmbeddedDefault(),
             new CanonicalJsonHasher());
 
         var exception = await Assert.ThrowsAsync<QueryException>(() =>
