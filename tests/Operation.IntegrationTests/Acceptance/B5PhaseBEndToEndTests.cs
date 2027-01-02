@@ -2052,7 +2052,27 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
                     ["type"] = "operation_sequence",
                     ["steps"] = steps ?? new JsonArray
                     {
-                        BuildSequenceStep("submit", SubmitOperationId, 1, 1, "unused_restore", 2)
+                        new JsonObject
+                        {
+                            ["step_id"] = "submit",
+                            ["operation_id"] = SubmitOperationId,
+                            ["version"] = 1,
+                            ["input_mapping"] = new JsonArray
+                            {
+                                new JsonObject
+                                {
+                                    ["target_pointer"] = "/confirm",
+                                    ["source"] = new JsonObject { ["kind"] = "literal", ["value"] = true }
+                                }
+                            },
+                            ["expected_version_mapping"] = new JsonObject { ["kind"] = "literal", ["value"] = 1 },
+                            ["output_projection"] = new JsonArray
+                            {
+                                new JsonObject { ["output_key"] = "record_id", ["source_pointer"] = "/record_id" },
+                                new JsonObject { ["output_key"] = "version", ["source_pointer"] = "/version" },
+                                new JsonObject { ["output_key"] = "data", ["source_pointer"] = "/data" }
+                            }
+                        }
                     }
                 },
                 ["failure_policy"] = failurePolicy
