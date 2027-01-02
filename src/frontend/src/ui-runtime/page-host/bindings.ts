@@ -11,8 +11,11 @@ interface FieldPermissionProjection {
 }
 
 function readFieldPermissions(data: unknown): Record<string, FieldPermissionProjection> | null {
-  if (!isRecord(data) || !isRecord(data['field_permissions'])) {
+  if (!isRecord(data) || !Object.prototype.hasOwnProperty.call(data, 'field_permissions')) {
     return null;
+  }
+  if (!isRecord(data['field_permissions'])) {
+    return {};
   }
 
   const permissions: Record<string, FieldPermissionProjection> = {};
