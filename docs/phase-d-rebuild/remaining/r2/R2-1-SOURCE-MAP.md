@@ -147,9 +147,9 @@ R2 必须在 A3 建立一个供 BQM/Operation 调用的计算依赖授权服务�
 
 注意：现有 Operation BuildComputeView / EnsureComputeReferencesAllowed 是 Operation 规则路径的既有安全修复，不自动等于 V2 的传递依赖闭包服务。BEP 若无法提供上述 A3 授权闭环，不得作为 business 计算字段执行入口。
 
-## 6. 已发现的冻结协议冲突：ComputationResult 的 Money/Quantity 序列化
+## 6. ComputationResult 的 Money/Quantity 序列化（R2-DEC-01 已批准）
 
-**协议阻塞：需 PCR 批准**
+**协议已批准：待 Schema/Contracts/Runtime 落地**
 
 源码/向量核对发现：
 
@@ -157,14 +157,14 @@ R2 必须在 A3 建立一个供 BQM/Operation 调用的计算依赖授权服务�
 - D-ADR-003 和 REM-001 类型语义定义 money 为 {amount,currency}，quantity 为 {value,unit}，并要求币种/单位一致性校验。
 - 但当前冻结 computation-protocol.schema.json 的 Result value 仅接受 string/number/boolean/null，不接受 money/quantity 对象，也没有必填的结果类型 discriminator。
 
-**因此在 PCR-CF-13 获批前：**
+**R2-DEC-01 已批准；在实现与验收完成前：**
 
 - 可以实现内部 Money/Quantity 强类型值与静态类型/算术检查；
-- 不得改变冻结 Schema，不得直接把对象塞入 Result value 并声称符合协议；
+- 必须先升级 computation-protocol Result.value 为带 value_type discriminator 的封闭 tagged union；落地前不得直接把对象塞入旧 Result value；
 - 不得通过把 money 降级为裸 decimal/字符串来规避币种语义；
 - 对依赖该序列化合同的 BQM display 正式输出暂列 BLOCKED: CONTRACT_CONFLICT；其他可独立验证的 Engine 单测/类型检查可以继续。
 
-待批准的 PCR-CF-13 见 PROTOCOL-CHANGE-REQUEST.md §2.13。
+已批准语义见 R2-PROTOCOL-DECISION-PROPOSALS.md §2（R2-DEC-01）；本轮按该决策修订 Schema/vectors/Contracts/serializer。
 
 ## 7. 实施分解与验收门禁
 
@@ -177,7 +177,7 @@ R2 必须在 A3 建立一个供 BQM/Operation 调用的计算依赖授权服务�
 | R2-1.5 A3 依赖闭包端口 | read/compute 决策、Hidden/WriteOnly/Masked 拒绝、策略版本绑定缓存 | Authorization 单测 + 真实 PG/HTTP 负向；不泄露字段值/存在性 |
 | R2-1.6 首个生产消费方 | 先接 Definition 发布校验与快照；之后 BQM display；business 等 Operation/BEP 授权闭环完成后再启用 | 真实 PG/HTTP、历史版本纯读、BQM display 仅投影、不参与查询操作 |
 
-未经该子阶段门禁，不得进入下一子阶段。任何 PCR-CF-13 以外的协议冲突另行提交 PCR；不得修改冻结 Schema。
+未经该子阶段门禁，不得进入下一子阶段。R2-DEC-01 已授权的 Result schema amendment 不得静默改写历史 1.0.0；其他未批准协议冲突仍须单独提交 PCR。
 
 ## 8. 当前 R2-1 状态（2027-01-01 主线复核）
 
