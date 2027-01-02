@@ -30,7 +30,7 @@ public sealed class BusinessModuleMigrationRunner
     {
         ArgumentNullException.ThrowIfNull(factory);
         _openConnection = factory.OpenConnectionAsync;
-        _migrationPath = ResolveMigrationPath(migrationPath);
+        _migrationPaths = ResolveMigrationPaths(migrationPath);
     }
 
     public async Task MigrateAsync(CancellationToken cancellationToken = default)
