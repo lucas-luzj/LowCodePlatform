@@ -3,6 +3,7 @@ using System.Text.Json;
 using LowCodePlatform.Api.Auth;
 using LowCodePlatform.Api.Middleware;
 using LowCodePlatform.Definition.Application.Abstractions;
+using LowCodePlatform.Definition.Application.Computation;
 using LowCodePlatform.Definition.Contracts;
 
 namespace LowCodePlatform.Api.Endpoints;
@@ -261,6 +262,7 @@ public static class DefinitionEndpoints
         string definitionId,
         DefinitionValidationCoordinator validation,
         IDefinitionRepository definitions,
+        ComputedDefinitionSnapshotBuilder snapshotBuilder,
         CancellationToken cancellationToken)
     {
         var record = await definitions.GetAsync(applicationId, definitionType, definitionId, null, cancellationToken)
@@ -273,12 +275,32 @@ public static class DefinitionEndpoints
             return Results.Json(result, statusCode: StatusCodes.Status422UnprocessableEntity);
         }
 
-        var published = await definitions.UpdateStatusAsync(
+        ComputedDefinitionSnapshotBuildResult snapshot;
+        try
+        {
+            snapshot = snapshotBuilder.Build(record);
+        }
+        catch (ComputedDefinitionSnapshotException exception)
+        {
+            throw DefinitionDomainException.Unprocessable(
+                DiagnosticCode.ComputedFieldDefinitionInvalid,
+                exception.Message);
+        }
+
+        var snapshotWrite = snapshot.Snapshot is { } snapshotJson
+            ? new ComputedDefinitionSnapshotWriteRequest(
+                snapshot.SnapshotId!.Value,
+                ComputedDefinitionSnapshotBuilder.SnapshotSchemaVersion,
+                snapshot.SnapshotHash!,
+                snapshotJson)
+            : null;
+
+        var published = await definitions.PublishWithComputedSnapshotAsync(
             applicationId,
             definitionType,
             definitionId,
             record.Version,
-            DefinitionLifecycleStatus.Published,
+            snapshotWrite,
             cancellationToken).ConfigureAwait(false);
 
         return Results.Ok(DefinitionResponse.From(published));
