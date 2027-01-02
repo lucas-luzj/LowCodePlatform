@@ -329,6 +329,81 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task WorkflowTaskAction_AllowsVisibleCandidateWithoutInstanceOwnerAccess()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        await Database.Policies.SavePolicyAsync(new EntityAccessPolicy(
+            Id: Guid.NewGuid(),
+            ApplicationId: ApplicationId,
+            EntityCode: "sales_order",
+            RoleCode: ViewerRole,
+            Effect: AuthorizationContractConstants.EffectPermit,
+            RecordScope: RecordScopeAst.All(),
+            FieldPolicies: new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal),
+            AllowAggregate: false,
+            Priority: 100,
+            IsActive: true));
+
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-WF-OP-04", "name": "Workflow Candidate", "contact_phone": "13800138004", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-WF-OP-04", customerId, RepId);
+        await RegisterAndPublishOperationAsync(ApproveOperationId, BuildApproveSalesOrderDefinition());
+        var workflowDefinition = BuildSalesOrderApprovalWorkflow()
+            .Replace("\"sales_manager\"", "\"viewer\"", StringComparison.Ordinal);
+        await RegisterAndPublishWorkflowAsync(WorkflowId, workflowDefinition);
+
+        Guid taskId;
+        using (var started = await StartWorkflowAsync(orderId, RepApiKey))
+        {
+            Assert.Equal(200, (int)started.StatusCode);
+            var detail = await ReadJsonAsync(started);
+            taskId = GetPropertyIgnoreCase(detail, "humanTasks")[0].GetProperty("id").GetGuid();
+        }
+
+        const string operationId = "claim_sales_order_approval_viewer_task";
+        await RegisterAndPublishOperationAsync(
+            operationId,
+            BuildWorkflowTaskActionOperationDefinition(operationId, "claim"));
+        var request = new JsonObject
+        {
+            ["idempotency_key"] = "workflow-task-viewer-candidate-claim",
+            ["input"] = new JsonObject
+            {
+                ["task_id"] = taskId.ToString("D"),
+                ["expected_version"] = 1
+            }
+        };
+
+        Guid executionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), OutsiderApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var accepted = await ReadJsonAsync(response);
+            Assert.Equal("Accepted", accepted.GetProperty("status").GetString());
+            executionId = accepted.GetProperty("execution_id").GetGuid();
+        }
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
+            var dispatch = await dispatcher.DispatchAsync(10, "b5-workflow-visible-candidate");
+            Assert.Equal(1, dispatch.Succeeded);
+        }
+
+        using (var replay = await ExecuteOperationAsync(operationId, request.ToJsonString(), OutsiderApiKey))
+        {
+            Assert.Equal(200, (int)replay.StatusCode);
+            var result = await ReadJsonAsync(replay);
+            Assert.Equal("Succeeded", result.GetProperty("status").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
+        }
+    }
+
+    [PostgresFact]
     public async Task WorkflowTaskAction_ConsumerConflictFinalizesFailedAndReplayReturnsFailure()
     {
         await ImportAndPublishSalesDemoAsync();
