@@ -96,7 +96,7 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 ## 9. Exact published step resolver first slice (IMPLEMENTED_NOT_VERIFIED)
 
 - 新增 `OperationSequenceDefinitionResolver`，逐步调用 `IOperationDefinitionRepository.GetPublishedAsync(applicationCode, operation_id, exact_version)`；不允许回退到 current/latest。
-- 对缺失发布版本、返回版本/Operation id 不匹配、非法/重复 step identity、直接递归引用 parent Operation、重复 pinned Operation 引用均 fail-closed。
+- 对缺失发布版本、返回版本/Operation id 不匹配、非法/重复 step identity、直接递归引用 parent Operation 均 fail-closed；允许不同 step 合法地引用同一 pinned Operation。
 - 对解析出的 child definition 执行既有 `OperationDefinitionParser`，拒绝 child 本身再次声明 `operation_sequence`，落实最大嵌套深度 1 的第一道运行时防线。
 - 返回值同时保留原 step binding、已发布记录、解析后的 domain definition 和稳定 step order，供后续 mapping/schema compatibility 与 consumer 使用。
 - 代码提交：`89c0bb7f`（resolver）；`864656a9`（domain parsed definition 类型修正）。
