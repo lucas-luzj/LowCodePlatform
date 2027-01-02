@@ -2069,7 +2069,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
               }
             }
             """,
-            $"""
+            $$"""
             {
               "definition_id": "w_child",
               "definition_type": "entity",
@@ -2093,7 +2093,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
               }
             }
             """,
-            $"""
+            $$"""
             {
               "definition_id": "w_parent_children",
               "definition_type": "relationship",
