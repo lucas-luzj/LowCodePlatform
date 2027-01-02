@@ -35,6 +35,7 @@ public static class OperationSequenceSchemaCompatibilityValidator
             foreach (var mapping in step.Binding.InputMapping)
             {
                 var sourceSchema = ResolveSourceSchema(mapping.Source, parent.InputSchema, projectedSchemas);
+                ValidateObjectConstructibleTarget(step.Definition.InputSchema, mapping.TargetPointer, $"Step '{step.Binding.StepId}'");
                 var targetSchema = ResolveSchemaPointer(step.Definition.InputSchema, mapping.TargetPointer);
                 EnsureCompatible(sourceSchema, targetSchema, $"Step '{step.Binding.StepId}' input mapping '{mapping.TargetPointer}'");
             }
@@ -75,6 +76,10 @@ public static class OperationSequenceSchemaCompatibilityValidator
             foreach (var mapping in compensation.InputMapping)
             {
                 var sourceSchema = ResolveSourceSchema(mapping.Source, parent.InputSchema, projectedSchemas);
+                ValidateObjectConstructibleTarget(
+                    step.CompensationDefinition.InputSchema,
+                    mapping.TargetPointer,
+                    $"Step '{step.Binding.StepId}' compensation");
                 var targetSchema = ResolveSchemaPointer(step.CompensationDefinition.InputSchema, mapping.TargetPointer);
                 EnsureCompatible(sourceSchema, targetSchema, $"Step '{step.Binding.StepId}' compensation input mapping '{mapping.TargetPointer}'");
             }
@@ -109,6 +114,29 @@ public static class OperationSequenceSchemaCompatibilityValidator
         }
 
         ValidateFinalOutput(parent.OutputSchema, steps[^1]);
+    }
+
+    private static void ValidateObjectConstructibleTarget(
+        JsonElement inputSchema,
+        string targetPointer,
+        string description)
+    {
+        var current = inputSchema;
+        foreach (var token in ParsePointer(targetPointer))
+        {
+            if (GetTypes(current)?.Contains("array") == true)
+                throw new OperationSequenceDefinitionException(
+                    $"{description} mapping target '{targetPointer}' cannot address an array item; map the array value as a whole.");
+
+            if (current.ValueKind != JsonValueKind.Object
+                || !current.TryGetProperty("properties", out var properties)
+                || properties.ValueKind != JsonValueKind.Object
+                || !properties.TryGetProperty(token, out var propertySchema))
+                throw new OperationSequenceDefinitionException(
+                    $"{description} mapping target '{targetPointer}' is not constructible from an object input.");
+
+            current = propertySchema;
+        }
     }
 
     private static void ValidateRequiredInputFields(
