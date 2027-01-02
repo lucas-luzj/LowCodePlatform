@@ -716,6 +716,7 @@ public sealed class OperationSequenceDefinitionResolverTests
         {
             OperationId = "submit_order",
             Version = 7,
+            OperationKind = OperationContractConstants.OperationKindBusinessAction,
             Target = new OperationTarget { EntityId = "customer" },
             InputSchema = input.RootElement.Clone(),
             OutputSchema = output.RootElement.Clone()
