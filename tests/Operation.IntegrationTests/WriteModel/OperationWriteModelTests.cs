@@ -730,6 +730,34 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
             "delete_w_parent_children",
             BuildChildDeleteDefinition("delete_w_parent_children"));
 
+        var duplicateChildRequest = new JsonObject
+        {
+            ["target_record_id"] = parentId.ToString("D"),
+            ["expected_version"] = 1,
+            ["idempotency_key"] = "child-delete-duplicate-child",
+            ["input"] = new JsonObject
+            {
+                ["order_id"] = parentId.ToString("D"),
+                ["lines"] = new JsonArray
+                {
+                    new JsonObject { ["id"] = firstChildId.ToString("D"), ["version"] = 1 },
+                    new JsonObject { ["id"] = firstChildId.ToString("D"), ["version"] = 1 }
+                }
+            }
+        };
+        using (var duplicateChild = await ExecuteForAppAsync(
+                   WriteApplication,
+                   "delete_w_parent_children",
+                   duplicateChildRequest.ToJsonString()))
+        {
+            await AssertErrorAsync(duplicateChild, 422, "OPERATION_CHILD_COLLECTION_INVALID");
+        }
+
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+
         var staleRequest = new JsonObject
         {
             ["target_record_id"] = parentId.ToString("D"),
