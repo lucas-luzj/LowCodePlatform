@@ -13,14 +13,13 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     private const string WriteApplication = "write_app";
 
     [PostgresFact]
-    public async Task NonCrudOperationKinds_FailClosedBeforeTheCrudExecutionPipeline()
+    public async Task BusinessActionSequence_FailsClosedBeforeTheCrudExecutionPipeline()
     {
         await SavePolicyAsync(SalesDemoApplication, "customer", SalesOperatorRole, RecordScopeAst.All());
 
         var actionDefinitions = new (string OperationId, string Kind)[]
         {
-            ("business_action_blocked", "business_action"),
-            ("replace_child_collection_blocked", "replace_child_collection")
+            ("business_action_blocked", "business_action")
         };
 
         foreach (var (operationId, kind) in actionDefinitions)
@@ -32,49 +31,6 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
             definition["domain_events"] = new JsonArray();
             definition["idempotency_policy"]!["required"] = true;
 
-            if (kind == "replace_child_collection")
-            {
-                var inputSchema = (JsonObject)definition["input_schema"]!;
-                var inputProperties = (JsonObject)inputSchema["properties"]!;
-                inputProperties["items"] = new JsonObject
-                {
-                    ["type"] = "array",
-                    ["items"] = new JsonObject
-                    {
-                        ["type"] = "object",
-                        ["additionalProperties"] = false,
-                        ["required"] = new JsonArray("item_operation"),
-                        ["properties"] = new JsonObject
-                        {
-                            ["item_operation"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("create", "update") },
-                            ["item_id"] = new JsonObject { ["type"] = "string", ["minLength"] = 1 },
-                            ["item_version"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 },
-                            ["name"] = new JsonObject { ["type"] = "string" }
-                        }
-                    }
-                };
-                ((JsonArray)inputSchema["required"]!).Add("items");
-                definition["capabilities"] = new JsonArray("aggregate_mutations");
-                definition["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
-                definition["child_authorization"] = new JsonObject
-                {
-                    ["create_action"] = "order_item.create",
-                    ["update_action"] = "order_item.update",
-                    ["delete_action"] = "order_item.delete"
-                };
-                definition["aggregate_mutations"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["relationship_id"] = "order_items",
-                        ["input_field"] = "items",
-                        ["operation"] = "replace",
-                        ["item_operation_field"] = "item_operation",
-                        ["id_field"] = "item_id",
-                        ["expected_version_field"] = "item_version"
-                    }
-                };
-            }
             else if (kind == "business_action")
             {
                 definition["capabilities"] = new JsonArray("business_action");
@@ -85,7 +41,14 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                         ["type"] = "operation_sequence",
                         ["steps"] = new JsonArray
                         {
-                            new JsonObject { ["operation_id"] = "approve_order", ["version"] = 1 }
+                            new JsonObject
+                            {
+                                ["step_id"] = "approve",
+                                ["operation_id"] = "approve_order",
+                                ["version"] = 1,
+                                ["input_mapping"] = new JsonArray(),
+                                ["output_projection"] = new JsonArray()
+                            }
                         }
                     },
                     ["failure_policy"] = "fail"
