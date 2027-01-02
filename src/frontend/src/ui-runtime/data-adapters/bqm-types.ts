@@ -116,15 +116,15 @@ export interface BqmQueryResultRow {
   relations?: Record<string, Record<string, unknown> | boolean | null>;
 }
 
+export type BqmFieldPermissionState = 'visible' | 'masked' | 'readonly' | 'write_only' | 'hidden';
+
 export interface BqmFieldPermissionProjection {
-  can_read: boolean;
-  can_write: boolean;
+  state: BqmFieldPermissionState;
   can_filter: boolean;
   can_sort: boolean;
   can_aggregate: boolean;
   can_export: boolean;
   can_compute: boolean;
-  masked: boolean;
 }
 
 export interface BqmQueryResultPage {
