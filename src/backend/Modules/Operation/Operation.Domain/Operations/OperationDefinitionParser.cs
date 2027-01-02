@@ -158,7 +158,7 @@ public static class OperationDefinitionParser
         }
         else if (isBusinessAction)
         {
-            ValidateBusinessAction(document.BusinessAction, diagnostics);
+            ValidateBusinessAction(document.BusinessAction, document.OperationId, diagnostics);
             if (document.WorkflowBinding is not null)
             {
                 AddError(diagnostics, "$.workflow_binding", "business_action must not declare workflow_binding.");
@@ -530,6 +530,7 @@ public static class OperationDefinitionParser
 
     private static void ValidateBusinessAction(
         OperationBusinessAction? action,
+        string currentOperationId,
         List<OperationDiagnostic> diagnostics)
     {
         if (action?.ActionBinding is null)
@@ -591,6 +592,8 @@ public static class OperationDefinitionParser
                     AddError(diagnostics, path + ".operation_id", $"operation_id must match {OperationIdPattern}.");
                 if (step.Version < 1)
                     AddError(diagnostics, path + ".version", "version must be >= 1.");
+                if (string.Equals(step.OperationId, currentOperationId, StringComparison.Ordinal))
+                    AddError(diagnostics, path + ".operation_id", "An operation_sequence cannot reference itself as a step.");
 
                 ValidateSequenceInputMappings(step.InputMapping, path + ".input_mapping", priorStepOutputKeys, diagnostics, allowCurrentStepOutput: false, currentStepId: step.StepId, currentStepOutputKeys: null);
                 ValidateSequenceTargetMapping(step.TargetMapping, path + ".target_mapping", priorStepOutputKeys, diagnostics, allowCurrentStepOutput: false, currentStepId: step.StepId, currentStepOutputKeys: null);
@@ -624,6 +627,8 @@ public static class OperationDefinitionParser
                         AddError(diagnostics, compensationPath + ".operation_id", $"operation_id must match {OperationIdPattern}.");
                     if (compensation.Version < 1)
                         AddError(diagnostics, compensationPath + ".version", "version must be >= 1.");
+                    if (string.Equals(compensation.OperationId, currentOperationId, StringComparison.Ordinal))
+                        AddError(diagnostics, compensationPath + ".operation_id", "An operation_sequence cannot bind itself as a compensation Operation.");
                     ValidateSequenceInputMappings(compensation.InputMapping, compensationPath + ".input_mapping", priorStepOutputKeys, diagnostics, allowCurrentStepOutput: true, currentStepId: step.StepId, currentStepOutputKeys: step.OutputProjection?.Where(item => item is not null).Select(item => item.OutputKey).Where(key => !string.IsNullOrWhiteSpace(key)).ToHashSet(StringComparer.Ordinal));
                     ValidateSequenceTargetMapping(compensation.TargetMapping, compensationPath + ".target_mapping", priorStepOutputKeys, diagnostics, allowCurrentStepOutput: true, currentStepId: step.StepId, currentStepOutputKeys: step.OutputProjection?.Where(item => item is not null).Select(item => item.OutputKey).Where(key => !string.IsNullOrWhiteSpace(key)).ToHashSet(StringComparer.Ordinal));
                     ValidateSequenceValueSource(compensation.ExpectedVersionMapping, compensationPath + ".expected_version_mapping", priorStepOutputKeys, diagnostics, allowCurrentStepOutput: true, currentStepId: step.StepId, currentStepOutputKeys: step.OutputProjection?.Where(item => item is not null).Select(item => item.OutputKey).Where(key => !string.IsNullOrWhiteSpace(key)).ToHashSet(StringComparer.Ordinal), required: false);
