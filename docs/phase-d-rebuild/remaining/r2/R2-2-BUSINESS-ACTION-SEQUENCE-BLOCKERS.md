@@ -150,3 +150,13 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - Runtime consumer 接入后仍会重复执行 resolver，防止历史发布定义/数据漂移绕过执行时校验。
 - 为关闭 preflight 与 PublishAsync 之间的 draft TOCTOU，Operation Definition repository 新增 expected-content-hash Publish overload；API 将预检时读取的 current.ContentHash 传入，repository 在事务内锁定 definition/version 后比较 hash，不一致返回 409 `OPERATION_CONCURRENCY_CONFLICT`，不会发布未经预检的新 draft。旧 overload 保留供既有内部调用；生产 API 使用 hash-guarded overload。
 - 未执行编译、API tests 或 PostgreSQL 发布竞争测试；生产 runtime 入口仍 501 fail-closed。
+
+## 14. Schema compatibility soundness hardening (IMPLEMENTED_NOT_VERIFIED)
+
+- Source JSON Pointer 现在要求路径上的每个 object property 都在对应 schema `required` 中；optional source property 不再被静态证明为必有值。Output projection 的 source pointer 同样执行该规则，防止 child 成功后才因可选输出缺失而失败。
+- Array source pointer 访问 `/items/N/...` 时要求数组 `minItems >= N+1`；array-to-array mapping 要求 source 的 `minItems`/`maxItems` 能证明满足 target 的 cardinality bounds，未知边界按 fail-closed 处理。
+- `BuildProjectedSchema` 将声明的 output keys 标记为 required，因为运行时 `ProjectOutput` 要么完整构造全部 key，要么整体失败。
+- Create child/compensation 必须显式声明 `target_mapping` 且其 record id schema 只能为 null；非-create target mapping 只能为 string，拒绝 nullable target 造成中途执行失败。无 target mapping 的非-create step 继续继承 parent target，并由普通 Operation Runtime 校验目标记录。
+- 新增 resolver tests 覆盖 optional source property、nested required、additionalProperties、array cardinality、array index existence、create null target 与 update non-null target。
+- 输出 projection 上限与 sequence deadline 改为复用 Contracts 中的固定常量，避免实现层重复定义数值。
+- 所有新增测试源码尚未执行；不改变生产验收状态。
