@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessData.Application.Abstractions;
@@ -18,17 +19,20 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
     private readonly IRecordIdentityResolver _identityResolver;
     private readonly IAuthorizationPdp _pdp;
     private readonly IRecordAuthorizationEvaluator _recordAuthorizationEvaluator;
+    private readonly IFieldAccessEvaluator _fieldAccessEvaluator;
     private readonly IOperationTransactionRunner _transactions;
 
     public WorkflowTaskInputAuthorizationPort(
         IRecordIdentityResolver identityResolver,
         IAuthorizationPdp pdp,
         IRecordAuthorizationEvaluator recordAuthorizationEvaluator,
+        IFieldAccessEvaluator fieldAccessEvaluator,
         IOperationTransactionRunner transactions)
     {
         _identityResolver = identityResolver ?? throw new ArgumentNullException(nameof(identityResolver));
         _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
         _recordAuthorizationEvaluator = recordAuthorizationEvaluator ?? throw new ArgumentNullException(nameof(recordAuthorizationEvaluator));
+        _fieldAccessEvaluator = fieldAccessEvaluator ?? throw new ArgumentNullException(nameof(fieldAccessEvaluator));
         _transactions = transactions ?? throw new ArgumentNullException(nameof(transactions));
     }
 
@@ -90,6 +94,7 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
         }
 
         var fieldsToWrite = new HashSet<string>(StringComparer.Ordinal);
+        var boundFieldIds = new HashSet<string>(StringComparer.Ordinal);
         ResolvedEntityDefinition? resolvedEntity = null;
         foreach (var binding in bindings)
         {
@@ -151,6 +156,13 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
                 throw AuthorizationException.Forbidden(
                     AuthorizationErrorCodes.Forbidden,
                     "Pinned entity definition or field binding is unavailable.");
+            }
+
+            if (!boundFieldIds.Add(binding.FieldId))
+            {
+                throw AuthorizationException.Forbidden(
+                    AuthorizationErrorCodes.Forbidden,
+                    "Multiple workflow task input properties must not bind to the same entity field.");
             }
 
             resolvedEntity ??= entity;
@@ -217,6 +229,199 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
                 recordDecision.DenyCode ?? AuthorizationErrorCodes.Forbidden,
                 recordDecision.DenyMessage ?? "The principal is not authorized to write one or more workflow task fields.");
         }
+    }
+
+    public async Task<JsonElement?> ProjectResultForReadAsync(
+        string applicationCode,
+        Guid applicationId,
+        WorkflowTaskAuthorizationTarget taskTarget,
+        JsonElement? result,
+        PrincipalContext principal,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(taskTarget);
+        ArgumentNullException.ThrowIfNull(principal);
+        if (result is null || result.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            return result;
+        if (result.Value.ValueKind != JsonValueKind.Object)
+            return null;
+
+        var bindings = taskTarget.InputPropertyBindings ?? [];
+        var entityBindings = bindings
+            .Where(binding => string.Equals(binding.Kind, "entity_field", StringComparison.Ordinal))
+            .ToArray();
+        if (entityBindings.Length == 0)
+            return result;
+
+        var output = JsonNode.Parse(result.Value.GetRawText()) as JsonObject;
+        if (output is null)
+            return null;
+
+        var bindingNames = bindings
+            .Where(binding => binding is not null)
+            .Select(binding => binding.PropertyName)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var propertyName in output.Select(pair => pair.Key).ToArray())
+        {
+            if (!bindingNames.Contains(propertyName))
+                output.Remove(propertyName);
+        }
+
+        void RedactEntityProperties()
+        {
+            foreach (var binding in entityBindings)
+                output.Remove(binding.PropertyName);
+        }
+
+        if (string.IsNullOrWhiteSpace(applicationCode)
+            || applicationId == Guid.Empty
+            || taskTarget.ApplicationId != applicationId
+            || string.IsNullOrWhiteSpace(taskTarget.TargetEntityId)
+            || taskTarget.TargetRecordId is not { } targetRecordId)
+        {
+            RedactEntityProperties();
+            return ToJsonElement(output);
+        }
+
+        ResolvedEntityDefinition? resolvedEntity = null;
+        var fieldIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var binding in entityBindings)
+        {
+            if (string.IsNullOrWhiteSpace(binding.PropertyName)
+                || string.IsNullOrWhiteSpace(binding.EntityId)
+                || string.IsNullOrWhiteSpace(binding.FieldId)
+                || binding.EntityDefinitionVersion is not > 0
+                || !string.Equals(binding.Usage, "write", StringComparison.Ordinal)
+                || !string.Equals(binding.EntityId, taskTarget.TargetEntityId, StringComparison.Ordinal)
+                || !fieldIds.Add(binding.FieldId))
+            {
+                RedactEntityProperties();
+                return ToJsonElement(output);
+            }
+
+            ResolvedEntityDefinition entity;
+            try
+            {
+                entity = await _identityResolver.ResolvePublishedEntityAsync(
+                    applicationCode,
+                    binding.EntityId,
+                    binding.EntityDefinitionVersion,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (BusinessDataException exception) when (exception.HttpStatusCode is >= 400 and < 500)
+            {
+                RedactEntityProperties();
+                return ToJsonElement(output);
+            }
+            catch (BusinessDataException exception)
+            {
+                throw AuthorizationException.ServiceUnavailable(
+                    "The pinned entity definition service is temporarily unavailable.",
+                    exception);
+            }
+
+            if (entity.ApplicationDbId != applicationId
+                || !string.Equals(entity.EntityCode, binding.EntityId, StringComparison.Ordinal)
+                || entity.DefinitionVersion != binding.EntityDefinitionVersion
+                || !EntityContainsField(entity, binding.FieldId)
+                || (resolvedEntity is not null
+                    && (resolvedEntity.EntityDbId != entity.EntityDbId
+                        || resolvedEntity.DefinitionVersion != entity.DefinitionVersion)))
+            {
+                RedactEntityProperties();
+                return ToJsonElement(output);
+            }
+
+            resolvedEntity ??= entity;
+        }
+
+        if (resolvedEntity is null)
+        {
+            RedactEntityProperties();
+            return ToJsonElement(output);
+        }
+
+        var decision = await _pdp.EvaluateAsync(
+            new AuthorizationRequest(
+                principal,
+                applicationId,
+                applicationCode,
+                taskTarget.TargetEntityId,
+                "read"),
+            cancellationToken).ConfigureAwait(false);
+        if (decision.Decision != AuthorizationDecisionType.Permit)
+        {
+            RedactEntityProperties();
+            return ToJsonElement(output);
+        }
+
+        var snapshot = await _transactions.ExecuteAsync(
+            (transaction, token) => transaction.GetRecordSnapshotAsync(
+                applicationId,
+                resolvedEntity.EntityDbId,
+                targetRecordId,
+                token),
+            cancellationToken).ConfigureAwait(false);
+        if (snapshot is null || snapshot.DefinitionVersion != resolvedEntity.DefinitionVersion)
+        {
+            RedactEntityProperties();
+            return ToJsonElement(output);
+        }
+
+        var recordDecision = _recordAuthorizationEvaluator.Evaluate(
+            new RecordAuthorizationContext(
+                principal,
+                decision,
+                new RecordAuthorizationResource(
+                    snapshot.Id,
+                    snapshot.OwnerDepartmentId,
+                    snapshot.OwnerUserId,
+                    snapshot.CreatedBy),
+                fieldsToWrite: []));
+        if (!recordDecision.Allowed)
+        {
+            RedactEntityProperties();
+            return ToJsonElement(output);
+        }
+
+        var fieldValues = new JsonObject();
+        foreach (var binding in entityBindings)
+        {
+            if (output.TryGetPropertyValue(binding.PropertyName, out var value))
+                fieldValues[binding.FieldId] = value?.DeepClone();
+        }
+
+        var projectedFields = _fieldAccessEvaluator.ProjectReadableData(
+            decision.FieldPolicies,
+            ToJsonElement(fieldValues));
+        foreach (var binding in entityBindings)
+        {
+            if (projectedFields.TryGetProperty(binding.FieldId, out var readableValue))
+                output[binding.PropertyName] = JsonNode.Parse(readableValue.GetRawText());
+            else
+                output.Remove(binding.PropertyName);
+        }
+
+        return ToJsonElement(output);
+    }
+
+    private static bool EntityContainsField(ResolvedEntityDefinition entity, string fieldId)
+    {
+        var content = entity.EntityRecord.Document.Content;
+        return content.ValueKind == JsonValueKind.Object
+            && content.TryGetProperty("fields", out var fields)
+            && fields.ValueKind == JsonValueKind.Array
+            && fields.EnumerateArray().Any(field =>
+                field.ValueKind == JsonValueKind.Object
+                && field.TryGetProperty("field_id", out var id)
+                && id.ValueKind == JsonValueKind.String
+                && string.Equals(id.GetString(), fieldId, StringComparison.Ordinal));
+    }
+
+    private static JsonElement ToJsonElement(JsonNode node)
+    {
+        using var document = JsonDocument.Parse(node.ToJsonString());
+        return document.RootElement.Clone();
     }
 
     private static HashSet<string> ReadSchemaProperties(JsonElement? inputSchema)
