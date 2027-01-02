@@ -515,6 +515,49 @@ public sealed class OperationSequenceDefinitionResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_RejectsCreateCompensationTargetingDifferentEntity()
+    {
+        var repository = new FakeDefinitionRepository(
+            CreateRecord("create_customer", 2, operationKind: "create"),
+            CreateRecord("delete_order", 3, operationKind: "delete", targetEntityId: "order"));
+        var step = Step("create", "create_customer", 2) with
+        {
+            TargetMapping = new OperationSequenceTargetMapping
+            {
+                EntityId = "customer",
+                RecordId = new OperationSequenceValueSource { Kind = "literal", Value = Parse("null") }
+            },
+            OutputProjection =
+            [
+                new OperationSequenceOutputProjection { OutputKey = "created_id", SourcePointer = "/id" }
+            ],
+            Compensation = new OperationSequenceCompensation
+            {
+                OperationId = "delete_order",
+                Version = 3,
+                TargetMapping = new OperationSequenceTargetMapping
+                {
+                    EntityId = "order",
+                    RecordId = new OperationSequenceValueSource
+                    {
+                        Kind = "step_output_ref",
+                        StepId = "create",
+                        Pointer = "/created_id"
+                    }
+                }
+            }
+        };
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            new OperationSequenceDefinitionResolver(repository).ResolveAsync(
+                "crm",
+                ApplicationId,
+                ParentDefinition(outputSchemaOverride: JsonNode.Parse(
+                    """{"type":"object","properties":{"created_id":{"type":"string"}},"required":["created_id"],"additionalProperties":false}""")),
+                Binding(step)));
+    }
+
+    [Fact]
     public async Task ResolveAsync_RejectsCompensationMappingFromFutureStepOutput()
     {
         var repository = new FakeDefinitionRepository();
@@ -797,13 +840,14 @@ public sealed class OperationSequenceDefinitionResolverTests
     private static OperationBusinessActionStep Step(string stepId, string operationId, int version) =>
         new() { StepId = stepId, OperationId = operationId, Version = version };
 
-    private static OperationDefinitionRecord CreateRecord(string operationId, int version, Guid? applicationId = null, string inputType = "string", bool requireCustomerId = false, bool useArrayInput = false, string concurrencyMode = "none", JsonNode? inputSchemaOverride = null, string operationKind = "update", bool requireArchivedOutput = true)
+    private static OperationDefinitionRecord CreateRecord(string operationId, int version, Guid? applicationId = null, string inputType = "string", bool requireCustomerId = false, bool useArrayInput = false, string concurrencyMode = "none", JsonNode? inputSchemaOverride = null, string operationKind = "update", bool requireArchivedOutput = true, string targetEntityId = "customer")
     {
         var node = JsonNode.Parse(SchemaTestHelper.ReadRepoText(
             "definitions/schemas/operation/samples/valid-archive-customer.json"))!.AsObject();
         node["operation_id"] = operationId;
         node["version"] = version;
         node["operation_kind"] = operationKind;
+        node["target"]!["entity_id"] = targetEntityId;
         if (string.Equals(operationKind, "delete", StringComparison.Ordinal))
             node["effects"] = new JsonArray();
         var inputSchema = useArrayInput
