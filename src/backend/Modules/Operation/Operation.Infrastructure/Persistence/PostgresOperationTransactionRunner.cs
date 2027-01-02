@@ -95,7 +95,7 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction, IOpe
     {
         const string sql = """
             SELECT id, application_id, entity_id, version, data::text,
-                   owner_department_id, owner_user_id, created_by
+                   owner_department_id, owner_user_id, created_by, definition_version
             FROM business.business_record
             WHERE id = @id
               AND application_id = @application_id
@@ -124,7 +124,7 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction, IOpe
     {
         const string sql = """
             SELECT id, application_id, entity_id, version, data::text,
-                   owner_department_id, owner_user_id, created_by
+                   owner_department_id, owner_user_id, created_by, definition_version
             FROM business.business_record
             WHERE id = @id
               AND application_id = @application_id
@@ -161,7 +161,7 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction, IOpe
         // different orders when they replace overlapping collections.
         const string sql = """
             SELECT id, application_id, entity_id, version, data::text,
-                   owner_department_id, owner_user_id, created_by
+                   owner_department_id, owner_user_id, created_by, definition_version
             FROM business.business_record
             WHERE application_id = @application_id
               AND entity_id = @entity_id
@@ -193,7 +193,8 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction, IOpe
             Data: ParseJson(reader.GetString(4)),
             OwnerDepartmentId: reader.IsDBNull(5) ? null : reader.GetGuid(5),
             OwnerUserId: reader.IsDBNull(6) ? null : reader.GetGuid(6),
-            CreatedBy: reader.GetGuid(7));
+            CreatedBy: reader.GetGuid(7),
+            DefinitionVersion: reader.GetInt32(8));
 
     public async Task<OperationRecordSnapshot?> LockRecordIncludingDeletedAsync(
         Guid applicationId,
@@ -203,7 +204,7 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction, IOpe
     {
         const string sql = """
             SELECT id, application_id, entity_id, version, data::text,
-                   owner_department_id, owner_user_id, created_by
+                   owner_department_id, owner_user_id, created_by, definition_version
             FROM business.business_record
             WHERE id = @id
               AND application_id = @application_id
