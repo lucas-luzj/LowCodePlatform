@@ -311,7 +311,40 @@ public sealed class ComputedFieldDisplayProjector
             requested,
             computedFields,
             dependencyFields,
-            _functions);
+            _functions,
+            plan.ApplicationDbId,
+            plan.AuthorizationPolicyRevision);
+    }
+
+    public async Task EnsurePolicyRevisionCurrentAsync(
+        ComputedFieldDisplayPlan plan,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        long currentRevision;
+        try
+        {
+            currentRevision = await _policyStore.GetPolicyRevisionAsync(
+                plan.ApplicationDbId,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            throw AuthorizationException.ResourceIndeterminate(
+                "Authorization policy revision could not be revalidated before computed data access.",
+                exception);
+        }
+
+        if (currentRevision != plan.PolicyRevision)
+        {
+            throw QueryException.Forbidden(
+                QueryErrorCodes.QueryFieldUsageForbidden,
+                "Authorization policy changed before computed data access.");
+        }
     }
 
     public static IReadOnlyDictionary<string, JsonElement?> EvaluateRow(
@@ -523,7 +556,9 @@ public sealed class ComputedFieldDisplayProjector
         IReadOnlyDictionary<string, AuthorizedComputedField> RequestedFields,
         IReadOnlyDictionary<string, ComputedFieldRuntimeDefinition> ComputedFields,
         IReadOnlyDictionary<string, JsonElement> DependencyFields,
-        IExpressionFunctionRegistry Functions);
+        IExpressionFunctionRegistry Functions,
+        Guid ApplicationDbId = default,
+        long PolicyRevision = 0);
 
     public sealed record AuthorizedComputedField(
         ComputedFieldRuntimeDefinition Definition,
