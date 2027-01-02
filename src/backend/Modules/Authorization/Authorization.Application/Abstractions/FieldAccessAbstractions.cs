@@ -37,8 +37,8 @@ public sealed record FieldAccessDecision(
 /// <item>No explicit rule for a field: allowed (legacy policy compatibility).</item>
 /// <item><c>Hidden</c>: denied for every purpose.</item>
 /// <item><c>WriteOnly</c>: allowed only for write.</item>
-/// <item><c>Masked</c>: allowed only for read (masked output); denied for write, compute and
-/// query usages so results cannot be used to reconstruct the raw value.</item>
+/// <item><c>Masked</c>: allowed for masked read and explicitly whitelisted query usages;
+/// denied for write and compute.</item>
 /// <item><c>Read</c>: base-allowed for read, compute and query usages, but not write.</item>
 /// <item><c>Edit</c>: base-allowed for read, write, compute and query usages.</item>
 /// <item>Non-null <c>usages</c> whitelist: each purpose requires its matching usage token.</item>
