@@ -150,7 +150,7 @@ public sealed class ComputedDefinitionSnapshotBuilder
                 .GetProperty("dependencies")
                 .EnumerateArray()
                 .Select(item => item.ValueKind == JsonValueKind.String
-                    ? item.GetString()
+                    ? item.GetString()!
                     : throw Invalid("Computed field dependency declarations must be strings."))
                 .ToArray();
             if (graphRoot is null
