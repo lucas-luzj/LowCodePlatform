@@ -776,7 +776,8 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
 
         var audit = Assert.Single(
             await Database.ListAuditsAsync(),
-            item => item.ExecutionId == executionId);
+            item => item.ExecutionId == executionId
+                && item.PayloadJson.Contains("\"input\"", StringComparison.Ordinal));
         Assert.DoesNotContain("approved", audit.PayloadJson);
         Assert.DoesNotContain("Workflow-only comment remains visible.", audit.PayloadJson);
 
