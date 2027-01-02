@@ -9,6 +9,8 @@ public static class QueryErrorCodes
     public const string QueryFieldForbidden = "QUERY_FIELD_FORBIDDEN";
     public const string QueryFieldUsageForbidden = "QUERY_FIELD_USAGE_FORBIDDEN";
     public const string QueryDerivedFieldUnsupported = "QUERY_DERIVED_FIELD_UNSUPPORTED";
+    public const string QueryComputedFieldSnapshotUnavailable = "QUERY_COMPUTED_FIELD_SNAPSHOT_UNAVAILABLE";
+    public const string QueryComputedFieldEvaluationFailed = "QUERY_COMPUTED_FIELD_EVALUATION_FAILED";
     public const string QueryOperatorUnsupported = "QUERY_OPERATOR_UNSUPPORTED";
     public const string QueryValueTypeMismatch = "QUERY_VALUE_TYPE_MISMATCH";
     public const string QueryRelationshipNotFound = "QUERY_RELATIONSHIP_NOT_FOUND";
