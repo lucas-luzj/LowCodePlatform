@@ -125,7 +125,10 @@ export function parseQueryResultPage(raw: unknown): BqmQueryResultPage {
     page.next_cursor = nextCursorValue;
   }
 
-  if (Object.prototype.hasOwnProperty.call(raw, 'field_permissions')) {
+  if (!Object.prototype.hasOwnProperty.call(raw, 'field_permissions')) {
+    throw createInvalidResponseError('查询响应缺少 field_permissions 权限状态快照');
+  }
+  {
     const rawPermissions = raw['field_permissions'];
     if (!isPlainRecord(rawPermissions)) {
       throw createInvalidResponseError('查询响应 field_permissions 必须为对象');
