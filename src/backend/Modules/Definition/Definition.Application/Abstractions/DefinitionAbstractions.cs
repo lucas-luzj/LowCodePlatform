@@ -157,6 +157,11 @@ public interface IDefinitionRepository
         CancellationToken cancellationToken = default) =>
         Task.FromResult<ComputedDefinitionSnapshotRecord?>(null);
 
+    Task<ComputedDefinitionSnapshotRecord?> GetComputedDefinitionSnapshotByIdAsync(
+        Guid snapshotId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<ComputedDefinitionSnapshotRecord?>(null);
+
     Task<IReadOnlyList<StoredDefinitionRecord>> ImportPackageAtomicAsync(
         ApplicationRecord application,
         IReadOnlyList<(DefinitionDocument Document, string ContentHash)> definitions,
