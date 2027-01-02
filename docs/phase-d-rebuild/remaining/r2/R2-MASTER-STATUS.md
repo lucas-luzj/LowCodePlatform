@@ -16,9 +16,9 @@
 |---|---|---|---|---|
 | R2-0 基线 | `IMPLEMENTED / NOT_VERIFIED` | 旧记录/关系写入口固定拒绝；Operation/BDM 事务端口；基线文档 | main 全量构建、测试、真实 PG 与 HTTP 基线尚未集中执行 | 否，等 R2-5 |
 | R2-1 表达式 | `PARTIAL` | 独立 Contracts/Engine；V1 迁移；V2 AST/Registry/类型/依赖算法部分实现 | A3 依赖闭包授权生产接线；Definition 发布快照；BQM display 消费；R2-DEC-01 | 否 |
-| R2-2 Operation | `PARTIAL / NOT_VERIFIED` | CRUD/主从创建；child_update/child_delete 专用事务 Runtime；Workflow Start/Task Action 受理与 consumer；Business Action pinned-BEP 受理与 consumer；统一幂等、A3、audit/Outbox 基础链 | R2-DEC-03/04/05 已批准但对应 Runtime 语义尚未实现；BEP 后续终态投影未闭环；全部新增 PG/API 测试未执行 | 否 |
-| R2-3 BusinessModule | `PARTIAL / APPROVED_IMPLEMENTATION_IN_PROGRESS` | Draft 保存、Schema/引用校验、Compile Preview 元数据 | A3 管理 API PDP 接线；canonical hash/Compile Preview artifact hash 已实现但未验证；发布快照/激活指针 Repository 已实现但 Runtime/API/审计尚未闭环 | 否 |
-| R2-4 UI Runtime | `PARTIAL` | 唯一 RenderPlan 生产渲染链；组件 Registry；list/create-form adapter；visible_when 注入求值；非空 display_rules 已 fail-closed | DEC09..13 已批准但 Query 精确版本、ConditionRef、display_rules、Detail/Form locator 与权限投影尚未实现；真实 E2E | 否 |
+| R2-2 Operation | `PARTIAL / NOT_VERIFIED` | CRUD/主从创建；child_update/delete 专用事务 Runtime；Workflow Start/Task Action 受理与 consumer；Business Action pinned-BEP 与 operation_sequence acceptance/consumer/step receipt/compensation 源码已接通；Workflow event 绑定与 application identity 检查已加固 | sequence/Workflow 新增 unit、B5 PG E2E 与 consumer tests 未执行；BEP 后续终态投影未闭环；R2-5 集中回归未执行 | 否 |
+| R2-3 BusinessModule | `PARTIAL / NOT_VERIFIED` | A3-protected Draft save/validate/compile-preview API; canonical hash; immutable publication/activation repositories and read/activate/runtime endpoints | Draft save supports schema/hash before upstream refs publish; exact reference resolver remains fail-closed for all non-empty refs; publish endpoint/job orchestration and full lifecycle audit remain blocked; tests not run | 否 |
+| R2-4 UI Runtime | `PARTIAL / NOT_VERIFIED` | 唯一 RenderPlan 生产渲染链；组件 Registry；list/create-form adapter；visible_when；display_rules target/effect/ABI projection and restrictive merge source | Exact ConditionRef provider, Query versioned resolver, detail/form locator and field-permission projection remain incomplete; new C8 tests and real browser E2E not run | 否 |
 | R2-5 集中验收 | `NOT_STARTED` | 验收范围已定义 | 后端/PG/API/前端/Playwright/CI/安全复核均需集中执行 | 尚不可开始 |
 
 ## 1. 防止重复工作的执行规则
@@ -534,3 +534,11 @@
 - 该 primitive 尚未接入 BusinessActionOutboxEventHandler / sequence consumer；精确 Published Operation binding resolver、发布期递归/环检查、durable receipt consumer、child Operation 执行、终态汇总/逆序补偿、10 分钟预算仍未完成。
 - 相关提交：`faebdd8d`、`d25fb6ab`、`9ec80fc4`、`985998f5`。
 - 未执行 dotnet build / 单测 / PostgreSQL 测试；生产入口继续 501 fail-closed，DEC-04 不关闭。
+
+### 11.10 R2-3 BusinessModule draft management API slice (IMPLEMENTED_NOT_VERIFIED)
+
+- Platform.Api now references BusinessModule.Application and registers the existing offline BusinessModule schema validator, draft compiler/service, PostgreSQL draft repository and a fail-closed exact-reference resolver.
+- Added `POST .../versions/{moduleVersion}/draft` with A3 `edit_draft` authorization; it validates the route/application identity, Draft status, expected next revision and canonical content hash, then persists schema-valid draft content without requiring upstream references to be published.
+- Added A3 `read_draft`-protected `POST .../validate` and `POST .../compile-preview` endpoints. Validation/preview still resolve exact references and reject unresolved references. The current default resolver returns null for all reference kinds; no reference type is yet enabled until its exact adapter is implemented.
+- This does not add publication orchestration or a publish endpoint. Existing immutable publication/activation repositories and exact active snapshot runtime lookup remain separate; activation cannot create or infer a publication.
+- Added Ui.IntegrationTests source for A3 denial-before-write, save with unpublished references, and validation/preview fail-closed behavior. Not run.
