@@ -28,19 +28,22 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
     private readonly IOperationTransactionRunner _operationTransactions;
     private readonly IPrincipalDirectory _principalDirectory;
     private readonly IWorkflowStore _store;
+    private readonly IWorkflowTaskInputAuthorizationPort? _taskInputAuthorizationPort;
 
     public WorkflowOutboxEventHandler(
         IWorkflowRuntime runtime,
         IWorkflowActionPort actionPort,
         IOperationTransactionRunner operationTransactions,
         IPrincipalDirectory principalDirectory,
-        IWorkflowStore store)
+        IWorkflowStore store,
+        IWorkflowTaskInputAuthorizationPort? taskInputAuthorizationPort = null)
     {
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _actionPort = actionPort ?? throw new ArgumentNullException(nameof(actionPort));
         _operationTransactions = operationTransactions ?? throw new ArgumentNullException(nameof(operationTransactions));
         _principalDirectory = principalDirectory ?? throw new ArgumentNullException(nameof(principalDirectory));
         _store = store ?? throw new ArgumentNullException(nameof(store));
+        _taskInputAuthorizationPort = taskInputAuthorizationPort;
     }
 
     public IReadOnlySet<string> EventTypes => RegisteredEventTypes;
@@ -350,6 +353,29 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                     return OutboxDeliveryResult.NonRetryable("Workflow task action target does not match the pinned workflow binding.");
                 }
 
+                if (string.Equals(action, "complete", StringComparison.Ordinal))
+                {
+                    var taskInput = ReadOptionalElement(payload, "input") ?? EmptyObject();
+                    if (_taskInputAuthorizationPort is not null)
+                    {
+                        await _taskInputAuthorizationPort.ValidateAsync(
+                            ReadRequiredString(payload, "application_code"),
+                            evt.ApplicationId,
+                            target,
+                            taskInput,
+                            principal,
+                            existingDecision: null,
+                            token).ConfigureAwait(false);
+                    }
+                    else if ((target.InputPropertyBindings ?? []).Any(binding =>
+                        string.Equals(binding.Kind, "entity_field", StringComparison.Ordinal)))
+                    {
+                        throw AuthorizationException.Forbidden(
+                            AuthorizationErrorCodes.Forbidden,
+                            "Workflow task entity-field authorization is unavailable.");
+                    }
+                }
+
                 var now = DateTimeOffset.UtcNow;
                 var created = await _store.TryCreateOperationActionReceiptAsync(
                     new WorkflowOperationActionReceipt(
@@ -460,6 +486,12 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         return payload.TryGetProperty(name, out var element)
             && element.ValueKind == JsonValueKind.String
             && element.TryGetGuid(out value);
+    }
+
+    private static JsonElement EmptyObject()
+    {
+        using var document = JsonDocument.Parse("{}");
+        return document.RootElement.Clone();
     }
 
     private static JsonElement? ReadOptionalElement(JsonElement payload, string name) =>
