@@ -16,7 +16,7 @@
 |---|---|---|---|---|
 | R2-0 基线 | `IMPLEMENTED / NOT_VERIFIED` | 旧记录/关系写入口固定拒绝；Operation/BDM 事务端口；基线文档 | main 全量构建、测试、真实 PG 与 HTTP 基线尚未集中执行 | 否，等 R2-5 |
 | R2-1 表达式 | `PARTIAL` | 独立 Contracts/Engine；V1 迁移；V2 AST/Registry/类型/依赖算法部分实现 | A3 依赖闭包授权生产接线；Definition 发布快照；BQM display 消费；PCR-CF-13 | 否 |
-| R2-2 Operation | `PARTIAL / CRITICAL / AGGREGATE_AND_WORKFLOW_ACCEPTANCE_CODED_NOT_VERIFIED` | CRUD；BusinessData ambient transaction；主从创建；Outbox 路由；Workflow store 内部事务修复；child_update/child_delete Runtime 首切片已提交 | replace Runtime；child_update/child_delete 测试/编译验证；Workflow Start/Task Action 受理链的字段授权/失败状态闭环；Business Action operation_sequence 受理与执行链；完整目标授权/审计事件回归 | 否 |
+| R2-2 Operation | `PARTIAL / NOT_VERIFIED` | CRUD/主从创建；child_update/child_delete 专用事务 Runtime；Workflow Start/Task Action 受理与 consumer；Business Action pinned-BEP 受理与 consumer；统一幂等、A3、audit/Outbox 基础链 | replace collection 语义协议阻塞；Business Action operation_sequence 映射/补偿协议阻塞；Workflow task input 的 A3 field-usage 映射未冻结；BEP 后续终态投影未闭环；全部新增 PG/API 测试未执行 | 否 |
 | R2-3 BusinessModule | `PARTIAL / PROTOCOL_BLOCKED` | Draft 保存、Schema/引用校验、Compile Preview 元数据 | 逐动作 A3 授权协议；canonical content hash；发布/激活/运行时精确解析协议和生产链 | 否 |
 | R2-4 UI Runtime | `PARTIAL` | 唯一 RenderPlan 生产渲染链；组件 Registry；list/create-form adapter；visible_when 注入求值 | Published 工件接入；Query 精确版本；display_rules；详情定位/表单查询等协议能力；真实 E2E | 否 |
 | R2-5 集中验收 | `NOT_STARTED` | 验收范围已定义 | 后端/PG/API/前端/Playwright/CI/安全复核均需集中执行 | 尚不可开始 |
