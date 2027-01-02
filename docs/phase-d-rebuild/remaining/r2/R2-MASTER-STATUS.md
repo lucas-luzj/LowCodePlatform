@@ -454,3 +454,9 @@
 - DEC-03 要求平台配置固定最大批量上限，并在受理阶段拒绝超限请求；客户端不得放宽。
 - 当前仓库未找到可复用的 Operation aggregate batch limit 配置/常量。未擅自写入任意数值，也未让客户端可传上限。
 - replace handler 目前尚未执行 item count 上限检查；DEC-03 仍有此项待实现。需要由平台配置给出权威固定值/配置来源后接入 Runtime 与 Schema/API guardrail。
+
+
+### 11.30 Replace stale parent-version regression source (SOURCE_UPDATED_NOT_RUN)
+
+- 混合替换成功测试追加第二次请求：继续使用旧 parent expected_version=1，必须在父记录锁内返回 409 `OPERATION_CONCURRENCY_CONFLICT`。
+- 同时断言第二次拒绝不增加 execution/idempotency/audit/outbox。该测试源码验证父版本 touch 真正构成后续 aggregate replace 的并发门禁；未执行。
