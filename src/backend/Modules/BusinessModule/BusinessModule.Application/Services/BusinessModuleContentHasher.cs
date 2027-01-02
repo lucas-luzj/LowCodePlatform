@@ -1,0 +1,175 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+
+namespace LowCodePlatform.BusinessModule.Application.Services;
+
+/// <summary>
+/// Produces the approved BusinessModule canonical content digest. Object keys are ordered
+/// ordinally, array order is preserved, duplicate properties and non-finite numbers are rejected,
+/// and service-managed envelope fields are excluded only at the root definition level.
+/// </summary>
+public static class BusinessModuleContentHasher
+{
+    private static readonly HashSet<string> ExcludedRootProperties = new(StringComparer.Ordinal)
+    {
+        "content_hash",
+        "draft_revision",
+        "created_at",
+        "updated_at",
+        "created_by",
+        "updated_by",
+        "artifact_hash",
+        "publication_id",
+        "published_at",
+        "diagnostics"
+    };
+
+    private static readonly JsonSerializerOptions StringOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    public static string Compute(JsonElement definition)
+    {
+        if (definition.ValueKind != JsonValueKind.Object)
+            throw new ArgumentException("BusinessModule definition must be a JSON object.", nameof(definition));
+
+        var builder = new StringBuilder();
+        WriteObject(builder, definition, excludeServiceMetadata: true);
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()));
+        return "sha256:" + Convert.ToHexStringLower(digest);
+    }
+
+    public static string Canonicalize(JsonElement value)
+    {
+        var builder = new StringBuilder();
+        WriteValue(builder, value);
+        return builder.ToString();
+    }
+
+    private static void WriteValue(StringBuilder builder, JsonElement value)
+    {
+        switch (value.ValueKind)
+        {
+            case JsonValueKind.Object:
+                WriteObject(builder, value, excludeServiceMetadata: false);
+                break;
+            case JsonValueKind.Array:
+                builder.Append('[');
+                var first = true;
+                foreach (var item in value.EnumerateArray())
+                {
+                    if (!first) builder.Append(',');
+                    WriteValue(builder, item);
+                    first = false;
+                }
+                builder.Append(']');
+                break;
+            case JsonValueKind.String:
+                builder.Append(JsonSerializer.Serialize(value.GetString(), StringOptions));
+                break;
+            case JsonValueKind.Number:
+                builder.Append(CanonicalizeNumber(value));
+                break;
+            case JsonValueKind.True:
+                builder.Append("true");
+                break;
+            case JsonValueKind.False:
+                builder.Append("false");
+                break;
+            case JsonValueKind.Null:
+                builder.Append("null");
+                break;
+            default:
+                throw new JsonException("Unsupported JSON token in canonical BusinessModule content.");
+        }
+    }
+
+    private static void WriteObject(StringBuilder builder, JsonElement value, bool excludeServiceMetadata)
+    {
+        var properties = new SortedDictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var property in value.EnumerateObject())
+        {
+            if (excludeServiceMetadata && ExcludedRootProperties.Contains(property.Name))
+                continue;
+            if (!properties.TryAdd(property.Name, property.Value))
+                throw new JsonException($"Duplicate JSON property '{property.Name}' is not permitted.");
+        }
+
+        builder.Append('{');
+        var first = true;
+        foreach (var property in properties)
+        {
+            if (!first) builder.Append(',');
+            builder.Append(JsonSerializer.Serialize(property.Key, StringOptions));
+            builder.Append(':');
+            WriteValue(builder, property.Value);
+            first = false;
+        }
+        builder.Append('}');
+    }
+
+    private static string CanonicalizeNumber(JsonElement value)
+    {
+        var number = value.GetDouble();
+        if (!double.IsFinite(number))
+            throw new JsonException("Non-finite JSON numbers are not permitted in canonical content.");
+        if (number == 0d)
+            return "0";
+
+        var raw = number.ToString("R", CultureInfo.InvariantCulture).ToLowerInvariant();
+        var negative = raw.StartsWith('-', StringComparison.Ordinal);
+        if (negative) raw = raw[1..];
+
+        var exponentIndex = raw.IndexOf('e');
+        var exponent = 0;
+        if (exponentIndex >= 0)
+        {
+            exponent = int.Parse(raw[(exponentIndex + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+            raw = raw[..exponentIndex];
+        }
+
+        var decimalIndex = raw.IndexOf('.');
+        var decimalPosition = decimalIndex >= 0 ? decimalIndex : raw.Length;
+        var digits = decimalIndex >= 0 ? raw.Remove(decimalIndex, 1) : raw;
+        decimalPosition += exponent;
+
+        var leadingZeros = 0;
+        while (leadingZeros < digits.Length - 1 && digits[leadingZeros] == '0')
+            leadingZeros++;
+        if (leadingZeros > 0)
+        {
+            digits = digits[leadingZeros..];
+            decimalPosition -= leadingZeros;
+        }
+
+        while (digits.Length > 1 && digits[^1] == '0')
+            digits = digits[..^1];
+
+        string result;
+        if (decimalPosition > 0 && decimalPosition <= 21)
+        {
+            result = decimalPosition >= digits.Length
+                ? digits + new string('0', decimalPosition - digits.Length)
+                : digits.Insert(decimalPosition, ".");
+        }
+        else if (decimalPosition <= 0 && decimalPosition > -6)
+        {
+            result = "0." + new string('0', -decimalPosition) + digits;
+        }
+        else
+        {
+            var scientificExponent = decimalPosition - 1;
+            result = digits.Length == 1
+                ? digits
+                : digits[0] + "." + digits[1..];
+            result += "e" + (scientificExponent >= 0 ? "+" : string.Empty)
+                + scientificExponent.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return negative ? "-" + result : result;
+    }
+}
