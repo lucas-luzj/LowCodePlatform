@@ -330,8 +330,10 @@ public sealed class ComputedFieldDisplayProjector
                 if (!values.TryGetValue(fieldId, out var rootValue))
                     throw EvaluationFailed();
                 value = rootValue;
-                if (value is ExpressionValue.MissingValue or ExpressionValue.UnknownValue)
+                if (value is ExpressionValue.MissingValue)
                     value = new ExpressionValue.NullValue();
+                else if (value is ExpressionValue.UnknownValue)
+                    throw EvaluationFailed();
             }
 
             try
