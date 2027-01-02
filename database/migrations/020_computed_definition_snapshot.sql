@@ -101,7 +101,7 @@ BEGIN
       FROM definition.definition d
      WHERE d.id = NEW.definition_id;
 
-    IF NEW.status <> 'published'
+    IF NEW.status IS DISTINCT FROM 'published'
        OR v_definition_type IS DISTINCT FROM 'entity'
        OR NEW.schema_version IS DISTINCT FROM '1.1.0' THEN
         RETURN NEW;
