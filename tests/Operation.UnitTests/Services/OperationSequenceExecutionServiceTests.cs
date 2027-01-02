@@ -204,6 +204,35 @@ public sealed class OperationSequenceExecutionServiceTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_DoesNotFailRunningReceiptWhenRecoveryLookupIsUnavailable()
+    {
+        var startedAt = DateTimeOffset.UtcNow;
+        var clock = new ManualTimeProvider(startedAt);
+        var repository = new FakeDefinitionRepository(CreateChildRecord());
+        var receipts = new FakeReceiptRepository();
+        var runtime = new FakeOperationRuntime
+        {
+            ResultStatus = OperationContractConstants.ExecutionStatusInProgress
+        };
+        var service = CreateService(runtime, receipts, repository, clock);
+        var execution = ParentExecution() with { StartedAt = startedAt };
+
+        var firstAttempt = await Assert.ThrowsAsync<OperationException>(() =>
+            service.ExecuteAsync(
+                "crm", ParentDefinition(), execution, Parse("""{}"""), Principal(), "sequence-test"));
+        Assert.Equal(OperationErrorCodes.OutcomeUnknown, firstAttempt.Code);
+        Assert.Equal("Running", Assert.Single(await receipts.ListByParentAsync(ParentExecutionId)).Status);
+
+        clock.Advance(TimeSpan.FromMinutes(11));
+        var recoveryAttempt = await Assert.ThrowsAsync<OperationException>(() =>
+            service.ExecuteAsync(
+                "crm", ParentDefinition(), execution, Parse("""{}"""), Principal(), "sequence-test"));
+
+        Assert.Equal(OperationErrorCodes.OutcomeUnknown, recoveryAttempt.Code);
+        Assert.Equal("Running", Assert.Single(await receipts.ListByParentAsync(ParentExecutionId)).Status);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_CompensatesSuccessfulStepsInReverseOrder()
     {
         var repository = new FakeDefinitionRepository(
