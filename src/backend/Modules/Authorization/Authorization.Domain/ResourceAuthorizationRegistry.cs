@@ -25,6 +25,17 @@ public static class ResourceAuthorizationRegistry
                 AuthorizationContractConstants.ActionInteract,
                 AuthorizationContractConstants.ActionDesign,
                 AuthorizationContractConstants.ActionPublish
+            },
+            [AuthorizationContractConstants.ResourceTypeBusinessModule] = new HashSet<string>(StringComparer.Ordinal)
+            {
+                AuthorizationContractConstants.ActionCreate,
+                AuthorizationContractConstants.ActionEditDraft,
+                AuthorizationContractConstants.ActionValidate,
+                AuthorizationContractConstants.ActionPublish,
+                AuthorizationContractConstants.ActionActivate,
+                AuthorizationContractConstants.ActionReadDraft,
+                AuthorizationContractConstants.ActionReadHistory,
+                AuthorizationContractConstants.ActionReadPublication
             }
         };
 
@@ -76,7 +87,10 @@ public static class ResourceAuthorizationRegistry
             && (string.Equals(action, AuthorizationContractConstants.ActionDesign, StringComparison.Ordinal)
                 || string.Equals(action, AuthorizationContractConstants.ActionPublish, StringComparison.Ordinal)))
         || (string.Equals(resourceType, AuthorizationContractConstants.ResourceTypeApplication, StringComparison.Ordinal)
-            && string.Equals(action, AuthorizationContractConstants.ActionAdmin, StringComparison.Ordinal));
+            && string.Equals(action, AuthorizationContractConstants.ActionAdmin, StringComparison.Ordinal))
+        || (string.Equals(resourceType, AuthorizationContractConstants.ResourceTypeBusinessModule, StringComparison.Ordinal)
+            && (string.Equals(action, AuthorizationContractConstants.ActionPublish, StringComparison.Ordinal)
+                || string.Equals(action, AuthorizationContractConstants.ActionActivate, StringComparison.Ordinal)));
 
     /// <summary>
     /// Validates that <paramref name="resource"/> is non-null and has a non-empty application id,
