@@ -72,7 +72,7 @@ public sealed class PostgresOperationTransactionRunner : IOperationTransactionRu
     }
 }
 
-internal sealed class PostgresOperationTransaction : IOperationTransaction
+internal sealed class PostgresOperationTransaction : IOperationTransaction, IOperationAggregateCollectionReader
 {
     private readonly NpgsqlConnection _connection;
     private readonly NpgsqlTransaction _transaction;
@@ -144,6 +144,44 @@ internal sealed class PostgresOperationTransaction : IOperationTransaction
         }
 
         return ReadSnapshot(reader);
+    }
+
+    public async Task<IReadOnlyList<OperationRecordSnapshot>> LockRelatedRecordsAsync(
+        Guid applicationId,
+        Guid childEntityId,
+        string relationshipFieldId,
+        Guid parentRecordId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(relationshipFieldId))
+            throw new ArgumentException("A relationship field id is required.", nameof(relationshipFieldId));
+
+        // The relationship field id and parent id are parameters, never interpolated into SQL.
+        // Stable UUID ordering prevents two aggregate writers from taking child locks in
+        // different orders when they replace overlapping collections.
+        const string sql = """
+            SELECT id, application_id, entity_id, version, data::text,
+                   owner_department_id, owner_user_id, created_by
+            FROM business.business_record
+            WHERE application_id = @application_id
+              AND entity_id = @entity_id
+              AND deleted_at IS NULL
+              AND data ->> @relationship_field_id = @parent_record_id
+            ORDER BY id
+            FOR UPDATE
+            """;
+
+        await using var command = CreateCommand(sql);
+        command.Parameters.Add(new NpgsqlParameter("application_id", NpgsqlDbType.Uuid) { Value = applicationId });
+        command.Parameters.Add(new NpgsqlParameter("entity_id", NpgsqlDbType.Uuid) { Value = childEntityId });
+        command.Parameters.Add(new NpgsqlParameter("relationship_field_id", NpgsqlDbType.Text) { Value = relationshipFieldId });
+        command.Parameters.Add(new NpgsqlParameter("parent_record_id", NpgsqlDbType.Text) { Value = parentRecordId.ToString("D") });
+
+        var records = new List<OperationRecordSnapshot>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            records.Add(ReadSnapshot(reader));
+        return records;
     }
 
     private static OperationRecordSnapshot ReadSnapshot(NpgsqlDataReader reader) =>
