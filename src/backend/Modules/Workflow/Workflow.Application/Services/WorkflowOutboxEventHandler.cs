@@ -26,6 +26,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
     private readonly IWorkflowRuntime _runtime;
     private readonly IWorkflowActionPort _actionPort;
     private readonly IOperationTransactionRunner _operationTransactions;
+    private readonly IOperationDefinitionRepository _operationDefinitions;
     private readonly IPrincipalDirectory _principalDirectory;
     private readonly IWorkflowStore _store;
     private readonly IWorkflowTaskInputAuthorizationPort? _taskInputAuthorizationPort;
@@ -35,6 +36,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         IWorkflowRuntime runtime,
         IWorkflowActionPort actionPort,
         IOperationTransactionRunner operationTransactions,
+        IOperationDefinitionRepository operationDefinitions,
         IPrincipalDirectory principalDirectory,
         IWorkflowStore store,
         IWorkflowTaskInputAuthorizationPort? taskInputAuthorizationPort = null,
@@ -43,6 +45,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _actionPort = actionPort ?? throw new ArgumentNullException(nameof(actionPort));
         _operationTransactions = operationTransactions ?? throw new ArgumentNullException(nameof(operationTransactions));
+        _operationDefinitions = operationDefinitions ?? throw new ArgumentNullException(nameof(operationDefinitions));
         _principalDirectory = principalDirectory ?? throw new ArgumentNullException(nameof(principalDirectory));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _taskInputAuthorizationPort = taskInputAuthorizationPort;
@@ -102,6 +105,59 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
             if (!accepted && !inProgress)
             {
                 return OutboxDeliveryResult.NonRetryable("Workflow action has no matching accepted Operation execution.");
+            }
+
+            var applicationCode = ReadRequiredString(payload, "application_code");
+            var operationDefinitionRecord = await _operationDefinitions.GetPublishedAsync(
+                applicationCode,
+                execution.OperationId,
+                execution.OperationVersion,
+                cancellationToken).ConfigureAwait(false);
+            if (operationDefinitionRecord is null
+                || operationDefinitionRecord.Document is null
+                || operationDefinitionRecord.ApplicationDbId != evt.ApplicationId
+                || !string.Equals(operationDefinitionRecord.Status, OperationContractConstants.LifecyclePublished, StringComparison.Ordinal)
+                || !string.Equals(operationDefinitionRecord.OperationId, execution.OperationId, StringComparison.Ordinal)
+                || operationDefinitionRecord.Version != execution.OperationVersion)
+            {
+                return OutboxDeliveryResult.NonRetryable("Workflow action parent Operation identity is unavailable or mismatched.");
+            }
+
+            var operationDocument = operationDefinitionRecord.Document;
+            var workflowBinding = operationDocument.WorkflowBinding;
+            var expectedOperationKind = string.Equals(
+                evt.EventType,
+                OperationContractConstants.WorkflowStartRequestedEvent,
+                StringComparison.Ordinal)
+                    ? OperationContractConstants.OperationKindWorkflowStart
+                    : OperationContractConstants.OperationKindWorkflowTaskAction;
+            var payloadWorkflowId = ReadRequiredString(payload, "workflow_id");
+            if (!string.Equals(operationDocument.OperationKind, expectedOperationKind, StringComparison.Ordinal)
+                || workflowBinding is null
+                || !string.Equals(workflowBinding.WorkflowId, payloadWorkflowId, StringComparison.Ordinal))
+            {
+                return OutboxDeliveryResult.NonRetryable("Workflow action payload does not match its published parent Operation binding.");
+            }
+
+            if (string.Equals(evt.EventType, OperationContractConstants.WorkflowStartRequestedEvent, StringComparison.Ordinal))
+            {
+                var payloadWorkflowVersion = ReadRequiredInt32(payload, "workflow_version");
+                if (workflowBinding.WorkflowVersion != payloadWorkflowVersion
+                    || !string.Equals(
+                        ReadRequiredString(payload, "target_entity_id"),
+                        operationDocument.Target?.EntityId,
+                        StringComparison.Ordinal)
+                    || ReadOptionalGuid(payload, "target_record_id") != execution.TargetRecordId)
+                {
+                    return OutboxDeliveryResult.NonRetryable("Workflow start payload does not match its published parent Operation target/version.");
+                }
+            }
+            else if (!string.Equals(
+                         workflowBinding.Action,
+                         ReadRequiredString(payload, "action"),
+                         StringComparison.Ordinal))
+            {
+                return OutboxDeliveryResult.NonRetryable("Workflow task action does not match its published parent Operation binding.");
             }
 
             acceptedExecution = execution;
