@@ -526,7 +526,9 @@
       ],
       "properties": {
         "target_pointer": {
-          "$ref": "#/$defs/json_pointer"
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^/(?:[^~/]|~[01])*$"
         },
         "source": {
           "$ref": "#/$defs/sequence_value_source"
@@ -764,6 +766,30 @@
         }
       },
       "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action_binding": {
+                "properties": {
+                  "type": {
+                    "const": "operation_sequence"
+                  }
+                },
+                "required": [
+                  "type"
+                ]
+              }
+            },
+            "required": [
+              "action_binding"
+            ]
+          },
+          "then": {
+            "required": [
+              "failure_policy"
+            ]
+          }
+        },
         {
           "if": {
             "properties": {
