@@ -86,8 +86,8 @@ BusinessModuleDefinition Schema 已升至 1.1.0，新增 x-content-hash amendmen
 - 尚未执行编译、单测或真实 PostgreSQL；状态 IMPLEMENTED_NOT_VERIFIED。
 
 ### R2-DEC-08
-- 新增 migration 017：publication_snapshot 与 activation_pointer 两张表；发布快照外键绑定 Published module_version，DB trigger 强制 hash/version 一致并禁止快照更新/删除；activation pointer 使用独立 activation_revision，且只能指向同模块 publication。
+- 新增 migration 017：publication_snapshot 与 activation_pointer 两张表；发布快照外键绑定 Published module_version，DB trigger 强制 snapshot JSON 身份/hash/version 与 Published module_version 一致并禁止快照更新/删除；activation pointer 使用独立 activation_revision，且只能指向同模块 publication、禁止删除。
 - 新增 PublishedSnapshot 与 ActivationPointer 两份独立 JSON Schema/vectors；原 publication job schema 升至 1.1.0，移除 activated/activated_at 权威字段。
-- 新增 PostgresBusinessModulePublicationRepository：PublishAsync 仅接受 Ready 版本并在单事务内写 Published metadata + immutable snapshot；ActivateAsync 按 expectedActivationRevision 更新指针，支持回滚到既有 publication。
+- 新增 PostgresBusinessModulePublicationRepository：PublishAsync 仅接受 Ready 版本并在单事务内写 Published metadata + immutable snapshot；ActivateAsync 按 expectedActivationRevision 更新指针，支持回滚到既有 publication；ResolveActivePublicationAsync 只通过 activation_pointer 精确联接 publication_id，不存在 latest fallback。
 - 新增 PostgreSQL 集成测试源码覆盖发布快照、激活 revision、陈旧 revision 拒绝与快照不可变；尚未执行。
 - Runtime activation resolver、A3 publish/activate API 接线、完整 publication job/receipt orchestration 尚未完成；状态 IMPLEMENTED_NOT_VERIFIED。
