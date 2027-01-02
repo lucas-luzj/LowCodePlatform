@@ -228,6 +228,130 @@ public sealed class OperationWriteModelParserTests
         Assert.Equal(3, parsed.BusinessAction.ActionBinding.BepVersion);
     }
 
+    [Fact]
+    public void Parse_AcceptsOperationSequenceWithExplicitStepMappings()
+    {
+        var node = BaseDefinition(null);
+        node["operation_kind"] = OperationContractConstants.OperationKindBusinessAction;
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["capabilities"] = new JsonArray("business_action");
+        node["idempotency_policy"]!["required"] = true;
+        node["effects"] = new JsonArray();
+        node["business_action"] = new JsonObject
+        {
+            ["failure_policy"] = "fail",
+            ["action_binding"] = new JsonObject
+            {
+                ["type"] = "operation_sequence",
+                ["steps"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["step_id"] = "create_order",
+                        ["operation_id"] = "create_order",
+                        ["version"] = 1,
+                        ["input_mapping"] = new JsonArray
+                        {
+                            new JsonObject
+                            {
+                                ["target_pointer"] = "/customer_id",
+                                ["source"] = new JsonObject { ["kind"] = "input_ref", ["pointer"] = "/customer_id" }
+                            }
+                        },
+                        ["output_projection"] = new JsonArray
+                        {
+                            new JsonObject { ["output_key"] = "record_id", ["source_pointer"] = "/record_id" }
+                        }
+                    },
+                    new JsonObject
+                    {
+                        ["step_id"] = "create_line",
+                        ["operation_id"] = "create_order_line",
+                        ["version"] = 2,
+                        ["input_mapping"] = new JsonArray
+                        {
+                            new JsonObject
+                            {
+                                ["target_pointer"] = "/order_id",
+                                ["source"] = new JsonObject
+                                {
+                                    ["kind"] = "step_output_ref",
+                                    ["step_id"] = "create_order",
+                                    ["pointer"] = "/record_id"
+                                }
+                            }
+                        },
+                        ["output_projection"] = new JsonArray()
+                    }
+                }
+            }
+        };
+
+        var parsed = OperationDefinitionParser.Parse(node.ToJsonString());
+
+        var steps = parsed.BusinessAction!.ActionBinding.Steps!;
+        Assert.Equal(2, steps.Count);
+        Assert.Equal("create_order", steps[0].StepId);
+        Assert.Equal("create_order_line", steps[1].OperationId);
+        Assert.Equal("step_output_ref", steps[1].InputMapping[0].Source.Kind);
+    }
+
+    [Fact]
+    public void Parse_RejectsOperationSequenceForwardStepReference()
+    {
+        var node = BaseDefinition(null);
+        node["operation_kind"] = OperationContractConstants.OperationKindBusinessAction;
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["capabilities"] = new JsonArray("business_action");
+        node["idempotency_policy"]!["required"] = true;
+        node["effects"] = new JsonArray();
+        node["business_action"] = new JsonObject
+        {
+            ["failure_policy"] = "fail",
+            ["action_binding"] = new JsonObject
+            {
+                ["type"] = "operation_sequence",
+                ["steps"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["step_id"] = "first",
+                        ["operation_id"] = "create_order",
+                        ["version"] = 1,
+                        ["input_mapping"] = new JsonArray
+                        {
+                            new JsonObject
+                            {
+                                ["target_pointer"] = "/order_id",
+                                ["source"] = new JsonObject
+                                {
+                                    ["kind"] = "step_output_ref",
+                                    ["step_id"] = "later",
+                                    ["pointer"] = "/record_id"
+                                }
+                            }
+                        },
+                        ["output_projection"] = new JsonArray()
+                    },
+                    new JsonObject
+                    {
+                        ["step_id"] = "later",
+                        ["operation_id"] = "create_order_line",
+                        ["version"] = 1,
+                        ["input_mapping"] = new JsonArray(),
+                        ["output_projection"] = new JsonArray()
+                    }
+                }
+            }
+        };
+
+        var exception = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(node.ToJsonString()));
+
+        Assert.Contains(exception.Diagnostics, diagnostic =>
+            diagnostic.Path == "$.business_action.action_binding.steps[0].input_mapping[0].source.step_id");
+    }
+
     [Theory]
     [InlineData("workflow_start", "workflow_actions", false)]
     [InlineData("workflow_task_action", "workflow_actions", false)]
