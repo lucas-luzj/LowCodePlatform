@@ -6,6 +6,7 @@ using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessModule.Contracts;
 using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Definition.Contracts;
+using LowCodePlatform.Query.Application.Abstractions;
 using LowCodePlatform.Query.Contracts;
 
 namespace LowCodePlatform.Api.Services;
@@ -70,7 +71,8 @@ public sealed class QueryBindingRuntime
                 $"Published QueryDefinition '{request.QueryId}@{request.QueryVersion}' was not found.");
         }
 
-        var queryContent = query!.Document.Content;
+        var queryRecord = query!;
+        var queryContent = queryRecord.Document.Content;
         var entityReference = GetObject(queryContent, "entity");
         var entityId = GetRequiredString(entityReference, "definition_id");
         var entityVersion = GetRequiredInt32(entityReference, "definition_version");
@@ -106,17 +108,19 @@ public sealed class QueryBindingRuntime
                 $"BusinessModule publication '{request.ModulePublicationId:D}' was not found for this application.");
         }
 
+        var publicationRecord = publication!;
         if (!SnapshotReferencesQuery(
-                publication.Snapshot,
+                publicationRecord.Snapshot,
                 request.QueryId,
                 request.QueryVersion,
-                query.ContentHash))
+                queryRecord.ContentHash))
         {
             throw QueryException.Forbidden(
                 QueryErrorCodes.QueryBindingNotInModulePublication,
                 $"QueryDefinition '{request.QueryId}@{request.QueryVersion}' is not bound by BusinessModule publication '{request.ModulePublicationId:D}'.");
         }
 
+        var entityRecord = entity!;
         var compilerVersion = GetRequiredString(queryContent, "compiler_version");
         var runtimeVersion = GetRequiredString(queryContent, "runtime_version");
         if (!string.Equals(compilerVersion, SupportedBqmVersion, StringComparison.Ordinal)
@@ -129,7 +133,7 @@ public sealed class QueryBindingRuntime
 
         var parameterDefinitions = ReadParameterDefinitions(queryContent);
         var parameterValues = ValidateParameters(request.Parameters, parameterDefinitions);
-        var filter = CompileFilter(queryContent, parameterDefinitions, parameterValues);
+        var filter = CompileFilter(queryContent, parameterValues);
         var pagination = CompilePagination(queryContent, request.Pagination);
         var compiledRequest = CompileBqmRequest(
             request,
@@ -148,14 +152,14 @@ public sealed class QueryBindingRuntime
         return result with
         {
             BindingSnapshot = new QueryBindingSnapshot(
-                query.DefinitionId,
-                query.Version,
-                query.ContentHash,
-                entity.DefinitionId,
-                entity.Version,
-                entity.ContentHash,
-                ComputeFieldSnapshotHash(entity.Document.Content, queryContent),
-                publication.PublicationId)
+                queryRecord.DefinitionId,
+                queryRecord.Version,
+                queryRecord.ContentHash,
+                entityRecord.DefinitionId,
+                entityRecord.Version,
+                entityRecord.ContentHash,
+                ComputeFieldSnapshotHash(entityRecord.Document.Content, queryContent),
+                publicationRecord.PublicationId)
         };
     }
 
@@ -339,7 +343,6 @@ public sealed class QueryBindingRuntime
 
     private static JsonElement? CompileFilter(
         JsonElement queryContent,
-        IReadOnlyDictionary<string, ParameterDefinition> definitions,
         IReadOnlyDictionary<string, JsonElement> values)
     {
         var filterDefinition = GetObject(queryContent, "filter");
