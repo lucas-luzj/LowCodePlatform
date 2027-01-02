@@ -42,7 +42,7 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             ApplicationId,
             "business_module",
             ModuleCode,
-            "validate",
+            "read_draft",
             "permit",
             BusinessRole);
 
@@ -117,14 +117,14 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             ApplicationId,
             "business_module",
             ModuleCode,
-            "edit_draft",
+            "create",
             "permit",
             BusinessRole);
         await Database.CreateResourcePolicyAsync(
             ApplicationId,
             "business_module",
             ModuleCode,
-            "read_draft",
+            "validate",
             "permit",
             BusinessRole);
 
@@ -166,7 +166,7 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             ApplicationId,
             "business_module",
             ModuleCode,
-            "read_draft",
+            "validate",
             "permit",
             BusinessRole);
         var content = BuildDraftContent(includeUnpublishedReference: true);
