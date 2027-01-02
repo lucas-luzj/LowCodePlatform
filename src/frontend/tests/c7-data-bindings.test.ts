@@ -319,8 +319,8 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     await flushPromises();
     await nextTick();
 
-    const readonlyInput = wrapper.find('input[name="order_no"]');
-    const writeOnlyInput = wrapper.find('input[name="unmapped_note"]');
+    const readonlyInput = wrapper.find<HTMLInputElement>('input[name="order_no"]');
+    const writeOnlyInput = wrapper.find<HTMLInputElement>('input[name="unmapped_note"]');
     expect(readonlyInput.exists()).toBe(true);
     expect(readonlyInput.attributes('readonly')).toBeDefined();
     expect(readonlyInput.element.value).toBe('SO-001');
