@@ -40,6 +40,21 @@ public sealed class OperationSequenceDefinitionResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_RejectsUnmappedRequiredChildInput()
+    {
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2, requireCustomerId: true));
+        var resolver = new OperationSequenceDefinitionResolver(repository);
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            resolver.ResolveAsync(
+                "crm",
+                ApplicationId,
+                ParentDefinition(),
+                Binding(Step("archive", "archive_customer", 2))));
+    }
+
+    [Fact]
     public async Task ResolveAsync_RejectsIncompatibleInputMappingTypes()
     {
         var repository = new FakeDefinitionRepository();
@@ -256,13 +271,24 @@ public sealed class OperationSequenceDefinitionResolverTests
     private static OperationBusinessActionStep Step(string stepId, string operationId, int version) =>
         new() { StepId = stepId, OperationId = operationId, Version = version };
 
-    private static OperationDefinitionRecord CreateRecord(string operationId, int version, Guid? applicationId = null, string inputType = "string")
+    private static OperationDefinitionRecord CreateRecord(string operationId, int version, Guid? applicationId = null, string inputType = "string", bool requireCustomerId = false)
     {
         var node = JsonNode.Parse(SchemaTestHelper.ReadRepoText(
             "definitions/schemas/operation/samples/valid-archive-customer.json"))!.AsObject();
         node["operation_id"] = operationId;
         node["version"] = version;
-        node["input_schema"] = JsonNode.Parse($"""{"type":"object","properties":{"customer_id":{"type":"{{inputType}}"}},"additionalProperties":false}""");
+        var inputSchema = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["customer_id"] = new JsonObject { ["type"] = inputType }
+            },
+            ["additionalProperties"] = false
+        };
+        if (requireCustomerId)
+            inputSchema["required"] = new JsonArray { JsonValue.Create("customer_id") };
+        node["input_schema"] = inputSchema;
         node["output_schema"] = JsonNode.Parse("""{"type":"object","properties":{"archived":{"type":"boolean"}},"additionalProperties":false}""");
         var document = JsonSerializer.Deserialize<OperationDefinitionDocument>(node.ToJsonString())!;
         return new OperationDefinitionRecord
