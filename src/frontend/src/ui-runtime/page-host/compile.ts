@@ -1,5 +1,6 @@
 import type {
   Diagnostic,
+  DisplayRule,
   LayoutNode,
   RenderPlan,
   ResolvedBinding,
@@ -75,6 +76,102 @@ function collectComponentRefs(
   }
   for (const child of node.children) {
     collectComponentRefs(child, out);
+  }
+}
+
+function collectDisplayRuleTargets(node: LayoutNode, target: string, matches: Set<LayoutNode>): void {
+  if (node.id === target) {
+    matches.add(node);
+  }
+  if (node.type === 'component') {
+    if (node.component.component_id === target) {
+      matches.add(node);
+    }
+    for (const child of node.component.children ?? []) {
+      collectDisplayRuleTargets(child, target, matches);
+    }
+    return;
+  }
+  for (const child of node.children) {
+    collectDisplayRuleTargets(child, target, matches);
+  }
+}
+
+function validateDisplayRules(
+  rules: DisplayRule[],
+  rootLayout: LayoutNode,
+  diagnostics: Diagnostic[],
+): void {
+  const ruleIds = new Set<string>();
+  for (const [index, rule] of rules.entries()) {
+    const path = `/presentation/display_rules/${index}`;
+    if (ruleIds.has(rule.rule_id)) {
+      diagnostics.push(errorDiagnostic(
+        'DISPLAY_RULE_ID_DUPLICATE',
+        `display_rule rule_id ${rule.rule_id} 重复。`,
+        `${path}/rule_id`,
+      ));
+      continue;
+    }
+    ruleIds.add(rule.rule_id);
+
+    const matches = new Set<LayoutNode>();
+    collectDisplayRuleTargets(rootLayout, rule.target, matches);
+    if (matches.size === 0) {
+      diagnostics.push(errorDiagnostic(
+        'DISPLAY_RULE_TARGET_NOT_FOUND',
+        `display_rule target ${rule.target} 未匹配当前 View 的稳定 node id 或唯一 component id。`,
+        `${path}/target`,
+      ));
+      continue;
+    }
+    if (matches.size > 1) {
+      diagnostics.push(errorDiagnostic(
+        'DISPLAY_RULE_TARGET_AMBIGUOUS',
+        `display_rule target ${rule.target} 匹配多个布局节点，必须使用唯一 node id。`,
+        `${path}/target`,
+      ));
+      continue;
+    }
+
+    if (rule.effect === 'show' || rule.effect === 'hide') {
+      continue;
+    }
+
+    const target = [...matches][0];
+    if (target.type !== 'component') {
+      diagnostics.push(errorDiagnostic(
+        'DISPLAY_RULE_EFFECT_UNSUPPORTED',
+        `display_rule effect ${rule.effect} 只能作用于具有对应布尔 ABI 属性的组件节点。`,
+        `${path}/effect`,
+      ));
+      continue;
+    }
+
+    const resolution = resolveComponent(
+      target.component.component_id,
+      target.component.version,
+      SUPPORTED_RUNTIME_ABI,
+    );
+    if (!resolution.ok) {
+      continue;
+    }
+
+    const propertyName = rule.effect === 'enable' || rule.effect === 'disable'
+      ? 'disabled'
+      : rule.effect === 'require'
+        ? 'required'
+        : 'readonly';
+    const propsSchema = resolution.entry.manifest.props_schema as unknown as Record<string, unknown>;
+    const properties = isRecord(propsSchema['properties']) ? propsSchema['properties'] : null;
+    const propertySchema = properties ? properties[propertyName] : undefined;
+    if (!isRecord(propertySchema) || propertySchema['type'] !== 'boolean') {
+      diagnostics.push(errorDiagnostic(
+        'DISPLAY_RULE_EFFECT_UNSUPPORTED',
+        `组件 ${target.component.component_id} 未声明布尔属性 ${propertyName}，拒绝投影 ${rule.effect}。`,
+        `${path}/effect`,
+      ));
+    }
   }
 }
 
@@ -194,16 +291,7 @@ export function compileRuntimePlan(
   diagnostics.push(...schema.diagnostics);
 
   const doc = document as unknown as UiDefinition;
-  const displayRules = doc.presentation?.display_rules;
-  if (Array.isArray(displayRules) && displayRules.length > 0) {
-    diagnostics.push(
-      errorDiagnostic(
-        'DISPLAY_RULES_UNSUPPORTED',
-        '页面包含 display_rules，但当前 Runtime 尚未实现其 target/effect 执行语义。',
-        '/presentation/display_rules',
-      ),
-    );
-  }
+  const displayRules = doc.presentation?.display_rules ?? [];
   const interactions = Array.isArray(doc.interactions) ? doc.interactions : [];
   for (const [index, raw] of interactions.entries()) {
     const parsed = parseInteractionDefinition(raw);
@@ -229,6 +317,7 @@ export function compileRuntimePlan(
     );
   } else {
     validateLayoutComponents(view.layout, '/root_layout', diagnostics);
+    validateDisplayRules(displayRules, view.layout, diagnostics);
   }
 
   if (diagnostics.some((diagnostic) => diagnostic.severity === 'error')) {
@@ -254,6 +343,7 @@ export function compileRuntimePlan(
     components,
     bindings: buildBindings(views),
     interactions: cloneJson(interactions),
+    ...(displayRules.length > 0 ? { display_rules: cloneJson(displayRules) } : {}),
     diagnostics: diagnostics.filter((diagnostic) => diagnostic.severity !== 'error'),
   };
 
