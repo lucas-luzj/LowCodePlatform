@@ -242,13 +242,18 @@ describe('BusinessModule View Definition adapter', () => {
     });
   });
 
-  it('rejects editable form fields without a supported input control type', () => {
+  it('supports all BusinessForm field types with matching published Operation input schemas', () => {
     const formView = view({
       view_id: 'sales_order_form',
       view_type: 'form',
       fields: [
         { field_id: 'order_no', label: '订单号' },
         { field_id: 'amount', label: '金额' },
+        { field_id: 'quantity', label: '数量' },
+        { field_id: 'enabled', label: '启用' },
+        { field_id: 'due_date', label: '到期日期' },
+        { field_id: 'created_at', label: '创建时间' },
+        { field_id: 'external_id', label: '外部编号' },
       ],
       query: undefined,
       form: { submit_action_id: 'create_order' },
@@ -259,8 +264,61 @@ describe('BusinessModule View Definition adapter', () => {
         trigger: 'submit',
       }],
     });
+    const typedContext: BusinessModuleViewAdapterContext = {
+      ...context,
+      publishedEntityFields: new Set(['order_no', 'amount', 'quantity', 'enabled', 'due_date', 'created_at', 'external_id']),
+      publishedEntityFieldTypes: new Map<string, FieldType>([
+        ['order_no', 'string'],
+        ['amount', 'decimal'],
+        ['quantity', 'integer'],
+        ['enabled', 'boolean'],
+        ['due_date', 'date'],
+        ['created_at', 'datetime'],
+        ['external_id', 'uuid'],
+      ]),
+      publishedOperationInputFields: new Map([[
+        'create_order@2',
+        new Set(['order_no', 'amount', 'quantity', 'enabled', 'due_date', 'created_at', 'external_id']),
+      ]]),
+      publishedOperationInputFieldTypes: new Map([[
+        'create_order@2',
+        new Map([
+          ['order_no', 'string'],
+          ['amount', 'number'],
+          ['quantity', 'integer'],
+          ['enabled', 'boolean'],
+          ['due_date', 'string'],
+          ['created_at', 'string'],
+          ['external_id', 'string'],
+        ]),
+      ]]),
+    };
 
-    expect(toBusinessModuleUiDefinition(formView, context)).toMatchObject({
+    const result = toBusinessModuleUiDefinition(formView, typedContext);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      const component = result.definition.layout.type === 'stack'
+        ? result.definition.layout.children[0]
+        : undefined;
+      expect(component?.type).toBe('component');
+      if (component?.type === 'component') {
+        expect(component.component.component_id).toBe('form.form');
+        expect(component.component.props?.['fields']).toEqual([
+          { field_id: 'order_no', type: 'string', label: '订单号', visible: true, readonly: false, required: true },
+          { field_id: 'amount', type: 'decimal', label: '金额', visible: true, readonly: false, required: false },
+          { field_id: 'quantity', type: 'integer', label: '数量', visible: true, readonly: false, required: false },
+          { field_id: 'enabled', type: 'boolean', label: '启用', visible: true, readonly: false, required: false },
+          { field_id: 'due_date', type: 'date', label: '到期日期', visible: true, readonly: false, required: false },
+          { field_id: 'created_at', type: 'datetime', label: '创建时间', visible: true, readonly: false, required: false },
+          { field_id: 'external_id', type: 'uuid', label: '外部编号', visible: true, readonly: false, required: false },
+        ]);
+      }
+    }
+
+    expect(toBusinessModuleUiDefinition(formView, {
+      ...typedContext,
+      publishedEntityFieldTypes: new Map(typedContext.publishedEntityFieldTypes).set('amount', 'money'),
+    })).toMatchObject({
       ok: false,
       diagnostics: [{ code: 'ADAPTER_FORM_FIELD_TYPE_UNSUPPORTED' }],
     });
