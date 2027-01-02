@@ -249,3 +249,13 @@
 - 新增 Registry 单元测试、Migration PostgreSQL 测试源码与 ResourcePolicy API 正/负向测试源码。
 - 相关提交：9c9ab1c, 2576208, 952861d, 53ad05c, 93f8cb3, dffcd92, 979bf60, 2d90132, 57d0048, d207f46, 0c6ac79, 7299311, fa9c4d8。
 - 未执行编译、单元测试、真实 PostgreSQL 或 API 集成测试；此切片状态为 IMPLEMENTED_NOT_VERIFIED。BusinessModule Draft/Publish 端点目前仍须完成 A3 PDP 接线，不能因为策略词汇已注册就开放未经授权的 API。
+
+### 11.2 R2-DEC-07 BusinessModule canonical content hash — implementation slice (NOT_VERIFIED)
+
+- 新增 BusinessModuleContentHasher，按 RFC 8785/JCS 方向对对象属性排序、保留数组顺序、规范化 IEEE-754 数值表示、排除根级服务元数据并计算 SHA-256。
+- 对重复 JSON object property 与非有限数值拒绝；哈希格式固定为 sha256:<lowercase hex>。
+- Draft service 与 PostgreSQL repository 均服务端复算 content_hash；仅检查客户端提交的 hash 格式已不再足够。
+- BusinessModuleDefinition Schema 增加 R2-DEC-07 canonicalization 扩展元数据。
+- 新增测试覆盖对象 key 顺序不敏感、根级服务元数据排除、业务字段/数组顺序敏感、数字规范化、重复属性拒绝、非有限数值拒绝；更新 Draft service 与 repository 测试 fixture。
+- 相关提交：d8d8ca1, 33f0652, c0b8dc7, 73c40ec, bf0110a, d606649, bb9eecf, cbe7508, e6bccd4, 52ad10b, a02003f, 4b85410, 7eada28。
+- 尚未编译、执行单元测试或真实 PostgreSQL 测试；状态 IMPLEMENTED_NOT_VERIFIED。RFC 8785 跨语言固定 vectors、Compile Preview artifact hash 绑定 compiler/schema/exact-reference receipts 仍需补齐。
