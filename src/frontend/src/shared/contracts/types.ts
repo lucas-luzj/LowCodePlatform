@@ -426,6 +426,7 @@ export interface RenderPlan {
   components: ResolvedComponentRef[];
   bindings: ResolvedBinding[];
   interactions: InteractionDefinition[];
+  display_rules?: DisplayRule[];
   diagnostics: Diagnostic[];
 }
 
