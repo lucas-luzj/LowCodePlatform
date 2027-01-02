@@ -16,6 +16,7 @@
     <ProjectReference Include="..\..\src\backend\Modules\Definition\Definition.Contracts\Definition.Contracts.csproj" />
     <ProjectReference Include="..\..\src\backend\Modules\Definition\Definition.Domain\Definition.Domain.csproj" />
     <ProjectReference Include="..\..\src\backend\Modules\Definition\Definition.Application\Definition.Application.csproj" />
+    <ProjectReference Include="..\..\src\backend\Modules\Definition\Definition.Infrastructure\Definition.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\backend\Modules\BusinessData\BusinessData.Contracts\BusinessData.Contracts.csproj" />
     <ProjectReference Include="..\..\src\backend\Modules\BusinessData\BusinessData.Application\BusinessData.Application.csproj" />
     <ProjectReference Include="..\..\src\backend\Modules\Authorization\Authorization.Contracts\Authorization.Contracts.csproj" />
