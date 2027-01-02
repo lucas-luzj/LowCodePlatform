@@ -80,7 +80,7 @@ public static class ResourceAuthorizationRegistry
 
     /// <summary>
     /// Returns <c>true</c> for high-risk actions that must bypass decision caches and re-evaluate
-    /// at the execution point (<c>page.design</c>, <c>page.publish</c>, <c>application.admin</c>).
+    /// at the execution point (<c>page.design</c>, <c>page.publish</c>, <c>application.admin</c>, <c>business_module.publish</c>, <c>business_module.activate</c>).
     /// </summary>
     public static bool IsHighRiskAction(string? resourceType, string? action) =>
         (string.Equals(resourceType, AuthorizationContractConstants.ResourceTypePage, StringComparison.Ordinal)
