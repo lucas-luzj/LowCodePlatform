@@ -535,13 +535,14 @@ public sealed class PostgresDefinitionRepository : IDefinitionRepository
 
     public Task<StoredDefinitionRecord> PublishWithComputedSnapshotAsync(
         string applicationId,
+        string definitionType,
         string definitionId,
         int version,
         ComputedDefinitionSnapshotWriteRequest? snapshot,
         CancellationToken cancellationToken = default) =>
         UpdateStatusCoreAsync(
             applicationId,
-            DefinitionContractConstants.TypeEntity,
+            definitionType,
             definitionId,
             version,
             DefinitionLifecycleStatus.Published,
