@@ -281,3 +281,9 @@
 - published_by / activated_by are nullable FKs to auth.principal; activation pointer cannot be deleted and must advance revision by exactly one on update.
 - IBusinessModulePublicationRepository now exposes ResolveActivePublicationAsync, which joins activation_pointer to the exact publication_id snapshot. It never chooses latest/current version as a fallback.
 - Added integration-test assertions for exact active publication resolution and forbidden activation pointer deletion. Still NOT_RUN.
+
+### 11.6 协议资产静态校验
+
+- 本轮修改的 11 份 JSON Schema/vector 文件均通过 JSON 语法解析检查。
+- BusinessModule schema/compiler 语义版本同步为 1.1.0；canonical hash 与 canonical Compile Preview artifact hash 绑定该版本。
+- 这只是 JSON 语法检查，不代表 JSON Schema vectors、C# 编译、单元测试或 PostgreSQL 集成测试已通过。
