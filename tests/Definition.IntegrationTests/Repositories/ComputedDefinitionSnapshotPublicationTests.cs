@@ -90,6 +90,18 @@ public sealed class ComputedDefinitionSnapshotPublicationTests : IAsyncLifetime
         tamper.Parameters.AddWithValue("snapshot_id", stored.SnapshotId);
         var exception = await Assert.ThrowsAsync<PostgresException>(() => tamper.ExecuteNonQueryAsync());
         Assert.StartsWith("23", exception.SqlState, StringComparison.Ordinal);
+
+        await repository.UpdateStatusAsync(
+            ApplicationCode,
+            DefinitionContractConstants.TypeEntity,
+            "computed_order",
+            created.Version,
+            DefinitionLifecycleStatus.Deprecated);
+        Assert.NotNull(await repository.GetComputedDefinitionSnapshotByIdAsync(stored.SnapshotId));
+        Assert.NotNull(await repository.GetComputedDefinitionSnapshotAsync(
+            ApplicationCode,
+            "computed_order",
+            created.Version));
     }
 
     [PostgresFact]
