@@ -236,6 +236,7 @@ public sealed class BusinessModuleVersionReferenceResolverTests
         Assert.Equal(2, resolved.TargetVersion);
         Assert.Equal(hash, resolved.ArtifactHash);
         Assert.Equal(1, resolved.MappingVersion);
+        Assert.Equal(2, ((FakeDefinitionRepository)typeof(DispatchProxy).Assembly.GetType("LowCodePlatform.Ui.IntegrationTests.BusinessModuleVersionReferenceResolverTests+FakeDefinitionRepository")!).RequestedVersion);
 
         var wrongVersion = await resolver.ResolveExactAsync(
             applicationCode,
@@ -356,14 +357,20 @@ public sealed class BusinessModuleVersionReferenceResolverTests
         return repository;
     }
 
-    private class FakeDefinitionRepository : DispatchProxy
+    public class FakeDefinitionRepository : DispatchProxy
     {
         public StoredDefinitionRecord? PublishedRecord { get; set; }
+        public int? RequestedVersion { get; private set; }
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             if (targetMethod?.Name == nameof(IDefinitionRepository.GetPublishedAsync))
             {
+                if (args is { Length: > 3 } && args[3] is int version)
+                {
+                    RequestedVersion = version;
+                }
+
                 return Task.FromResult(PublishedRecord);
             }
 
