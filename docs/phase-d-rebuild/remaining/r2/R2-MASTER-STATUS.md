@@ -570,5 +570,5 @@
 
 - 新增不可变 common envelope/field/entity 1.1.0 schemas；仅 Entity 接受 1.1.0，Application/Relationship 仍 1.0.0，旧 schema URI 未修改。
 - Definition schema validator 根据 document type + schema_version 选择精确 schema，强制注册 ComputedFieldDefinition 与 ComputationExpressionV2 本地依赖。
-- `ComputedFieldDefinitionValidator` 已接入默认语义 pipeline：校验字段身份/类型/readonly/default、解析 AST、校验 dependencies 与 AST 引用、拒绝直接自依赖，并对本实体字段执行静态类型检查。relationship/aggregate/input refs 因无 snapshot/type environment 继续 fail-closed。
+- `ComputedFieldDefinitionValidator` 已接入默认语义 pipeline：校验字段身份/类型/readonly/default、解析 AST、校验 dependencies 与 AST 引用、拒绝直接自依赖，并对本实体字段执行静态类型检查；local dependency graph 使用共享 builder 检查环与预算。relationship/aggregate/input refs 因无 snapshot/type environment 继续 fail-closed。
 - 新增 sample 与 schema/semantic tests 源码；未执行。完整依赖图/发布快照/A3/运行时消费仍未闭环。
