@@ -73,7 +73,6 @@ public sealed class BusinessModuleDraftCompiler
         }
 
         if (definition is null
-            || !string.Equals(definition.ContentHash, canonicalContentHash, StringComparison.Ordinal)
             || !string.Equals(definition.Status, BusinessModuleContractConstants.StatusDraft, StringComparison.Ordinal)
             || definition.VersionReferences is null)
         {
@@ -82,6 +81,16 @@ public sealed class BusinessModuleDraftCompiler
                 new BusinessModuleDiagnostic(
                     BusinessModuleContractConstants.InvalidDefinition,
                     "Only a valid Draft module definition can be validated or compiled for preview.")
+            ]);
+        }
+
+        if (!string.Equals(definition.ContentHash, canonicalContentHash, StringComparison.Ordinal))
+        {
+            return Invalid(
+            [
+                new BusinessModuleDiagnostic(
+                    BusinessModuleContractConstants.ContentHashMismatch,
+                    "BusinessModule content hash does not match its canonical content.")
             ]);
         }
 
