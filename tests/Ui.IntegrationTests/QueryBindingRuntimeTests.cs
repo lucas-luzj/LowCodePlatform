@@ -13,7 +13,7 @@ namespace LowCodePlatform.Ui.IntegrationTests;
 public sealed class QueryBindingRuntimeTests
 {
     [Fact]
-    public async Task ExecuteAsync_CompilesPinnedQueryAndReturnsCompleteBindingSnapshot()
+    public async Task ExecuteAsync_CompilesFrozenQueryAndReturnsCompleteBindingSnapshot()
     {
         var fixture = CreateFixture();
         var runtime = fixture.CreateRuntime();
