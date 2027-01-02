@@ -89,6 +89,16 @@ describe('BqmQueryAdapter 请求构造与响应解析', () => {
           total_count: 25,
           next_cursor: 'cursor-2',
           has_more: true,
+          field_permissions: {
+            order_no: {
+              can_read: true, can_write: false, can_filter: true, can_sort: true,
+              can_aggregate: false, can_export: true, can_compute: false, masked: false,
+            },
+            total_amount: {
+              can_read: true, can_write: true, can_filter: true, can_sort: true,
+              can_aggregate: true, can_export: true, can_compute: true, masked: true,
+            },
+          },
         },
       }),
     );
@@ -112,6 +122,17 @@ describe('BqmQueryAdapter 请求构造与响应解析', () => {
     expect(page.total_count).toBe(25);
     expect(page.next_cursor).toBe('cursor-2');
     expect(page.has_more).toBe(true);
+    expect(page.field_permissions?.order_no).toMatchObject({
+      can_read: true,
+      can_write: false,
+      can_filter: true,
+      can_sort: true,
+      can_aggregate: false,
+      can_export: true,
+      can_compute: false,
+      masked: false,
+    });
+    expect(page.field_permissions?.total_amount.masked).toBe(true);
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const call = fetchImpl.mock.calls[0];
@@ -319,6 +340,26 @@ describe('BqmQueryAdapter 请求构造与响应解析', () => {
     expect(result.rows[0]?.keys.status).toBe('draft');
     const url = fetchImpl.mock.calls[0]?.[0];
     expect(url).toBe('https://api.form9.local/api/v1/runtime/applications/sales_demo/query/aggregate');
+  });
+
+  it('malformed field_permissions fail closed instead of silently dropping authorization metadata', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      mockResponse({
+        body: {
+          items: [],
+          page: 1,
+          page_size: 10,
+          total_count: 0,
+          has_more: false,
+          field_permissions: {
+            amount: { can_read: true, can_write: false },
+          },
+        },
+      }),
+    );
+    const adapter = makeAdapter(fetchImpl);
+    const error = await captureDataError(adapter.query({ source: { entity_id: 'sales_order' } }));
+    expect(error.code).toBe('INVALID_RESPONSE');
   });
 
   it('响应结构非法时抛出 INVALID_RESPONSE', async () => {
