@@ -193,6 +193,9 @@ public static class BusinessModuleEndpoints
                 $"Application '{applicationCode}' was not found.");
         }
 
+        var saveAction = request.ExpectedDraftRevision == 0
+            ? AuthorizationContractConstants.ActionCreate
+            : AuthorizationContractConstants.ActionEditDraft;
         var decision = await authorizationService.EvaluateResourceAsync(
                 new ResourceAuthorizationRequest(
                     principal,
@@ -200,11 +203,11 @@ public static class BusinessModuleEndpoints
                         application.Id,
                         AuthorizationContractConstants.ResourceTypeBusinessModule,
                         moduleCode),
-                    AuthorizationContractConstants.ActionEditDraft,
+                    saveAction,
                     CorrelationId.GetOrCreate(context)),
                 cancellationToken)
             .ConfigureAwait(false);
-        ThrowIfNotPermitted(decision, AuthorizationContractConstants.ActionEditDraft);
+        ThrowIfNotPermitted(decision, saveAction);
 
         var result = await drafts.SaveDraftAsync(
             new BusinessModuleDraftWriteRequest(
@@ -239,11 +242,11 @@ public static class BusinessModuleEndpoints
                 new ResourceAuthorizationRequest(
                     principal,
                     new AuthorizationResource(application.Id, AuthorizationContractConstants.ResourceTypeBusinessModule, moduleCode),
-                    AuthorizationContractConstants.ActionReadDraft,
+                    AuthorizationContractConstants.ActionValidate,
                     CorrelationId.GetOrCreate(context)),
                 cancellationToken)
             .ConfigureAwait(false);
-        ThrowIfNotPermitted(decision, AuthorizationContractConstants.ActionReadDraft);
+        ThrowIfNotPermitted(decision, AuthorizationContractConstants.ActionValidate);
 
         var definition = content.Deserialize<BusinessModuleDefinition>();
         if (definition is null
