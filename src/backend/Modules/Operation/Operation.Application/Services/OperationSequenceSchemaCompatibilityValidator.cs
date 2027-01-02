@@ -74,6 +74,10 @@ public static class OperationSequenceSchemaCompatibilityValidator
                 compensation.InputMapping,
                 $"Step '{step.Binding.StepId}' compensation");
 
+            if (step.Binding.TargetMapping is not null && compensation.TargetMapping is null)
+                throw new OperationSequenceDefinitionException(
+                    $"Step '{step.Binding.StepId}' compensation must explicitly map the target because the forward step overrides the parent target.");
+
             if (compensation.TargetMapping is { } targetMapping)
             {
                 if (!string.Equals(targetMapping.EntityId, step.CompensationDefinition.Target.EntityId, StringComparison.Ordinal))
