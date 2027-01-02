@@ -25,6 +25,7 @@ public static class OperationApplicationServiceCollectionExtensions
         services.TryAddSingleton<IExpressionFunctionRegistry>(_ => JsonExpressionFunctionRegistryLoader.LoadEmbeddedDefault());
         services.TryAddSingleton(_ => OperationDefinitionValidator.CreateDefault());
         services.TryAddSingleton<OperationReplayOutputProjector>();
+        services.TryAddScoped<OperationSequenceDefinitionResolver>();
         services.TryAddSingleton<IOperationFaultInjector, NoOpOperationFaultInjector>();
         // The event-type router is a security boundary: do not allow an earlier module registration
         // (including a legacy no-op handler) to bypass required consumer routing.
