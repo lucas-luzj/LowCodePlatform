@@ -565,3 +565,10 @@
 - `Platform.Expressions.Contracts` 新增 `ComputationResultValue` tagged union、严格 converter（重复/未知属性、discriminator mismatch、decimal JSON number/exponent/leading-zero/negative-zero、非法 currency/unit shape 拒绝）、`ComputationResult` 固定 kind/version 与 ExpressionValue adapter。
 - Engine 新增 `ComputedFieldV2ResultSerializer`；Money/Quantity 使用 decimal string，masked result 在序列化前强制 typed null；未知/Missing/List 不允许序列化。
 - Operation.UnitTests 新增 converter、Engine serializer、schema vectors tests 源码；尚未执行。Definition/BQM consumer、协议协商与历史读取尚未接入，不能启用生产 display。
+
+### 11.44 Definition schema 1.1.0 computed-field vertical slice (IMPLEMENTED_NOT_VERIFIED)
+
+- 新增不可变 common envelope/field/entity 1.1.0 schemas；仅 Entity 接受 1.1.0，Application/Relationship 仍 1.0.0，旧 schema URI 未修改。
+- Definition schema validator 根据 document type + schema_version 选择精确 schema，强制注册 ComputedFieldDefinition 与 ComputationExpressionV2 本地依赖。
+- `ComputedFieldDefinitionValidator` 已接入默认语义 pipeline：校验字段身份/类型/readonly/default、解析 AST、校验 dependencies 与 AST 引用、拒绝直接自依赖，并对本实体字段执行静态类型检查。relationship/aggregate/input refs 因无 snapshot/type environment 继续 fail-closed。
+- 新增 sample 与 schema/semantic tests 源码；未执行。完整依赖图/发布快照/A3/运行时消费仍未闭环。
