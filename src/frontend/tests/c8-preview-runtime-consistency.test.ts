@@ -327,6 +327,44 @@ describe('C8 预览与生产统一编译链一致性', () => {
     }
   });
 
+  it('show/enable rules act as positive gates when their conditions are false', async () => {
+    const doc = createBlankDocument({ page_id: 'display_rule_positive_gate', title: '正向显示门控' });
+    const view = doc.views[0];
+    if (!view || view.layout.type === 'component') return;
+    view.layout.children = [
+      createComponentNode('core.text', '1.0.0', { text: '仅条件满足时显示' }, { id: 'gated_text' }),
+      createComponentNode('core.button', '1.0.0', { label: '仅条件满足时启用' }, { id: 'gated_button' }),
+    ];
+    doc.presentation = {
+      display_rules: [
+        {
+          rule_id: 'show_when_allowed',
+          condition: { expression_id: 'expr_allowed', expression_version: 1 },
+          target: 'gated_text',
+          effect: 'show',
+        },
+        {
+          rule_id: 'enable_when_allowed',
+          condition: { expression_id: 'expr_allowed', expression_version: 1 },
+          target: 'gated_button',
+          effect: 'enable',
+        },
+      ],
+    };
+
+    const compiled = compileRuntimePlan(doc);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+    const wrapper = mount(RenderPlanRenderer, {
+      props: { plan: compiled.plan, conditionEvaluator: () => false },
+    });
+    await nextTick();
+
+    expect(wrapper.text()).not.toContain('仅条件满足时显示');
+    expect(wrapper.find('button').attributes('disabled')).toBeDefined();
+    wrapper.unmount();
+  });
+
   it('display rules apply required/readonly and cannot relax a statically disabled component', async () => {
     const doc = createBlankDocument({ page_id: 'display_rule_abi', title: '显示规则 ABI' });
     const view = doc.views[0];
