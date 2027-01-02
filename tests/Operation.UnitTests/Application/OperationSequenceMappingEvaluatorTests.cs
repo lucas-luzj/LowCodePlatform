@@ -84,6 +84,31 @@ public sealed class OperationSequenceMappingEvaluatorTests
             OperationSequenceMappingEvaluator.BuildInput(parent.RootElement,
                 new Dictionary<string, JsonElement>(), duplicate));
 
+        var overlapping = new[]
+        {
+            new OperationSequenceInputMapping
+            {
+                TargetPointer = "/profile",
+                Source = new OperationSequenceValueSource
+                {
+                    Kind = "literal",
+                    Value = JsonDocument.Parse("""{"id":"parent"}""").RootElement.Clone()
+                }
+            },
+            new OperationSequenceInputMapping
+            {
+                TargetPointer = "/profile/id",
+                Source = new OperationSequenceValueSource
+                {
+                    Kind = "literal",
+                    Value = JsonDocument.Parse(""""child"""").RootElement.Clone()
+                }
+            }
+        };
+        Assert.Throws<OperationSequenceMappingException>(() =>
+            OperationSequenceMappingEvaluator.BuildInput(parent.RootElement,
+                new Dictionary<string, JsonElement>(), overlapping));
+
         var invalid = new OperationSequenceInputMapping
         {
             TargetPointer = "/x",
