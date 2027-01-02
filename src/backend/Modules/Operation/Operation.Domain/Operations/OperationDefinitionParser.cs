@@ -850,12 +850,32 @@ public static class OperationDefinitionParser
             {
                 ValidateAggregateItemField(itemSchema, mutation.ExpectedVersionField, "integer", mutation.InputField, diagnostics, required: !isReplaceCollection);
             }
+            if (isReplaceCollection)
+            {
+                var itemRequired = itemSchema.TryGetProperty("required", out var itemRequiredFields)
+                    && itemRequiredFields.ValueKind == JsonValueKind.Array
+                    ? itemRequiredFields.EnumerateArray()
+                        .Where(value => value.ValueKind == JsonValueKind.String)
+                        .Select(value => value.GetString())
+                        .ToHashSet(StringComparer.Ordinal)
+                    : new HashSet<string>(StringComparer.Ordinal);
+                if (mutation.IdField is not null && itemRequired.Contains(mutation.IdField))
+                    AddError(diagnostics, "$.input_schema.properties." + mutation.InputField + ".items.required", "replace id_field must be optional because create items do not carry an existing child identity.");
+                if (mutation.ExpectedVersionField is not null && itemRequired.Contains(mutation.ExpectedVersionField))
+                    AddError(diagnostics, "$.input_schema.properties." + mutation.InputField + ".items.required", "replace expected_version_field must be optional because create items do not carry an existing child version.");
+            }
 
             if (mutation.IdField is not null
                 && mutation.ExpectedVersionField is not null
                 && string.Equals(mutation.IdField, mutation.ExpectedVersionField, StringComparison.Ordinal))
             {
                 AddError(diagnostics, fieldPath, "id_field and expected_version_field must be different fields.");
+            }
+            if (isReplaceCollection
+                && (string.Equals(mutation.ItemOperationField, mutation.IdField, StringComparison.Ordinal)
+                    || string.Equals(mutation.ItemOperationField, mutation.ExpectedVersionField, StringComparison.Ordinal)))
+            {
+                AddError(diagnostics, fieldPath, "item_operation_field, id_field and expected_version_field must be distinct fields.");
             }
 
             if (mutation.ParentBinding is { } binding)
