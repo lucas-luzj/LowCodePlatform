@@ -25,6 +25,8 @@
         "computed_fields": [
           {
             "field_id": "is_priority",
+            "computed_schema_version": "1.0.0",
+            "expression_profile": "https://schemas.lowcode-platform.local/remaining/computation-expression-v2/1.0.0-draft",
             "mode": "display",
             "result_type": "boolean",
             "type_config": null,
