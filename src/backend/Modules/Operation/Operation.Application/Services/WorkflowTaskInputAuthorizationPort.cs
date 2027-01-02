@@ -285,20 +285,24 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
 
         ResolvedEntityDefinition? resolvedEntity = null;
         var fieldIds = new HashSet<string>(StringComparer.Ordinal);
+        var projectionBindings = new List<(string PropertyName, string FieldId)>();
         foreach (var binding in entityBindings)
         {
-            if (string.IsNullOrWhiteSpace(binding.PropertyName)
+            var propertyName = binding.PropertyName;
+            var fieldId = binding.FieldId;
+            if (string.IsNullOrWhiteSpace(propertyName)
                 || string.IsNullOrWhiteSpace(binding.EntityId)
-                || string.IsNullOrWhiteSpace(binding.FieldId)
+                || string.IsNullOrWhiteSpace(fieldId)
                 || binding.EntityDefinitionVersion is not > 0
                 || !string.Equals(binding.Usage, "write", StringComparison.Ordinal)
                 || !string.Equals(binding.EntityId, taskTarget.TargetEntityId, StringComparison.Ordinal)
-                || !fieldIds.Add(binding.FieldId))
+                || !fieldIds.Add(fieldId))
             {
                 RedactEntityProperties();
                 return ToJsonElement(output);
             }
 
+            projectionBindings.Add((propertyName, fieldId));
             ResolvedEntityDefinition entity;
             try
             {
@@ -385,7 +389,7 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
         }
 
         var fieldValues = new JsonObject();
-        foreach (var binding in entityBindings)
+        foreach (var binding in projectionBindings)
         {
             if (output.TryGetPropertyValue(binding.PropertyName, out var value))
                 fieldValues[binding.FieldId] = value?.DeepClone();
@@ -394,7 +398,7 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
         var projectedFields = _fieldAccessEvaluator.ProjectReadableData(
             decision.FieldPolicies,
             ToJsonElement(fieldValues));
-        foreach (var binding in entityBindings)
+        foreach (var binding in projectionBindings)
         {
             if (projectedFields.TryGetProperty(binding.FieldId, out var readableValue))
                 output[binding.PropertyName] = JsonNode.Parse(readableValue.GetRawText());
