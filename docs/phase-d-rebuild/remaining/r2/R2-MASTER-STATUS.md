@@ -294,3 +294,11 @@
 - 已修正为 `_migrationPaths = ResolveMigrationPaths(migrationPath)`，并从 GitHub 回读确认两个构造函数均初始化同一字段。
 - 该修复只解决明确的源码编译缺陷，不代表 BusinessModule 已接入 Platform API，也不代表迁移、发布或激活链路完成。
 - backend build、BusinessModule 单测及 PostgreSQL migration/integration tests 均未执行，状态仍为 `NOT_VERIFIED`。
+
+### 11.10 DEC-06 BusinessModule read_draft API vertical slice (NOT_VERIFIED)
+
+- 新增 `GET /api/v1/management/applications/{applicationCode}/business-modules/{moduleCode}/versions/{moduleVersion}/draft`。
+- API 先解析服务端 Principal，再解析 application；读取 Draft 前通过 A3 `business_module.read_draft` 对 `application_id + module_code` 资源执行 PDP。Deny/NotApplicable 返回拒绝；PDP Indeterminate 按基础设施不可用/授权不确定分别 fail-closed。
+- 该路由不附加 PlatformAdminPolicy，也不以 bootstrap/admin 身份绕过 PDP；平台管理员/应用管理员是否可访问仍由 A3 具体策略决定，显式 deny 不被覆盖。
+- Platform.Api 已添加 BusinessModule Contracts/Infrastructure 项目引用、Draft Repository DI 注册及端点映射。该切片只开放读取，不开放保存/校验/发布/激活。
+- 尚未补齐 BusinessModule API 集成测试，未执行 build、单测或 PostgreSQL/API 验证；不能据此将 DEC-06 或 R2-3 标记完成。其余 `edit_draft / validate / publish / activate / read_history / read_publication` 端点及各自 A3/audit 闭环仍待实现。
