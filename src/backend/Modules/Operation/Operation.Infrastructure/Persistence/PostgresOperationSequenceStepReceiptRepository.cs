@@ -141,7 +141,20 @@ public sealed class PostgresOperationSequenceStepReceiptRepository : IOperationS
                 compensation_completed_at = @compensation_completed_at,
                 revision = revision + 1,
                 updated_at = now()
-            WHERE id = @id AND revision = @expected_revision
+            WHERE id = @id
+              AND revision = @expected_revision
+              AND (
+                    (status = 'Pending' AND @status = 'Running')
+                 OR (status = 'Running' AND @status IN ('Running', 'Succeeded', 'Failed'))
+                 OR (status = 'Succeeded' AND @status = 'Succeeded')
+                 OR (status = 'Failed' AND @status = 'Failed')
+              )
+              AND (
+                    compensation_status IS NOT DISTINCT FROM @compensation_status
+                 OR (compensation_status IS NULL AND @compensation_status IN ('Pending', 'Running'))
+                 OR (compensation_status = 'Pending' AND @compensation_status = 'Running')
+                 OR (compensation_status = 'Running' AND @compensation_status IN ('Running', 'Compensated', 'CompensationFailed'))
+              )
             """,
             connection);
         command.Parameters.AddWithValue("id", receiptId);
