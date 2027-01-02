@@ -329,3 +329,11 @@
 - 扩展 API 集成测试源码，覆盖 publication read 的 deny/permit，以及在 application.access + read_publication permit 后，通过 activation pointer 读取对应 publication 和 activation revision。
 - 尚未实现 activate 管理端点/A3 activate 授权，也未实现业务模块完整 runtime binding/render/operation 执行。此路由只验证发布快照解析边界，不代表 DEC-08 完成。
 - 未执行编译或集成测试，保持 `NOT_VERIFIED`。
+
+### 11.14 DEC-08 activation management API slice (NOT_VERIFIED)
+
+- 新增 `POST /api/v1/management/applications/{applicationCode}/business-modules/{moduleCode}/activate`，请求必须携带 `publication_id` 与 `expected_activation_revision`。
+- 执行 A3 `business_module.activate` 后，先验证 publication 确实属于当前 application/module，再调用仓储更新 activation pointer；revision 冲突映射为 409，不会静默覆盖。
+- 集成测试源码现在通过 HTTP 调用 activation API，覆盖无 activate permit 返回 403、授权后 revision 0 → 1 成功、重复使用 revision 0 返回 409，并继续验证 runtime 只读出 activation pointer 指向的 publication。
+- 复核时发现之前 017 migration 的 dollar quote 修改没有真正写入；本轮用回读确认修复为合法 `DO $$ ... $$;`。同样修正了测试中两个 raw interpolated JSON 字符串的 `$"""` / `$$"""` 分隔符，避免把占位符当作字面文本。
+- 仍未运行 dotnet build / tests / PostgreSQL migrations。DEC-08 尚缺完整发布编排与运行时消费链路，状态仍为 `NOT_VERIFIED`。
