@@ -173,13 +173,13 @@
 - D5 纯函数 `toBusinessModuleUiDefinition` 仅支持 list 与 create-form，输入要求精确快照。
 - `visible_when` 经统一 evaluateCondition；Preview/Runtime 可注入同一 ConditionRef resolver，缺失/失败 fail-closed。
 - 后端 CompilePreview 已明确为 validation-only，不伪称 RenderPlan 预览。
-- 非空 `presentation.display_rules` 现在由唯一 `compileRuntimePlan` 入口拒绝，诊断 `DISPLAY_RULES_UNSUPPORTED`；C8 测试源码覆盖 Preview/Production 同时 fail-closed，避免旧定义被静默忽略（未执行）。
+- `presentation.display_rules` 已进入 RenderPlan，并由唯一 RenderPlanRenderer/LayoutNodeRenderer 路径执行；target 解析为全 View 范围唯一 node id/component id，show/hide 与 disabled/required/readonly ABI 投影采用限制优先合并；resolver 缺失/异常 fail-closed。C8 测试源码覆盖预览/生产一致性、target 歧义、ABI 投影与失败闭合，尚未执行。
 - 2027-01-02 编译器 fail-closed 修复提交：`91444d6b2d573cad653a2eb7f9207dc7f95eb18d`；未运行前端测试/构建，仍标记 `NOT_RUN`。
 
 ### 未闭环项
 1. D5 adapter 仍未接入生产页面加载：R2-3 没有已批准 Published module snapshot/activation/精确读取端口，不能从 Draft/latest 拼接生产页面。
 2. Query Definition 的持久化/发布契约属于 Batch B；当前不能证明 query_code@query_version 指向不可变 published artifact，生产数据绑定必须 fail-closed。
-3. `presentation.display_rules` 的 target 语法、effect 冲突优先级和组件 ABI 投影尚未实现；非空规则现由 `compileRuntimePlan` 返回 `DISPLAY_RULES_UNSUPPORTED`，预览/生产均 fail-closed，不再静默忽略。
+3. `presentation.display_rules` 已实现稳定 target 解析、effect ABI 投影和限制优先冲突合并；未验证前端测试/构建。
 4. Detail record-id 定位、form query/update 参数映射、workspace、完整 filter/sort/selection 语义缺少协议或实现。
 5. 字段权限状态通道及其 Hidden/Masked/Readonly 等 UI 投影未完整闭环。
 6. RenderPlan 深度一致性、真实 API 与 Playwright PC/Mobile 尚未集中执行。
