@@ -2918,6 +2918,7 @@ public sealed class OperationRuntime : IOperationRuntime
         var outboxRecords = new List<OperationOutboxRecord>();
         var projectedEvents = new List<OperationEmittedEvent>();
         var businessContext = BuildBusinessContext(executionId, principal, correlationId);
+        var aggregateChanged = false;
 
         foreach (var mutation in definition.AggregateMutations)
         {
@@ -2932,6 +2933,15 @@ public sealed class OperationRuntime : IOperationRuntime
                 throw new OperationException(OperationErrorCodes.DefinitionInvalid, "replace mutation item operation, id and version fields are required.", 422);
             }
 
+            if (input.ValueKind != JsonValueKind.Object)
+                throw new OperationException(OperationErrorCodes.ChildCollectionInvalid, "replace_child_collection input must be an object.", 422);
+
+            // A missing relationship property means leave this collection unchanged.
+            if (!input.TryGetProperty(mutation.InputField, out var items))
+                continue;
+            if (items.ValueKind != JsonValueKind.Array)
+                throw new OperationException(OperationErrorCodes.ChildCollectionInvalid, $"input.{mutation.InputField} must be an array when supplied.", 422);
+
             var relationship = await ResolveRelationshipForWriteAsync(applicationCode, mutation.RelationshipId, cancellationToken)
                 .ConfigureAwait(false);
             var relationshipFieldId = relationship.TargetFieldId;
@@ -2942,13 +2952,6 @@ public sealed class OperationRuntime : IOperationRuntime
                 || string.IsNullOrWhiteSpace(relationshipFieldId))
             {
                 throw new OperationException(OperationErrorCodes.ChildCollectionInvalid, "The aggregate relationship does not describe children of the target parent entity.", 422);
-            }
-
-            if (input.ValueKind != JsonValueKind.Object
-                || !input.TryGetProperty(mutation.InputField, out var items)
-                || items.ValueKind != JsonValueKind.Array)
-            {
-                throw new OperationException(OperationErrorCodes.ChildCollectionInvalid, $"input.{mutation.InputField} must be the complete desired child collection.", 422);
             }
 
             if (string.Equals(relationship.RelationshipType, "one_to_one", StringComparison.Ordinal) && items.GetArrayLength() > 1)
@@ -3038,6 +3041,7 @@ public sealed class OperationRuntime : IOperationRuntime
                         childRecordId,
                         tx,
                         cancellationToken).ConfigureAwait(false);
+                    aggregateChanged = true;
                     relationshipOutput.Add(new JsonObject
                     {
                         ["record_id"] = created.Id.ToString("D"),
@@ -3107,6 +3111,7 @@ public sealed class OperationRuntime : IOperationRuntime
                         JsonElementFromNode(patchNode), businessContext),
                     tx,
                     cancellationToken).ConfigureAwait(false);
+                aggregateChanged = true;
                 relationshipOutput.Add(new JsonObject
                 {
                     ["record_id"] = updated.Id.ToString("D"),
@@ -3156,6 +3161,7 @@ public sealed class OperationRuntime : IOperationRuntime
                                     businessContext),
                                 tx,
                                 cancellationToken).ConfigureAwait(false);
+                            aggregateChanged = true;
                             AddReplaceChildEvents(definition, detached.Id, detached.Version, detached.Data,
                                 childEntity.EntityCode, updateDecision.FieldPolicies, executionId, applicationId,
                                 correlationId, outboxRecords, projectedEvents);
@@ -3182,6 +3188,7 @@ public sealed class OperationRuntime : IOperationRuntime
                                 new DeleteRecordCommand(applicationCode, childEntity.EntityCode, childSnapshot.Id, childSnapshot.Version, businessContext),
                                 tx,
                                 cancellationToken).ConfigureAwait(false);
+                            aggregateChanged = true;
                             AddReplaceChildEvents(definition, childSnapshot.Id, childSnapshot.Version + 1, childSnapshot.Data,
                                 childEntity.EntityCode, deleteDecision.FieldPolicies, executionId, applicationId,
                                 correlationId, outboxRecords, projectedEvents);
@@ -3203,23 +3210,29 @@ public sealed class OperationRuntime : IOperationRuntime
         // Touch the parent through the BusinessData port. This increments the parent version
         // without changing business fields, making expected_version a real aggregate concurrency
         // gate for subsequent replacements (the parent row lock serializes competing writers).
-        var updatedParent = await UpdateBusinessRecordInTransactionAsync(
-            parentEntity,
-            new UpdateRecordCommand(
-                applicationCode,
-                parentEntity.EntityCode,
-                parentRecordId,
-                parentSnapshot.Version,
-                EmptyObject(),
-                businessContext),
-            tx,
-            cancellationToken).ConfigureAwait(false);
+        BusinessRecordResult? updatedParent = null;
+        if (aggregateChanged)
+        {
+            updatedParent = await UpdateBusinessRecordInTransactionAsync(
+                parentEntity,
+                new UpdateRecordCommand(
+                    applicationCode,
+                    parentEntity.EntityCode,
+                    parentRecordId,
+                    parentSnapshot.Version,
+                    EmptyObject(),
+                    businessContext),
+                tx,
+                cancellationToken).ConfigureAwait(false);
+        }
 
+        var finalParentVersion = updatedParent?.Version ?? parentSnapshot.Version;
+        var finalParentData = updatedParent?.Data ?? parentSnapshot.Data;
         var output = JsonElementFromNode(new JsonObject
         {
             ["record_id"] = parentRecordId.ToString("D"),
-            ["version"] = updatedParent.Version,
-            ["data"] = JsonNode.Parse(updatedParent.Data.GetRawText()),
+            ["version"] = finalParentVersion,
+            ["data"] = JsonNode.Parse(finalParentData.GetRawText()),
             ["children"] = childrenOutput
         });
         _validator.ValidateOutput(definition.OutputSchema, output);
@@ -3233,7 +3246,7 @@ public sealed class OperationRuntime : IOperationRuntime
                 .ConfigureAwait(false);
 
         var auditId = Guid.NewGuid();
-        var auditPayload = BuildAuditPayload(definition, input, output, parentSnapshot.Data, updatedParent.Data, null, null, idempotencyKey);
+        var auditPayload = BuildAuditPayload(definition, input, output, parentSnapshot.Data, finalParentData, null, null, idempotencyKey);
         var faultContext = new OperationFaultContext(executionId, applicationCode, definition.OperationId, definition.Version,
             parentRecordId, principal.PrincipalId, OperationContractConstants.ExecutionStatusSucceeded);
         await WriteAuditAsync(tx, auditId, completedAt, executionId, applicationId, definition, principal, parentRecordId,
