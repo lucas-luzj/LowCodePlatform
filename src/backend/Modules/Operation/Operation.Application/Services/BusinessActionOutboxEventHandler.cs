@@ -48,21 +48,12 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
         ArgumentNullException.ThrowIfNull(evt);
         if (!RegisteredEventTypes.Contains(evt.EventType))
             return OutboxDeliveryResult.NonRetryable("Business Action consumer received an unsupported event type.");
-        if (evt.ExecutionId is not { } executionId || evt.Payload.ValueKind != JsonValueKind.Object)
-            return OutboxDeliveryResult.NonRetryable("Business Action event envelope is invalid.");
-        if (HasDuplicateProperties(evt.Payload))
-            return OutboxDeliveryResult.NonRetryable("Business Action event payload contains duplicate JSON properties.");
+        if (evt.ExecutionId is not { } executionId)
+            return OutboxDeliveryResult.NonRetryable("Business Action event has no Operation execution identity.");
 
         OperationExecutionRecord? acceptedExecution = null;
         try
         {
-            var payload = evt.Payload;
-            if (!TryGetGuid(payload, "operation_execution_id", out var payloadExecutionId)
-                || payloadExecutionId != executionId)
-            {
-                return OutboxDeliveryResult.NonRetryable("Business Action execution identity does not match its outbox record.");
-            }
-
             var execution = await _operationTransactions.ExecuteAsync(
                 (transaction, token) => transaction.GetExecutionAsync(executionId, token),
                 cancellationToken).ConfigureAwait(false);
@@ -93,6 +84,26 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
             }
 
             acceptedExecution = execution;
+            if (evt.Payload.ValueKind != JsonValueKind.Object || HasDuplicateProperties(evt.Payload))
+            {
+                return await RejectAndFinalizeAsync(
+                    acceptedExecution,
+                    evt,
+                    "Business Action event payload is invalid or contains duplicate JSON properties.",
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            var payload = evt.Payload;
+            if (!TryGetGuid(payload, "operation_execution_id", out var payloadExecutionId)
+                || payloadExecutionId != executionId)
+            {
+                return await RejectAndFinalizeAsync(
+                    acceptedExecution,
+                    evt,
+                    "Business Action execution identity does not match its outbox record.",
+                    cancellationToken).ConfigureAwait(false);
+            }
+
             var payloadCorrelationId = ReadOptionalString(payload, "correlation_id");
             if ((evt.CorrelationId is not null
                     && !string.Equals(evt.CorrelationId, execution.CorrelationId, StringComparison.Ordinal))
