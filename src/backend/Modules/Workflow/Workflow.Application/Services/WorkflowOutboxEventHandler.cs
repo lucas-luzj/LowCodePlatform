@@ -193,6 +193,14 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
             else if (!string.Equals(
                          workflowBinding.Action,
                          ReadRequiredString(payload, "action"),
+                         StringComparison.Ordinal)
+                     || !string.Equals(
+                         ReadRequiredString(payload, "input_hash"),
+                         execution.InputHash,
+                         StringComparison.Ordinal)
+                     || !string.Equals(
+                         ReadOptionalString(payload, "correlation_id"),
+                         execution.CorrelationId,
                          StringComparison.Ordinal))
             {
                 return await RejectAndFinalizeAsync(
