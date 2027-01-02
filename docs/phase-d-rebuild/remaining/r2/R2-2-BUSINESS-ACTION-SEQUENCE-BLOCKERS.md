@@ -134,7 +134,7 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - `reject` 的 preflight 明确只覆盖映射可解析、child InputSchema、target-record 形状和 expected-version 的静态检查；每个 child 的 A3/record-scope/field policy 仍在其正常 Operation 执行中复核。若后续 child 在 sequence 已开始后因业务/授权失败，结果按 Failed 处理并保留已提交步骤，不把 reject 误作跨 child 原子回滚。
 - 10 分钟预算按 parent execution StartedAt 计算；超时后通过 child idempotency record 查询已提交执行，避免把已提交 child 错误标记为未执行；不确定的非终态 outcome 返回 retryable，不猜测成功/失败。
 - Child output projection 失败时，receipt 仍记录 child Operation 已提交（Succeeded + 空 projection + projection error），并触发补偿，避免遗漏已发生的业务副作用。
-- 新增 unit test 源码覆盖 fail-fast 执行、成功 receipt 重放、child 失败持久化、多个已成功步骤逆序补偿。未执行编译/单测；尚未新增真实 PostgreSQL sequence consumer/compensation integration tests。
+- 新增 unit test 源码覆盖 fail-fast 执行、成功 receipt 重放、child 失败持久化、多个已成功步骤逆序补偿。未执行编译/单测；已新增 B5 真实 PostgreSQL E2E 源码覆盖 consumer/replay/compensation，但尚未执行编译/单测/PG E2E。
 - **生产入口已接通**：OperationRuntime 在原 Business Action acceptance 事务中受理 sequence 并写 Outbox；BusinessActionOutboxEventHandler 重新解析固定 Operation definition、验证事件身份与输入 hash、重建 active principal 后调用 executor；成功/失败分别终结 parent execution 并写 completion audit。所有 child/compensation 仍走普通 Operation Runtime。
 - 新增真实 PostgreSQL B5 E2E 源码覆盖 sequence acceptance→consumer→child Operation→parent completion/replay、已提交 child 后续失败→逆序 compensation→恢复业务记录，以及 compensation 自身失败时持久化 CompensationFailed 且不伪装回滚；仍未运行。
 - 新增并发 duplicate child idempotency in-progress 单测源码；executor 保持 Running receipt 并返回 retryable OutcomeUnknown，不把并发重复 delivery 误标为失败。
