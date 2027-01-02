@@ -51,9 +51,9 @@ REM-BDM-015 冻结动作集合：
 
 Draft create/edit/validate/read 已逐动作接入 PDP；尚未完成的 publish/activate/history/publication 入口仍不得开放。PlatformAdmin-only 临时接口不能替代逐动作 A3 授权。
 
-## 3. 阻塞二：BusinessModule content_hash 的哈希输入尚未明确
+## 3. R2-DEC-07 content_hash canonicalization (IMPLEMENTED_NOT_VERIFIED)
 
-当前冻结 Schema 将 content_hash 放在 BusinessModuleDefinition JSON 文档内部，同时该文档还包含 draft_revision、updated_at 等服务端维护字段。若对整个 JSON 直接计算哈希，会产生 content_hash 自引用；若随意排除字段，则会自行定义新的协议语义。
+原始问题是 content_hash 自引用及服务端维护字段是否纳入 preimage。负责人已批准 R2-DEC-07，并冻结根级排除字段与 RFC 8785 JCS canonicalization。
 
 负责人已批准 R2-DEC-07。已新增 RFC 8785 JCS canonicalizer，服务端重算 SHA-256，并在 Draft service 与 PostgreSQL repository 两个边界校验；新增哈希单元测试源码。测试尚未执行，仍标记 NOT_VERIFIED。
 
