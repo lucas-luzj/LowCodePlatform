@@ -105,7 +105,7 @@ public static class BusinessModuleEndpoints
                 cancellationToken)
             .ConfigureAwait(false);
 
-        ThrowIfNotPermitted(decision);
+        ThrowIfNotPermitted(decision, AuthorizationContractConstants.ActionReadDraft);
 
         var draft = await drafts.GetDraftAsync(
                 application.ApplicationCode,
@@ -165,7 +165,7 @@ public static class BusinessModuleEndpoints
                     CorrelationId.GetOrCreate(context)),
                 cancellationToken)
             .ConfigureAwait(false);
-        ThrowIfNotPermitted(decision);
+        ThrowIfNotPermitted(decision, AuthorizationContractConstants.ActionReadPublication);
 
         var publication = await publications.GetPublicationAsync(publicationId, cancellationToken)
             .ConfigureAwait(false);
@@ -222,7 +222,7 @@ public static class BusinessModuleEndpoints
                     correlationId),
                 cancellationToken)
             .ConfigureAwait(false);
-        ThrowIfNotPermitted(applicationDecision);
+        ThrowIfNotPermitted(applicationDecision, AuthorizationContractConstants.ActionAccess);
 
         var moduleDecision = await authorizationService.EvaluateResourceAsync(
                 new ResourceAuthorizationRequest(
@@ -235,7 +235,7 @@ public static class BusinessModuleEndpoints
                     correlationId),
                 cancellationToken)
             .ConfigureAwait(false);
-        ThrowIfNotPermitted(moduleDecision);
+        ThrowIfNotPermitted(moduleDecision, AuthorizationContractConstants.ActionReadPublication);
 
         var active = await publications.ResolveActivePublicationAsync(
                 application.ApplicationCode,
@@ -255,7 +255,7 @@ public static class BusinessModuleEndpoints
     private static bool IsValidIdentifier(string value) =>
         !string.IsNullOrWhiteSpace(value) && IdentifierPattern.IsMatch(value);
 
-    private static void ThrowIfNotPermitted(ResourceAuthorizationDecision decision)
+    private static void ThrowIfNotPermitted(ResourceAuthorizationDecision decision, string action)
     {
         if (decision.Decision == AuthorizationDecisionType.Indeterminate)
         {
@@ -275,7 +275,7 @@ public static class BusinessModuleEndpoints
         {
             throw AuthorizationException.Forbidden(
                 AuthorizationErrorCodes.Forbidden,
-                "The principal is not authorized to read this BusinessModule draft.");
+                $"The principal is not authorized to perform BusinessModule action '{action}'.");
         }
     }
 }
