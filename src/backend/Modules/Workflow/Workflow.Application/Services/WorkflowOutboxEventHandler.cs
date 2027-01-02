@@ -29,6 +29,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
     private readonly IPrincipalDirectory _principalDirectory;
     private readonly IWorkflowStore _store;
     private readonly IWorkflowTaskInputAuthorizationPort? _taskInputAuthorizationPort;
+    private readonly IWorkflowTaskInputProtector? _taskInputProtector;
 
     public WorkflowOutboxEventHandler(
         IWorkflowRuntime runtime,
@@ -36,7 +37,8 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         IOperationTransactionRunner operationTransactions,
         IPrincipalDirectory principalDirectory,
         IWorkflowStore store,
-        IWorkflowTaskInputAuthorizationPort? taskInputAuthorizationPort = null)
+        IWorkflowTaskInputAuthorizationPort? taskInputAuthorizationPort = null,
+        IWorkflowTaskInputProtector? taskInputProtector = null)
     {
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _actionPort = actionPort ?? throw new ArgumentNullException(nameof(actionPort));
@@ -44,6 +46,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         _principalDirectory = principalDirectory ?? throw new ArgumentNullException(nameof(principalDirectory));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _taskInputAuthorizationPort = taskInputAuthorizationPort;
+        _taskInputProtector = taskInputProtector;
     }
 
     public IReadOnlySet<string> EventTypes => RegisteredEventTypes;
@@ -292,6 +295,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         if (expectedVersion < 1)
             return OutboxDeliveryResult.NonRetryable("Workflow task action requires a positive expected_version.");
         var action = ReadRequiredString(payload, "action");
+        JsonElement? taskInput = null;
         if (action is not ("claim" or "complete" or "reject" or "transfer"))
             return OutboxDeliveryResult.NonRetryable("Workflow task action is not supported.");
 
@@ -355,14 +359,17 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
 
                 if (string.Equals(action, "complete", StringComparison.Ordinal))
                 {
-                    var taskInput = ReadOptionalElement(payload, "input") ?? EmptyObject();
+                    if (_taskInputProtector is null)
+                        throw AuthorizationException.ServiceUnavailable(
+                            "Workflow task input decryption is not configured.");
+                    taskInput = _taskInputProtector.Unprotect(ReadRequiredString(payload, "input_protected"));
                     if (_taskInputAuthorizationPort is not null)
                     {
                         await _taskInputAuthorizationPort.ValidateAsync(
                             ReadRequiredString(payload, "application_code"),
                             evt.ApplicationId,
                             target,
-                            taskInput,
+                            taskInput.Value,
                             principal,
                             existingDecision: null,
                             token).ConfigureAwait(false);
@@ -418,7 +425,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                             taskId,
                             principal,
                             expectedVersion,
-                            ReadOptionalElement(payload, "input"),
+                            taskInput,
                             token).ConfigureAwait(false);
                         break;
                     case "reject":
@@ -486,12 +493,6 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         return payload.TryGetProperty(name, out var element)
             && element.ValueKind == JsonValueKind.String
             && element.TryGetGuid(out value);
-    }
-
-    private static JsonElement EmptyObject()
-    {
-        using var document = JsonDocument.Parse("{}");
-        return document.RootElement.Clone();
     }
 
     private static JsonElement? ReadOptionalElement(JsonElement payload, string name) =>
