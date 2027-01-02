@@ -171,7 +171,7 @@ public sealed class WorkflowRuntime : IWorkflowRuntime
                                     WorkflowErrorCodes.Failed,
                                     "The idempotent workflow acceptance record could not be loaded.",
                                     500);
-                            EnsureSameOperationStart(existing, command, applicationCode, workflowId);
+                            EnsureSameOperationStart(existing, command, applicationRecord.Id, workflowId);
                             return await GetInstanceAsync(existing.Id, command.Principal, token).ConfigureAwait(false);
                         }
                     }
