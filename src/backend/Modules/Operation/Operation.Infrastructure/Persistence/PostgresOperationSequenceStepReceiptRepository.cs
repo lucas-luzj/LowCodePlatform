@@ -246,8 +246,15 @@ public sealed class PostgresOperationSequenceStepReceiptRepository : IOperationS
             Value = value is { } json ? json.GetRawText() : DBNull.Value
         });
 
-    private static void AddNullableText(NpgsqlCommand command, string name, string? value, int size) =>
-        command.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Varchar, size) { Value = (object?)value ?? DBNull.Value });
+    private static void AddNullableText(NpgsqlCommand command, string name, string? value, int size)
+    {
+        var parameter = new NpgsqlParameter(name, NpgsqlDbType.Varchar)
+        {
+            Value = (object?)value ?? DBNull.Value,
+            Size = size
+        };
+        command.Parameters.Add(parameter);
+    }
 
     private static void AddNullableTimestamp(NpgsqlCommand command, string name, DateTimeOffset? value) =>
         command.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.TimestampTz) { Value = (object?)value ?? DBNull.Value });
