@@ -97,7 +97,7 @@ No Operation code may write `business.business_record` directly. BusinessData re
 - 输出使用最小 `{record_id, deleted:true}` 子记录回执；ReplayOutputProjector 仅接受严格的回执属性集合，不泄露删除前未授权字段。
 - 子删除事件携带删除前 child snapshot，由子实体 FieldPolicy 投影后返回；持久 Outbox、audit、execution/idempotency 与删除在同事务。
 - Replay 重新评估 parent/child A3，检查删除行仍为 deleted 状态并按 owner scope 授权；子事件通过 deleted-row identity 匹配授权实体。
-- 已新增真实 PostgreSQL 集成测试源码覆盖多子删除、第二条子版本冲突整批回滚、软删除版本变化和幂等重放；显式 restrict/cascade override 另有 501 fail-closed 且无持久化副作用的负向测试；未执行。
+- 已新增真实 PostgreSQL 集成测试源码覆盖多子删除、第二条子版本冲突整批回滚、软删除版本变化和幂等重放；显式 restrict/cascade override 另有 501 fail-closed 且无持久化副作用的负向测试；新增重复 child ID、跨父记录伪造 ID、父/子 record-scope 拒绝、权限收紧后的删除重放拒绝测试；未执行。
 
 ## 5. replace_child_collection 第三切片：实施前必须解决的契约问题
 
@@ -118,10 +118,10 @@ REM-OP-002 已冻结“集合替换差异语义”。历史 `PROTOCOL-CHANGE-REQ
 | ID | 任务 | 最低测试证据 |
 |---|---|---|
 | AGG-U-01 | child_update 父锁/父 A3/父版本/关系方向 | 父 PDP deny、跨范围父记录、父版本冲突、错误 relationship |
-| AGG-U-02 | child update 子逐条锁/归属/版本 | 子不存在、子属于其他父、重复 child ID、子版本冲突 |
+| AGG-U-02 | child update 子逐条锁/归属/版本 | 子不存在、子属于其他父、重复 child ID、子 record-scope 拒绝、子版本冲突 |
 | AGG-U-03 | 子 A3 + FieldPolicy + BDM write port | 子 PDP deny、Hidden/WriteOnly/no write usage、合法 patch 正向 |
 | AGG-U-04 | 整批事务/幂等/audit/outbox/output projection | 第二条子失败时父子数据与 execution/idempotency/audit/outbox 全回滚；重放不重复写；Masked/Hidden 输出正确 |
-| AGG-D-01 | child_delete | restrict/soft_delete/cascade 的 BusinessData 语义、授权、版本、回滚 |
+| AGG-D-01 | child_delete | restrict/soft_delete/cascade 的 BusinessData 语义、父/子 record-scope、跨父归属、重复 ID、版本、回滚、权限收紧后重放重授权 |
 | AGG-R-01 | replace collection 语义核实与实现 | 完整集合替换、空集合、混合新增/更新/删除、集合并发、任一失败整体回滚 |
 
 测试源码存在不代表测试通过；所有真实 PostgreSQL 集成测试统一进入 R2-5 执行。
