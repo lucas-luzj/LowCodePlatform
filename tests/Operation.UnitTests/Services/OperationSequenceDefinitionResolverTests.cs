@@ -60,8 +60,7 @@ public sealed class OperationSequenceDefinitionResolverTests
             resolver.ResolveAsync(
                 "crm",
                 ApplicationId,
-                "submit_order",
-                7,
+                ParentDefinition(),
                 Binding(Step("archive", "archive_customer", 2))));
 
         Assert.Equal(("crm", "archive_customer", 2), Assert.Single(repository.Lookups));
@@ -118,8 +117,8 @@ public sealed class OperationSequenceDefinitionResolverTests
 
         var resolved = await resolver.ResolveAsync(
             "crm",
-            "submit_order",
-            7,
+            ApplicationId,
+            ParentDefinition(),
             Binding(
                 Step("first", "archive_customer", 2),
                 Step("second", "archive_customer", 2)));
