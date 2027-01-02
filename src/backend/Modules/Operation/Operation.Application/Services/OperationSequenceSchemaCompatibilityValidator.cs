@@ -186,7 +186,7 @@ public static class OperationSequenceSchemaCompatibilityValidator
         var properties = new JsonObject();
         foreach (var projection in step.Binding.OutputProjection)
         {
-            var source = ResolveSchemaPointer(step.Definition.OutputSchema, projection.SourcePointer);
+            var source = ResolveGuaranteedSourceSchemaPointer(step.Definition.OutputSchema, projection.SourcePointer);
             properties.Add(projection.OutputKey, JsonNode.Parse(source.GetRawText()));
         }
 
@@ -242,20 +242,68 @@ public static class OperationSequenceSchemaCompatibilityValidator
             throw new OperationSequenceDefinitionException("A sequence mapping source is required.");
 
         if (string.Equals(source.Kind, "input_ref", StringComparison.Ordinal))
-            return ResolveSchemaPointer(parentInputSchema, source.Pointer);
+            return ResolveGuaranteedSourceSchemaPointer(parentInputSchema, source.Pointer);
 
         if (string.Equals(source.Kind, "step_output_ref", StringComparison.Ordinal))
         {
             if (string.IsNullOrWhiteSpace(source.StepId)
                 || !projectedSchemas.TryGetValue(source.StepId, out var projected))
                 throw new OperationSequenceDefinitionException("A sequence mapping references an unavailable projected step output.");
-            return ResolveSchemaPointer(projected, source.Pointer);
+            return ResolveGuaranteedSourceSchemaPointer(projected, source.Pointer);
         }
 
         if (string.Equals(source.Kind, "literal", StringComparison.Ordinal) && source.Value is { } literal)
             return InferLiteralSchema(literal);
 
         throw new OperationSequenceDefinitionException("A sequence mapping source kind is unsupported.");
+    }
+
+    private static JsonElement ResolveGuaranteedSourceSchemaPointer(JsonElement rootSchema, string? pointer)
+    {
+        var current = rootSchema;
+        foreach (var token in ParsePointer(pointer))
+        {
+            if (current.ValueKind != JsonValueKind.Object)
+                throw new OperationSequenceDefinitionException($"JSON Pointer '{pointer}' traverses a non-object schema.");
+            if (current.TryGetProperty("$ref", out _))
+                throw new OperationSequenceDefinitionException("Schema references are not supported in sequence mapping paths.");
+
+            if (current.TryGetProperty("properties", out var properties)
+                && properties.ValueKind == JsonValueKind.Object
+                && properties.TryGetProperty(token, out var propertySchema))
+            {
+                var isRequired = current.TryGetProperty("required", out var required)
+                    && required.ValueKind == JsonValueKind.Array
+                    && required.EnumerateArray().Any(item =>
+                        item.ValueKind == JsonValueKind.String
+                        && string.Equals(item.GetString(), token, StringComparison.Ordinal));
+                if (!isRequired)
+                    throw new OperationSequenceDefinitionException(
+                        $"JSON Pointer '{pointer}' addresses property '{token}' which the source schema does not guarantee to exist.");
+                current = propertySchema;
+                continue;
+            }
+
+            if (current.TryGetProperty("items", out var items)
+                && items.ValueKind == JsonValueKind.Object
+                && IsArrayIndex(token))
+            {
+                var index = int.Parse(token, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture);
+                if (!current.TryGetProperty("minItems", out var minimumItems)
+                    || !minimumItems.TryGetInt32(out var minimum)
+                    || minimum <= index)
+                    throw new OperationSequenceDefinitionException(
+                        $"JSON Pointer '{pointer}' addresses an array item that the source schema does not guarantee to exist.");
+                current = items;
+                continue;
+            }
+
+            throw new OperationSequenceDefinitionException($"JSON Pointer '{pointer}' does not resolve in the published source schema.");
+        }
+
+        if (current.ValueKind == JsonValueKind.Object && current.TryGetProperty("$ref", out _))
+            throw new OperationSequenceDefinitionException("Schema references are not supported in sequence mapping paths.");
+        return current.Clone();
     }
 
     private static JsonElement ResolveSchemaPointer(JsonElement rootSchema, string? pointer)
