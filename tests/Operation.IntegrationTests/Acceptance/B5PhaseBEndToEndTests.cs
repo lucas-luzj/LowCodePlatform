@@ -450,13 +450,26 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         // Simulate a concurrent Workflow action after Operation acceptance but before Outbox
         // delivery. The consumer must not execute the stale claim and must finalize the
         // accepted Operation execution as a non-retryable failure.
+        var concurrentManagerId = await Database.CreatePrincipalAsync(
+            "b5.concurrent.manager",
+            ApiKeyHasher.ComputeSha256Hex("b5-concurrent-manager-key"),
+            isActive: true,
+            departmentId: DepartmentId,
+            displayName: "B5 Concurrent Manager");
+        await Database.AssignRoleAsync(concurrentManagerId, SalesManagerRole);
+        await Database.UpsertMembershipAsync(
+            concurrentManagerId,
+            DepartmentId,
+            isPrimary: true,
+            isManager: false);
+
         using (var scope = _factory!.Services.CreateScope())
         {
             var directory = scope.ServiceProvider.GetRequiredService<IPrincipalDirectory>();
-            var manager = await directory.GetByIdAsync(ManagerId, DepartmentId);
-            Assert.NotNull(manager);
+            var concurrentManager = await directory.GetByIdAsync(concurrentManagerId, DepartmentId);
+            Assert.NotNull(concurrentManager);
             var workflow = scope.ServiceProvider.GetRequiredService<IWorkflowRuntime>();
-            await workflow.ClaimTaskAsync(taskId, manager!, 1);
+            await workflow.ClaimTaskAsync(taskId, concurrentManager!, 1);
             var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
             await dispatcher.DispatchAsync(10, "b5-workflow-task-conflict-consumer");
 
