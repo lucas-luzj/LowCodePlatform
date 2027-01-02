@@ -52,7 +52,7 @@ public abstract record ComputationResultValue
 public sealed class ComputationResultValueJsonConverter : JsonConverter<ComputationResultValue>
 {
     private static readonly Regex DecimalPattern = new(
-        "^-?(0|[1-9][0-9]*)(\\\\.[0-9]+)?$",
+        "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex DateTimeOffsetPattern = new(
         "(Z|[+-][0-9]{2}:[0-9]{2})$",
