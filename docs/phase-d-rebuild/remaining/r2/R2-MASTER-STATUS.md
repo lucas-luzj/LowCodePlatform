@@ -278,3 +278,10 @@
 - 新增 PostgreSQL 集成测试源码覆盖 publication snapshot 写入/读取/不可变、activation revision 更新和 stale revision 拒绝。
 - 相关提交：ec3e6f5, 20a2560, fd75ac1, 5be791a, 1778afe, 2224400, b6217c1, 27c2286, a566430, 1a14a23, fd3bb16, ecb0df2, 4023e30, c5b93d3, d9fd46d, 2f8cfa3, dfd9e45, b1fe82f。
 - 尚未执行编译、Schema vectors、真实 PostgreSQL 集成测试；Runtime resolver、A3 publish/activate API 接线、publication job orchestration 与审计尚未完成。状态 IMPLEMENTED_NOT_VERIFIED。
+
+### 11.5 R2-DEC-08 follow-up hardening
+
+- Publication snapshot trigger now checks snapshot JSON's schema_version/application_code/module_code/module_version/content_hash against the authoritative published module version, not only table columns.
+- published_by / activated_by are nullable FKs to auth.principal; activation pointer cannot be deleted and must advance revision by exactly one on update.
+- IBusinessModulePublicationRepository now exposes ResolveActivePublicationAsync, which joins activation_pointer to the exact publication_id snapshot. It never chooses latest/current version as a fallback.
+- Added integration-test assertions for exact active publication resolution and forbidden activation pointer deletion. Still NOT_RUN.
