@@ -408,8 +408,8 @@ public static class BusinessModuleEndpoints
                     new Dictionary<string, string>(StringComparer.Ordinal)
                     {
                         ["module_version"] = moduleVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        ["draft_revision"] = result.DraftRevision.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        ["content_hash"] = result.ContentHash
+                        ["draft_revision"] = (result.Draft?.DraftRevision ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["content_hash"] = result.Draft?.ContentHash ?? string.Empty
                     }),
                 cancellationToken).ConfigureAwait(false);
         }
@@ -527,7 +527,7 @@ public static class BusinessModuleEndpoints
                 "business_module.compile_preview",
                 AuthorizationContractConstants.ResourceTypeBusinessModule,
                 $"{application.ApplicationCode}/{moduleCode}",
-                preview.Succeeded ? "Succeeded" : "Rejected",
+                preview.IsValid ? "Succeeded" : "Rejected",
                 CorrelationId.GetOrCreate(context),
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
@@ -788,8 +788,8 @@ public static class BusinessModuleEndpoints
                 correlationId,
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    ["publication_id"] = active.PublicationId.ToString("D"),
-                    ["module_version"] = active.ModuleVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    ["publication_id"] = active.Publication.PublicationId.ToString("D"),
+                    ["module_version"] = active.Publication.ModuleVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 }),
             cancellationToken).ConfigureAwait(false);
         return Results.Ok(active);
