@@ -24,6 +24,7 @@
 - `015_bep_operation_execution_idempotency.sql`：为 `operation.bep_instance` 增加可空 `operation_execution_id` 与非空唯一索引；仅 Operation Business Action 触发的 BEP start 使用该身份，保证 Outbox 至少一次投递不会创建重复 BEP 实例。
 - `016_a3_business_module_resource_authorization.sql`：R2-DEC-06（负责人 2027-01-02 批准）扩展 `auth.resource_policy` 允许 `business_module` resource type 与 `create/edit_draft/validate/publish/activate/read_draft/read_history/read_publication` actions；不自动授予任何主体权限，未知动作仍拒绝。
 - `017_business_module_publication_activation.sql`：R2-DEC-08 创建不可变 `business_module.publication_snapshot` 与独立 `business_module.activation_pointer`；发布快照精确绑定模块版本、schema/compiler version、content/artifact hash 和快照 JSON；激活指针按 activation_revision 乐观并发更新，可回滚到历史 publication，不修改历史快照。
+- `018_operation_sequence_step_receipt.sql`：R2-DEC-04 建立 durable `operation.sequence_step_receipt`，按 parent execution + step_id/order 唯一记录每一步的固定 Operation 版本、child idempotency key、child execution、input hash、projected output、失败信息及 compensation Operation/执行状态；用于跨 Operation 独立事务的恢复与逆序补偿，不宣称跨 Operation 原子事务。
 
 ## 本地开发库初始化
 - 一键建库并按序执行 `001` → `002` → `003` → `004` → `005`（可选种子基础授权数据）：
