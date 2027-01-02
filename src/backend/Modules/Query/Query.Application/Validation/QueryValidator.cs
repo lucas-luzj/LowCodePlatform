@@ -363,7 +363,8 @@ public sealed class QueryValidator : IQueryValidator
         IReadOnlyList<QueryProjectionItem>? projection,
         IReadOnlyDictionary<string, QueryFieldMetadata> fields,
         IReadOnlyDictionary<string, FieldPolicyRule> policies,
-        string context)
+        string context,
+        bool allowDerived = true)
     {
         if (projection is null)
         {
@@ -400,7 +401,10 @@ public sealed class QueryValidator : IQueryValidator
                 }
             }
 
-            EnsureFieldExists(item.FieldId, fields, context);
+            if (allowDerived)
+                EnsureFieldExists(item.FieldId, fields, context);
+            else
+                EnsureFieldNotDerived(item.FieldId, fields, context);
             EnsureFieldReadable(item.FieldId, policies, context);
             EnsureFieldUsage(item.FieldId, policies, AuthorizationContractConstants.FieldUsageRead, context);
             result.Add(item);
@@ -988,7 +992,12 @@ public sealed class QueryValidator : IQueryValidator
             var targetFields = QueryFieldCatalog.Build(targetEntity);
             var context = $"relationship '{spec.Alias}'";
 
-            var projection = ValidateProjection(spec.Projection, targetFields, targetDecision.FieldPolicies, context);
+            var projection = ValidateProjection(
+                spec.Projection,
+                targetFields,
+                targetDecision.FieldPolicies,
+                context,
+                allowDerived: false);
             var filter = ParseAndValidateFilter(spec.Filter, targetFields, targetDecision.FieldPolicies, context);
 
             var childPath = new List<string>(pathEntityCodes.Count + 1);
