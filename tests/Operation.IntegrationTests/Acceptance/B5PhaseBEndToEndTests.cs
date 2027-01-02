@@ -263,6 +263,23 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             await AssertErrorAsync(stale, 409, "OPERATION_WORKFLOW_TASK_CONFLICT");
         }
 
+        var executionCountBeforeInvalidActionInput = await Database.CountExecutionAsync();
+        var invalidActionInput = new JsonObject
+        {
+            ["idempotency_key"] = "workflow-task-claim-invalid-reason",
+            ["input"] = new JsonObject
+            {
+                ["task_id"] = taskId.ToString("D"),
+                ["expected_version"] = 1,
+                ["reason"] = "claim must not carry a rejection reason"
+            }
+        };
+        using (var invalid = await ExecuteOperationAsync(operationId, invalidActionInput.ToJsonString(), ManagerApiKey))
+        {
+            await AssertErrorAsync(invalid, 400, "OPERATION_INPUT_INVALID");
+        }
+        Assert.Equal(executionCountBeforeInvalidActionInput, await Database.CountExecutionAsync());
+
         var request = new JsonObject
         {
             ["idempotency_key"] = "workflow-task-claim-operation",
