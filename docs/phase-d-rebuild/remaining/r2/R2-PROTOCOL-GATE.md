@@ -52,3 +52,9 @@
 - 项目负责人已整体批准 R2-DEC-01 至 R2-DEC-13（2027-01-02）；批准记录见提案文件 §17。
 - 13 项决策已获批准；实现必须遵循提案，不得另行发明语义。未完成协议落地/实现/验证的功能继续 fail-closed。
 - 不依赖协议批准的实现工作不停止，按提案 §16 与 R2-MASTER-STATUS 执行；不得以提案文档提交替代生产代码闭环。
+
+## 6. 2027-01-02 批准后实施跟踪
+
+- R2-DEC-06 已完成第一切片：A3 resource/action registry、schema 1.1.0、vectors、migration 016 与测试源码已提交。
+- 状态：IMPLEMENTED_NOT_VERIFIED；尚未完成 BusinessModule 管理 API 的 PDP 接线，不能标记 DEC-06 完成。
+- 其余 DEC-01..05、DEC-07..13 已获批准但尚待协议/Runtime 实现；各自按提案顺序推进。
