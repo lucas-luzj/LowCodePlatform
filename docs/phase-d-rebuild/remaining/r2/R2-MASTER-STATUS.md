@@ -320,3 +320,12 @@
 - UiIntegrationTests 数据库迁移列表补齐 012/013，并按 014 → 016 → 017 顺序执行。
 - 测试源码中的 publication snapshot JSON 插值已修正；API JSON assertion 使用 ASP.NET 默认 camelCase 属性名。
 - 上述改动均为源码级修复/测试新增；未执行 PostgreSQL migration、dotnet build 或 tests。状态保持 `NOT_VERIFIED`，不能据此将 DEC-06/08 判为完成。
+
+### 11.13 DEC-08 runtime exact activation resolution slice (NOT_VERIFIED)
+
+- 新增 runtime 路由 `GET /api/v1/runtime/applications/{applicationCode}/business-modules/{moduleCode}`。
+- 该路由要求 Business Principal，验证 application active，依次要求 A3 `application.access` 与 `business_module.read_publication`，然后只调用 `ResolveActivePublicationAsync` 解析 activation pointer 指向的确切 publication；没有“取最新 Published”回退。
+- 未配置 activation pointer 时返回 `BUSINESS_MODULE_NOT_ACTIVE`；缺少任一授权均 fail-closed。
+- 扩展 API 集成测试源码，覆盖 publication read 的 deny/permit，以及在 application.access + read_publication permit 后，通过 activation pointer 读取对应 publication 和 activation revision。
+- 尚未实现 activate 管理端点/A3 activate 授权，也未实现业务模块完整 runtime binding/render/operation 执行。此路由只验证发布快照解析边界，不代表 DEC-08 完成。
+- 未执行编译或集成测试，保持 `NOT_VERIFIED`。
