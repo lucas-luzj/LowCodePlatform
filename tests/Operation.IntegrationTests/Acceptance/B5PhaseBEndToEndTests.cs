@@ -528,6 +528,23 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             Assert.Equal("OPERATION_WORKFLOW_ACTION_SUCCEEDED", execution.ResultCode);
         }
 
+        var audit = Assert.Single((await Database.ListAuditsAsync())
+            .Where(entry => entry.ExecutionId == executionId));
+        using (var auditPayload = JsonDocument.Parse(audit.PayloadJson))
+        {
+            var recordedTaskInput = auditPayload.RootElement
+                .GetProperty("input")
+                .GetProperty("input");
+            Assert.Equal("***", recordedTaskInput.GetProperty("decision").GetString());
+            Assert.Equal("***", recordedTaskInput.GetProperty("comment").GetString());
+        }
+
+        var taskOutbox = Assert.Single((await Database.ListOutboxAsync())
+            .Where(entry => entry.ExecutionId == executionId));
+        Assert.Contains("input_protected", taskOutbox.PayloadJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("approved", taskOutbox.PayloadJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("Reviewed by the assigned manager.", taskOutbox.PayloadJson, StringComparison.Ordinal);
+
         var instance = await GetWorkflowInstanceRowAsync(instanceId);
         Assert.NotNull(instance);
         Assert.Equal("Completed", instance!.Status);
