@@ -1602,12 +1602,9 @@ public sealed class OperationRuntime : IOperationRuntime
                     }
 
                     var auditId = Guid.NewGuid();
-                    var auditInput = taskInputForCompletion is not null
-                        ? RedactWorkflowTaskInputForAudit(input)
-                        : input;
                     var auditPayload = BuildAuditPayload(
                         definition,
-                        auditInput,
+                        input,
                         null,
                         targetSnapshot?.Data,
                         targetSnapshot?.Data,
@@ -5752,6 +5749,14 @@ public sealed class OperationRuntime : IOperationRuntime
         string? resultMessage,
         string? idempotencyKey)
     {
+        if (string.Equals(
+            definition.OperationKind,
+            OperationContractConstants.OperationKindWorkflowTaskAction,
+            StringComparison.Ordinal))
+        {
+            input = RedactWorkflowTaskInputForAudit(input);
+        }
+
         var payload = new JsonObject
         {
             ["input"] = JsonNode.Parse(input.GetRawText()),
