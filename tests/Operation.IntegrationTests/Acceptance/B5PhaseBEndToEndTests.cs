@@ -999,8 +999,8 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         // pinned BEP version with the immutable published Operation binding and fail closed.
         await Database.ExecuteSqlAsync($"""
             UPDATE operation.outbox_event
-            SET payload = jsonb_set(payload, '{{bep_version}}', '2'::jsonb, false)
-            WHERE execution_id = '{executionId:D}'
+            SET payload = jsonb_set(payload, '{bep_version}', '2'::jsonb, false)
+            WHERE execution_id = '{{executionId:D}}'
               AND event_type = 'business_action.execute.requested'
             """);
 
