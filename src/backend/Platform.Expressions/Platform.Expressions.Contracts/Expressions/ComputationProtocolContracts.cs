@@ -316,11 +316,16 @@ public sealed class ComputationResultValueJsonConverter : JsonConverter<Computat
 
 /// <summary>ComputationResult 1.1 response. Its value is always a tagged union.</summary>
 public sealed record ComputationResult(
-    [property: JsonPropertyName("kind")] string Kind,
     [property: JsonPropertyName("field_id")] string FieldId,
     [property: JsonPropertyName("computed")] bool Computed,
     [property: JsonPropertyName("masked")] bool Masked,
     [property: JsonPropertyName("value")] ComputationResultValue Value,
     [property: JsonPropertyName("definition_version")] int? DefinitionVersion = null,
-    [property: JsonPropertyName("engine_semantic_version")] string? EngineSemanticVersion = null,
-    [property: JsonPropertyName("protocol_version")] string ProtocolVersion = "1.1.0");
+    [property: JsonPropertyName("engine_semantic_version")] string? EngineSemanticVersion = null)
+{
+    [JsonPropertyName("kind")]
+    public string Kind => "result";
+
+    [JsonPropertyName("protocol_version")]
+    public string ProtocolVersion => "1.1.0";
+}
