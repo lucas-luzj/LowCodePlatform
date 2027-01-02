@@ -39,6 +39,7 @@ public sealed class WorkflowApiFactory : WebApplicationFactory<Program>
                 ["Admin:ApiKey"] = _apiKey,
                 ["Admin:OperatorId"] = _operatorId.ToString("D"),
                 ["Query:CursorSigningKey"] = "workflow-api-test-cursor-signing-key-0123456789",
+                ["WorkflowTaskInputEncryption:Key"] = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
             });
         });
 
