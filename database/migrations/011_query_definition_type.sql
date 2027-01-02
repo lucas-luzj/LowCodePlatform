@@ -7,6 +7,6 @@ ALTER TABLE definition.definition
 
 ALTER TABLE definition.definition
     ADD CONSTRAINT ck_definition_type
-    CHECK (definition_type IN ('application', 'entity', 'relationship', 'query'));
+    CHECK (definition_type IN ('application', 'entity', 'relationship', 'query_definition'));
 
 COMMIT;
