@@ -3,7 +3,7 @@ using Npgsql;
 
 namespace LowCodePlatform.BusinessModule.Infrastructure.Migrations;
 
-/// <summary>Runs only the additive BusinessModule persistence migration.</summary>
+/// <summary>Runs the additive BusinessModule draft, publication snapshot and activation migrations.</summary>
 public sealed class BusinessModuleMigrationRunner
 {
     public static readonly IReadOnlyList<string> MigrationFileNames =
