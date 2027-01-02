@@ -74,6 +74,14 @@ public interface IOperationDefinitionRepository
         string operationId,
         Guid? operatorId,
         CancellationToken cancellationToken = default);
+
+    Task<OperationDefinitionRecord> PublishAsync(
+        string applicationCode,
+        string operationId,
+        string expectedContentHash,
+        Guid? operatorId,
+        CancellationToken cancellationToken = default) =>
+        PublishAsync(applicationCode, operationId, operatorId, cancellationToken);
 }
 
 /// <summary>Snapshot of a <c>business.business_record</c> row (locked or non-locking).</summary>
