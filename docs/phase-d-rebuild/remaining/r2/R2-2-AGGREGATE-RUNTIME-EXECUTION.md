@@ -219,3 +219,6 @@ R2-DEC-03 已由项目负责人批准。Runtime 必须按以下确定语义实�
 
 
 - 混合替换成功集成测试源码增加旧 parent expected_version 二次请求，预期在 parent lock 后 409 且无新增 side effects；测试未执行。
+
+
+- 顶层 Operation Runtime enabled-kind allowlist 已补入 `replace_child_collection`；否则专用 handler 会被入口 allowlist 先行 501。源码已修复，未运行。
