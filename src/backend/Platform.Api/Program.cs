@@ -1,4 +1,5 @@
 using LowCodePlatform.Api.Auth;
+using LowCodePlatform.Api.Services;
 using LowCodePlatform.Api.Endpoints;
 using LowCodePlatform.Api.Middleware;
 using LowCodePlatform.Api.Workers;
@@ -61,7 +62,7 @@ builder.Services.AddOperationInfrastructure();
 builder.Services.AddWorkflowApplication();
 builder.Services.AddWorkflowInfrastructure();
 builder.Services.AddSingleton<IBusinessModuleSchemaValidator>(_ => JsonBusinessModuleSchemaValidator.CreateDefault());
-builder.Services.AddSingleton<IBusinessModuleVersionReferenceResolver, FailClosedBusinessModuleVersionReferenceResolver>();
+builder.Services.AddScoped<IBusinessModuleVersionReferenceResolver, BusinessModuleVersionReferenceResolver>();
 builder.Services.AddScoped<BusinessModuleDraftCompiler>();
 builder.Services.AddScoped<BusinessModuleDraftService>();
 builder.Services.AddScoped<IBusinessModuleDraftRepository, PostgresBusinessModuleDraftRepository>();
