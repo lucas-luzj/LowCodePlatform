@@ -96,7 +96,7 @@
 2. replace_child_collection 已接入平台固定 200 条受影响子记录上限；下一步复核静态调用链并在 R2-5 真实 PostgreSQL 集中验收。
 3. Workflow Start/Task Action acceptance、durable consumer receipt、Operation execution Succeeded/Failed 终态回写和审计源码已接通；只修静态复核发现的具体问题。
 4. Business Action pinned BEP binding acceptance/consumer、BEP instance execution-id 幂等和 Operation start execution finalization 已接通；operation_sequence acceptance/consumer、step receipt、forward execution、reverse compensation 与 parent finalization 源码已接通；待集中验证通过前不得将该能力视为可发布。
-5. A3 task input field-usage mapping 仍需协议核实；不得将 JSON Schema property 自动等同于实体 field id。决策项已单独登记在 [R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md](R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md)。
+5. A3 task input field-usage mapping 已按已批准 R2-DEC-05 接入：Workflow Task 每个输入属性显式绑定 workflow_only/entity_field；entity_field 固定 entity/version/field/write，acceptance 与 consumer 均执行当前 A3 记录范围/字段写授权；只读/计算/system_column/relation_table 字段拒绝；consumer 使用父 Operation 的授权 action 重检；审计脱敏、Outbox 加密及 API 结果按当前 A3 read 投影已接入，并新增 PostgreSQL 验收测试源码。当前 IMPLEMENTED_NOT_VERIFIED，详见 [R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md](R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md)。
 6. 所有上述测试源码尚未执行；R2-5 统一验证父子原子性、授权、幂等、并发、故障恢复、审计/Outbox。
 7. 不再新增聚合 Parser/Schema/vectors，除非纵向实现暴露出具体、可证明的冻结协议缺陷。
 
