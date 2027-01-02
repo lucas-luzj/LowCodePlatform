@@ -129,7 +129,7 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
             {
                 entity = await _identityResolver.ResolvePublishedEntityAsync(
                     applicationCode,
-                    entityId,
+                    binding.EntityId!,
                     binding.EntityDefinitionVersion,
                     cancellationToken).ConfigureAwait(false);
             }
@@ -312,7 +312,7 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
             {
                 entity = await _identityResolver.ResolvePublishedEntityAsync(
                     applicationCode,
-                    binding.EntityId,
+                    entityId,
                     binding.EntityDefinitionVersion,
                     cancellationToken).ConfigureAwait(false);
             }
