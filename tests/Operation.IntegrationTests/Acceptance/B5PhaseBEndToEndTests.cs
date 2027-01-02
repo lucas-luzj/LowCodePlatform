@@ -999,6 +999,74 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task BusinessActionSequence_CompensatesCommittedStepsInReverseOrder()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-BA-SEQ-02", "name": "Sequence Compensation", "contact_phone": "13800138032", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-BA-SEQ-02", customerId, RepId);
+
+        await RegisterAndPublishOperationAsync(SubmitOperationId, BuildSubmitSalesOrderDefinition());
+        const string restoreOperationId = "restore_sales_order_sequence";
+        await RegisterAndPublishOperationAsync(restoreOperationId, BuildRestoreSalesOrderDefinition(restoreOperationId));
+
+        var steps = new JsonArray
+        {
+            BuildSequenceStep("submit_first", SubmitOperationId, 1, 1, restoreOperationId, 2),
+            BuildSequenceStep("submit_again", SubmitOperationId, 1, 2, restoreOperationId, 3)
+        };
+        const string operationId = "submit_sales_order_sequence_compensate";
+        await RegisterAndPublishOperationAsync(
+            operationId,
+            BuildSequenceBusinessActionOperationDefinition(operationId, steps, "compensate"));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = orderId.ToString("D"),
+            ["idempotency_key"] = "business-action-sequence-compensation",
+            ["input"] = new JsonObject()
+        };
+
+        Guid parentExecutionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var accepted = await ReadJsonAsync(response);
+            Assert.Equal("Accepted", accepted.GetProperty("status").GetString());
+            parentExecutionId = accepted.GetProperty("execution_id").GetGuid();
+        }
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
+            var dispatch = await dispatcher.DispatchAsync(10, "b5-business-action-sequence-compensate");
+            Assert.Equal(1, dispatch.Succeeded);
+
+            var receipts = scope.ServiceProvider.GetRequiredService<IOperationSequenceStepReceiptRepository>();
+            var first = await receipts.GetAsync(parentExecutionId, "submit_first");
+            var second = await receipts.GetAsync(parentExecutionId, "submit_again");
+            Assert.NotNull(first);
+            Assert.NotNull(second);
+            Assert.Equal("Succeeded", first!.Status);
+            Assert.Equal("Compensated", first.CompensationStatus);
+            Assert.NotNull(first.CompensationExecutionId);
+            Assert.Equal("Failed", second!.Status);
+        }
+
+        await AssertBusinessRecordStateAsync(orderId, 3, "draft");
+        var parentExecution = (await Database.ListExecutionsAsync()).Single(item => item.Id == parentExecutionId);
+        Assert.Equal("Failed", parentExecution.Status);
+        Assert.Equal("OPERATION_BUSINESS_ACTION_FAILED", parentExecution.ResultCode);
+        var audits = (await Database.ListAuditsAsync()).Where(row => row.ExecutionId == parentExecutionId).ToArray();
+        Assert.Equal(2, audits.Length);
+        Assert.Contains(audits, row => row.Result == "Accepted");
+        Assert.Contains(audits, row => row.Action == "business_action.sequence.failed" && row.Result == "Failed");
+    }
+
+    [PostgresFact]
     public async Task BusinessActionUnsupportedFailurePolicies_RemainFailClosedBeforeAcceptance()
     {
         await ImportAndPublishSalesDemoAsync();
@@ -1944,7 +2012,10 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
         };
 
-    private static JsonObject BuildSequenceBusinessActionOperationDefinition(string operationId) =>
+    private static JsonObject BuildSequenceBusinessActionOperationDefinition(
+        string operationId,
+        JsonArray? steps = null,
+        string failurePolicy = "fail") =>
         new()
         {
             ["operation_id"] = operationId,
@@ -1979,32 +2050,12 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
                 ["action_binding"] = new JsonObject
                 {
                     ["type"] = "operation_sequence",
-                    ["steps"] = new JsonArray
+                    ["steps"] = steps ?? new JsonArray
                     {
-                        new JsonObject
-                        {
-                            ["step_id"] = "submit",
-                            ["operation_id"] = SubmitOperationId,
-                            ["version"] = 1,
-                            ["input_mapping"] = new JsonArray
-                            {
-                                new JsonObject
-                                {
-                                    ["target_pointer"] = "/confirm",
-                                    ["source"] = new JsonObject { ["kind"] = "literal", ["value"] = true }
-                                }
-                            },
-                            ["expected_version_mapping"] = new JsonObject { ["kind"] = "literal", ["value"] = 1 },
-                            ["output_projection"] = new JsonArray
-                            {
-                                new JsonObject { ["output_key"] = "record_id", ["source_pointer"] = "/record_id" },
-                                new JsonObject { ["output_key"] = "version", ["source_pointer"] = "/version" },
-                                new JsonObject { ["output_key"] = "data", ["source_pointer"] = "/data" }
-                            }
-                        }
+                        BuildSequenceStep("submit", SubmitOperationId, 1, 1, "unused_restore", 2)
                     }
                 },
-                ["failure_policy"] = "fail"
+                ["failure_policy"] = failurePolicy
             },
             ["invariants"] = new JsonArray(),
             ["rules"] = new JsonArray(),
@@ -2024,6 +2075,62 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             },
             ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
         };
+
+    private static JsonObject BuildSequenceStep(
+        string stepId,
+        string operationId,
+        int operationVersion,
+        int expectedVersion,
+        string compensationOperationId,
+        int compensationExpectedVersion) =>
+        new()
+        {
+            ["step_id"] = stepId,
+            ["operation_id"] = operationId,
+            ["version"] = operationVersion,
+            ["input_mapping"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["target_pointer"] = "/confirm",
+                    ["source"] = new JsonObject { ["kind"] = "literal", ["value"] = true }
+                }
+            },
+            ["expected_version_mapping"] = new JsonObject { ["kind"] = "literal", ["value"] = expectedVersion },
+            ["output_projection"] = new JsonArray
+            {
+                new JsonObject { ["output_key"] = "record_id", ["source_pointer"] = "/record_id" },
+                new JsonObject { ["output_key"] = "version", ["source_pointer"] = "/version" },
+                new JsonObject { ["output_key"] = "data", ["source_pointer"] = "/data" }
+            },
+            ["compensation"] = new JsonObject
+            {
+                ["operation_id"] = compensationOperationId,
+                ["version"] = 1,
+                ["input_mapping"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["target_pointer"] = "/confirm",
+                        ["source"] = new JsonObject { ["kind"] = "literal", ["value"] = true }
+                    }
+                },
+                ["expected_version_mapping"] = new JsonObject { ["kind"] = "literal", ["value"] = compensationExpectedVersion }
+            }
+        };
+
+    private static JsonObject BuildRestoreSalesOrderDefinition(string operationId)
+    {
+        var definition = BuildSubmitSalesOrderDefinition();
+        definition["operation_id"] = operationId;
+        definition["name"] = "恢复销售订单草稿状态";
+        definition["description"] = "Sequence compensation: restore the order to draft.";
+        definition["state_transitions"]![0]!["from"] = "submitted";
+        definition["state_transitions"]![0]!["to"] = "draft";
+        definition["effects"]![0]!["value"]!["value"] = "draft";
+        definition["invariants"]![0]!["expression"]!["right"]!["value"] = "draft";
+        return definition;
+    }
 
     private static JsonObject BuildWorkflowStartOperationDefinition(string operationId, bool requireAllow = false) =>
         new()
