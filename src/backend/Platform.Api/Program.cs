@@ -55,6 +55,7 @@ builder.Services.AddOperationInfrastructure();
 builder.Services.AddWorkflowApplication();
 builder.Services.AddWorkflowInfrastructure();
 builder.Services.AddScoped<IBusinessModuleDraftRepository, PostgresBusinessModuleDraftRepository>();
+builder.Services.AddScoped<IBusinessModulePublicationRepository, PostgresBusinessModulePublicationRepository>();
 
 if (string.Equals(
         builder.Configuration["Operation:Outbox:BackgroundEnabled"],
