@@ -299,18 +299,17 @@
 - 该修复只解决明确的源码编译缺陷，不代表 BusinessModule 已接入 Platform API，也不代表迁移、发布或激活链路完成。
 - backend build、BusinessModule 单测及 PostgreSQL migration/integration tests 均未执行，状态仍为 `NOT_VERIFIED`。
 
-### 11.10 DEC-06 BusinessModule read_draft API vertical slice (NOT_VERIFIED)
+### 11.10 DEC-06 BusinessModule A3 Draft API vertical slice (NOT_VERIFIED)
 
-- 新增 `GET /api/v1/management/applications/{applicationCode}/business-modules/{moduleCode}/versions/{moduleVersion}/draft`。
-- API 先解析服务端 Principal，再解析 application；读取 Draft 前通过 A3 `business_module.read_draft` 对 `application_id + module_code` 资源执行 PDP。Deny/NotApplicable 返回拒绝；PDP Indeterminate 按基础设施不可用/授权不确定分别 fail-closed。
-- 该路由不附加 PlatformAdminPolicy，也不以 bootstrap/admin 身份绕过 PDP；平台管理员/应用管理员是否可访问仍由 A3 具体策略决定，显式 deny 不被覆盖。
-- Platform.Api 已添加 BusinessModule Contracts/Infrastructure 项目引用、Draft Repository DI 注册及端点映射。该切片只开放读取，不开放保存/校验/发布/激活。
-- 尚未补齐 BusinessModule API 集成测试，未执行 build、单测或 PostgreSQL/API 验证；不能据此将 DEC-06 或 R2-3 标记完成。其余 `edit_draft / validate / publish / activate / read_history / read_publication` 端点及各自 A3/audit 闭环仍待实现。
+- Existing GET Draft continues to use A3 `read_draft`. New POST Draft uses `create` for initial module/version creation and `edit_draft` for subsequent revisions. New POST Validate and Compile Preview use the dedicated `validate` action; no route relies on `application.admin` or PlatformAdmin bypass.
+- Save Draft verifies route/application/module/version identity, Draft status, expected next revision and canonical content hash, then persists schema-valid content without resolving upstream references. Validation and Compile Preview use exact-reference validation and reject unresolved references.
+- Platform.Api references BusinessModule.Application and registers the existing offline schema validator, draft compiler/service, PostgreSQL draft repository and fail-closed reference resolver.
+- Publish API/job orchestration and complete publication/activation lifecycle audit remain unimplemented; no production publish endpoint is exposed. Build/unit/PostgreSQL/API tests are not run.
 
-### 11.11 BusinessModule read_draft API integration test source (NOT_RUN)
+### 11.11 BusinessModule A3 Draft API integration test source (NOT_RUN)
 
 - Ui.IntegrationTests 临时数据库迁移清单已加入 014 BusinessModule draft、016 BusinessModule A3 resource/action 与 017 publication/activation migration。
-- 新增 `BusinessModuleApiTests`：覆盖没有 `business_module.read_draft` permit 时返回 403，以及精确 role/resource/action permit 后返回对应 Draft 内容。
+- 新增 `BusinessModuleApiTests`：覆盖 GET Draft read_draft PDP、Draft create/edit A3 deny-before-write、未发布引用可保存、无引用 Draft 可 Validate/Compile Preview、未解析引用在 Validate/Compile Preview fail-closed。
 - 测试通过真实 PostgreSQL repository 写入 Draft，并通过 HTTP + 真实认证/PDP 读取；目前只增加测试源码，尚未执行。
 - 需在 R2-5 确认迁移顺序、测试数据库 fixture、HTTP 认证、PDP 审计及响应序列化均通过。R2-3 仍为 `PARTIAL`。
 
@@ -535,7 +534,7 @@
 - 相关提交：`faebdd8d`、`d25fb6ab`、`9ec80fc4`、`985998f5`。
 - 未执行 dotnet build / 单测 / PostgreSQL 测试；生产入口继续 501 fail-closed，DEC-04 不关闭。
 
-### 11.10 R2-3 BusinessModule draft management API slice (IMPLEMENTED_NOT_VERIFIED)
+### 11.40 R2-3 BusinessModule draft management API slice (IMPLEMENTED_NOT_VERIFIED)
 
 - Platform.Api now references BusinessModule.Application and registers the existing offline BusinessModule schema validator, draft compiler/service, PostgreSQL draft repository and a fail-closed exact-reference resolver.
 - Added `POST .../versions/{moduleVersion}/draft` with A3 `create` for initial module/version and `edit_draft` for subsequent revisions; it validates the route/application identity, Draft status, expected next revision and canonical content hash, then persists schema-valid draft content without requiring upstream references to be published.
