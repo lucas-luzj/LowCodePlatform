@@ -76,7 +76,6 @@ public sealed class ComputationProtocolContractsTests
     public void Serialize_ComputationResult_UsesTaggedValueContract()
     {
         var result = new ComputationResult(
-            "result",
             "order_total",
             Computed: true,
             Masked: false,
