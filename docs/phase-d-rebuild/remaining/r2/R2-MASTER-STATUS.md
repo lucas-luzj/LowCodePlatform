@@ -54,6 +54,7 @@
 - Operation V1 Parser/TypeChecker/Evaluator 已迁移到共享 Engine；Operation.Domain 保留兼容门面，Workflow 直接消费 Engine。
 - V2 AST、函数 Registry、类型检查、求值、Money/Quantity 内部强类型、依赖图与预算能力已有实现增量。
 - Function Registry 作为嵌入资源加载；min/max null-skip 修复及测试源码已加入。
+- Money/Quantity 强类型算术、null 三值语义、typed scalar equality、固定 Registry 15 个函数覆盖，以及除零/取模零/Int64 溢出边界等 Engine 测试源码存在；均未执行。
 
 ### 未闭环项
 - R2-1.5：A3 的 read + compute 依赖闭包授权必须由实际 Definition/BQM/Operation 生产消费点调用；不得仅以单字段 Compute evaluator 存在作为完成。
