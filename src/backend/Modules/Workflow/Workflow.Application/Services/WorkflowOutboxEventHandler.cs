@@ -226,7 +226,13 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                 OperationContractConstants.WorkflowStartRequestedEvent,
                 StringComparison.Ordinal)
                 ? await HandleStartAsync(evt, payload, executionId, principal, cancellationToken).ConfigureAwait(false)
-                : await HandleTaskActionAsync(evt, payload, executionId, principal, cancellationToken).ConfigureAwait(false);
+                : await HandleTaskActionAsync(
+                    evt,
+                    payload,
+                    executionId,
+                    execution.TargetRecordId,
+                    principal,
+                    cancellationToken).ConfigureAwait(false);
 
             if (delivery.Outcome != OutboxDeliveryOutcome.RetryableFailure)
             {
@@ -428,6 +434,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         OutboxEvent evt,
         JsonElement payload,
         Guid executionId,
+        Guid? acceptedTargetRecordId,
         PrincipalContext principal,
         CancellationToken cancellationToken)
     {
@@ -491,6 +498,10 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                 // payload bypass the pinned workflow identity check.
                 var workflowId = ReadRequiredString(payload, "workflow_id");
                 var workflowVersion = ReadRequiredInt32(payload, "workflow_version");
+                if (target.TargetRecordId != acceptedTargetRecordId)
+                    return OutboxDeliveryResult.NonRetryable(
+                        "Workflow task action target record does not match the accepted Operation execution.");
+
                 if (workflowVersion < 1
                     || !string.Equals(workflowId, target.WorkflowId, StringComparison.Ordinal)
                     || workflowVersion != target.WorkflowVersion)
