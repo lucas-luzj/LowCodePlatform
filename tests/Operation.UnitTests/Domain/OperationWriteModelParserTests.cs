@@ -643,13 +643,13 @@ public sealed class OperationWriteModelParserTests
         };
         ConfigureAggregateInputSchema(node);
         var itemSchema = (JsonObject)((JsonObject)node["input_schema"]!["properties"]!)["items"]!["items"]!;
+        itemSchema["required"] = new JsonArray("item_operation");
         var itemProperties = (JsonObject)itemSchema["properties"]!;
         itemProperties["item_operation"] = new JsonObject
         {
             ["type"] = "string",
             ["enum"] = new JsonArray("create", "update")
         };
-        itemSchema["required"]!.AsArray().Add("item_operation");
         node["aggregate_mutations"] = new JsonArray
         {
             new JsonObject
