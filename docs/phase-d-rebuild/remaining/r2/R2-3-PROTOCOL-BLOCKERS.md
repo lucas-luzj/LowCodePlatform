@@ -91,3 +91,13 @@ BusinessModuleDefinition Schema 已升至 1.1.0，新增 x-content-hash amendmen
 - 新增 PostgresBusinessModulePublicationRepository：PublishAsync 仅接受 Ready 版本并在单事务内写 Published metadata + immutable snapshot；ActivateAsync 按 expectedActivationRevision 更新指针，支持回滚到既有 publication；ResolveActivePublicationAsync 只通过 activation_pointer 精确联接 publication_id，不存在 latest fallback。
 - 新增 PostgreSQL 集成测试源码覆盖发布快照、激活 revision、陈旧 revision 拒绝与快照不可变；尚未执行。
 - Runtime activation resolver、A3 publish/activate API 接线、完整 publication job/receipt orchestration 尚未完成；状态 IMPLEMENTED_NOT_VERIFIED。
+
+## 10. Draft management API vertical slice (IMPLEMENTED_NOT_VERIFIED)
+
+- Platform.Api now references BusinessModule.Application and registers the offline BusinessModule JSON Schema validator, draft compiler/service, PostgreSQL draft repository and a fail-closed exact-reference resolver.
+- Added A3-protected routes:
+  - `POST /api/v1/management/applications/{applicationCode}/business-modules/{moduleCode}/versions/{moduleVersion}/draft` uses `edit_draft`, verifies application/module/version, expected next revision and canonical content hash, then persists a structurally valid Draft.
+  - `POST .../validate` and `POST .../compile-preview` use `read_draft` and return validation diagnostics/preview without publishing.
+- Save Draft intentionally does **not** resolve upstream references: drafts may be authored before referenced entity/query/operation/workflow/UI artifacts are published. Validation and compile-preview still resolve every reference fail-closed. The current default resolver returns unavailable for all non-empty references until exact adapters for each target type are implemented; therefore a reference-bearing draft can be saved but cannot yet validate or compile successfully.
+- No BusinessModule publish endpoint is exposed. Activation remains limited to an existing immutable publication snapshot; this work does not provision upstream artifacts or bypass publication/activation gates.
+- Added Ui.IntegrationTests source for A3 denial-before-write, saving with unpublished references, and validation/compile-preview rejection of unresolved references. Tests/build/CI not yet run.
