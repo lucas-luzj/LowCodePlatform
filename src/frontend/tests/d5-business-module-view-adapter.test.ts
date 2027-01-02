@@ -191,7 +191,7 @@ describe('BusinessModule View Definition adapter', () => {
     expect(form.ok).toBe(true);
     if (!form.ok) return;
     const formLayoutJson = JSON.stringify(form.definition.layout);
-    expect(formLayoutJson).toContain('"field_id":"order_no","label":"订单号","visible":true,"readonly":false,"required":true');
+    expect(formLayoutJson).toContain('"field_id":"order_no","type":"string","label":"订单号","visible":true,"readonly":false,"required":true');
     const formPlan = compileRuntimePlan(form.definition, { revision: 4 });
     expect(formPlan.ok).toBe(true);
   });
@@ -324,6 +324,7 @@ describe('BusinessModule View Definition adapter', () => {
     });
     expect(toBusinessModuleUiDefinition(formView, {
       ...context,
+      publishedEntityFields: new Set(['order_no', 'amount', 'quantity', 'enabled', 'due_date', 'created_at', 'external_id']),
       publishedEntityFieldTypes: new Map<string, FieldType>([['order_no', 'string']]),
     })).toMatchObject({
       ok: false,
