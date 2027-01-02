@@ -9,10 +9,11 @@ using LowCodePlatform.Workflow.Application.Abstractions;
 namespace LowCodePlatform.Api.Services;
 
 /// <summary>
-/// Resolves exact published entity references against their existing storage mapping and
-/// exact immutable UI Definition publication revisions. It is deliberately read-only:
-/// validation and compile-preview never provision storage or fall back to a newer version.
-/// Unsupported artifact types remain unresolved until their own adapters are registered.
+/// Resolves exact published BusinessModule references using read-only, domain-owned ports.
+/// Entity/storage mappings are verified as one pinned pair; UI, Operation, BEP and Workflow
+/// artifacts are verified by exact immutable version and content hash. This resolver never
+/// provisions storage, reads drafts, or falls back to a newer version. Unsupported artifact
+/// types remain unresolved until their own adapters are registered.
 /// </summary>
 public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVersionReferenceResolver
 {
