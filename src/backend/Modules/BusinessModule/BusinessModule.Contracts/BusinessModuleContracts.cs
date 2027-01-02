@@ -131,6 +131,10 @@ public sealed record BusinessModuleActivationPointerRecord(
     DateTimeOffset ActivatedAt,
     Guid? ActivatedBy);
 
+public sealed record BusinessModuleActivePublicationRecord(
+    BusinessModulePublishedSnapshotRecord Publication,
+    BusinessModuleActivationPointerRecord Activation);
+
 public sealed class BusinessModulePublicationConcurrencyException : Exception
 {
     public BusinessModulePublicationConcurrencyException(string message) : base(message) { }
@@ -168,6 +172,11 @@ public interface IBusinessModulePublicationRepository
         CancellationToken cancellationToken = default);
 
     Task<BusinessModuleActivationPointerRecord?> GetActivationAsync(
+        string applicationCode,
+        string moduleCode,
+        CancellationToken cancellationToken = default);
+
+    Task<BusinessModuleActivePublicationRecord?> ResolveActivePublicationAsync(
         string applicationCode,
         string moduleCode,
         CancellationToken cancellationToken = default);
