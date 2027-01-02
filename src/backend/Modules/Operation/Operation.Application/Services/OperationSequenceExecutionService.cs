@@ -510,6 +510,41 @@ public sealed class OperationSequenceExecutionService
 
             if (_timeProvider.GetUtcNow() - parentExecution.StartedAt >= MaximumDuration)
             {
+                if (string.Equals(receipt.CompensationStatus, "Running", StringComparison.Ordinal))
+                {
+                    var recoveredCompensation = await FindChildExecutionAsync(
+                        parentExecution,
+                        step.CompensationDefinition!.OperationId,
+                        step.CompensationDefinition.Version,
+                        receipt.CompensationIdempotencyKey!,
+                        principal.PrincipalId,
+                        cancellationToken).ConfigureAwait(false);
+                    if (recoveredCompensation is not null
+                        && string.Equals(recoveredCompensation.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal))
+                    {
+                        _ = await UpdateCompensationReceiptAsync(
+                            receipt,
+                            "Compensated",
+                            recoveredCompensation.Id,
+                            null,
+                            null,
+                            receipt.CompensationStartedAt ?? _timeProvider.GetUtcNow(),
+                            _timeProvider.GetUtcNow(),
+                            cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    if (recoveredCompensation is not null
+                        && !string.Equals(recoveredCompensation.Status, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal)
+                        && !string.Equals(recoveredCompensation.Status, OperationContractConstants.ExecutionStatusRejected, StringComparison.Ordinal))
+                    {
+                        throw new OperationException(
+                            OperationErrorCodes.OutcomeUnknown,
+                            "A timed-out compensation has a non-terminal child execution and cannot be safely finalized.",
+                            503);
+                    }
+                }
+
                 await SetCompensationFailedAsync(
                     receipt,
                     "OPERATION_SEQUENCE_TIMEOUT",
