@@ -543,3 +543,11 @@
 - Added A3 `validate`-protected `POST .../validate` and `POST .../compile-preview` endpoints. Validation/preview still resolve exact references and reject unresolved references. The current default resolver returns null for all reference kinds; no reference type is yet enabled until its exact adapter is implemented.
 - This does not add publication orchestration or a publish endpoint. Existing immutable publication/activation repositories and exact active snapshot runtime lookup remain separate; activation cannot create or infer a publication.
 - Added Ui.IntegrationTests source for A3 denial-before-write, save with unpublished references, validation/preview fail-closed behavior, and successful no-reference preview. Not run.
+
+### 11.41 DEC-04 sequence schema compatibility soundness hardening (IMPLEMENTED_NOT_VERIFIED)
+
+- Schema source JSON Pointer 必须沿途保证 property required；output projection source 也必须保证存在。Projected output schema 将声明 key 标为 required。
+- Array pointer index 必须由 `minItems` 保证存在；array mapping 对 source/target `minItems` 与 `maxItems` 做保守包含关系校验，未知界限拒绝。
+- Create step/compensation 必须显式将 target record id 映射为 null；非-create 的显式 target mapping 只接受 string，防止 nullable id 运行时失败。
+- 新增 resolver tests 覆盖 optional source、nested required、additionalProperties、array cardinality/index 与 create/update target semantics。Sequence duration 与 projection byte limit 统一引用 Contracts 常量。
+- 尚未执行 build/unit/PG/CI；DEC-04 继续 `IMPLEMENTED_NOT_VERIFIED`。
