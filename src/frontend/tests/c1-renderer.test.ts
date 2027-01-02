@@ -382,6 +382,7 @@ describe('RenderPlanRenderer 从固定 JSON Render Plan 渲染页面', () => {
     expect(wrapper.text()).not.toContain('解析异常时不得显示');
     const diagnostics = (wrapper.emitted('diagnostic') ?? []).map((args) => args[0] as Diagnostic);
     expect(diagnostics.some((diagnostic) => diagnostic.code === 'EXPRESSION_VERSION_UNAVAILABLE')).toBe(true);
+    expect(diagnostics.some((diagnostic) => diagnostic.message.includes('expression version unavailable'))).toBe(false);
     wrapper.unmount();
   });
 
