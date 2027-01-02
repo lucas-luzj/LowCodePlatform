@@ -133,6 +133,7 @@ public interface IDefinitionRepository
     /// </summary>
     Task<StoredDefinitionRecord> PublishWithComputedSnapshotAsync(
         string applicationId,
+        string definitionType,
         string definitionId,
         int version,
         ComputedDefinitionSnapshotWriteRequest? snapshot,
@@ -142,7 +143,7 @@ public interface IDefinitionRepository
             throw new NotSupportedException("This definition repository does not support atomic computed snapshot publication.");
         return UpdateStatusAsync(
             applicationId,
-            DefinitionContractConstants.TypeEntity,
+            definitionType,
             definitionId,
             version,
             DefinitionLifecycleStatus.Published,
