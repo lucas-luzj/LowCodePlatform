@@ -397,3 +397,14 @@
 - 所有写入复用同一 Operation transaction 和 `IBusinessDataWritePort`；子项事件、Operation execution/idempotency/audit/outbox 与业务写入在同一事务路径中。不同动作的字段策略按最严格等级合并，避免混合 create/update/delete 输出时采用宽松策略。
 - 新增 PostgreSQL 集成测试源码覆盖“更新一个、创建一个、遗漏一个自动删除”的组合场景，并断言业务记录版本/软删除状态及 execution/idempotency/audit/outbox 数量。
 - 当前仅为源码实现与测试源码；未执行 dotnet build、Operation 单测或 PostgreSQL 集成测试。不能标记 DEC-03 完成。需要重点验证 SQL 锁定、BDM delete policy、字段策略合并与事件数量。
+
+
+### 11.23 DEC-03 replace deletion-policy enforcement (IMPLEMENTED_NOT_VERIFIED)
+
+- 复核 BDM 后确认 `DeleteInTransactionAsync` 执行的是被删除子实体自身的 outgoing relationship policy，不能替代父子关系本身的 `delete_policy`。已修正 replace handler，直接按已发布父子关系策略处理遗漏子项：
+  - `restrict`：拒绝移除，返回 409；
+  - `set_null`：按 child update action 做 PDP + record scope + 关系字段 write policy，再通过 BDM update port 清空父引用；
+  - `cascade` / `soft_delete`：按 child delete action 做 PDP + record scope，再通过 BDM delete port 执行软删除及子实体自身 outgoing policies；
+  - 未知策略 fail-closed。
+- 客户端不能传入 delete_mode 覆盖该策略。新增 stale child version 的整批回滚集成测试源码。
+- 尚未执行真实 PostgreSQL 测试；set_null 可用性还需验证发布关系的 nullable 约束与 BDM update validator 一致。
