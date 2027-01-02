@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schemas.lowcode-platform.local/remaining/business-module-publication/1.0.0-draft",
+  "$id": "https://schemas.lowcode-platform.local/remaining/business-module-publication/1.1.0",
   "title": "BusinessModulePublication",
-  "description": "Gate R1 协议 REM-BDM-003/REM-BDM-004/REM-BDM-006（模块发布 job/租约/代次/收据与激活记录，v1.0-draft，Batch A）。状态机：Draft→Validating→Compiling→Provisioning→Ready→Published，异常 ValidationFailed/CompilationFailed/ProvisioningFailed/PublicationFailed；仅 Published 可 activated=true 且必须含收据与激活时间；发布收据终态不可改。",
+  "description": "R2-DEC-08 amendment to REM-BDM-003/004/006. This document represents the publication job and its immutable terminal publication result only. Activation is represented by the separate BusinessModuleActivationPointer contract; this document has no authoritative activated flag.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -16,13 +16,12 @@
     "attempt_count",
     "max_attempts",
     "generation",
-    "activated",
     "receipts",
     "created_at"
   ],
   "properties": {
     "schema_version": {
-      "const": "1.0.0"
+      "const": "1.1.0"
     },
     "publication_id": {
       "$ref": "#/$defs/uuid"
@@ -81,13 +80,6 @@
     "generation": {
       "type": "integer",
       "minimum": 1
-    },
-    "activated": {
-      "type": "boolean"
-    },
-    "activated_at": {
-      "type": "string",
-      "format": "date-time"
     },
     "created_at": {
       "type": "string",
@@ -189,21 +181,9 @@
         "required": ["state"]
       },
       "then": {
-        "required": ["activated_at", "artifact_hash"],
+        "required": ["artifact_hash"],
         "properties": {
-          "activated": { "const": true },
           "receipts": { "minItems": 1 }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": { "state": { "not": { "const": "Published" } } },
-        "required": ["state"]
-      },
-      "then": {
-        "properties": {
-          "activated": { "const": false }
         }
       }
     },
@@ -233,5 +213,6 @@
     }
   ],
   "x-r1-protocol": "REM-BDM-003/REM-BDM-004/REM-BDM-006",
+  "x-r2-protocol-amendments": ["R2-DEC-08"],
   "x-r1-batch": "A"
 }
