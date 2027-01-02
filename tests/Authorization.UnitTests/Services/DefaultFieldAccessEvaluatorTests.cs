@@ -109,15 +109,28 @@ public sealed class DefaultFieldAccessEvaluatorTests
     }
 
     [Fact]
-    public void Masked_DeniesEveryNonReadPurpose()
+    public void Masked_AllowsOnlyWhitelistedQueryUsagesButNeverWriteOrCompute()
     {
-        var policies = Policies("amount", new FieldPolicyRule(FieldPermissionLevel.Masked, "full"));
+        var policies = Policies(
+            "amount",
+            new FieldPolicyRule(
+                FieldPermissionLevel.Masked,
+                "full",
+                [
+                    AuthorizationContractConstants.FieldUsageRead,
+                    AuthorizationContractConstants.FieldUsageFilter,
+                    AuthorizationContractConstants.FieldUsageSort,
+                    AuthorizationContractConstants.FieldUsageAggregate,
+                    AuthorizationContractConstants.FieldUsageExport
+                ]));
 
+        Assert.True(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Read));
+        Assert.True(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Filter));
+        Assert.True(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Sort));
+        Assert.True(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Aggregate));
+        Assert.True(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Export));
         Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Write));
-        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Filter));
-        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Sort));
-        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Aggregate));
-        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Export));
+        Assert.False(_evaluator.IsFieldAllowed(policies, "amount", FieldAccessPurpose.Compute));
     }
 
     [Fact]
