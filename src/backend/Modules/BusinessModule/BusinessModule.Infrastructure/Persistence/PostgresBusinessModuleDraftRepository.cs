@@ -1,5 +1,6 @@
 using System.Text.Json;
 using LowCodePlatform.BusinessModule.Contracts;
+using LowCodePlatform.BusinessModule.Application.Services;
 using LowCodePlatform.Infrastructure;
 using Npgsql;
 using NpgsqlTypes;
@@ -45,6 +46,9 @@ public sealed class PostgresBusinessModuleDraftRepository : IBusinessModuleDraft
             throw new ArgumentException("BusinessModule draft content must be a JSON object.", nameof(request));
         if (!IsSha256(request.ContentHash))
             throw new ArgumentException("ContentHash must use the frozen sha256:<64 lowercase hex> format.", nameof(request));
+        var canonicalHash = BusinessModuleContentHasher.Compute(request.Content);
+        if (!string.Equals(canonicalHash, request.ContentHash, StringComparison.Ordinal))
+            throw new ArgumentException("ContentHash does not match the canonical BusinessModule content.", nameof(request));
 
         await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
