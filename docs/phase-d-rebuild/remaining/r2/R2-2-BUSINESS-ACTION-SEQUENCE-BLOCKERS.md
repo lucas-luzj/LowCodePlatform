@@ -67,3 +67,11 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - Schema 已补充相应结构定义、failure_policy 必填与 compensate 时每步必须绑定 compensation；新增 schema vectors 覆盖正常映射、补偿映射、缺失 step_id、缺失 compensation、超过 16 steps。
 - 新增 Parser 单测源码覆盖正常前序输出引用、禁止 forward reference、禁止引用未投影输出、补偿映射引用本 step output。
 - **仍未实现**：精确 published Operation 版本解析/依赖图 cycle 与 sequence nesting 检查、step executor、持久 step receipt、deterministic child idempotency key、fail partial receipt、逆序 compensation consumer、10 分钟预算与 64 KiB projected output runtime enforcement。生产入口仍保持 501 fail-closed。所有新增 tests/vectors 未执行。
+
+
+## 7. Durable step receipt persistence foundation (IMPLEMENTED_NOT_VERIFIED)
+
+- Migration 018 创建 `operation.sequence_step_receipt`，记录 parent execution、step identity/order、精确 Operation version、child idempotency key/execution、mapped input hash、projected output、step error 与 compensation binding/status/execution。
+- Receipt revision 用于 CAS 更新；Application repository contract 和 PostgreSQL repository 已实现 EnsurePending/Get/ListByParent/TryUpdate，并注册 DI。
+- 仍未实现 sequence consumer、mapping evaluator、child Operation executor、per-step reauthorization integration、fail partial receipt finalization、reverse compensation worker、timeout/output-size budget；生产入口继续 fail-closed。
+- Migration/repository tests 未执行。
