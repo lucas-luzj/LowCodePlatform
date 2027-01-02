@@ -338,10 +338,14 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                     return OutboxDeliveryResult.NonRetryable("Workflow task action target changed or is no longer authorized.");
                 }
 
-                var workflowId = ReadOptionalString(payload, "workflow_id");
-                var workflowVersion = ReadOptionalInt32(payload, "workflow_version");
-                if ((workflowId is not null && !string.Equals(workflowId, target.WorkflowId, StringComparison.Ordinal))
-                    || (workflowVersion is not null && workflowVersion != target.WorkflowVersion))
+                // Both fields are part of the server-built acceptance envelope. Treating a
+                // missing or malformed value as "not supplied" would let a corrupted Outbox
+                // payload bypass the pinned workflow identity check.
+                var workflowId = ReadRequiredString(payload, "workflow_id");
+                var workflowVersion = ReadRequiredInt32(payload, "workflow_version");
+                if (workflowVersion < 1
+                    || !string.Equals(workflowId, target.WorkflowId, StringComparison.Ordinal)
+                    || workflowVersion != target.WorkflowVersion)
                 {
                     return OutboxDeliveryResult.NonRetryable("Workflow task action target does not match the pinned workflow binding.");
                 }
