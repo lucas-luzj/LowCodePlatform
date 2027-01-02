@@ -20,7 +20,7 @@ public sealed class BusinessModuleContentHasherTests
             var canonical = vector.GetProperty("canonical_json").GetString();
             var expectedHash = vector.GetProperty("content_hash").GetString();
 
-            Assert.Equal(canonical, BusinessModuleContentHasher.Canonicalize(input));
+            Assert.Equal(canonical, BusinessModuleContentHasher.CanonicalizeContent(input));
             Assert.Equal(expectedHash, BusinessModuleContentHasher.Compute(input));
         }
     }
