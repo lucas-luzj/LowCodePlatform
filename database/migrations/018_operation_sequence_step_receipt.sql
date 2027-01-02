@@ -75,7 +75,11 @@ RETURNS TRIGGER AS $$
 DECLARE
     parent_application_id UUID;
     child_application_id UUID;
+    child_operation_id VARCHAR(150);
+    child_operation_version INTEGER;
     compensation_application_id UUID;
+    compensation_operation_id VARCHAR(150);
+    compensation_operation_version INTEGER;
 BEGIN
     SELECT application_id INTO parent_application_id
     FROM operation.execution
@@ -87,21 +91,27 @@ BEGIN
     END IF;
 
     IF NEW.child_execution_id IS NOT NULL THEN
-        SELECT application_id INTO child_application_id
+        SELECT application_id, operation_id, operation_version
+        INTO child_application_id, child_operation_id, child_operation_version
         FROM operation.execution
         WHERE id = NEW.child_execution_id;
-        IF child_application_id IS DISTINCT FROM NEW.application_id THEN
-            RAISE EXCEPTION 'Sequence child execution application mismatch'
+        IF child_application_id IS DISTINCT FROM NEW.application_id
+            OR child_operation_id IS DISTINCT FROM NEW.operation_id
+            OR child_operation_version IS DISTINCT FROM NEW.operation_version THEN
+            RAISE EXCEPTION 'Sequence child execution does not match the pinned step Operation'
                 USING ERRCODE = 'integrity_constraint_violation';
         END IF;
     END IF;
 
     IF NEW.compensation_execution_id IS NOT NULL THEN
-        SELECT application_id INTO compensation_application_id
+        SELECT application_id, operation_id, operation_version
+        INTO compensation_application_id, compensation_operation_id, compensation_operation_version
         FROM operation.execution
         WHERE id = NEW.compensation_execution_id;
-        IF compensation_application_id IS DISTINCT FROM NEW.application_id THEN
-            RAISE EXCEPTION 'Sequence compensation execution application mismatch'
+        IF compensation_application_id IS DISTINCT FROM NEW.application_id
+            OR compensation_operation_id IS DISTINCT FROM NEW.compensation_operation_id
+            OR compensation_operation_version IS DISTINCT FROM NEW.compensation_operation_version THEN
+            RAISE EXCEPTION 'Sequence compensation execution does not match the pinned compensation Operation'
                 USING ERRCODE = 'integrity_constraint_violation';
         END IF;
     END IF;
