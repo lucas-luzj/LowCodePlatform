@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LowCodePlatform.Definition.Contracts;
@@ -27,9 +26,6 @@ public sealed class ComputedDefinitionSnapshotBuilder
 
     public ComputedDefinitionSnapshotBuilder(ICanonicalJsonHasher hasher) =>
         _hasher = hasher ?? throw new ArgumentNullException(nameof(hasher));
-    private const string RegistryResource =
-        "LowCodePlatform.Expressions.Engine.function-registry.1.0.0.json";
-
     private static readonly ComputedFieldV2ExpressionParser Parser = new();
     private static readonly ExpressionDependencyGraphBuilder GraphBuilder = new();
 
@@ -209,16 +205,8 @@ public sealed class ComputedDefinitionSnapshotBuilder
 
     private static (int Version, string Hash) ReadPinnedRegistry()
     {
-        using var stream = typeof(JsonExpressionFunctionRegistryLoader).Assembly
-            .GetManifestResourceStream(RegistryResource)
-            ?? throw new InvalidOperationException("The pinned expression Function Registry resource is missing.");
-        using var buffer = new MemoryStream();
-        stream.CopyTo(buffer);
-        var bytes = buffer.ToArray();
-        var registry = JsonExpressionFunctionRegistryLoader.Load(
-            System.Text.Encoding.UTF8.GetString(bytes));
-        return (registry.RegistryVersion,
-            "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        var registry = JsonExpressionFunctionRegistryLoader.LoadEmbeddedDefault();
+        return (registry.RegistryVersion, JsonExpressionFunctionRegistryLoader.GetEmbeddedDefaultContentHash());
     }
 
     private static string? ReadString(JsonElement element, string name) =>
