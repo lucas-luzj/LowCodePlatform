@@ -229,3 +229,12 @@
 - Workflow Outbox consumer 静态复核发现：Task Action 的 `workflow_id` / `workflow_version` 在消费端按可选字段读取，字段缺失或类型错误会被当作“未提供”，从而跳过对 pinned workflow identity 的核验。生产 acceptance envelope 本来就必须携带这两个字段，因此已收紧为必填、正版本并与锁内解析的 Task target 精确比较。代码提交：`eecd2e4f1402884326a40f8f5a3715d83dd954d6`。
 - 该修复尚未编译或执行测试；必须新增/补齐 Outbox consumer 负向集成测试，覆盖缺失、错误类型、非正版本和 workflow identity mismatch。不能把本提交标记为已验证。
 - 下一步继续做不依赖协议批准的生产链静态审计与具体修复；优先检查 Workflow consumer 是否对 Operation acceptance definition/binding 做完整的服务端一致性核验，以及 Workflow/BEP consumer retryable/non-retryable 终态是否与 durable receipt 原子一致。禁止重复扩展 DTO/Parser/Schema。
+
+## 11. 2027-01-02 项目负责人批准 R2 协议决策
+
+- 项目负责人已明确整体批准 `R2-DEC-01` 至 `R2-DEC-13` 全部推荐方案；批准记录与具体语义见 `R2-PROTOCOL-DECISION-PROPOSALS.md` §17。
+- Gate R2 协议状态由 `PROTOCOL_BLOCKED` 转为 `APPROVED / IMPLEMENTATION_IN_PROGRESS`。这只解除“协议决策未批准”阻塞，不代表 13 项协议修订、Runtime 或验收已经完成。
+- R1 登记册已增加批准增补；本次批准不扩展到 R1 Batch B/C 其他提案。与 R1 FROZEN 条目冲突时必须建立明确 amendment。
+- 执行顺序：DEC-06/07/08 → DEC-03/04/05 → DEC-01/02 → DEC-09..13。先协议 Schema/vectors/Contracts，再 Runtime，再真实 PostgreSQL/API/E2E。
+- 在对应协议修订与实现通过验收前，生产入口保持 fail-closed；禁止把“批准”误记为“已实现”或“已验证”。
+- 下一切片：先核查 A3 resource/action registry 与 BusinessModule Draft/Publish 生产调用链，建立 DEC-06 的精确协议 amendment 与 vectors；随后实现 PDP 接线和逐动作负向测试。不得临时绕过 A3。
