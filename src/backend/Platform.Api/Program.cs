@@ -2,6 +2,8 @@ using LowCodePlatform.Api.Auth;
 using LowCodePlatform.Api.Endpoints;
 using LowCodePlatform.Api.Middleware;
 using LowCodePlatform.Api.Workers;
+using LowCodePlatform.BusinessModule.Contracts;
+using LowCodePlatform.BusinessModule.Infrastructure.Persistence;
 using LowCodePlatform.Authorization.Application.DependencyInjection;
 using LowCodePlatform.Authorization.Infrastructure.DependencyInjection;
 using LowCodePlatform.BusinessData.Application.DependencyInjection;
@@ -52,6 +54,7 @@ builder.Services.AddOperationApplication();
 builder.Services.AddOperationInfrastructure();
 builder.Services.AddWorkflowApplication();
 builder.Services.AddWorkflowInfrastructure();
+builder.Services.AddScoped<IBusinessModuleDraftRepository, PostgresBusinessModuleDraftRepository>();
 
 if (string.Equals(
         builder.Configuration["Operation:Outbox:BackgroundEnabled"],
@@ -111,6 +114,7 @@ app.MapOperationAuditEndpoints();
 app.MapOperationOutboxEndpoints();
 app.MapBepEndpoints();
 app.MapWorkflowEndpoints();
+app.MapBusinessModuleEndpoints();
 app.MapIntegrationWorkflowEndpoints();
 app.MapUiDefinitionEndpoints();
 app.MapResourcePolicyEndpoints();
