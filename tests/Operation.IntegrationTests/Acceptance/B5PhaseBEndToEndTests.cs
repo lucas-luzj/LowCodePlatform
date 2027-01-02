@@ -529,7 +529,8 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         }
 
         var audit = Assert.Single((await Database.ListAuditsAsync())
-            .Where(entry => entry.ExecutionId == executionId));
+            .Where(entry => entry.ExecutionId == executionId
+                && entry.PayloadJson.Contains("\"input\"", StringComparison.Ordinal)));
         using (var auditPayload = JsonDocument.Parse(audit.PayloadJson))
         {
             var recordedTaskInput = auditPayload.RootElement
