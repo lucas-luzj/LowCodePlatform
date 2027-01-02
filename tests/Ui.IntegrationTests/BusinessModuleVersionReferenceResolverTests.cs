@@ -257,7 +257,11 @@ public sealed class BusinessModuleVersionReferenceResolverTests
         Assert.Equal(2, resolved.TargetVersion);
         Assert.Equal(hash, resolved.ArtifactHash);
         Assert.Equal(1, resolved.MappingVersion);
-        Assert.Equal(2, ((FakeDefinitionRepository)(object)definitionRepository).RequestedVersion);
+        var capturedRepository = (FakeDefinitionRepository)(object)definitionRepository;
+        Assert.Equal("sales_demo", capturedRepository.RequestedApplication);
+        Assert.Equal("relationship", capturedRepository.RequestedDefinitionType);
+        Assert.Equal(relationshipCode, capturedRepository.RequestedDefinitionId);
+        Assert.Equal(2, capturedRepository.RequestedVersion);
 
         var wrongVersion = await resolver.ResolveExactAsync(
             applicationCode,
@@ -386,15 +390,24 @@ public sealed class BusinessModuleVersionReferenceResolverTests
     public class FakeDefinitionRepository : DispatchProxy
     {
         public StoredDefinitionRecord? PublishedRecord { get; set; }
+        public string? RequestedApplication { get; private set; }
+        public string? RequestedDefinitionType { get; private set; }
+        public string? RequestedDefinitionId { get; private set; }
         public int? RequestedVersion { get; private set; }
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             if (targetMethod?.Name == nameof(IDefinitionRepository.GetPublishedAsync))
             {
-                if (args is { Length: > 3 } && args[3] is int version)
+                if (args is { Length: > 3 })
                 {
-                    RequestedVersion = version;
+                    RequestedApplication = args[0] as string;
+                    RequestedDefinitionType = args[1] as string;
+                    RequestedDefinitionId = args[2] as string;
+                    if (args[3] is int version)
+                    {
+                        RequestedVersion = version;
+                    }
                 }
 
                 return Task.FromResult(PublishedRecord);
