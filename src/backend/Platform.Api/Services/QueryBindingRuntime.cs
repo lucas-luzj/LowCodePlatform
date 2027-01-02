@@ -133,7 +133,7 @@ public sealed class QueryBindingRuntime
 
         var parameterDefinitions = ReadParameterDefinitions(queryContent);
         var parameterValues = ValidateParameters(request.Parameters, parameterDefinitions);
-        var filter = CompileFilter(queryContent, parameterValues);
+        var filter = CompileFilter(queryContent, parameterDefinitions, parameterValues);
         var pagination = CompilePagination(queryContent, request.Pagination);
         var compiledRequest = CompileBqmRequest(
             request,
@@ -343,6 +343,7 @@ public sealed class QueryBindingRuntime
 
     private static JsonElement? CompileFilter(
         JsonElement queryContent,
+        IReadOnlyDictionary<string, ParameterDefinition> definitions,
         IReadOnlyDictionary<string, JsonElement> values)
     {
         var filterDefinition = GetObject(queryContent, "filter");
@@ -351,6 +352,13 @@ public sealed class QueryBindingRuntime
         foreach (var condition in GetArray(filterDefinition, "conditions").EnumerateArray())
         {
             var parameterName = GetRequiredString(condition, "parameter");
+            if (!definitions.ContainsKey(parameterName))
+            {
+                throw QueryException.Unprocessable(
+                    QueryErrorCodes.QueryDefinitionSnapshotInvalid,
+                    $"Filter condition references undeclared parameter '{parameterName}'.");
+            }
+
             if (!values.TryGetValue(parameterName, out var value))
             {
                 if (GetBoolean(condition, "required") == true)
@@ -493,13 +501,36 @@ public sealed class QueryBindingRuntime
                 referencedFields.Add(fieldId);
         }
 
-        var fieldDefinitions = new List<JsonElement>();
+        var fieldDefinitions = new List<object>();
+        var systemFieldTypes = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["id"] = "uuid",
+            ["application_id"] = "uuid",
+            ["entity_id"] = "uuid",
+            ["created_by"] = "uuid",
+            ["created_at"] = "datetime",
+            ["modified_by"] = "uuid",
+            ["modified_at"] = "datetime",
+            ["owner_department_id"] = "uuid",
+            ["owner_user_id"] = "uuid",
+            ["version"] = "integer",
+            ["deleted_at"] = "datetime",
+            ["deleted_by"] = "uuid"
+        };
+        foreach (var (fieldId, fieldType) in systemFieldTypes.OrderBy(item => item.Key, StringComparer.Ordinal))
+        {
+            if (referencedFields.Contains(fieldId))
+            {
+                fieldDefinitions.Add(new { field_id = fieldId, type = fieldType, source = "system" });
+            }
+        }
+
         if (entityContent.TryGetProperty("fields", out var fields) && fields.ValueKind == JsonValueKind.Array)
         {
             fieldDefinitions.AddRange(fields.EnumerateArray()
                 .Where(field => GetString(field, "field_id") is { } id && referencedFields.Contains(id))
                 .OrderBy(field => GetString(field, "field_id"), StringComparer.Ordinal)
-                .Select(field => field.Clone()));
+                .Select(field => (object)field.Clone()));
         }
 
         var canonical = JsonSerializer.Serialize(fieldDefinitions, RequestJsonOptions);
