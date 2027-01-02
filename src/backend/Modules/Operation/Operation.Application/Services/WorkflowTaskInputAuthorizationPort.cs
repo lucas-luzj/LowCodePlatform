@@ -377,7 +377,7 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
                     snapshot.OwnerDepartmentId,
                     snapshot.OwnerUserId,
                     snapshot.CreatedBy),
-                fieldsToWrite: []));
+                []));
         if (!recordDecision.Allowed)
         {
             RedactEntityProperties();
