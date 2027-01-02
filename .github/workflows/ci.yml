@@ -10,11 +10,11 @@ on:
 permissions:
   contents: read
 
-# Keep one independent CI run per commit. During the single-main development phase,
-# newer commits must not cancel backend/E2E evidence for earlier commits.
+# The latest ref state supersedes intermediate commits during continuous development.
+# Preserve the final full CI result without serially running obsolete snapshots.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: false
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   backend-build:
