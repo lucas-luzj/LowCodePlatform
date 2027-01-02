@@ -4,6 +4,7 @@ using LowCodePlatform.Definition.Contracts;
 using LowCodePlatform.Expressions.Contracts;
 using LowCodePlatform.Expressions.Engine.Parsing;
 using LowCodePlatform.Expressions.Engine.Functions;
+using LowCodePlatform.Expressions.Engine.Dependency;
 using LowCodePlatform.Expressions.Engine.Typing;
 using LowCodePlatform.Expressions.Engine.Traversal;
 
@@ -51,6 +52,8 @@ public sealed class ComputedFieldDefinitionValidator : IDefinitionValidator
 
                 ValidateComputedField(entity, field, computed, path, typeEnvironment, diagnostics);
             }
+
+            ValidateLocalDependencyGraphs(entity, fields.Select(item => item.Field).ToArray(), diagnostics);
         }
 
         return Task.FromResult<IReadOnlyList<Diagnostic>>(diagnostics);
@@ -188,6 +191,108 @@ public sealed class ComputedFieldDefinitionValidator : IDefinitionValidator
                 entity,
                 path + ".result_type",
                 "Computed expression result type does not match the containing field type and type configuration."));
+        }
+    }
+
+    private static void ValidateLocalDependencyGraphs(
+        DefinitionDocument entity,
+        IReadOnlyList<JsonElement> fields,
+        List<Diagnostic> diagnostics)
+    {
+        var knownFieldIds = new HashSet<string>(
+            fields.Select(field => ReadString(field, "field_id"))
+                .Where(fieldId => !string.IsNullOrWhiteSpace(fieldId))
+                .Select(fieldId => fieldId!),
+            StringComparer.Ordinal);
+        var definitions = new List<ExpressionDependencyDefinition>();
+        var paths = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var field in fields)
+        {
+            if (!field.TryGetProperty("computed", out var computed)
+                || ReadString(field, "field_id") is not { } fieldId
+                || ReadString(computed, "mode") is not { } modeName
+                || !computed.TryGetProperty("expression", out var expression))
+                continue;
+
+            var mode = modeName switch
+            {
+                "display" => ComputedFieldMode.Display,
+                "business" => ComputedFieldMode.Business,
+                _ => (ComputedFieldMode?)null
+            };
+            if (mode is null)
+                continue;
+
+            try
+            {
+                var parsed = Parser.Parse(expression, ExpressionParseOptions.ForComputedField(mode.Value));
+                var version = computed.TryGetProperty("expression_version", out var versionElement)
+                    && versionElement.TryGetInt32(out var parsedVersion)
+                        ? parsedVersion
+                        : 0;
+                definitions.Add(new ExpressionDependencyDefinition(fieldId, mode.Value, parsed, version));
+                paths[fieldId] = $"content.fields[{fieldId}].computed";
+            }
+            catch (ExpressionParseException)
+            {
+                // The field-level validator already reports the precise expression diagnostic.
+            }
+        }
+
+        if (definitions.Count == 0)
+            return;
+
+        var builder = new ExpressionDependencyGraphBuilder();
+        var resolver = new LocalOnlyDependencyReferenceResolver();
+        foreach (var definition in definitions)
+        {
+            try
+            {
+                _ = builder.Build(
+                    definition.FieldId,
+                    definitions,
+                    knownFieldIds,
+                    resolver,
+                    ExpressionDependencyBudget.ComputedFieldV2);
+            }
+            catch (ExpressionDependencyGraphException exception)
+            {
+                var code = string.Equals(
+                    exception.Code,
+                    ExpressionDependencyGraphErrorCodes.Cycle,
+                    StringComparison.Ordinal)
+                    ? DiagnosticCode.ComputedFieldDependencyCycle
+                    : DiagnosticCode.ComputedFieldDependencyInvalid;
+                diagnostics.Add(Error(
+                    entity,
+                    paths[definition.FieldId],
+                    code == DiagnosticCode.ComputedFieldDependencyCycle
+                        ? "Computed field dependency graph contains a cycle."
+                        : "Computed field dependency could not be resolved within the current entity snapshot."));
+            }
+        }
+    }
+
+    private sealed class LocalOnlyDependencyReferenceResolver : IExpressionDependencyReferenceResolver
+    {
+        public bool TryResolveFieldPath(
+            IReadOnlyList<string> relationshipPath,
+            string fieldId,
+            out string dependencyFieldId)
+        {
+            dependencyFieldId = string.Empty;
+            return false;
+        }
+
+        public bool TryResolveAggregate(
+            ExpressionAggregateFunction function,
+            string relationshipId,
+            string? fieldId,
+            out IReadOnlyList<string> dependencyFieldIds)
+        {
+            dependencyFieldIds = [];
+            return false;
         }
     }
 
