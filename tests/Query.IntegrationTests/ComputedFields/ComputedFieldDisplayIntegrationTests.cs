@@ -130,7 +130,12 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
                 ])
         };
         await SavePermitPolicyAsync(applicationId, entityCode, deniedRoleCode, fieldPolicies: deniedFieldPolicies);
-        await SavePermitPolicyAsync(applicationId, entityCode, allowedRoleCode, fieldPolicies: allowedFieldPolicies);
+        await SavePermitPolicyAsync(
+            applicationId,
+            entityCode,
+            allowedRoleCode,
+            fieldPolicies: allowedFieldPolicies,
+            allowAggregate: true);
         await SavePermitPolicyAsync(applicationId, entityCode, maskedRoleCode, fieldPolicies: maskedFieldPolicies);
         await CreatePrincipalAsync("computed.sales.order.reader.denied", deniedApiKey, deniedRoleCode);
         await CreatePrincipalAsync("computed.sales.order.reader.allowed", allowedApiKey, allowedRoleCode);
