@@ -288,6 +288,9 @@ public sealed class OperationSequenceExecutionService
             }
 
             OperationExecutionResult childResult;
+            var remainingStepBudget = MaximumDuration - (_timeProvider.GetUtcNow() - parentExecution.StartedAt);
+            using var stepBudget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            stepBudget.CancelAfter(remainingStepBudget > TimeSpan.Zero ? remainingStepBudget : TimeSpan.Zero);
             try
             {
                 childResult = await _runtime.ExecuteAsync(
@@ -304,7 +307,14 @@ public sealed class OperationSequenceExecutionService
                         },
                         principal,
                         correlationId),
-                    cancellationToken).ConfigureAwait(false);
+                    stepBudget.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.OutcomeUnknown,
+                    "A sequence child exceeded the remaining execution budget; retry will reconcile its idempotency record.",
+                    503);
             }
             catch (OperationException exception) when (exception.HttpStatusCode is >= 400 and < 500
                 || string.Equals(exception.Code, OperationErrorCodes.OutputInvalid, StringComparison.Ordinal))
@@ -606,21 +616,35 @@ public sealed class OperationSequenceExecutionService
                     return new CompensationResult(false);
                 }
 
-                var result = await _runtime.ExecuteAsync(
-                    new OperationExecuteCommand(
-                        applicationCode,
-                        new OperationRequest
-                        {
-                            OperationId = step.CompensationDefinition.OperationId,
-                            OperationVersion = step.CompensationDefinition.Version,
-                            Input = compensationInput,
-                            TargetRecordId = targetRecordId,
-                            ExpectedVersion = expectedVersion,
-                            IdempotencyKey = receipt.CompensationIdempotencyKey
-                        },
-                        principal,
-                        correlationId),
-                    cancellationToken).ConfigureAwait(false);
+                var remainingCompensationBudget = MaximumDuration - (_timeProvider.GetUtcNow() - parentExecution.StartedAt);
+                using var compensationBudget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                compensationBudget.CancelAfter(remainingCompensationBudget > TimeSpan.Zero ? remainingCompensationBudget : TimeSpan.Zero);
+                OperationExecutionResult result;
+                try
+                {
+                    result = await _runtime.ExecuteAsync(
+                        new OperationExecuteCommand(
+                            applicationCode,
+                            new OperationRequest
+                            {
+                                OperationId = step.CompensationDefinition.OperationId,
+                                OperationVersion = step.CompensationDefinition.Version,
+                                Input = compensationInput,
+                                TargetRecordId = targetRecordId,
+                                ExpectedVersion = expectedVersion,
+                                IdempotencyKey = receipt.CompensationIdempotencyKey
+                            },
+                            principal,
+                            correlationId),
+                        compensationBudget.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.OutcomeUnknown,
+                        "A compensation Operation exceeded the remaining sequence execution budget.",
+                        503);
+                }
 
                 if (!string.Equals(result.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal))
                 {
