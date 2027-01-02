@@ -188,6 +188,21 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                     cancellationToken).ConfigureAwait(false);
             }
 
+            var inputBusinessKey = input.ValueKind == JsonValueKind.Object
+                && input.TryGetProperty("business_key", out var businessKeyElement)
+                && businessKeyElement.ValueKind == JsonValueKind.String
+                    ? businessKeyElement.GetString()
+                    : null;
+            var payloadBusinessKey = ReadOptionalString(payload, "business_key");
+            if (!string.Equals(inputBusinessKey, payloadBusinessKey, StringComparison.Ordinal))
+            {
+                return await RejectAndFinalizeAsync(
+                    acceptedExecution,
+                    evt,
+                    "Business Action business key does not match its accepted input.",
+                    cancellationToken).ConfigureAwait(false);
+            }
+
             var context = ReadOptionalElement(payload, "context");
             if (context is null)
             {
@@ -307,7 +322,7 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                     context,
                     principal,
                     effectiveCorrelationId,
-                    ReadOptionalString(payload, "business_key"),
+                    inputBusinessKey,
                     OperationExecutionId: executionId),
                 cancellationToken).ConfigureAwait(false);
 
