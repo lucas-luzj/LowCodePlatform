@@ -1,0 +1,92 @@
+-- Migration: 020_computed_definition_snapshot.sql
+-- Purpose: Persist immutable computed-field dependency artifacts with the exact published entity version.
+-- Idempotent: Safe to execute repeatedly.
+
+CREATE TABLE IF NOT EXISTS definition.computed_definition_snapshot (
+    snapshot_id UUID PRIMARY KEY,
+    definition_version_id UUID NOT NULL UNIQUE
+        REFERENCES definition.definition_version(id) ON DELETE RESTRICT,
+    schema_version VARCHAR(30) NOT NULL,
+    snapshot_hash VARCHAR(128) NOT NULL,
+    snapshot JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_computed_definition_snapshot_schema
+        CHECK (schema_version = '1.0.0'),
+    CONSTRAINT ck_computed_definition_snapshot_hash
+        CHECK (snapshot_hash ~ '^sha256:[a-f0-9]{64}$'),
+    CONSTRAINT ck_computed_definition_snapshot_object
+        CHECK (jsonb_typeof(snapshot) = 'object')
+);
+
+CREATE OR REPLACE FUNCTION definition.validate_computed_definition_snapshot()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_application_code VARCHAR(150);
+    v_definition_code VARCHAR(150);
+    v_definition_type VARCHAR(50);
+    v_version INTEGER;
+    v_status VARCHAR(30);
+    v_definition_schema_version VARCHAR(30);
+    v_content_hash VARCHAR(128);
+BEGIN
+    SELECT a.application_code,
+           d.definition_code,
+           d.definition_type,
+           dv.version,
+           dv.status,
+           dv.schema_version,
+           dv.content_hash
+      INTO v_application_code,
+           v_definition_code,
+           v_definition_type,
+           v_version,
+           v_status,
+           v_definition_schema_version,
+           v_content_hash
+      FROM definition.definition_version dv
+      JOIN definition.definition d ON d.id = dv.definition_id
+      JOIN definition.application a ON a.id = d.application_id
+     WHERE dv.id = NEW.definition_version_id;
+
+    IF NOT FOUND
+       OR v_definition_type <> 'entity'
+       OR v_status <> 'published'
+       OR NEW.snapshot->>'schema_version' <> NEW.schema_version
+       OR NEW.snapshot->>'snapshot_id' <> NEW.snapshot_id::text
+       OR NEW.snapshot->>'application_id' <> v_application_code
+       OR NEW.snapshot->>'entity_id' <> v_definition_code
+       OR (NEW.snapshot->>'definition_version')::INTEGER <> v_version
+       OR NEW.snapshot->>'definition_schema_version' <> v_definition_schema_version
+       OR NEW.snapshot->>'definition_content_hash' <> v_content_hash THEN
+        RAISE EXCEPTION 'Computed definition snapshot identity does not match its published entity version'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_computed_definition_snapshot_validate
+    ON definition.computed_definition_snapshot;
+CREATE TRIGGER trg_computed_definition_snapshot_validate
+    BEFORE INSERT ON definition.computed_definition_snapshot
+    FOR EACH ROW
+    EXECUTE FUNCTION definition.validate_computed_definition_snapshot();
+
+CREATE OR REPLACE FUNCTION definition.prevent_computed_definition_snapshot_mutation()
+RETURNS TRIGGER AS $$
+BEGIN
+    RAISE EXCEPTION 'Computed definition snapshots are immutable'
+        USING ERRCODE = 'integrity_constraint_violation';
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_computed_definition_snapshot_immutable
+    ON definition.computed_definition_snapshot;
+CREATE TRIGGER trg_computed_definition_snapshot_immutable
+    BEFORE UPDATE OR DELETE ON definition.computed_definition_snapshot
+    FOR EACH ROW
+    EXECUTE FUNCTION definition.prevent_computed_definition_snapshot_mutation();
+
+CREATE INDEX IF NOT EXISTS ix_computed_definition_snapshot_version
+    ON definition.computed_definition_snapshot (definition_version_id);
