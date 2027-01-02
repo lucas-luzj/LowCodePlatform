@@ -611,6 +611,7 @@ public static class OperationSequenceSchemaCompatibilityValidator
     {
         if (target.TryGetProperty("minItems", out var targetMin)
             && targetMin.TryGetInt32(out var targetMinimum)
+            && targetMinimum > 0
             && (!source.TryGetProperty("minItems", out var sourceMin)
                 || !sourceMin.TryGetInt32(out var sourceMinimum)
                 || sourceMinimum < targetMinimum))
