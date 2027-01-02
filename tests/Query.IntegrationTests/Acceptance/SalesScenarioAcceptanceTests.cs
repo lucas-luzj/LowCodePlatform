@@ -30,7 +30,9 @@ public sealed class SalesScenarioAcceptanceTests : SalesScenarioTestBase
 
         using (var response = await QueryAsync(query, ApiKeyA))
         {
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(
+                response.StatusCode == HttpStatusCode.OK,
+                $"Computed display query failed: {await response.Content.ReadAsStringAsync()}");
             var body = await ReadJsonAsync(response);
             Assert.Equal(2L, body.GetProperty("total_count").GetInt64());
             foreach (var item in body.GetProperty("items").EnumerateArray())
