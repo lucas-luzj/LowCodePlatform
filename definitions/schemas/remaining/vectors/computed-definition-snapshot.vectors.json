@@ -1,0 +1,111 @@
+{
+  "schema": "computed-definition-snapshot",
+  "schema_id": "https://schemas.lowcode-platform.local/remaining/computed-definition-snapshot/1.0.0",
+  "protocol": "R2-DEC-02",
+  "vectors": [
+    {
+      "name": "valid_local_display_snapshot",
+      "description": "Published entity snapshot pins the computed expression, dependency graph, registry digest and engine version.",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "snapshot_id": "33333333-3333-4333-8333-333333333333",
+        "application_id": "sales_demo",
+        "entity_id": "sales_order",
+        "definition_version": 1,
+        "definition_schema_version": "1.1.0",
+        "definition_content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "validator_compatibility_version": "1.1.0",
+        "registry": {
+          "registry_id": "function-registry",
+          "registry_version": 1,
+          "content_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "engine_semantic_version": "2.0.0",
+        "computed_fields": [
+          {
+            "field_id": "is_priority",
+            "mode": "display",
+            "result_type": "boolean",
+            "type_config": null,
+            "expression_version": 2,
+            "expression": {
+              "kind": "literal",
+              "value": true
+            },
+            "dependency_closure": [],
+            "dependency_graph": {
+              "schema_version": "1.0.0",
+              "root_field_id": "is_priority",
+              "nodes": [
+                {
+                  "field_id": "is_priority",
+                  "mode": "display",
+                  "dependencies": [],
+                  "expression_version": 2
+                }
+              ],
+              "budget": {
+                "max_dependency_depth": 8,
+                "max_dependency_nodes": 64,
+                "max_fanout": 32,
+                "max_expression_depth": 16,
+                "max_expression_nodes": 128
+              },
+              "acyclic": true,
+              "topological_order": ["is_priority"],
+              "engine_semantic_version": "2.0.0"
+            }
+          }
+        ],
+        "dependency_fields": []
+      }
+    },
+    {
+      "name": "reject_snapshot_without_registry_digest",
+      "description": "Registry identity is not reproducible when its content digest is absent.",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "snapshot_id": "33333333-3333-4333-8333-333333333333",
+        "application_id": "sales_demo",
+        "entity_id": "sales_order",
+        "definition_version": 1,
+        "definition_schema_version": "1.1.0",
+        "definition_content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "validator_compatibility_version": "1.1.0",
+        "registry": {
+          "registry_id": "function-registry",
+          "registry_version": 1
+        },
+        "engine_semantic_version": "2.0.0",
+        "computed_fields": [],
+        "dependency_fields": []
+      }
+    },
+    {
+      "name": "reject_snapshot_unknown_top_level_property",
+      "description": "Snapshot contract rejects unversioned or caller-injected properties.",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "snapshot_id": "33333333-3333-4333-8333-333333333333",
+        "application_id": "sales_demo",
+        "entity_id": "sales_order",
+        "definition_version": 1,
+        "definition_schema_version": "1.1.0",
+        "definition_content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "validator_compatibility_version": "1.1.0",
+        "registry": {
+          "registry_id": "function-registry",
+          "registry_version": 1,
+          "content_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "engine_semantic_version": "2.0.0",
+        "computed_fields": [],
+        "dependency_fields": [],
+        "latest": true
+      }
+    }
+  ]
+}
