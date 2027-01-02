@@ -2446,6 +2446,7 @@ public sealed class OperationRuntime : IOperationRuntime
             ["expected_version"] = expectedVersion,
             ["workflow_id"] = workflowId,
             ["workflow_version"] = workflowVersion,
+            ["input_hash"] = OperationInputHasher.ComputeSha256Hex(input),
             ["operation_execution_id"] = executionId.ToString("D"),
             ["correlation_id"] = correlationId
         };
