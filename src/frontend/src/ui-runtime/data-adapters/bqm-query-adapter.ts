@@ -120,6 +120,7 @@ export function parseQueryResultPage(raw: unknown): BqmQueryResultPage {
     page_size: pageSizeValue,
     total_count: typeof totalCountValue === 'number' ? totalCountValue : null,
     has_more: typeof hasMoreValue === 'boolean' ? hasMoreValue : false,
+    field_permissions: {},
   };
   if (typeof nextCursorValue === 'string' && nextCursorValue.length > 0) {
     page.next_cursor = nextCursorValue;
