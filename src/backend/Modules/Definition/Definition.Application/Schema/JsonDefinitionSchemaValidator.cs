@@ -18,6 +18,8 @@ public sealed class JsonDefinitionSchemaValidator : IDefinitionSchemaValidator
 
     private const string EnvelopeSchemaId =
         "https://schemas.lowcode-platform.local/common/definition-envelope/1.0.0";
+    private const string EntitySchemaV1_1Id =
+        "https://schemas.lowcode-platform.local/definition/entity/1.1.0";
 
     private static readonly string[] RequiredSchemaIds =
     [
@@ -25,7 +27,10 @@ public sealed class JsonDefinitionSchemaValidator : IDefinitionSchemaValidator
         "https://schemas.lowcode-platform.local/definition/application/1.0.0",
         "https://schemas.lowcode-platform.local/definition/field/1.0.0",
         "https://schemas.lowcode-platform.local/definition/entity/1.0.0",
-        "https://schemas.lowcode-platform.local/definition/relationship/1.0.0"
+        "https://schemas.lowcode-platform.local/definition/relationship/1.0.0",
+        "https://schemas.lowcode-platform.local/common/definition-envelope/1.1.0",
+        "https://schemas.lowcode-platform.local/definition/field/1.1.0",
+        EntitySchemaV1_1Id
     ];
 
     private static readonly IReadOnlyDictionary<string, string> SchemaIdByDefinitionType =
@@ -242,22 +247,32 @@ public sealed class JsonDefinitionSchemaValidator : IDefinitionSchemaValidator
                 "Supported types: application, entity, relationship."));
         }
 
+        var schemaVersion = DefinitionContractConstants.CurrentSchemaVersion;
         if (document.TryGetProperty("schema_version", out var versionElement))
         {
-            var version = versionElement.ValueKind == JsonValueKind.String
-                ? versionElement.GetString()
+            schemaVersion = versionElement.ValueKind == JsonValueKind.String
+                ? versionElement.GetString() ?? string.Empty
                 : versionElement.GetRawText();
+        }
 
-            if (!string.Equals(version, DefinitionContractConstants.CurrentSchemaVersion, StringComparison.Ordinal))
-            {
-                return FromSingle(new Diagnostic(
-                    DiagnosticCode.SchemaVersionUnsupported,
-                    DiagnosticSeverity.Error,
-                    definitionId,
-                    "/schema_version",
-                    $"schema_version '{version}' is not supported; only " +
-                    $"'{DefinitionContractConstants.CurrentSchemaVersion}' is supported."));
-            }
+        var declaredType = ReadStringProperty(document, "definition_type") ?? expectedDefinitionType;
+        var versionSupported = string.Equals(
+            schemaVersion,
+            DefinitionContractConstants.CurrentSchemaVersion,
+            StringComparison.Ordinal)
+            || (string.Equals(declaredType, DefinitionContractConstants.TypeEntity, StringComparison.Ordinal)
+                && string.Equals(schemaVersion, DefinitionContractConstants.ComputedEntitySchemaVersion, StringComparison.Ordinal));
+        if (!versionSupported)
+        {
+            var supported = string.Equals(declaredType, DefinitionContractConstants.TypeEntity, StringComparison.Ordinal)
+                ? $"{DefinitionContractConstants.CurrentSchemaVersion}, {DefinitionContractConstants.ComputedEntitySchemaVersion}"
+                : DefinitionContractConstants.CurrentSchemaVersion;
+            return FromSingle(new Diagnostic(
+                DiagnosticCode.SchemaVersionUnsupported,
+                DiagnosticSeverity.Error,
+                definitionId,
+                "/schema_version",
+                $"schema_version '{schemaVersion}' is not supported for definition type '{declaredType}'; supported: '{supported}'."));
         }
 
         string? documentType = null;
@@ -300,7 +315,7 @@ public sealed class JsonDefinitionSchemaValidator : IDefinitionSchemaValidator
             }
         }
 
-        var schema = ResolveSchema(documentType, expectedDefinitionType);
+        var schema = ResolveSchema(documentType, expectedDefinitionType, schemaVersion);
         var options = CreateEvaluationOptions();
 
         EvaluationResults results;
@@ -362,13 +377,20 @@ public sealed class JsonDefinitionSchemaValidator : IDefinitionSchemaValidator
         return options;
     }
 
-    private JsonSchema ResolveSchema(string? documentType, string? expectedDefinitionType)
+    private JsonSchema ResolveSchema(
+        string? documentType,
+        string? expectedDefinitionType,
+        string schemaVersion)
     {
         var typeForSchema = documentType ?? expectedDefinitionType;
-        if (typeForSchema is not null && SchemaIdByDefinitionType.TryGetValue(typeForSchema, out var schemaId))
+        if (string.Equals(typeForSchema, DefinitionContractConstants.TypeEntity, StringComparison.Ordinal)
+            && string.Equals(schemaVersion, DefinitionContractConstants.ComputedEntitySchemaVersion, StringComparison.Ordinal))
         {
-            return _schemasById[schemaId];
+            return _schemasById[EntitySchemaV1_1Id];
         }
+
+        if (typeForSchema is not null && SchemaIdByDefinitionType.TryGetValue(typeForSchema, out var schemaId))
+            return _schemasById[schemaId];
 
         return _schemasById[EnvelopeSchemaId];
     }
