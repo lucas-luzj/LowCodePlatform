@@ -532,6 +532,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                     {
                         await _taskInputAuthorizationPort.ValidateAsync(
                             ReadRequiredString(payload, "application_code"),
+                            operationDocument.Authorization.Action,
                             evt.ApplicationId,
                             target,
                             taskInput.Value,
