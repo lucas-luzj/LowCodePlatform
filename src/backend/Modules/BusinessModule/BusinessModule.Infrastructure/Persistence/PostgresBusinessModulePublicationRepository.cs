@@ -288,6 +288,57 @@ public sealed class PostgresBusinessModulePublicationRepository : IBusinessModul
             reader.IsDBNull(10) ? null : reader.GetGuid(10));
     }
 
+    public async Task<IReadOnlyList<BusinessModulePublishedSnapshotRecord>> ListPublicationsAsync(
+        string applicationCode,
+        string moduleCode,
+        int limit = BusinessModuleContractConstants.MaxPublicationHistoryItems,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(applicationCode);
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleCode);
+        if (limit is < 1 or > BusinessModuleContractConstants.MaxPublicationHistoryItems)
+            throw new ArgumentOutOfRangeException(nameof(limit));
+
+        await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT p.publication_id, m.application_code, m.module_code, p.module_version,
+                   p.schema_version, p.compiler_version, p.content_hash, p.artifact_hash,
+                   p.snapshot::text, p.published_at, p.published_by
+            FROM business_module.publication_snapshot p
+            JOIN business_module.module m ON m.id = p.module_id
+            WHERE m.application_code = @application_code
+              AND m.module_code = @module_code
+            ORDER BY p.module_version DESC, p.published_at DESC, p.publication_id
+            LIMIT @limit
+            """,
+            connection);
+        command.Parameters.AddWithValue("application_code", applicationCode);
+        command.Parameters.AddWithValue("module_code", moduleCode);
+        command.Parameters.AddWithValue("limit", limit);
+
+        var publications = new List<BusinessModulePublishedSnapshotRecord>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            using var snapshot = JsonDocument.Parse(reader.GetString(8));
+            publications.Add(new BusinessModulePublishedSnapshotRecord(
+                reader.GetGuid(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetInt32(3),
+                reader.GetString(4),
+                reader.GetString(5),
+                reader.GetString(6),
+                reader.GetString(7),
+                snapshot.RootElement.Clone(),
+                reader.GetFieldValue<DateTimeOffset>(9),
+                reader.IsDBNull(10) ? null : reader.GetGuid(10)));
+        }
+
+        return publications.AsReadOnly();
+    }
+
     public async Task<BusinessModuleActivationPointerRecord?> GetActivationAsync(
         string applicationCode,
         string moduleCode,
