@@ -1,7 +1,7 @@
 {
   "schema": "business-module-definition",
-  "schema_id": "https://schemas.lowcode-platform.local/remaining/business-module-definition/1.0.0-draft",
-  "protocol": "REM-BDM-001/REM-BDM-002/REM-BDM-003",
+  "schema_id": "https://schemas.lowcode-platform.local/remaining/business-module-definition/1.1.0",
+  "protocol": "REM-BDM-001/REM-BDM-002/REM-BDM-003 + R2-DEC-07",
   "vectors": [
     {
       "name": "valid_draft",
