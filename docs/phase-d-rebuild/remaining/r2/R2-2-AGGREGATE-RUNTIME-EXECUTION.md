@@ -191,3 +191,10 @@ R2-DEC-03 已由项目负责人批准。Runtime 必须按以下确定语义实�
 - 新增 PostgreSQL 集成测试源码：update + create + omitted-child cascade delete；stale child version 在前一个子项已执行 update 后触发，断言整个事务回滚；空 desired array 清空现存子集合。
 - 当前测试 fixture 的父子关系 delete_policy 为 cascade；restrict/set_null 分支已有 Runtime 实现但尚无对应真实 PostgreSQL 集成覆盖。
 - 所有测试源码仍未运行。
+
+
+#### 8.8 Relationship policy test fixtures
+
+- Integration fixture 可参数化关系 delete_policy 与 FK nullable 状态。
+- 新增 restrict 拒绝删除遗漏 child、set_null 将遗漏 child 的 parent FK 置 null并递增版本的 PostgreSQL 测试源码。
+- 仍未运行；需要在真实数据库验证 relationship snapshot 解析、nullable reference 写入与策略错误映射。
