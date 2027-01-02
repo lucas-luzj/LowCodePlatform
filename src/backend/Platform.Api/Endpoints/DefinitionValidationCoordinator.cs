@@ -282,13 +282,14 @@ public sealed class DefinitionValidationCoordinator
         {
             var defaultPageSize = GetInt32(pagination, "default_page_size");
             var maxPageSize = GetInt32(pagination, "max_page_size");
-            if (defaultPageSize is not null && maxPageSize is not null && defaultPageSize > maxPageSize)
+            if (defaultPageSize is not null && maxPageSize is not null
+                && (defaultPageSize > maxPageSize || maxPageSize > 200))
             {
                 diagnostics.Add(QueryDiagnostic(
                     DiagnosticCode.QueryPaginationInvalid,
                     candidate,
                     "content.pagination",
-                    "default_page_size cannot exceed max_page_size."));
+                    "default_page_size cannot exceed max_page_size, and max_page_size cannot exceed 200."));
             }
         }
 
