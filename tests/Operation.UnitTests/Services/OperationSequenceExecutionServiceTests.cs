@@ -411,7 +411,7 @@ public sealed class OperationSequenceExecutionServiceTests
         node["operation_id"] = operationId;
         node["version"] = version;
         node["input_schema"] = JsonNode.Parse("""{"type":"object","properties":{"customer_id":{"type":"string"}},"additionalProperties":false}""");
-        node["output_schema"] = JsonNode.Parse("""{"type":"object","properties":{"archived":{"type":"boolean"},"id":{"type":"string"}},"additionalProperties":false}""");
+        node["output_schema"] = JsonNode.Parse("""{"type":"object","properties":{"archived":{"type":"boolean"},"id":{"type":"string"}},"required":["archived","id"],"additionalProperties":false}""");
         var document = JsonSerializer.Deserialize<OperationDefinitionDocument>(node.ToJsonString())!;
         return new OperationDefinitionRecord
         {
