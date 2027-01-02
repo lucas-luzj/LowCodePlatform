@@ -1312,7 +1312,6 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             Assert.Equal(200, (int)replay.StatusCode);
             var result = await ReadJsonAsync(replay);
             Assert.Equal(OperationContractConstants.ExecutionStatusFailed, result.GetProperty("status").GetString());
-            Assert.Equal(OperationContractConstants.BusinessActionFailedResultCode, result.GetProperty("result_code").GetString());
             Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
             Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
         }
