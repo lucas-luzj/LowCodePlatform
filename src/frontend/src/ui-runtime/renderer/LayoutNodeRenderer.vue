@@ -68,8 +68,10 @@ watch(
 );
 const reportedDisplayRuleDiagnostics = new Set<string>();
 const displayState = computed(() => {
+  let hasShowRule = false;
   let showRequested = false;
   let hideRequested = false;
+  let hasEnableRule = false;
   let enableRequested = false;
   let disableRequested = false;
   let required = false;
@@ -82,6 +84,9 @@ const displayState = computed(() => {
     if (!matches) {
       continue;
     }
+
+    if (rule.effect === 'show') hasShowRule = true;
+    if (rule.effect === 'enable') hasEnableRule = true;
 
     let active = false;
     let failed = false;
@@ -134,9 +139,15 @@ const displayState = computed(() => {
     }
   }
 
+  const staticallyDisabled = props.node.type === 'component'
+    && props.node.component.props?.['disabled'] === true;
   return {
-    visible: hideRequested ? false : showRequested ? true : true,
-    disabled: disableRequested ? true : enableRequested && !(props.node.type === 'component' && props.node.component.props?.['disabled'] === true) ? false : undefined,
+    visible: hideRequested ? false : hasShowRule ? showRequested : true,
+    disabled: disableRequested
+      ? true
+      : hasEnableRule
+        ? !enableRequested || staticallyDisabled
+        : undefined,
     required: required ? true : undefined,
     readonly: readonly ? true : undefined,
     diagnostics: ruleDiagnostics,
