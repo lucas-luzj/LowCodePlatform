@@ -32,6 +32,7 @@ public sealed record WorkflowTaskAuthorizationTarget(
 public interface IWorkflowActionPort
 {
     Task<int?> ResolvePublishedWorkflowVersionAsync(
+        Guid applicationId,
         string applicationCode,
         string workflowId,
         int? requestedVersion,
