@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Infrastructure.Ui;
+using Npgsql;
 using LowCodePlatform.Ui.IntegrationTests.Support;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -87,6 +88,32 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
         Assert.NotNull(immutableRevision1);
         Assert.Equal(publishedHash, immutableRevision1!.ContentHash);
         Assert.Equal("销售订单", immutableRevision1.Content.GetProperty("title").GetString());
+
+        await using (var connection = new NpgsqlConnection(Database.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var updateSnapshot = new NpgsqlCommand(
+                """
+                UPDATE ui.ui_definition_publication
+                SET content_hash = @hash
+                WHERE application_id = @application_id AND page_id = @page_id AND revision = 1
+                """,
+                connection);
+            updateSnapshot.Parameters.AddWithValue("hash", "sha256:" + new string('f', 64));
+            updateSnapshot.Parameters.AddWithValue("application_id", ApplicationId);
+            updateSnapshot.Parameters.AddWithValue("page_id", "sales_order_list");
+            await Assert.ThrowsAsync<PostgresException>(() => updateSnapshot.ExecuteNonQueryAsync());
+
+            await using var deleteSnapshot = new NpgsqlCommand(
+                """
+                DELETE FROM ui.ui_definition_publication
+                WHERE application_id = @application_id AND page_id = @page_id AND revision = 1
+                """,
+                connection);
+            deleteSnapshot.Parameters.AddWithValue("application_id", ApplicationId);
+            deleteSnapshot.Parameters.AddWithValue("page_id", "sales_order_list");
+            await Assert.ThrowsAsync<PostgresException>(() => deleteSnapshot.ExecuteNonQuery());
+        }
 
         using (var runtimeResponse = await SendAsync(
                    HttpMethod.Get,
