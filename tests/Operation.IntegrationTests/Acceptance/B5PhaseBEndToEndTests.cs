@@ -3,11 +3,13 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Infrastructure.Security;
 using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.IntegrationTests.Support;
+using LowCodePlatform.Workflow.Application.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Microsoft.Extensions.DependencyInjection;
@@ -325,6 +327,87 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         Assert.Equal(2, audits.Length);
         Assert.Contains(audits, row => row.Result == "Accepted");
         Assert.Contains(audits, row => row.Action == "workflow.action.completed" && row.Result == "Succeeded");
+    }
+
+    [PostgresFact]
+    public async Task WorkflowTaskAction_ConsumerConflictFinalizesFailedAndReplayReturnsFailure()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-WF-OP-03", "name": "Workflow Consumer Conflict", "contact_phone": "13800138003", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-WF-OP-03", customerId, RepId);
+        await RegisterAndPublishOperationAsync(ApproveOperationId, BuildApproveSalesOrderDefinition());
+        await RegisterAndPublishWorkflowAsync(WorkflowId, BuildSalesOrderApprovalWorkflow());
+
+        Guid taskId;
+        using (var started = await StartWorkflowAsync(orderId, RepApiKey))
+        {
+            Assert.Equal(200, (int)started.StatusCode);
+            var detail = await ReadJsonAsync(started);
+            taskId = GetPropertyIgnoreCase(detail, "humanTasks")[0].GetProperty("id").GetGuid();
+        }
+
+        const string operationId = "claim_sales_order_approval_task_conflict";
+        await RegisterAndPublishOperationAsync(
+            operationId,
+            BuildWorkflowTaskActionOperationDefinition(operationId, "claim"));
+        var request = new JsonObject
+        {
+            ["idempotency_key"] = "workflow-task-claim-consumer-conflict",
+            ["input"] = new JsonObject
+            {
+                ["task_id"] = taskId.ToString("D"),
+                ["expected_version"] = 1
+            }
+        };
+
+        Guid executionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), ManagerApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var result = await ReadJsonAsync(response);
+            Assert.Equal("Accepted", result.GetProperty("status").GetString());
+            executionId = result.GetProperty("execution_id").GetGuid();
+        }
+
+        // Simulate a concurrent Workflow action after Operation acceptance but before Outbox
+        // delivery. The consumer must not execute the stale claim and must finalize the
+        // accepted Operation execution as a non-retryable failure.
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var directory = scope.ServiceProvider.GetRequiredService<IPrincipalDirectory>();
+            var manager = await directory.GetByIdAsync(ManagerId, DepartmentId);
+            Assert.NotNull(manager);
+            var workflow = scope.ServiceProvider.GetRequiredService<IWorkflowRuntime>();
+            await workflow.ClaimTaskAsync(taskId, manager!, 1);
+            var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
+            await dispatcher.DispatchAsync(10, "b5-workflow-task-conflict-consumer");
+
+            var operationTransactions = scope.ServiceProvider.GetRequiredService<IOperationTransactionRunner>();
+            var failed = await operationTransactions.ExecuteAsync(
+                (transaction, token) => transaction.GetExecutionAsync(executionId, token));
+            Assert.NotNull(failed);
+            Assert.Equal("Failed", failed!.Status);
+            Assert.Equal("OPERATION_WORKFLOW_ACTION_FAILED", failed.ResultCode);
+        }
+
+        using (var replay = await ExecuteOperationAsync(operationId, request.ToJsonString(), ManagerApiKey))
+        {
+            Assert.Equal(200, (int)replay.StatusCode);
+            var result = await ReadJsonAsync(replay);
+            Assert.Equal("Failed", result.GetProperty("status").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
+            Assert.Equal("OPERATION_WORKFLOW_ACTION_FAILED", result.GetProperty("error").GetProperty("code").GetString());
+        }
+
+        var audits = (await Database.ListAuditsAsync()).Where(row => row.ExecutionId == executionId).ToArray();
+        Assert.Equal(2, audits.Length);
+        Assert.Contains(audits, row => row.Result == "Accepted");
+        Assert.Contains(audits, row => row.Action == "workflow.action.failed" && row.Result == "Failed");
     }
 
     [PostgresFact]
