@@ -484,3 +484,11 @@
 - Parser 校验 step_id 唯一、映射 pointer、目标字段重复、只引用已完成前序 step 的已投影 output key；补偿映射允许引用本 step 的已投影 output；拒绝 null/未知 source 结构。
 - 新增 schema vectors 与 Parser 测试源码。JSON 语法静态检查成功；Schema vectors/Parser 单测未执行。
 - 尚未接入 sequence Runtime/consumer/receipt；Operation sequence 仍由 Business Action handler fail-closed 501。DEC-04 不完成。
+
+
+### 11.34 DEC-04 projected-output reference hardening and parser coverage (SOURCE_UPDATED_NOT_RUN)
+
+- Sequence `step_output_ref` 不再只检查 step_id 是否为前序步骤；Parser 现在还要求 pointer 第一段必须命中该 step 声明的 `output_projection.output_key`，防止读取未投影的原始 step output。
+- Compensation mapping 可引用本 step 的 projected output；普通 step mapping 不能自引用当前 step 或引用后序 step。
+- 新增 Parser 测试源码覆盖 16-step 上限、compensate 必须每步声明补偿、未投影输出引用拒绝；Schema vectors 已补齐 Operation Definition root required fields 与 vector metadata。
+- 仅静态源码/JSON 语法检查；测试未执行。
