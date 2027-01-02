@@ -98,6 +98,7 @@ function isOperationInputTypeCompatible(fieldType: BusinessFormFieldType, inputT
     case 'uuid':
       return inputType === 'string';
   }
+  return false;
 }
 
 function fail(code: string, path: string, message: string): ViewAdapterResult {
@@ -449,7 +450,7 @@ export function toBusinessModuleUiDefinition(
       title: view.title ?? view.view_id,
       fields: readFields.map((field) => ({
         field_id: field.field_id,
-        type: formFieldTypes.get(field.field_id) ?? toBusinessFormFieldType(context.publishedEntityFieldTypes.get(field.field_id) ?? 'string') ?? 'string',
+        type: formFieldTypes.get(field.field_id)!,
         label: field.label ?? field.field_id,
         visible: true,
         readonly: field.readonly ?? false,
