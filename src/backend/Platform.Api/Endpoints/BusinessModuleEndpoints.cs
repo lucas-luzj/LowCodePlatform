@@ -551,63 +551,6 @@ public static class BusinessModuleEndpoints
         }
     }
 
-    private static async Task<IResult> GetPublicationAsync(
-        string applicationCode,
-        string moduleCode,
-        Guid publicationId,
-        HttpContext context,
-        IApplicationRepository applications,
-        IBusinessModulePublicationRepository publications,
-        IAuthorizationService authorizationService,
-        CancellationToken cancellationToken)
-    {
-        var principal = AdminIdentity.RequirePrincipalContext(context);
-        if (!IsValidIdentifier(applicationCode)
-            || !IsValidIdentifier(moduleCode)
-            || publicationId == Guid.Empty)
-        {
-            throw new DefinitionDomainException(
-                "INVALID_REQUEST",
-                "applicationCode, moduleCode and publicationId are required.",
-                StatusCodes.Status400BadRequest);
-        }
-
-        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken)
-            .ConfigureAwait(false);
-        if (application is null)
-        {
-            throw DefinitionDomainException.NotFound(
-                DiagnosticCode.ApplicationNotFound,
-                $"Application '{applicationCode}' was not found.");
-        }
-
-        var decision = await authorizationService.EvaluateResourceAsync(
-                new ResourceAuthorizationRequest(
-                    principal,
-                    new AuthorizationResource(
-                        application.Id,
-                        AuthorizationContractConstants.ResourceTypeBusinessModule,
-                        moduleCode),
-                    AuthorizationContractConstants.ActionReadPublication,
-                    CorrelationId.GetOrCreate(context)),
-                cancellationToken)
-            .ConfigureAwait(false);
-        ThrowIfNotPermitted(decision, AuthorizationContractConstants.ActionReadPublication);
-
-        var publication = await publications.GetPublicationAsync(publicationId, cancellationToken)
-            .ConfigureAwait(false);
-        if (publication is null
-            || !string.Equals(publication.ApplicationCode, application.ApplicationCode, StringComparison.Ordinal)
-            || !string.Equals(publication.ModuleCode, moduleCode, StringComparison.Ordinal))
-        {
-            throw DefinitionDomainException.NotFound(
-                "BUSINESS_MODULE_PUBLICATION_NOT_FOUND",
-                $"Publication '{publicationId:D}' was not found for module '{moduleCode}'.");
-        }
-
-        return Results.Ok(publication);
-    }
-
     private static async Task<IResult> ActivateAsync(
         string applicationCode,
         string moduleCode,
