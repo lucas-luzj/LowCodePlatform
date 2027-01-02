@@ -79,7 +79,7 @@ public sealed class OperationSequenceDefinitionResolverTests
     [Fact]
     public async Task ResolveAsync_RejectsSourceObjectThatDoesNotGuaranteeNestedRequiredProperty()
     {
-        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"profile":{"type":"object","properties":{"id":{"type":"string"}},"additionalProperties":false}},"additionalProperties":false}""")!;
+        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"profile":{"type":"object","properties":{"id":{"type":"string"}},"additionalProperties":false}},"required":["profile"],"additionalProperties":false}""")!;
         var childInput = JsonNode.Parse("""{"type":"object","properties":{"profile":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}},"required":["profile"],"additionalProperties":false}""")!;
         var repository = new FakeDefinitionRepository();
         repository.Add(CreateRecord("archive_customer", 2, inputSchemaOverride: childInput));
@@ -103,7 +103,7 @@ public sealed class OperationSequenceDefinitionResolverTests
     [Fact]
     public async Task ResolveAsync_RejectsUnconstrainedSourceAdditionalPropertiesWhenTargetForbidsThem()
     {
-        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"profile":{"type":"object","properties":{"id":{"type":"string"}},"additionalProperties":true}},"additionalProperties":false}""")!;
+        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"profile":{"type":"object","properties":{"id":{"type":"string"}},"additionalProperties":true}},"required":["profile"],"additionalProperties":false}""")!;
         var childInput = JsonNode.Parse("""{"type":"object","properties":{"profile":{"type":"object","properties":{"id":{"type":"string"}},"additionalProperties":false}},"additionalProperties":false}""")!;
         var repository = new FakeDefinitionRepository();
         repository.Add(CreateRecord("archive_customer", 2, inputSchemaOverride: childInput));
