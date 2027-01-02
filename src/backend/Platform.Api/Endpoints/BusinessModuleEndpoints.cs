@@ -89,16 +89,6 @@ public static class BusinessModuleEndpoints
             .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
             .RequireAuthorization();
 
-        group.MapGet("/{moduleCode}/publications/{publicationId:guid}", GetPublicationAsync)
-            .WithName("GetBusinessModulePublication")
-            .Produces<BusinessModulePublishedSnapshotRecord>(StatusCodes.Status200OK)
-            .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
-            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
-            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
-            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
-            .Produces<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)
-            .RequireAuthorization();
-
         group.MapPost("/{moduleCode}/activate", ActivateAsync)
             .WithName("ActivateBusinessModule")
             .Produces<BusinessModuleActivationPointerRecord>(StatusCodes.Status200OK)
