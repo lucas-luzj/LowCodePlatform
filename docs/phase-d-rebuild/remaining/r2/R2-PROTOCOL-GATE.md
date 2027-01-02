@@ -5,29 +5,29 @@
 - 目的：汇总 R2 当前无法仅靠代码实现闭环的冻结协议缺口，避免不同工作包各自猜测并形成不兼容实现。
 - 规则：本文件是决策索引。项目负责人已于 2027-01-02 整体批准 R2-DEC-01 至 R2-DEC-13 的推荐方案；允许按提案推进协议修订、Schema/vectors/Contracts 和生产实现。尚未完成协议落地与验收的能力仍不得提前标记完成。
 
-## 1. 必须解决的协议门禁
+## 1. 已批准决策的实施门禁
 
 | 工作包 | 缺口 | 当前影响 | 决策文档 |
 |---|---|---|---|
-| R2-1 Computed Field | PCR-CF-13：Result Schema 对 Money/Quantity 类型化结果的表示冲突 | 不得输出违反冻结 Schema 的 typed result | `R2-1-SOURCE-MAP.md` §相关 PCR-CF-13 |
-| R2-1 Definition Snapshot | computed definition、dependency graph、function registry version、engine semantic version 的发布快照生命周期尚未冻结/闭环 | BQM/Operation 不得从 Draft/latest 拼装计算定义 | `R2-1-SOURCE-MAP.md` §3–8；PCR-DEF-03 |
-| R2-2 Aggregate Replace | replace collection 的删除模式、差异规则、缺失子项、并发版本和父子授权语义仍有协议缺口 | `replace_child_collection` 继续 501 fail-closed | `R2-2-AGGREGATE-RUNTIME-EXECUTION.md` |
-| R2-2 Business Action Sequence | 每步 input/output/target/version mapping、step receipt、失败和补偿语义缺失 | `operation_sequence` 继续 501 fail-closed | `R2-2-BUSINESS-ACTION-SEQUENCE-BLOCKERS.md` |
-| R2-2 Workflow Task Input Authorization | Workflow InputSchema property 与 Entity field_id / A3 usage 无冻结映射；受理后策略变化语义未定义 | 保留 Task visibility、目标记录 A3 与 pinned InputSchema 校验；不将 property name 推断为实体字段 | `R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md` |
-| R2-3 BusinessModule Authorization | REM-BDM-015 module actions 不在 A3 Registry 的 resource/action allowlist | 不开放普通业务主体的管理 API；不得粗略映射为 application.admin | `R2-3-PROTOCOL-BLOCKERS.md` §2 |
-| R2-3 content_hash | canonical JSON、hash preimage、排除字段、跨语言向量未冻结 | content_hash 只作为不可信元数据，不可用于完整性证明或生产发布 | `R2-3-PROTOCOL-BLOCKERS.md` §3 |
-| R2-3 Published Lifecycle | published snapshot、activation pointer、精确版本 Runtime resolution 的生命周期未闭环 | 不启用 Published/Activation/Runtime resolution | `R2-3-PROTOCOL-BLOCKERS.md` §4 |
-| R2-4 Query Binding | Query Definition 发布/精确版本契约属于 Batch B | 不得用 latest 或私有 parameters fallback | `R2-4-SOURCE-MAP.md` §2.3 |
-| R2-4 Display Rules | target selector、effect priority、组件 ABI 属性映射未冻结 | 非空 display_rules 在 compileRuntimePlan 以 DISPLAY_RULES_UNSUPPORTED fail-closed；不实现私有语义 | `R2-4-SOURCE-MAP.md` §2.6 |
-| R2-4 ConditionRef Resolver | 生产环境尚无精确版本 ConditionRef resolver provider；依赖不可变 Definition/condition snapshot | 缺 resolver 时 visible_when 隐藏节点并 fail-closed；禁止 latest/Draft fallback | `R2-4-SOURCE-MAP.md` §2.5；R2-1 Definition Snapshot |
-| R2-4 Detail/Form | detail record locator、form query/update 参数协议缺失 | adapter 只支持已冻结的 list/create-form 子集 | `R2-4-SOURCE-MAP.md` §2.1–2.2 |
+| R2-1 Computed Field | R2-DEC-01 已批准 typed-value union；待更新 Result Schema/vectors/serializer | 不得输出违反冻结 Schema 的 typed result | `R2-1-SOURCE-MAP.md` §相关 PCR-CF-13 |
+| R2-1 Definition Snapshot | R2-DEC-02 已批准 immutable computed_definition_snapshot；待实现存储、发布与 exact resolver | BQM/Operation 不得从 Draft/latest 拼装计算定义 | `R2-1-SOURCE-MAP.md` §3–8；PCR-DEF-03 |
+| R2-2 Aggregate Replace | R2-DEC-03 已批准全量替换、逐子项授权/版本与单事务语义；Runtime 尚未实现 | `replace_child_collection` 继续 501 fail-closed | `R2-2-AGGREGATE-RUNTIME-EXECUTION.md` |
+| R2-2 Business Action Sequence | R2-DEC-04 已批准 mapping、durable receipt、fail-fast/compensation 与预算；Runtime 尚未实现 | `operation_sequence` 继续 501 fail-closed | `R2-2-BUSINESS-ACTION-SEQUENCE-BLOCKERS.md` |
+| R2-2 Workflow Task Input Authorization | R2-DEC-05 已批准 workflow_only/entity_field 显式绑定与两阶段授权；Runtime 尚未接线 | 保留 Task visibility、目标记录 A3 与 pinned InputSchema 校验；不将 property name 推断为实体字段 | `R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md` |
+| R2-3 BusinessModule Authorization | R2-DEC-06 已批准；A3 Registry/schema/migration 已提交，管理 API PDP 接线待完成 | 不开放普通业务主体的管理 API；不得粗略映射为 application.admin | `R2-3-PROTOCOL-BLOCKERS.md` §2 |
+| R2-3 content_hash | R2-DEC-07 已批准；canonicalizer/schema 1.1.0/vectors 已提交，待编译与测试 | content_hash 只作为不可信元数据，不可用于完整性证明或生产发布 | `R2-3-PROTOCOL-BLOCKERS.md` §3 |
+| R2-3 Published Lifecycle | R2-DEC-08 已批准；snapshot/activation migration 与 repository slice 已提交，Runtime/API/审计待完成 | 不启用 Published/Activation/Runtime resolution | `R2-3-PROTOCOL-BLOCKERS.md` §4 |
+| R2-4 Query Binding | R2-DEC-09 已批准 query_id@version Published Snapshot；当前只开放 list 子集，待实现 | 不得用 latest 或私有 parameters fallback | `R2-4-SOURCE-MAP.md` §2.3 |
+| R2-4 Display Rules | R2-DEC-10 已批准稳定 RenderPlan target 与安全收紧合并；display_rules runtime 待实现 | 非空 display_rules 在 compileRuntimePlan 以 DISPLAY_RULES_UNSUPPORTED fail-closed；不实现私有语义 | `R2-4-SOURCE-MAP.md` §2.6 |
+| R2-4 ConditionRef Resolver | R2-DEC-11 已批准 exact condition_id@version resolver；provider/runtime 待实现 | 缺 resolver 时 visible_when 隐藏节点并 fail-closed；禁止 latest/Draft fallback | `R2-4-SOURCE-MAP.md` §2.5；R2-1 Definition Snapshot |
+| R2-4 Detail/Form | R2-DEC-12/13 已批准 locator、精确 binding snapshot 与服务端权限投影；adapter/runtime 待实现 | adapter 只支持已冻结的 list/create-form 子集 | `R2-4-SOURCE-MAP.md` §2.1–2.2 |
 
-## 2. 建议的最小决策顺序
+## 2. 批准后的实施顺序
 
-1. **先解决安全和内容完整性门禁**：R2-3 的 A3 module resource/action、BusinessModule canonical hash；没有这两项不能发布可管理/可信模块工件。
-2. **再解决执行确定性门禁**：R2-2 Operation sequence input/output mapping 与 replace collection 差异/删除语义；没有这些不能安全实现多步骤/集合替换写入。
-3. **再解决计算字段发布门禁**：R2-1 Result Schema 冲突和 Definition snapshot 生命周期；没有不可变快照就不能接入 BQM/Operation 生产消费链。
-4. **最后解决 UI 绑定门禁**：R2-4 Query exact version、display_rules 与 detail/form record locator；不应由 UI Runtime 自行发明后端业务语义。
+1. **先落实安全和内容完整性**：DEC-06 A3 module resource/action 与 PDP 管理端点；DEC-07 canonical hash 与 compile artifact hash。
+2. **再落实执行确定性**：DEC-03 aggregate replace、DEC-04 operation_sequence、DEC-05 Workflow task field authorization。
+3. **再落实计算字段**：DEC-01 typed Result、DEC-02 immutable Definition snapshot 与 A3 read/compute 授权。
+4. **最后落实 UI 绑定**：DEC-09 Query exact version、DEC-10 display_rules、DEC-11 ConditionRef、DEC-12 Detail/Form locator、DEC-13 permission projection。
 
 ## 3. 当前可继续实现的范围
 
