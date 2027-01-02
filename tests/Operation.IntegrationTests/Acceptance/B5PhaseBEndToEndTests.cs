@@ -499,6 +499,45 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task BusinessActionCompensationPolicy_RemainsFailClosedBeforeAcceptance()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-BA-OP-02", "name": "Business Action Compensation", "contact_phone": "13800138012", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-BA-OP-02", customerId, RepId);
+
+        const string bepId = "bep_business_action_compensation_blocked";
+        await RegisterAndPublishBepAsync(bepId, BuildSimpleBusinessActionBepDefinition(bepId));
+
+        const string operationId = "start_business_action_compensation_blocked";
+        var definition = BuildBusinessActionOperationDefinition(operationId, bepId);
+        ((JsonObject)definition["business_action"]!)["failure_policy"] = "compensate";
+        await RegisterAndPublishOperationAsync(operationId, definition);
+
+        var executionCount = await Database.CountExecutionAsync();
+        var idempotencyCount = await Database.CountIdempotencyAsync();
+        var auditCount = await Database.CountAuditAsync();
+        var outboxCount = await Database.CountOutboxAsync();
+        var request = new JsonObject
+        {
+            ["target_record_id"] = orderId.ToString("D"),
+            ["idempotency_key"] = "business-action-compensation-blocked",
+            ["input"] = new JsonObject { ["business_key"] = "SO-BA-OP-02" }
+        };
+
+        using var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey);
+        await AssertErrorAsync(response, 501, "OPERATION_UNSUPPORTED");
+
+        Assert.Equal(executionCount, await Database.CountExecutionAsync());
+        Assert.Equal(idempotencyCount, await Database.CountIdempotencyAsync());
+        Assert.Equal(auditCount, await Database.CountAuditAsync());
+        Assert.Equal(outboxCount, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
     public async Task B5_SalesOrder_EndToEnd_Import_Records_Operation_Bep_Workflow_And_Guards()
     {
         // (a) Admin imports and publishes the sales-demo definition package.
