@@ -15,7 +15,6 @@ public sealed class BusinessModuleContentHasherTests
 
         foreach (var vector in vectors.RootElement.GetProperty("vectors").EnumerateArray())
         {
-            var name = vector.GetProperty("name").GetString();
             var input = vector.GetProperty("input");
             var canonical = vector.GetProperty("canonical_json").GetString();
             var expectedHash = vector.GetProperty("content_hash").GetString();
@@ -85,6 +84,14 @@ public sealed class BusinessModuleContentHasherTests
     public void Compute_RejectsNonFiniteNumberAfterIeee754Conversion()
     {
         using var document = JsonDocument.Parse("""{"amount":1e400}""");
+
+        Assert.Throws<JsonException>(() => BusinessModuleContentHasher.Compute(document.RootElement));
+    }
+
+    [Fact]
+    public void Compute_RejectsUnpairedUnicodeSurrogate()
+    {
+        using var document = JsonDocument.Parse("""{"name":"\\uD800"}""");
 
         Assert.Throws<JsonException>(() => BusinessModuleContentHasher.Compute(document.RootElement));
     }
