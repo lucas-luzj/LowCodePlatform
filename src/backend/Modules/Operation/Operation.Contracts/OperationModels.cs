@@ -166,6 +166,9 @@ public sealed record OperationAggregateMutation
 
     [JsonPropertyName("delete_mode")]
     public string? DeleteMode { get; init; }
+
+    [JsonPropertyName("item_operation_field")]
+    public string? ItemOperationField { get; init; }
 }
 
 /// <summary>Create-time child collection declaration bound to a relationship definition.</summary>
