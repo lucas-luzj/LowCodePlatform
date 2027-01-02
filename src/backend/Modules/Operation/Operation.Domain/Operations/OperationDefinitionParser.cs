@@ -692,10 +692,11 @@ public static class OperationDefinitionParser
     private static void ValidateSequenceTargetMapping(
         OperationSequenceTargetMapping? mapping,
         string path,
-        IReadOnlySet<string> availableStepIds,
+        IReadOnlyDictionary<string, IReadOnlySet<string>> availableStepOutputKeys,
         List<OperationDiagnostic> diagnostics,
         bool allowCurrentStepOutput,
-        string currentStepId)
+        string currentStepId,
+        IReadOnlySet<string>? currentStepOutputKeys)
     {
         if (mapping is null)
             return;
@@ -707,7 +708,7 @@ public static class OperationDefinitionParser
     private static void ValidateSequenceValueSource(
         OperationSequenceValueSource? source,
         string path,
-        IReadOnlySet<string> availableStepIds,
+        IReadOnlyDictionary<string, IReadOnlySet<string>> availableStepOutputKeys,
         List<OperationDiagnostic> diagnostics,
         bool allowCurrentStepOutput,
         string currentStepId,
