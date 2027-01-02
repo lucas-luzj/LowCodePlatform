@@ -58,7 +58,7 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
 
 
     [Fact]
-    public async Task SaveDraft_RequiresEditDraftPermitBeforePersistence()
+    public async Task SaveDraft_RequiresCreatePermitBeforePersistence()
     {
         await Database.CreateBusinessPrincipalWithRoleAsync(
             "module.writer.denied",
