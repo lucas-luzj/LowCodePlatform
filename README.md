@@ -192,15 +192,11 @@ npm --prefix src/frontend run build
 ### 最近一次 CI 实际结果
 
 - 检查时间：2027-01-02（UTC）。
-- 检查提交：`c7de067e6cdcaa58a56a28083645d38b4ae9fd19`。
-- GitHub Actions：**失败**，不能标记为通过。
-- [查看该次 CI 运行及各 Job 日志](https://github.com/lucas-luzj/LowCodePlatform/actions/runs/53264478976)。
-- 已确认的阻断包括：
-  - 后端编译：`OperationSequenceMappingEvaluator` 存在重复的 `ResolveValueSource` 成员；
-  - Definition 单测源码编译错误：`System.Index` 参数类型不匹配，以及 `ValidationResult.IsValid` 不存在；
-  - 前端测试存在多组断言失败，涉及 C7/C8 Runtime、BusinessModule View Adapter 和分页元数据投影；
-  - 后端集成测试、E2E 与 merge gate 均未通过。
-- 以上是该次 CI 日志已确认的问题摘要，不代表所有失败根因均已穷尽。修复后必须以新提交对应的 GitHub Actions 结果重新判定。
+- 检查提交：`79557e039bdbbd8e633ee28b0fc792deaa259787`。
+- GitHub Actions：<badge color="success">全部通过</badge>；11 个 Job（前端、后端构建/单测、6 组真实 PostgreSQL 集成、Playwright E2E、merge gate）均成功。
+- [查看该次 CI 运行及各 Job 日志](https://github.com/lucas-luzj/LowCodePlatform/actions/runs/53284673474)。
+- 日志实测：后端单元/契约测试 2,043 项通过；真实 PostgreSQL 集成测试 532 项通过；前端 40 个测试文件、389 项通过；Chromium E2E 5/5 通过；后端构建、前端 typecheck/lint/build 均成功。
+- 该结果证明提交 `79557e0` 对应代码通过了当前 CI 覆盖的回归，但**不代表 R2-1～R2-4 的所有协议能力均已实现，也不等于 R2-5 最终验收已关闭**。当前 R2 仍为进行中，缺失的精确版本解析、计算快照消费和完整 UI 绑定能力仍需继续实现。
 
 CI 工作流：[`.github/workflows/ci.yml`](.github/workflows/ci.yml)。门禁设计说明：[docs/ci-gates.md](docs/ci-gates.md)。
 
