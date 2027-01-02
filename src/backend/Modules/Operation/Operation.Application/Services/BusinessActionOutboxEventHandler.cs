@@ -91,6 +91,19 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
             }
 
             acceptedExecution = execution;
+            var payloadCorrelationId = ReadOptionalString(payload, "correlation_id");
+            if ((evt.CorrelationId is not null
+                    && !string.Equals(evt.CorrelationId, execution.CorrelationId, StringComparison.Ordinal))
+                || (payloadCorrelationId is not null
+                    && !string.Equals(payloadCorrelationId, execution.CorrelationId, StringComparison.Ordinal)))
+            {
+                return await RejectAndFinalizeAsync(
+                    acceptedExecution,
+                    evt,
+                    "Business Action correlation identity does not match its accepted Operation execution.",
+                    cancellationToken).ConfigureAwait(false);
+            }
+
             var applicationCode = ReadRequiredString(payload, "application_code");
             var operationDefinitionRecord = await _operationDefinitions.GetPublishedAsync(
                 applicationCode,
