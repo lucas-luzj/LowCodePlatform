@@ -263,6 +263,91 @@ public interface IOperationAggregateCollectionReader
         CancellationToken cancellationToken = default);
 }
 
+public sealed record OperationSequenceStepReceiptRecord(
+    Guid Id,
+    Guid ApplicationId,
+    Guid ParentExecutionId,
+    string StepId,
+    int StepOrder,
+    string OperationId,
+    int OperationVersion,
+    string Status,
+    string ChildIdempotencyKey,
+    Guid? ChildExecutionId,
+    string InputHash,
+    JsonElement? ProjectedOutput,
+    string? ErrorCode,
+    string? ErrorMessage,
+    string? CompensationOperationId,
+    int? CompensationOperationVersion,
+    string? CompensationIdempotencyKey,
+    string? CompensationStatus,
+    Guid? CompensationExecutionId,
+    string? CompensationErrorCode,
+    string? CompensationErrorMessage,
+    DateTimeOffset? StartedAt,
+    DateTimeOffset? CompletedAt,
+    DateTimeOffset? CompensationStartedAt,
+    DateTimeOffset? CompensationCompletedAt,
+    long Revision,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt);
+
+public sealed record OperationSequenceStepReceiptCreateRequest(
+    Guid Id,
+    Guid ApplicationId,
+    Guid ParentExecutionId,
+    string StepId,
+    int StepOrder,
+    string OperationId,
+    int OperationVersion,
+    string ChildIdempotencyKey,
+    string InputHash,
+    string? CompensationOperationId,
+    int? CompensationOperationVersion,
+    string? CompensationIdempotencyKey);
+
+public sealed record OperationSequenceStepReceiptUpdate(
+    string Status,
+    Guid? ChildExecutionId,
+    JsonElement? ProjectedOutput,
+    string? ErrorCode,
+    string? ErrorMessage,
+    string? CompensationStatus,
+    Guid? CompensationExecutionId,
+    string? CompensationErrorCode,
+    string? CompensationErrorMessage,
+    DateTimeOffset? StartedAt,
+    DateTimeOffset? CompletedAt,
+    DateTimeOffset? CompensationStartedAt,
+    DateTimeOffset? CompensationCompletedAt);
+
+/// <summary>
+/// Durable checkpoints for an operation_sequence. Each update is an independent short
+/// transaction; child Operations are never wrapped in a cross-Operation transaction.
+/// </summary>
+public interface IOperationSequenceStepReceiptRepository
+{
+    Task<OperationSequenceStepReceiptRecord> EnsurePendingAsync(
+        OperationSequenceStepReceiptCreateRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<OperationSequenceStepReceiptRecord?> GetAsync(
+        Guid parentExecutionId,
+        string stepId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<OperationSequenceStepReceiptRecord>> ListByParentAsync(
+        Guid parentExecutionId,
+        CancellationToken cancellationToken = default);
+
+    Task<bool> TryUpdateAsync(
+        Guid receiptId,
+        long expectedRevision,
+        OperationSequenceStepReceiptUpdate update,
+        CancellationToken cancellationToken = default);
+}
+
 public interface IOperationTransactionRunner
 {
     Task<T> ExecuteAsync<T>(
