@@ -572,3 +572,16 @@
 - Definition schema validator 根据 document type + schema_version 选择精确 schema，强制注册 ComputedFieldDefinition 与 ComputationExpressionV2 本地依赖。
 - `ComputedFieldDefinitionValidator` 已接入默认语义 pipeline：校验字段身份/类型/readonly/default、解析 AST、校验 dependencies 与 AST 引用、拒绝直接自依赖，并对本实体字段执行静态类型检查；local dependency graph 使用共享 builder 检查环与预算。relationship/aggregate/input refs 因无 snapshot/type environment 继续 fail-closed。
 - 新增 sample 与 schema/semantic tests 源码；未执行。完整依赖图/发布快照/A3/运行时消费仍未闭环。
+
+## 12. 2027-01-02：修复后全量 CI 回归基线（已通过，不等于 R2-5 关闭）
+
+- 验证提交：79557e039bdbbd8e633ee28b0fc792deaa259787（main）。
+- GitHub Actions：[53284673474](https://github.com/lucas-luzj/LowCodePlatform/actions/runs/53284673474)，11/11 jobs 成功，merge-gate 成功。
+- 后端 build：成功；永久 legacy runtime write deny 检查：成功。
+- 后端单元/契约测试：2,043 passed，0 failed，0 skipped。
+- 真实 PostgreSQL 集成测试：532 passed，0 failed，0 skipped，覆盖 BusinessData、Definition、Operation、Query、UI、Workflow。
+- 前端：typecheck、lint、build 成功；40 个测试文件、389 passed。
+- 真实 Platform.Api + Chromium Playwright：5/5 passed，覆盖 PC 创建草稿订单并执行 Operation、旧记录写入口固定拒绝、审批流程、越权身份拒绝、移动端卡片与 Operation 交互。
+- 该次 CI 成功取代本文前面各小节中“本轮测试未执行/NOT_RUN”的历史记录，但仅对提交 79557e0 和当前 workflow 实际执行的测试范围有效；后续代码提交仍需重新验证。
+- 本次通过证明当前实现基线稳定，不代表 R2-1～R2-4 已全部达到协议完成状态。R2-5 仍未启动正式集中验收，原因是仍有生产能力缺口：R2-1 Definition immutable computed snapshot / A3 dependency-closure / BQM display 消费；R2-3 各类精确版本引用适配器与完整发布编排；R2-4 ConditionRef provider、Query published snapshot、Detail/Form locator 与服务端字段权限投影。
+- 因此本表 R2-0～R2-4 的 PARTIAL / NOT_VERIFIED 状态不因 CI 通过而自动升级；逐项状态只有在对应协议能力、生产调用链和测试证据全部闭环后才更新。R2-5 的最终验收仍须在所有可实施功能完成后执行。
