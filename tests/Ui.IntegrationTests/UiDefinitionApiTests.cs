@@ -112,7 +112,7 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
                 connection);
             deleteSnapshot.Parameters.AddWithValue("application_id", ApplicationId);
             deleteSnapshot.Parameters.AddWithValue("page_id", "sales_order_list");
-            await Assert.ThrowsAsync<PostgresException>(() => deleteSnapshot.ExecuteNonQuery());
+            await Assert.ThrowsAsync<PostgresException>(() => deleteSnapshot.ExecuteNonQueryAsync());
         }
 
         using (var runtimeResponse = await SendAsync(
