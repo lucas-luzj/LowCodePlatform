@@ -202,11 +202,12 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
 
         var uiStore = Services.GetRequiredService<UiDefinitionStore>();
         var uiDefinition = ParseValidDefinition();
+        using var uiDefinitionDocument = JsonDocument.Parse(uiDefinition.ToJsonString());
         var savedUi = await uiStore.SaveAsync(
             ApplicationCode,
             "sales_order_list",
             0,
-            uiDefinition,
+            uiDefinitionDocument.RootElement,
             DefaultOperatorId);
         var publishedUi = await uiStore.PublishAsync(
             ApplicationCode,
