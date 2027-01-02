@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.lowcode-platform.local/remaining/computation-protocol/1.1.0",
+  "title": "ComputationProtocol",
+  "description": "Gate R1 协议 REM-CF-005（ComputationContext / ComputationResult / ComputationError，v1.1.0，R2-DEC-01 typed result union）。以 kind 判别三类对象；错误对象仅允许 code/message/field_id/usage/correlation_id，禁止携带字段值、中间结果或存在性信息。",
+  "oneOf": [
+    { "$ref": "#/$defs/context" },
+    { "$ref": "#/$defs/result" },
+    { "$ref": "#/$defs/error" }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "field_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,149}$"
+    },
+    "usage": {
+      "type": "string",
+      "enum": ["read", "compute", "filter", "sort", "aggregate", "export"]
+    },
+    "error_code": {
+      "type": "string",
+      "enum": [
+        "COMPUTED_FIELD_DEPENDENCY_FORBIDDEN",
+        "COMPUTED_FIELD_USAGE_FORBIDDEN",
+        "COMPUTED_FIELD_EVALUATION_FAILED",
+        "COMPUTED_FIELD_BUDGET_EXCEEDED",
+        "COMPUTED_FIELD_UNSUPPORTED_MODE",
+        "COMPUTED_FIELD_TYPE_MISMATCH",
+        "COMPUTED_FIELD_DEPENDENCY_CYCLE",
+        "COMPUTED_FIELD_DEPENDENCY_INVALID"
+      ]
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "principal_id",
+        "application_code",
+        "entity_id",
+        "mode",
+        "requested_usages",
+        "correlation_id"
+      ],
+      "properties": {
+        "kind": { "const": "context" },
+        "principal_id": { "$ref": "#/$defs/uuid" },
+        "active_department_id": { "$ref": "#/$defs/uuid" },
+        "application_code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,149}$"
+        },
+        "entity_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,149}$"
+        },
+        "definition_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["display", "business"]
+        },
+        "requested_usages": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/usage" }
+        },
+        "policy_version": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "correlation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "field_id",
+        "computed",
+        "masked",
+        "value"
+      ],
+      "properties": {
+        "kind": { "const": "result" },
+        "field_id": { "$ref": "#/$defs/field_id" },
+        "computed": { "type": "boolean" },
+        "masked": { "type": "boolean" },
+        "value": { "$ref": "#/$defs/computation_value" },
+        "definition_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "engine_semantic_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        }
+      }
+    },
+    "decimal_string": {
+      "type": "string",
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+    },
+    "computation_value": {
+      "oneOf": [
+        { "$ref": "#/$defs/value_null" },
+        { "$ref": "#/$defs/value_string" },
+        { "$ref": "#/$defs/value_integer" },
+        { "$ref": "#/$defs/value_decimal" },
+        { "$ref": "#/$defs/value_boolean" },
+        { "$ref": "#/$defs/value_date" },
+        { "$ref": "#/$defs/value_datetime" },
+        { "$ref": "#/$defs/value_uuid" },
+        { "$ref": "#/$defs/value_enum" },
+        { "$ref": "#/$defs/value_reference" },
+        { "$ref": "#/$defs/value_money" },
+        { "$ref": "#/$defs/value_quantity" }
+      ]
+    },
+    "value_null": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value_type"],
+      "properties": { "value_type": { "const": "null" } }
+    },
+    "value_string": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value_type", "value"],
+      "properties": { "value_type": { "const": "string" }, "value": { "type": "string" } }
+    },
+    "value_integer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value_type", "value"],
+      "properties": { "value_type": { "const": "integer" }, "value": { "type": "integer" } }
+    },
+    "value_decimal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value_type", "value"],
+      "properties": { "value_type": { "const": "decimal" }, "value": { "$ref": "#/$defs/decimal_string" } }
+    },
+    "value_boolean": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value_type", "value"],
+      "properties": { "value_type": { "const": "boolean" }, "value": { "type": "boolean" } }
+    },
+    "value_date": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value_type", "value"],
+      "properties": { "value_type": { "const": "date" }, "value": { "type": "string", "format": "date" } }
+    },
+    "value_datetime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value_type", "value"],
+      "properties": { "value_type": { "const": "datetime" }, "value": { "type": "string", "format": "date-time" } }
+    },
+    "value_uuid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value_type", "value"],
+      "properties": { "value_type": { "const": "uuid" }, "value": { "$ref": "#/$defs/uuid" } }
+    },
+    "value_enum": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value_type", "value"],
+      "properties": { "value_type": { "const": "enum" }, "value": { "type": "string" } }
+    },
+    "value_reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value_type", "value"],
+      "properties": { "value_type": { "const": "reference" }, "value": { "$ref": "#/$defs/uuid" } }
+    },
+    "value_money": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value_type", "amount", "currency"],
+      "properties": {
+        "value_type": { "const": "money" },
+        "amount": { "$ref": "#/$defs/decimal_string" },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+      }
+    },
+    "value_quantity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value_type", "value", "unit"],
+      "properties": {
+        "value_type": { "const": "quantity" },
+        "value": { "$ref": "#/$defs/decimal_string" },
+        "unit": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,49}$" }
+      }
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "code", "message", "correlation_id"],
+      "properties": {
+        "kind": { "const": "error" },
+        "code": { "$ref": "#/$defs/error_code" },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "field_id": { "$ref": "#/$defs/field_id" },
+        "usage": { "$ref": "#/$defs/usage" },
+        "correlation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      }
+    }
+  },
+  "x-r1-protocol": "REM-CF-005",
+  "x-r1-batch": "A"
+}
