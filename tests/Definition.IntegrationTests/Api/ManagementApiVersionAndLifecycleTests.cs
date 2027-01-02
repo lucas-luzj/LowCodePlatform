@@ -266,7 +266,8 @@ public sealed class ManagementApiVersionAndLifecycleTests : ManagementApiTestBas
         Assert.Equal("sales_demo", snapshot!.ApplicationId);
         Assert.Equal("sales_order", snapshot.EntityId);
         Assert.Equal(1, snapshot.DefinitionVersion);
-        Assert.Equal("1.1.0", snapshot.SchemaVersion);
+        Assert.Equal("1.0.0", snapshot.SchemaVersion);
+        Assert.Equal("1.1.0", snapshot.Snapshot.GetProperty("definition_schema_version").GetString());
         Assert.Equal("sales_order", snapshot.Snapshot.GetProperty("entity_id").GetString());
         Assert.Equal(snapshot.SnapshotId.ToString("D"), snapshot.Snapshot.GetProperty("snapshot_id").GetString());
     }
