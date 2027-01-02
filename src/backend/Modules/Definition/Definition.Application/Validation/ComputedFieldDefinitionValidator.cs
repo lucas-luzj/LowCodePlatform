@@ -3,6 +3,8 @@ using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Definition.Contracts;
 using LowCodePlatform.Expressions.Contracts;
 using LowCodePlatform.Expressions.Engine.Parsing;
+using LowCodePlatform.Expressions.Engine.Functions;
+using LowCodePlatform.Expressions.Engine.Typing;
 using LowCodePlatform.Expressions.Engine.Traversal;
 
 namespace LowCodePlatform.Definition.Application.Validation;
@@ -15,6 +17,9 @@ namespace LowCodePlatform.Definition.Application.Validation;
 public sealed class ComputedFieldDefinitionValidator : IDefinitionValidator
 {
     private static readonly ComputedFieldV2ExpressionParser Parser = new();
+    private static readonly ComputedFieldV2TypeChecker TypeChecker = new();
+    private static readonly Lazy<IExpressionFunctionRegistry> Functions = new(
+        () => JsonExpressionFunctionRegistryLoader.LoadEmbeddedDefault());
 
     public string Name => "computed_field";
 
@@ -30,6 +35,7 @@ public sealed class ComputedFieldDefinitionValidator : IDefinitionValidator
         foreach (var entity in entities)
         {
             var fields = DefinitionValidationHelpers.GetFields(entity);
+            var typeEnvironment = new DefinitionExpressionTypeEnvironment(fields.Select(item => item.Field));
             foreach (var (index, field) in fields)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -43,7 +49,7 @@ public sealed class ComputedFieldDefinitionValidator : IDefinitionValidator
                     continue;
                 }
 
-                ValidateComputedField(entity, field, computed, path, diagnostics);
+                ValidateComputedField(entity, field, computed, path, typeEnvironment, diagnostics);
             }
         }
 
@@ -55,6 +61,7 @@ public sealed class ComputedFieldDefinitionValidator : IDefinitionValidator
         JsonElement field,
         JsonElement computed,
         string path,
+        IExpressionTypeEnvironment typeEnvironment,
         List<Diagnostic> diagnostics)
     {
         var fieldId = ReadString(field, "field_id");
@@ -159,6 +166,152 @@ public sealed class ComputedFieldDefinitionValidator : IDefinitionValidator
                 entity,
                 path + ".dependencies",
                 "A computed field cannot directly depend on itself."));
+        }
+
+        var typeCheck = TypeChecker.Check(
+            parsed,
+            typeEnvironment,
+            Functions.Value,
+            ExpressionParseOptions.ForComputedField(mode.Value));
+        if (!typeCheck.IsValid)
+        {
+            diagnostics.Add(Error(
+                entity,
+                path + ".expression",
+                "Computed expression failed static type validation."));
+            return;
+        }
+
+        if (!typeEnvironment.TryGetFieldType(fieldId ?? string.Empty, out var expectedType)
+            || expectedType is null
+            || !IsResultTypeCompatible(typeCheck.ResultType, expectedType))
+        {
+            diagnostics.Add(Error(
+                entity,
+                path + ".result_type",
+                "Computed expression result type does not match the containing field type and type configuration."));
+        }
+    }
+
+    private static bool IsResultTypeCompatible(
+        ExpressionTypeDescriptor actual,
+        ExpressionTypeDescriptor expected)
+    {
+        if (expected.Kind == ExpressionValueKind.Decimal && actual.Kind == ExpressionValueKind.Integer)
+            return true;
+        if (actual.Kind != expected.Kind)
+            return false;
+        if (expected.Kind == ExpressionValueKind.Money)
+            return string.Equals(actual.Currency, expected.Currency, StringComparison.Ordinal);
+        if (expected.Kind == ExpressionValueKind.Quantity)
+            return string.Equals(actual.Unit, expected.Unit, StringComparison.Ordinal);
+        return true;
+    }
+
+    private sealed class DefinitionExpressionTypeEnvironment : IExpressionTypeEnvironment
+    {
+        private readonly IReadOnlyDictionary<string, ExpressionTypeDescriptor> _fieldTypes;
+
+        public DefinitionExpressionTypeEnvironment(IEnumerable<JsonElement> fields)
+        {
+            _fieldTypes = fields
+                .Select(field => (Id: ReadString(field, "field_id"), Type: CreateTypeDescriptor(field)))
+                .Where(item => !string.IsNullOrWhiteSpace(item.Id))
+                .ToDictionary(item => item.Id!, item => item.Type, StringComparer.Ordinal);
+        }
+
+        public bool TryGetFieldType(string fieldId, out ExpressionTypeDescriptor? type) =>
+            TryResolve(fieldId, out type);
+
+        public bool TryGetFieldPathType(
+            IReadOnlyList<string> relationshipPath,
+            string fieldId,
+            out ExpressionTypeDescriptor? type)
+        {
+            type = null;
+            return false;
+        }
+
+        public bool TryGetAggregateType(
+            ExpressionAggregateFunction function,
+            string relationshipId,
+            string? fieldId,
+            out ExpressionTypeDescriptor? type)
+        {
+            type = null;
+            return false;
+        }
+
+        public bool TryGetInputType(string path, out ExpressionTypeDescriptor? type)
+        {
+            type = null;
+            return false;
+        }
+
+        public bool TryGetContextType(string name, out ExpressionTypeDescriptor? type)
+        {
+            type = null;
+            return false;
+        }
+
+        private bool TryResolve(string fieldId, out ExpressionTypeDescriptor? type)
+        {
+            if (_fieldTypes.TryGetValue(fieldId, out var found))
+            {
+                type = found;
+                return true;
+            }
+
+            type = null;
+            return false;
+        }
+
+        private static ExpressionTypeDescriptor CreateTypeDescriptor(JsonElement field)
+        {
+            var typeName = ReadString(field, "type");
+            var config = field.TryGetProperty("type_config", out var typeConfig)
+                && typeConfig.ValueKind == JsonValueKind.Object
+                    ? typeConfig
+                    : default;
+            string? ReadConfigString(string name) =>
+                config.ValueKind == JsonValueKind.Object
+                && config.TryGetProperty(name, out var value)
+                && value.ValueKind == JsonValueKind.String
+                    ? value.GetString()
+                    : null;
+            int? ReadConfigInt32(string name) =>
+                config.ValueKind == JsonValueKind.Object
+                && config.TryGetProperty(name, out var value)
+                && value.TryGetInt32(out var number)
+                    ? number
+                    : null;
+
+            return typeName switch
+            {
+                "string" or "phone" or "email" => ExpressionTypeDescriptor.String,
+                "integer" => ExpressionTypeDescriptor.Integer,
+                "decimal" => new ExpressionTypeDescriptor(
+                    ExpressionValueKind.Decimal,
+                    Precision: ReadConfigInt32("precision"),
+                    Scale: ReadConfigInt32("scale")),
+                "boolean" => ExpressionTypeDescriptor.Boolean,
+                "date" => new ExpressionTypeDescriptor(ExpressionValueKind.Date),
+                "datetime" => new ExpressionTypeDescriptor(ExpressionValueKind.DateTime),
+                "uuid" => new ExpressionTypeDescriptor(ExpressionValueKind.Uuid),
+                "enum" => new ExpressionTypeDescriptor(ExpressionValueKind.Enum),
+                "reference" => new ExpressionTypeDescriptor(ExpressionValueKind.Reference),
+                "money" => new ExpressionTypeDescriptor(
+                    ExpressionValueKind.Money,
+                    Currency: ReadConfigString("currency"),
+                    Precision: ReadConfigInt32("precision"),
+                    Scale: ReadConfigInt32("scale")),
+                "quantity" => new ExpressionTypeDescriptor(
+                    ExpressionValueKind.Quantity,
+                    Unit: ReadConfigString("unit"),
+                    Precision: ReadConfigInt32("precision"),
+                    Scale: ReadConfigInt32("scale")),
+                _ => ExpressionTypeDescriptor.Unknown
+            };
         }
     }
 
