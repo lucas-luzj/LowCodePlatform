@@ -671,6 +671,9 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         Assert.NotNull(removedState!.DeletedAt);
         Assert.NotNull(newState);
         Assert.Equal(1, newState!.Version);
+        var parentState = await Database.GetRecordStateAsync(parentId);
+        Assert.NotNull(parentState);
+        Assert.Equal(2, parentState!.Version);
 
         Assert.Equal(2, await Database.CountExecutionAsync());
         Assert.Equal(2, await Database.CountIdempotencyAsync());
@@ -732,6 +735,9 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
             Assert.NotNull(state);
             Assert.NotNull(state!.DeletedAt);
         }
+        var parentState = await Database.GetRecordStateAsync(parentId);
+        Assert.NotNull(parentState);
+        Assert.Equal(2, parentState!.Version);
         Assert.Equal(2, await Database.CountExecutionAsync());
         Assert.Equal(2, await Database.CountIdempotencyAsync());
         Assert.Equal(2, await Database.CountAuditAsync());
@@ -780,6 +786,9 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         Assert.NotNull(state);
         Assert.Null(state!.DeletedAt);
         Assert.Equal(1, state.Version);
+        var parentState = await Database.GetRecordStateAsync(parentId);
+        Assert.NotNull(parentState);
+        Assert.Equal(1, parentState!.Version);
         Assert.Equal(1, await Database.CountExecutionAsync());
         Assert.Equal(1, await Database.CountIdempotencyAsync());
         Assert.Equal(1, await Database.CountAuditAsync());
@@ -827,6 +836,9 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         var state = await Database.GetRecordStateAsync(childId);
         Assert.NotNull(state);
         Assert.Equal(2, state!.Version);
+        var parentState = await Database.GetRecordStateAsync(parentId);
+        Assert.NotNull(parentState);
+        Assert.Equal(2, parentState!.Version);
         using var data = JsonDocument.Parse(state.DataJson);
         Assert.Equal(JsonValueKind.Null, data.RootElement.GetProperty("parent_id").ValueKind);
         Assert.Equal(2, await Database.CountExecutionAsync());
@@ -905,6 +917,9 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         Assert.NotNull(secondState);
         Assert.Equal(1, firstState!.Version);
         Assert.Equal(1, secondState!.Version);
+        var parentState = await Database.GetRecordStateAsync(parentId);
+        Assert.NotNull(parentState);
+        Assert.Equal(1, parentState!.Version);
         using var firstData = JsonDocument.Parse(firstState.DataJson);
         Assert.Equal("before-1", firstData.RootElement.GetProperty("label").GetString());
         Assert.Equal(1, await Database.CountExecutionAsync());
