@@ -520,3 +520,13 @@
 
 - 新增 `OperationSequenceIdempotencyKey`：由 parent execution UUID + stable step_id 通过 SHA-256 派生，forward step 与 compensation 使用 domain-separated key；重复投递可复现同一 key，不同 step/parent/compensation 不同。
 - 新增 unit test source 覆盖确定性、step/parent 区分、compensation domain separation 与空 identity 拒绝。尚未运行。
+
+
+### 11.39 DEC-04 deterministic mapping evaluator primitive (IMPLEMENTED_NOT_VERIFIED)
+
+- 新增 `OperationSequenceMappingEvaluator`：支持 parent input / 已完成前序 step projected output / literal 三种来源，按 RFC 6901 pointer 生成子 Operation input；不允许表达式或 IO。
+- 新增 output projection：只返回显式 output_key，按 pointer 从 child output 取值，并在序列化后执行 64 KiB 上限。
+- 新增单测源码覆盖映射值类型保持、未完成 step 引用、重复 target、非法 pointer、输出投影不泄露未声明字段与超限拒绝。
+- 该 primitive 尚未接入 BusinessActionOutboxEventHandler / sequence consumer；精确 Published Operation binding resolver、发布期递归/环检查、durable receipt consumer、child Operation 执行、终态汇总/逆序补偿、10 分钟预算仍未完成。
+- 相关提交：`faebdd8d`、`d25fb6ab`、`9ec80fc4`、`985998f5`。
+- 未执行 dotnet build / 单测 / PostgreSQL 测试；生产入口继续 501 fail-closed，DEC-04 不关闭。
