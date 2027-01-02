@@ -57,6 +57,11 @@ public sealed class OperationSequenceExecutionService
         ArgumentNullException.ThrowIfNull(parentDefinition);
         ArgumentNullException.ThrowIfNull(parentExecution);
         ArgumentNullException.ThrowIfNull(principal);
+        if (!string.Equals(parentDefinition.OperationId, parentExecution.OperationId, StringComparison.Ordinal)
+            || parentDefinition.Version != parentExecution.OperationVersion
+            || parentExecution.ApplicationId == Guid.Empty)
+            throw new OperationSequenceDefinitionException(
+                "The parent Operation definition does not match the accepted execution identity.");
 
         var binding = parentDefinition.BusinessAction?.ActionBinding;
         if (binding is null || !string.Equals(binding.Type, "operation_sequence", StringComparison.Ordinal))
