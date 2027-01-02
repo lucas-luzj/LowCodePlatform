@@ -254,7 +254,16 @@ public sealed class OperationSequenceDefinitionResolverTests
     private static OperationDefinition ParentDefinition(string outputType = "boolean")
     {
         using var input = JsonDocument.Parse("""{"type":"object","properties":{"customer_id":{"type":"string"}},"additionalProperties":false}""");
-        using var output = JsonDocument.Parse($"""{"type":"object","properties":{"archived":{"type":"{{outputType}}"}},"additionalProperties":false}""");
+        var outputSchema = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["archived"] = new JsonObject { ["type"] = outputType }
+            },
+            ["additionalProperties"] = false
+        };
+        using var output = JsonDocument.Parse(outputSchema.ToJsonString());
         return new OperationDefinition
         {
             OperationId = "submit_order",
