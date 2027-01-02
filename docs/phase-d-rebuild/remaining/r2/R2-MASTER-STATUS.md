@@ -555,7 +555,7 @@
 ### 11.42 BusinessModule publication history read path (IMPLEMENTED_NOT_VERIFIED)
 
 - 新增有界 `ListPublicationsAsync`（默认 100、最大 100）和 `GET .../business-modules/{moduleCode}/history`，只返回不可变 publication snapshots，按 module version 倒序；新增 A3 `read_publication` 精确单快照读取，并校验 application/module scope 防止 IDOR。
-- History 查询执行独立 A3 `read_history`；记录 `business_module.read_history` 审计摘要。Activation 成功后记录 `business_module.activate`，包含 publication id/revision。
+- History/publication/draft/runtime active reads 分别执行 A3 read actions；create/edit/validate/compile-preview/read/activate 均写独立审计摘要（只含 hash/revision/count/publication identity，不含业务内容）。
 - Ui Integration test 源码覆盖 read_history/read_publication deny/permit、publication identity、跨模块 IDOR 与 limit guard；尚未执行。
 - Publish API/上游精确引用适配器/完整 publication job 仍未完成，不能把 history read path 视为 R2-3 完成。
 
