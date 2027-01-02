@@ -314,6 +314,58 @@ public sealed class OperationSequenceDefinitionResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_RejectsMissingNestedRequiredChildInputProperty()
+    {
+        var childInput = JsonNode.Parse("""{"type":"object","properties":{"profile":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"additionalProperties":false}},"required":["profile"],"additionalProperties":false}""")!;
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2, inputSchemaOverride: childInput));
+        var step = Step("archive", "archive_customer", 2) with
+        {
+            InputMapping =
+            [
+                new OperationSequenceInputMapping
+                {
+                    TargetPointer = "/profile/id",
+                    Source = new OperationSequenceValueSource { Kind = "input_ref", Pointer = "/customer_id" }
+                }
+            ]
+        };
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            new OperationSequenceDefinitionResolver(repository).ResolveAsync(
+                "crm", ApplicationId, ParentDefinition(), Binding(step)));
+    }
+
+    [Fact]
+    public async Task ResolveAsync_AcceptsAllNestedRequiredChildInputPropertiesWhenMapped()
+    {
+        var childInput = JsonNode.Parse("""{"type":"object","properties":{"profile":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"additionalProperties":false}},"required":["profile"],"additionalProperties":false}""")!;
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2, inputSchemaOverride: childInput));
+        var step = Step("archive", "archive_customer", 2) with
+        {
+            InputMapping =
+            [
+                new OperationSequenceInputMapping
+                {
+                    TargetPointer = "/profile/id",
+                    Source = new OperationSequenceValueSource { Kind = "input_ref", Pointer = "/customer_id" }
+                },
+                new OperationSequenceInputMapping
+                {
+                    TargetPointer = "/profile/name",
+                    Source = new OperationSequenceValueSource { Kind = "literal", Value = Parse("\"Customer\"") }
+                }
+            ]
+        };
+
+        var resolved = await new OperationSequenceDefinitionResolver(repository).ResolveAsync(
+            "crm", ApplicationId, ParentDefinition(), Binding(step));
+
+        Assert.Single(resolved);
+    }
+
+    [Fact]
     public async Task ResolveAsync_RejectsOptionalSourcePropertyThatMayBeMissingAtRuntime()
     {
         var parentInput = JsonNode.Parse("""{"type":"object","properties":{"customer_id":{"type":"string"}},"additionalProperties":false}""")!;
