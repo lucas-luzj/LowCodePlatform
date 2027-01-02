@@ -19,4 +19,12 @@ public interface IWorkflowTaskInputAuthorizationPort
         PrincipalContext principal,
         AuthorizationDecision? existingDecision = null,
         CancellationToken cancellationToken = default);
+
+    Task<JsonElement?> ProjectResultForReadAsync(
+        string applicationCode,
+        Guid applicationId,
+        WorkflowTaskAuthorizationTarget taskTarget,
+        JsonElement? result,
+        PrincipalContext principal,
+        CancellationToken cancellationToken = default);
 }
