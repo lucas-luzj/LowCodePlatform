@@ -84,6 +84,22 @@ function buildConsistencyDocument(): UiDefinition {
       },
     },
   ] satisfies InteractionDefinition[];
+  doc.presentation = {
+    display_rules: [
+      {
+        rule_id: 'hide_note',
+        condition: { expression_id: 'expr_show_note', expression_version: 1 },
+        target: 'consistency_note',
+        effect: 'hide',
+      },
+      {
+        rule_id: 'disable_submit',
+        condition: { expression_id: 'expr_disable_submit', expression_version: 1 },
+        target: 'consistency_submit',
+        effect: 'disable',
+      },
+    ],
+  };
   return doc;
 }
 
@@ -182,6 +198,7 @@ describe('C8 预览与生产统一编译链一致性', () => {
     });
     expect(preview.plan.bindings).toEqual(production.plan.bindings);
     expect(preview.plan.interactions).toEqual(production.plan.interactions);
+    expect(preview.plan.display_rules).toEqual(doc.presentation?.display_rules);
     expect(preview.plan.components).toEqual(production.plan.components);
   });
 
@@ -195,7 +212,9 @@ describe('C8 预览与生产统一编译链一致性', () => {
     });
 
     const conditionResolver = (condition: { expression_id: string }) =>
-      condition.expression_id === 'expr_show_heading';
+      condition.expression_id === 'expr_show_heading'
+      || condition.expression_id === 'expr_show_note'
+      || condition.expression_id === 'expr_disable_submit';
     const conditionContext = { page: { id: 'consistency_page', revision: 1 } };
     const hostWrapper = mount(RuntimePageHost, {
       props: {
@@ -236,6 +255,8 @@ describe('C8 预览与生产统一编译链一致性', () => {
     expect(previewWrapper.text()).toContain('订单列表标题');
     expect(hostWrapper.text()).not.toContain('条件显示说明');
     expect(previewWrapper.text()).not.toContain('条件显示说明');
+    expect(hostWrapper.find('button').attributes('disabled')).toBeDefined();
+    expect(previewWrapper.find('button').attributes('disabled')).toBeDefined();
 
     await hostWrapper.setProps({ viewport: 'mobile' });
     previewVm.setViewport('mobile');
@@ -305,33 +326,45 @@ describe('C8 预览与生产统一编译链一致性', () => {
     }
   });
 
-  it('未实现 display_rules 的 target/effect 语义时，预览与生产编译均 fail-closed', () => {
-    const doc = createBlankDocument({ page_id: 'display_rules_blocked', title: '未支持展示规则' });
-    doc.presentation = {
-      display_rules: [
-        {
-          rule_id: 'disable_submit',
-          condition: { expression_id: 'expr_can_submit', expression_version: 1 },
-          target: 'submit_button',
-          effect: 'disable',
-        },
-      ],
+  it('display_rules 对不存在或重复的 target fail-closed', () => {
+    const missing = createBlankDocument({ page_id: 'display_rules_missing', title: '目标缺失' });
+    missing.presentation = {
+      display_rules: [{
+        rule_id: 'hide_missing',
+        condition: { expression_id: 'expr_hide_missing', expression_version: 1 },
+        target: 'missing_node',
+        effect: 'hide',
+      }],
     };
+    const missingProduction = compileRuntimePlan(missing);
+    const missingPreview = createPreviewPlan(missing);
+    expect(missingProduction.ok).toBe(false);
+    expect(missingPreview.ok).toBe(false);
+    if (!missingProduction.ok && !missingPreview.ok) {
+      expect(missingProduction.diagnostics.some((item) => item.code === 'DISPLAY_RULE_TARGET_NOT_FOUND')).toBe(true);
+      expect(missingPreview.diagnostics.some((item) => item.code === 'DISPLAY_RULE_TARGET_NOT_FOUND')).toBe(true);
+    }
 
-    const production = compileRuntimePlan(doc);
-    const preview = createPreviewPlan(doc);
-
-    expect(production.ok).toBe(false);
-    expect(preview.ok).toBe(false);
-    if (!production.ok && !preview.ok) {
-      expect(production.diagnostics).toContainEqual(
-        expect.objectContaining({
-          severity: 'error',
-          code: 'DISPLAY_RULES_UNSUPPORTED',
-          path: '/presentation/display_rules',
-        }),
-      );
-      expect(preview.diagnostics.some((diagnostic) => diagnostic.code === 'DISPLAY_RULES_UNSUPPORTED')).toBe(true);
+    const ambiguous = createBlankDocument({ page_id: 'display_rules_ambiguous', title: '目标歧义' });
+    const view = ambiguous.views[0];
+    if (view && view.layout.type !== 'component') {
+      view.layout.children = [
+        createComponentNode('core.text', '1.0.0', { text: 'A' }, { id: 'ambiguous_a' }),
+        createComponentNode('core.text', '1.0.0', { text: 'B' }, { id: 'ambiguous_b' }),
+      ];
+    }
+    ambiguous.presentation = {
+      display_rules: [{
+        rule_id: 'hide_text',
+        condition: { expression_id: 'expr_hide_text', expression_version: 1 },
+        target: 'core.text',
+        effect: 'hide',
+      }],
+    };
+    const ambiguousProduction = compileRuntimePlan(ambiguous);
+    expect(ambiguousProduction.ok).toBe(false);
+    if (!ambiguousProduction.ok) {
+      expect(ambiguousProduction.diagnostics.some((item) => item.code === 'DISPLAY_RULE_TARGET_AMBIGUOUS')).toBe(true);
     }
   });
 
