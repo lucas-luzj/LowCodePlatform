@@ -1,0 +1,33 @@
+{
+  "schema": "business-module-activation",
+  "schema_id": "https://schemas.lowcode-platform.local/remaining/business-module-activation/1.0.0",
+  "protocol": "R2-DEC-08",
+  "vectors": [
+    {
+      "name": "valid_activation_pointer",
+      "expected": "valid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "application_code": "sales",
+        "module_code": "order_center",
+        "publication_id": "44444444-4444-4444-4444-444444444444",
+        "activation_revision": 1,
+        "activated_at": "2027-01-02T06:10:00Z",
+        "activated_by": null
+      }
+    },
+    {
+      "name": "reject_zero_activation_revision",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "application_code": "sales",
+        "module_code": "order_center",
+        "publication_id": "44444444-4444-4444-4444-444444444444",
+        "activation_revision": 0,
+        "activated_at": "2027-01-02T06:10:00Z",
+        "activated_by": null
+      }
+    }
+  ]
+}
