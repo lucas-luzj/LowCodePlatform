@@ -86,9 +86,10 @@
       "properties": {
         "relationship_id": { "$ref": "#/$defs/relationship_id" },
         "input_field": { "$ref": "#/$defs/field_id" },
-        "operation": { "type": "string", "enum": ["create", "update", "delete"] },
+        "operation": { "type": "string", "enum": ["create", "update", "delete", "replace"] },
         "id_field": { "$ref": "#/$defs/field_id" },
         "expected_version_field": { "$ref": "#/$defs/field_id" },
+        "item_operation_field": { "$ref": "#/$defs/field_id" },
         "parent_binding": { "$ref": "#/$defs/parent_binding" },
         "delete_mode": { "type": "string", "enum": ["soft_delete", "restrict", "cascade"] }
       },
@@ -125,6 +126,17 @@
             "not": { "required": ["delete_mode"] }
           }
         },
+        {
+          "if": {
+            "properties": { "operation": { "const": "replace" } },
+            "required": ["operation"]
+          },
+          "then": {
+            "required": ["item_operation_field", "id_field", "expected_version_field"],
+            "not": { "required": ["delete_mode"] }
+          },
+          "else": { "not": { "required": ["item_operation_field"] } }
+        }
       ]
     },
     "condition": {
