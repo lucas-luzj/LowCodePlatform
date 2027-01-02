@@ -197,6 +197,14 @@
           }
         }
       }
+    },
+    {
+      "if": { "required": ["computed"] },
+      "then": {
+        "required": ["readonly"],
+        "properties": { "readonly": { "const": true } },
+        "not": { "required": ["default"] }
+      }
     }
   ]
 }
