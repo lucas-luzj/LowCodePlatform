@@ -192,7 +192,7 @@ R2 必须在 A3 建立一个供 BQM/Operation 调用的计算依赖授权服务�
 | R2-1.5 A3 依赖闭包授权 | **A3 evaluator 实现已存在，但调用接线未完成**：evaluator 按依赖字段所属实体分别调用 PDP，检查 root read + dependency read/compute，逐实体返回 record scope，并绑定策略版本/缓存身份；当前仓库搜索未发现 BQM/Operation/Definition 的 `IComputedFieldAuthorizationEvaluator` 调用点 | 需要把 Definition 发布快照依赖闭包接入 BQM/Operation 的真实计算执行链；调用方必须逐实体在读取/聚合前执行返回的 record scope。PCR-CF-13/Definition snapshot 依赖未解决前保持 fail-closed，不得宣称 R2-1.5 完成 |
 | R2-1.6 Definition/BQM display | **未完成** | 尚未把发布定义中的计算字段/依赖图快照接入 Definition，也尚未在 BQM 授权投影后执行 display 计算；query/stored 继续拒绝 |
 
-### 2.5 R2-1.4 内部强类型算术回归增量（2027-01-01）
+### 2.6 R2-1.4 内部强类型算术回归增量（2027-01-01）
 
 - 增加 Money/Quantity evaluator 用例：不同 currency 的 add/sub/compare、不同 unit 的 add/sub/compare 必须以 `COMPUTED_FIELD_TYPE_MISMATCH` 失败；Money × Quantity 两种操作数顺序均保留货币单位。
 - 这些用例仅验证内部强类型语义，不改变冻结 ComputedFieldV2 Result Schema；Money/Quantity 对外对象序列化仍受 PCR-CF-13 阻塞。
@@ -207,29 +207,29 @@ R2-1.6 Definition 发布快照接入的具体协议缺口见 [R2-1.6-PROTOCOL-BL
 - A3 不解析表达式、不读取记录、不执行计算；Definition 负责提供发布快照依赖闭包，BQM/Operation 负责先执行 A3 授权并应用每个实体的记录范围。
 - PCR-CF-13 仍未获批：Money/Quantity 只允许内部强类型运算与测试，不得对外序列化为违反冻结 Result Schema 的对象。
 
-### 2.4 R2-1.3 Registry 函数覆盖增量（2027-01-01）
+### 2.5 R2-1.3 Registry 函数覆盖增量（2027-01-01）
 
 - 新增 `ComputedFieldV2EvaluatorTests.Evaluate_ImplementsEveryFunctionInThePinnedProductionRegistry`，直接加载嵌入的固定 Registry，并对 15 个生产白名单函数逐一执行代表性参数用例，防止 Registry 声明与 evaluator 实现分叉。
 - 覆盖 abs/ceil/coalesce/contains/ends_with/floor/len/lower/max/min/round/starts_with/trim/trunc/upper；仅测试用例已写入，未执行。
 - 该测试不替代 type checker 对签名/参数类型/模式 allowlist 的验证，也不解决 PCR-CF-13 的 Money/Quantity Result 序列化冲突。
 
-### 2.6 R2-1.4 类型矩阵回归增量（2027-01-01）
+### 2.7 R2-1.4 类型矩阵回归增量（2027-01-01）
 
 - `ComputedFieldV2TypeCheckerTests.Check_UsesExactDateAndDateTimeTypesAndPreservesTypedArithmetic` 增加 DateTime 同类型排序比较、Date 与 DateTime 混比拒绝、Money × Quantity 保留币种、Money / Number 保留 Money 类型的正负向用例。
 - 该用例补充静态类型矩阵，不代表 Date/DateTime 时区语义、decimal 精度/舍入边界、Money/Quantity 外部 Result 序列化或生产消费链已验收；测试未执行，进入 R2-5。
 
-### 2.7 R2-1.4 Null 三值语义类型检查对齐（2027-01-01）
+### 2.8 R2-1.4 Null 三值语义类型检查对齐（2027-01-01）
 
 - 修复 V2 TypeChecker 与 Runtime Null 传播不一致：逻辑/条件表达式允许 Null 作为三值输入；数值、Money、Quantity 与 concat 在 Null 与合法操作数组合下保留静态结果类型；`in`/`contains` 的 Null 传播不绕过非 Null 操作数的 List/Boolean 类型约束。
 - 新增正向/负向类型检查测试，覆盖 Null + Decimal、Money + Null、Null × Quantity、Null and Boolean、Null 条件分支、Null in List，以及错误的非 Boolean/List 另一侧仍被拒绝。测试未执行，进入 R2-5。
 - V2 evaluator 现在在执行任何分支前通过共享 AST visitor 独立核验结构节点数与深度预算；`MaxNodes` 不再依赖实际执行步数，因此 `false AND` / `true OR` 等短路表达式不能隐藏超预算的未执行分支。`MaxSteps` 仍单独限制实际执行步数；求值器在根节点返回后再次检查时间预算，避免最后一个长函数调用超时后仍返回成功。新增短路 AST 超节点预算负向测试（未执行）。
 
-### 2.8 R2-1.4 算术失败边界回归增量（2027-01-02）
+### 2.9 R2-1.4 算术失败边界回归增量（2027-01-02）
 
 - 新增 V2 evaluator 测试覆盖除零、取模零与 Int64 加法溢出；三类情况均要求返回稳定的 `COMPUTED_FIELD_EVALUATION_FAILED`，不得返回部分/非有限数值。
 - 仅新增 Engine 纯单元测试源码，未执行；不改变冻结表达式 Schema、Result Schema 或计算字段生产接线状态。
 
-### 2.5 Typed scalar equality regression increment（2027-01-01，未执行）
+### 2.10 Typed scalar equality regression increment（2027-01-01，未执行）
 
 - 新增 V2 evaluator 正向测试，验证 Date、DateTime（同一 UTC instant 的不同时区表示）、Uuid、Enum、Reference 五类 typed scalar 的 equality 结果稳定；不涉及将 Money/Quantity typed Result 对外序列化。
 - 该测试补齐纯 Engine 类型行为覆盖；Definition 发布快照、依赖图持久化、关系路径解析及 Query/BQM 生产接入仍受 R2-1.6 协议阻塞。
