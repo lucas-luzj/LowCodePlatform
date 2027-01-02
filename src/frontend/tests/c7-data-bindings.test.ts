@@ -370,6 +370,7 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
           page_size: 10,
           total_count: 2,
           has_more: page === 1,
+          field_permissions: allVisibleFieldPermissions,
         };
       }),
     };
