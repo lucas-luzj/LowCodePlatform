@@ -306,7 +306,8 @@ public sealed class OperationSequenceExecutionService
                         correlationId),
                     cancellationToken).ConfigureAwait(false);
             }
-            catch (OperationException exception) when (exception.HttpStatusCode is >= 400 and < 500)
+            catch (OperationException exception) when (exception.HttpStatusCode is >= 400 and < 500
+                || string.Equals(exception.Code, OperationErrorCodes.OutputInvalid, StringComparison.Ordinal))
             {
                 await MarkFailedAsync(
                     receipt,
@@ -377,7 +378,8 @@ public sealed class OperationSequenceExecutionService
         {
             _validator.ValidateOutput(parentDefinition.OutputSchema, resultOutput);
         }
-        catch (OperationException exception) when (exception.HttpStatusCode is >= 400 and < 500)
+        catch (OperationException exception) when (exception.HttpStatusCode is >= 400 and < 500
+            || string.Equals(exception.Code, OperationErrorCodes.OutputInvalid, StringComparison.Ordinal))
         {
             return await HandleFailureAsync(
                 "OPERATION_SEQUENCE_OUTPUT_INVALID",
