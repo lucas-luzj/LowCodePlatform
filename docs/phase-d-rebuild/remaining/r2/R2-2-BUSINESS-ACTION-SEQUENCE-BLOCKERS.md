@@ -112,3 +112,4 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - Commits: `480835c4`（精确补偿解析），`197b9c1d`（DI 注册）。
 - **未完成/未验证：** 未验证 compensation InputSchema 与 mapping 的静态类型兼容；未实现逆序补偿执行、补偿幂等和恢复；未执行编译/测试。不得据此宣称 compensation 功能完成。
 
+- 2027-01-02 mapping evaluator hardening：输入 mapping target pointer 现在按 RFC 6901 解码后的 token 路径检测重叠；拒绝重复目标以及父/子路径重叠（例如 `/customer` 与 `/customer/id`），避免映射顺序改变结果或静默覆盖。新增单测覆盖该拒绝条件。Commits: `735ced45`（evaluator hardening）、`17497d63`（mapping evaluator tests）、`a1878524`（overlap regression test）。未执行编译/测试。
