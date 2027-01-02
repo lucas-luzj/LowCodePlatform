@@ -95,7 +95,7 @@
 2. replace_child_collection 继续 fail-closed；按 `R2-2-AGGREGATE-RUNTIME-EXECUTION.md` 提交协议澄清，未批准前不实现集合差异/删除语义。
 3. Workflow Start/Task Action acceptance、durable consumer receipt、Operation execution Succeeded/Failed 终态回写和审计源码已接通；只修静态复核发现的具体问题。
 4. Business Action pinned BEP binding acceptance/consumer、BEP instance execution-id 幂等和 Operation start execution finalization 已接通；operation_sequence 与 reject/compensate 继续按 `R2-2-BUSINESS-ACTION-SEQUENCE-BLOCKERS.md` fail-closed。
-5. A3 task input field-usage mapping 仍需协议核实；不得将 JSON Schema property 自动等同于实体 field id。
+5. A3 task input field-usage mapping 仍需协议核实；不得将 JSON Schema property 自动等同于实体 field id。决策项已单独登记在 [R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md](R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md)。
 6. 所有上述测试源码尚未执行；R2-5 统一验证父子原子性、授权、幂等、并发、故障恢复、审计/Outbox。
 7. 不再新增聚合 Parser/Schema/vectors，除非纵向实现暴露出具体、可证明的冻结协议缺陷。
 
