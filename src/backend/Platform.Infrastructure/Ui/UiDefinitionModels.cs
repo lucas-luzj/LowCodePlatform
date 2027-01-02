@@ -51,6 +51,15 @@ public sealed record UiValidationResult(
     [property: JsonPropertyName("valid")] bool Valid,
     [property: JsonPropertyName("diagnostics")] IReadOnlyList<UiDiagnostic> Diagnostics);
 
+public interface IUiDefinitionSnapshotReader
+{
+    Task<UiDefinitionRecord?> GetPublishedVersionAsync(
+        string applicationCode,
+        string pageId,
+        long revision,
+        CancellationToken cancellationToken = default);
+}
+
 public sealed record UiDefinitionRecord(
     [property: JsonPropertyName("page_id")] string PageId,
     [property: JsonPropertyName("revision")] long Revision,
