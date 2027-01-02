@@ -28,6 +28,7 @@ public sealed class JsonDefinitionSchemaValidator : IDefinitionSchemaValidator
         "https://schemas.lowcode-platform.local/definition/field/1.0.0",
         "https://schemas.lowcode-platform.local/definition/entity/1.0.0",
         "https://schemas.lowcode-platform.local/definition/relationship/1.0.0",
+        "https://schemas.lowcode-platform.local/definition/query/1.0.0",
         "https://schemas.lowcode-platform.local/common/definition-envelope/1.1.0",
         "https://schemas.lowcode-platform.local/definition/field/1.1.0",
         EntitySchemaV1_1Id,
@@ -43,7 +44,9 @@ public sealed class JsonDefinitionSchemaValidator : IDefinitionSchemaValidator
             [DefinitionContractConstants.TypeEntity] =
                 "https://schemas.lowcode-platform.local/definition/entity/1.0.0",
             [DefinitionContractConstants.TypeRelationship] =
-                "https://schemas.lowcode-platform.local/definition/relationship/1.0.0"
+                "https://schemas.lowcode-platform.local/definition/relationship/1.0.0",
+            [DefinitionContractConstants.TypeQuery] =
+                "https://schemas.lowcode-platform.local/definition/query/1.0.0"
         };
 
     private readonly IReadOnlyList<(Uri SchemaUri, JsonSchema Schema)> _registeredSchemas;
