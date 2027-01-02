@@ -1,0 +1,226 @@
+using System.Text.Json;
+using LowCodePlatform.Authorization.Application.Abstractions;
+using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.BusinessData.Application.Abstractions;
+using LowCodePlatform.BusinessData.Contracts;
+using LowCodePlatform.Operation.Application.Abstractions;
+using LowCodePlatform.Operation.Contracts;
+
+namespace LowCodePlatform.Operation.Application.Services;
+
+/// <summary>
+/// Resolves every entity_field binding against its exact published entity version and applies
+/// the current A3 record-scope + field-write decision to the values actually supplied by the task.
+/// Workflow-only values never enter the entity field authorization set.
+/// </summary>
+public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAuthorizationPort
+{
+    private readonly IRecordIdentityResolver _identityResolver;
+    private readonly IAuthorizationPdp _pdp;
+    private readonly IRecordAuthorizationEvaluator _recordAuthorizationEvaluator;
+    private readonly IOperationTransactionRunner _transactions;
+
+    public WorkflowTaskInputAuthorizationPort(
+        IRecordIdentityResolver identityResolver,
+        IAuthorizationPdp pdp,
+        IRecordAuthorizationEvaluator recordAuthorizationEvaluator,
+        IOperationTransactionRunner transactions)
+    {
+        _identityResolver = identityResolver ?? throw new ArgumentNullException(nameof(identityResolver));
+        _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
+        _recordAuthorizationEvaluator = recordAuthorizationEvaluator ?? throw new ArgumentNullException(nameof(recordAuthorizationEvaluator));
+        _transactions = transactions ?? throw new ArgumentNullException(nameof(transactions));
+    }
+
+    public async Task ValidateAsync(
+        string applicationCode,
+        Guid applicationId,
+        WorkflowTaskAuthorizationTarget taskTarget,
+        JsonElement input,
+        PrincipalContext principal,
+        AuthorizationDecision? existingDecision = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(taskTarget);
+        ArgumentNullException.ThrowIfNull(principal);
+        if (string.IsNullOrWhiteSpace(applicationCode)
+            || applicationId == Guid.Empty
+            || taskTarget.ApplicationId != applicationId
+            || input.ValueKind != JsonValueKind.Object)
+        {
+            throw AuthorizationException.Forbidden(
+                AuthorizationErrorCodes.Forbidden,
+                "Workflow task input authorization context is invalid.");
+        }
+
+        var schemaProperties = ReadSchemaProperties(taskTarget.TaskInputSchema);
+        var bindings = taskTarget.InputPropertyBindings ?? [];
+        var bindingByProperty = new Dictionary<string, OperationWorkflowTaskInputPropertyBinding>(StringComparer.Ordinal);
+        foreach (var binding in bindings)
+        {
+            if (binding is null
+                || string.IsNullOrWhiteSpace(binding.PropertyName)
+                || !schemaProperties.Contains(binding.PropertyName)
+                || !bindingByProperty.TryAdd(binding.PropertyName, binding))
+            {
+                throw AuthorizationException.Forbidden(
+                    AuthorizationErrorCodes.Forbidden,
+                    "Workflow task input property bindings are invalid.");
+            }
+        }
+
+        if (bindingByProperty.Count != schemaProperties.Count
+            || schemaProperties.Any(property => !bindingByProperty.ContainsKey(property)))
+        {
+            throw AuthorizationException.Forbidden(
+                AuthorizationErrorCodes.Forbidden,
+                "Every workflow task input property must have exactly one explicit binding.");
+        }
+
+        var suppliedProperties = input.EnumerateObject()
+            .Select(property => property.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        if (suppliedProperties.Any(property => !bindingByProperty.ContainsKey(property)))
+        {
+            throw AuthorizationException.Forbidden(
+                AuthorizationErrorCodes.Forbidden,
+                "Workflow task input contains an unbound property.");
+        }
+
+        var fieldsToWrite = new HashSet<string>(StringComparer.Ordinal);
+        ResolvedEntityDefinition? resolvedEntity = null;
+        foreach (var binding in bindings)
+        {
+            if (string.Equals(binding.Kind, "workflow_only", StringComparison.Ordinal))
+            {
+                if (binding.EntityId is not null
+                    || binding.FieldId is not null
+                    || binding.EntityDefinitionVersion is not null
+                    || binding.Usage is not null)
+                {
+                    throw AuthorizationException.Forbidden(
+                        AuthorizationErrorCodes.Forbidden,
+                        "Workflow-only input bindings must not carry entity field metadata.");
+                }
+                continue;
+            }
+
+            if (!string.Equals(binding.Kind, "entity_field", StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(binding.EntityId)
+                || string.IsNullOrWhiteSpace(binding.FieldId)
+                || binding.EntityDefinitionVersion is not > 0
+                || !string.Equals(binding.Usage, "write", StringComparison.Ordinal)
+                || !string.Equals(binding.EntityId, taskTarget.TargetEntityId, StringComparison.Ordinal))
+            {
+                throw AuthorizationException.Forbidden(
+                    AuthorizationErrorCodes.Forbidden,
+                    "Entity-field input binding does not match the workflow task target or pinned write contract.");
+            }
+
+            var entity = await _identityResolver.ResolvePublishedEntityAsync(
+                applicationCode,
+                binding.EntityId,
+                binding.EntityDefinitionVersion,
+                cancellationToken).ConfigureAwait(false);
+            if (entity.ApplicationDbId != applicationId
+                || !string.Equals(entity.EntityCode, binding.EntityId, StringComparison.Ordinal)
+                || entity.DefinitionVersion != binding.EntityDefinitionVersion
+                || (resolvedEntity is not null && resolvedEntity.EntityDbId != entity.EntityDbId)
+                || !EntityContainsField(entity, binding.FieldId))
+            {
+                throw AuthorizationException.Forbidden(
+                    AuthorizationErrorCodes.Forbidden,
+                    "Pinned entity definition or field binding is unavailable.");
+            }
+
+            resolvedEntity ??= entity;
+            if (suppliedProperties.Contains(binding.PropertyName))
+                fieldsToWrite.Add(binding.FieldId);
+        }
+
+        if (fieldsToWrite.Count == 0)
+            return;
+
+        if (resolvedEntity is null || taskTarget.TargetRecordId is not { } targetRecordId)
+        {
+            throw AuthorizationException.Forbidden(
+                AuthorizationErrorCodes.Forbidden,
+                "Entity-field task input requires an authorized target record.");
+        }
+
+        var decision = existingDecision ?? await _pdp.EvaluateAsync(
+            new AuthorizationRequest(
+                principal,
+                applicationId,
+                applicationCode,
+                taskTarget.TargetEntityId!,
+                "update"),
+            cancellationToken).ConfigureAwait(false);
+        if (decision.Decision != AuthorizationDecisionType.Permit)
+        {
+            throw AuthorizationException.Forbidden(
+                AuthorizationErrorCodes.Forbidden,
+                "The principal is not authorized to write the workflow task's target entity.");
+        }
+
+        var snapshot = await _transactions.ExecuteAsync(
+            (transaction, token) => transaction.GetRecordSnapshotAsync(
+                applicationId,
+                resolvedEntity.EntityDbId,
+                targetRecordId,
+                token),
+            cancellationToken).ConfigureAwait(false);
+        if (snapshot is null)
+        {
+            throw AuthorizationException.ResourceMismatch("Workflow task target record is unavailable.");
+        }
+
+        var recordDecision = _recordAuthorizationEvaluator.Evaluate(
+            new RecordAuthorizationContext(
+                principal,
+                decision,
+                new RecordAuthorizationResource(
+                    snapshot.Id,
+                    snapshot.OwnerDepartmentId,
+                    snapshot.OwnerUserId,
+                    snapshot.CreatedBy),
+                fieldsToWrite));
+        if (!recordDecision.IsAllowed)
+        {
+            throw AuthorizationException.Forbidden(
+                recordDecision.DenyCode ?? AuthorizationErrorCodes.Forbidden,
+                recordDecision.DenyMessage ?? "The principal is not authorized to write one or more workflow task fields.");
+        }
+    }
+
+    private static HashSet<string> ReadSchemaProperties(JsonElement? inputSchema)
+    {
+        if (inputSchema is null)
+            return new HashSet<string>(StringComparer.Ordinal);
+        var schema = inputSchema.Value;
+        if (schema.ValueKind != JsonValueKind.Object)
+            throw AuthorizationException.Forbidden(
+                AuthorizationErrorCodes.Forbidden,
+                "Workflow task input schema is invalid.");
+        if (!schema.TryGetProperty("properties", out var properties))
+            return new HashSet<string>(StringComparer.Ordinal);
+        if (properties.ValueKind != JsonValueKind.Object)
+            throw AuthorizationException.Forbidden(
+                AuthorizationErrorCodes.Forbidden,
+                "Workflow task input schema properties are invalid.");
+        return properties.EnumerateObject().Select(property => property.Name).ToHashSet(StringComparer.Ordinal);
+    }
+
+    private static bool EntityContainsField(ResolvedEntityDefinition entity, string fieldId)
+    {
+        var content = entity.EntityRecord.Document.Content;
+        return content.ValueKind == JsonValueKind.Object
+            && content.TryGetProperty("fields", out var fields)
+            && fields.ValueKind == JsonValueKind.Array
+            && fields.EnumerateArray().Any(field =>
+                field.ValueKind == JsonValueKind.Object
+                && field.TryGetProperty("field_id", out var id)
+                && id.ValueKind == JsonValueKind.String
+                && string.Equals(id.GetString(), fieldId, StringComparison.Ordinal));
+    }
+}
