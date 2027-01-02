@@ -4,8 +4,9 @@ using LowCodePlatform.BusinessModule.Contracts;
 namespace LowCodePlatform.BusinessModule.Application.Services;
 
 /// <summary>
-/// Validates the frozen BusinessModuleDefinition contract and exact upstream references before
-/// persisting a draft. It intentionally exposes no publish, activate or runtime operation.
+/// Validates the frozen BusinessModuleDefinition structure and canonical hash before saving
+/// a mutable draft. Exact upstream reference resolution is deferred to validate/compile-preview;
+/// this service exposes no publish, activate or runtime operation.
 /// </summary>
 public sealed class BusinessModuleDraftService
 {
