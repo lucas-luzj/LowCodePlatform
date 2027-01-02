@@ -33,18 +33,18 @@ public sealed class ManagementApiQueryDefinitionTests : ManagementApiTestBase
         Assert.Equal(HttpStatusCode.OK, entityPublish.StatusCode);
 
         var queryJson = QueryDefinition(applicationId, "customer_list", entityHash!);
-        var query = await CreateDefinitionAsync(applicationId, DefinitionContractConstants.TypeQuery, queryJson);
-        Assert.Equal(DefinitionContractConstants.TypeQuery, query.GetProperty("definition_type").GetString());
+        var query = await CreateDefinitionAsync(applicationId, DefinitionContractConstants.TypeQueryDefinition, queryJson);
+        Assert.Equal(DefinitionContractConstants.TypeQueryDefinition, query.GetProperty("definition_type").GetString());
 
         var queryValidation = await SendAsync(
             HttpMethod.Post,
-            $"/api/v1/management/definitions/{applicationId}/query/customer_list/validate");
+            $"/api/v1/management/definitions/{applicationId}/query_definition/customer_list/validate");
         Assert.Equal(HttpStatusCode.OK, queryValidation.StatusCode);
         Assert.True((await ReadJsonAsync(queryValidation)).GetProperty("valid").GetBoolean());
 
         var queryPublish = await SendAsync(
             HttpMethod.Post,
-            $"/api/v1/management/definitions/{applicationId}/query/customer_list/publish");
+            $"/api/v1/management/definitions/{applicationId}/query_definition/customer_list/publish");
         Assert.Equal(HttpStatusCode.OK, queryPublish.StatusCode);
         var published = await ReadJsonAsync(queryPublish);
         Assert.Equal("published", published.GetProperty("status").GetString());
@@ -76,7 +76,7 @@ public sealed class ManagementApiQueryDefinitionTests : ManagementApiTestBase
         var badHashResponse = await SendAsync(
             HttpMethod.Post,
             "/api/v1/management/definitions",
-            ApiTestPayloads.WrapDefinition(applicationId, DefinitionContractConstants.TypeQuery, badHashJson));
+            ApiTestPayloads.WrapDefinition(applicationId, DefinitionContractConstants.TypeQueryDefinition, badHashJson));
         var badHashResult = await AssertValidationFailureAsync(badHashResponse);
         Assert.Contains(
             badHashResult.GetProperty("diagnostics").EnumerateArray(),
@@ -87,7 +87,7 @@ public sealed class ManagementApiQueryDefinitionTests : ManagementApiTestBase
         var badFieldResponse = await SendAsync(
             HttpMethod.Post,
             "/api/v1/management/definitions",
-            ApiTestPayloads.WrapDefinition(applicationId, DefinitionContractConstants.TypeQuery, badFieldJson));
+            ApiTestPayloads.WrapDefinition(applicationId, DefinitionContractConstants.TypeQueryDefinition, badFieldJson));
         var badFieldResult = await AssertValidationFailureAsync(badFieldResponse);
         Assert.Contains(
             badFieldResult.GetProperty("diagnostics").EnumerateArray(),
