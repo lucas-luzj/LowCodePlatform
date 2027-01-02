@@ -482,19 +482,19 @@ public static class OperationSequenceSchemaCompatibilityValidator
 
     private static void EnsureArrayCompatible(JsonElement source, JsonElement target, string description)
     {
-        if (source.TryGetProperty("maxItems", out var sourceMax)
-            && sourceMax.TryGetInt32(out var sourceMaximum)
-            && target.TryGetProperty("minItems", out var targetMin)
+        if (target.TryGetProperty("minItems", out var targetMin)
             && targetMin.TryGetInt32(out var targetMinimum)
-            && sourceMaximum < targetMinimum)
-            throw new OperationSequenceDefinitionException($"{description} may contain fewer items than the target schema requires.");
+            && (!source.TryGetProperty("minItems", out var sourceMin)
+                || !sourceMin.TryGetInt32(out var sourceMinimum)
+                || sourceMinimum < targetMinimum))
+            throw new OperationSequenceDefinitionException($"{description} does not guarantee the minimum number of items required by the target schema.");
 
-        if (source.TryGetProperty("minItems", out var sourceMin)
-            && sourceMin.TryGetInt32(out var sourceMinimum)
-            && target.TryGetProperty("maxItems", out var targetMax)
+        if (target.TryGetProperty("maxItems", out var targetMax)
             && targetMax.TryGetInt32(out var targetMaximum)
-            && sourceMinimum > targetMaximum)
-            throw new OperationSequenceDefinitionException($"{description} may contain more items than the target schema allows.");
+            && (!source.TryGetProperty("maxItems", out var sourceMax)
+                || !sourceMax.TryGetInt32(out var sourceMaximum)
+                || sourceMaximum > targetMaximum))
+            throw new OperationSequenceDefinitionException($"{description} does not guarantee the maximum item count required by the target schema.");
 
         if (source.TryGetProperty("maxItems", out var emptyMaximum)
             && emptyMaximum.TryGetInt32(out var maxItems)
