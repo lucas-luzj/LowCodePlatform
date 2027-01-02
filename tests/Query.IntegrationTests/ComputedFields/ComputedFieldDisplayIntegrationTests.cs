@@ -19,7 +19,7 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
     protected override Task OnInitializedAsync() => SeedSalesDemoAsync();
 
     [PostgresFact]
-    public async Task PublishedDisplayComputedField_IsEvaluatedWithoutPersistingItsValue()
+    public async Task PublishedDisplayComputedField_EnforcesA3AndTypedProjectionInRuntime()
     {
         const string entityCode = "computed_sales_order";
         const string deniedRoleCode = "computed_sales_order_reader_without_compute";
