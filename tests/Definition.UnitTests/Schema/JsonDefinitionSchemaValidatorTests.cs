@@ -179,6 +179,30 @@ public sealed class JsonDefinitionSchemaValidatorTests
     }
 
     [Fact]
+    public void Validate_ComputedFieldMustBeReadonlyAndCannotDeclareDefault()
+    {
+        var repositoryRoot = JsonDefinitionSchemaValidator.FindRepositoryRoot();
+        var samplePath = Path.Combine(
+            repositoryRoot,
+            "definitions",
+            "schemas",
+            "definition",
+            "samples",
+            "valid-computed-entity-1.1.0.json");
+        var json = Mutate(File.ReadAllText(samplePath), root =>
+        {
+            root["content"]!["fields"]![^1]!["readonly"] = false;
+            root["content"]!["fields"]![^1]!["default"] = true;
+        });
+
+        var result = Validator.Validate(json, DefinitionContractConstants.TypeEntity);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Diagnostics, diagnostic =>
+            diagnostic.Code == DiagnosticCode.SchemaValidationFailed);
+    }
+
+    [Fact]
     public void Validate_ComputedFieldInFrozenEntitySchema1_0_IsRejected()
     {
         var json = Mutate(EntityDefinitionJson, root =>
