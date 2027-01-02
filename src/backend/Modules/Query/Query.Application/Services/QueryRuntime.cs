@@ -96,6 +96,13 @@ public sealed class QueryRuntime : IQueryRuntime
         }
 
         var command = _sqlCompiler.Compile(plan);
+        if (computedProjection is not null)
+        {
+            await _computedFieldDisplayProjector!.EnsurePolicyRevisionCurrentAsync(
+                computedProjection,
+                cancellationToken).ConfigureAwait(false);
+        }
+
         var page = await _executor.ExecuteListAsync(command, plan, cancellationToken).ConfigureAwait(false);
         return ApplyListFieldSecurity(page, plan, computedProjection);
     }
