@@ -34,17 +34,20 @@ public sealed class ComputedFieldDisplayProjector
 
     private readonly IDefinitionRepository _definitions;
     private readonly IComputedFieldAuthorizationEvaluator _authorization;
+    private readonly IAuthorizationPolicyStore _policyStore;
     private readonly IExpressionFunctionRegistry _functions;
     private readonly ICanonicalJsonHasher _hasher;
 
     public ComputedFieldDisplayProjector(
         IDefinitionRepository definitions,
         IComputedFieldAuthorizationEvaluator authorization,
+        IAuthorizationPolicyStore policyStore,
         IExpressionFunctionRegistry functions,
         ICanonicalJsonHasher hasher)
     {
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _authorization = authorization ?? throw new ArgumentNullException(nameof(authorization));
+        _policyStore = policyStore ?? throw new ArgumentNullException(nameof(policyStore));
         _functions = functions ?? throw new ArgumentNullException(nameof(functions));
         _hasher = hasher ?? throw new ArgumentNullException(nameof(hasher));
     }
@@ -264,6 +267,31 @@ public sealed class ComputedFieldDisplayProjector
 
             recordScopes.Add(decision.EntityRecordScopes[0].RecordScope);
             requested.Add(fieldId, new AuthorizedComputedField(definition, decision.Masked));
+        }
+
+        long finalPolicyRevision;
+        try
+        {
+            finalPolicyRevision = await _policyStore.GetPolicyRevisionAsync(
+                plan.ApplicationDbId,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            throw AuthorizationException.ResourceIndeterminate(
+                "Authorization policy revision could not be revalidated for computed display.",
+                exception);
+        }
+
+        if (finalPolicyRevision != plan.AuthorizationPolicyRevision)
+        {
+            throw QueryException.Forbidden(
+                QueryErrorCodes.QueryFieldUsageForbidden,
+                "Authorization policy changed while preparing the computed field projection.");
         }
 
         return new ComputedFieldDisplayPlan(
