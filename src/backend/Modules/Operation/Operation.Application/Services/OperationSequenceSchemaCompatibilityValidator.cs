@@ -178,6 +178,15 @@ public static class OperationSequenceSchemaCompatibilityValidator
         var targetPaths = mappings
             .Select(mapping => (IReadOnlyList<string>)ParsePointer(mapping.TargetPointer))
             .ToArray();
+        for (var left = 0; left < targetPaths.Length; left++)
+        {
+            for (var right = left + 1; right < targetPaths.Length; right++)
+            {
+                if (PathsOverlap(targetPaths[left], targetPaths[right]))
+                    throw new OperationSequenceDefinitionException(
+                        $"{description} contains overlapping input mapping target paths.");
+            }
+        }
         ValidateRequiredObjectProperties(inputSchema, [], targetPaths, description);
     }
 
@@ -216,6 +225,12 @@ public static class OperationSequenceSchemaCompatibilityValidator
 
             ValidateRequiredObjectProperties(childSchema, requiredPath, targetPaths, description);
         }
+    }
+
+    private static bool PathsOverlap(IReadOnlyList<string> left, IReadOnlyList<string> right)
+    {
+        var commonLength = Math.Min(left.Count, right.Count);
+        return left.Take(commonLength).SequenceEqual(right.Take(commonLength), StringComparer.Ordinal);
     }
 
     private static bool PathsEqual(IReadOnlyList<string> left, IReadOnlyList<string> right) =>
