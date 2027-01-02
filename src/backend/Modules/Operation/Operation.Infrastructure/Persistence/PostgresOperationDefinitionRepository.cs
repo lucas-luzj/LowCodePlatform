@@ -348,18 +348,27 @@ public sealed class PostgresOperationDefinitionRepository : IOperationDefinition
         string operationId,
         Guid? operatorId,
         CancellationToken cancellationToken = default) =>
-        PublishAsync(applicationCode, operationId, expectedContentHash: null, operatorId, cancellationToken);
+        PublishAsyncCore(applicationCode, operationId, null, operatorId, cancellationToken);
 
-    public async Task<OperationDefinitionRecord> PublishAsync(
+    public Task<OperationDefinitionRecord> PublishAsync(
+        string applicationCode,
+        string operationId,
+        string expectedContentHash,
+        Guid? operatorId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(expectedContentHash))
+            throw new ArgumentException("Expected content hash cannot be blank.", nameof(expectedContentHash));
+        return PublishAsyncCore(applicationCode, operationId, expectedContentHash, operatorId, cancellationToken);
+    }
+
+    private async Task<OperationDefinitionRecord> PublishAsyncCore(
         string applicationCode,
         string operationId,
         string? expectedContentHash,
         Guid? operatorId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken)
     {
-        if (expectedContentHash is not null && string.IsNullOrWhiteSpace(expectedContentHash))
-            throw new ArgumentException("Expected content hash cannot be blank.", nameof(expectedContentHash));
-
         await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
         await using var transaction = (NpgsqlTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         try
