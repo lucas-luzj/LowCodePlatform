@@ -234,3 +234,11 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - BqmQueryAdapter validates and parses the field_permissions response ABI; HttpListDataSource preserves it instead of dropping it. RuntimePageHost's RenderPlan binding projection consumes the server sidecar: list/detail fields require can_read; bound forms keep fields with can_read or can_write, mark non-writable fields readonly, and strip write-only values from initial_values. A malformed explicit sidecar fails closed; absence remains compatible with older/custom data sources.
 - QueryValidator retains the existing PCR-004 whitelist behavior; no new prohibition on masked filter/sort/aggregate was introduced. The projection reports the actual policy rather than changing it.
 - Added PostgreSQL Query integration assertions for hidden/write_only/readonly/aggregate/compute state projection and frontend C2/C7 tests for required sidecar parsing, list-column hiding plus bound-form readonly/write_only behavior. Full CI verification for this increment is pending.
+
+### 5.20 QueryDefinition first-class Definition type (SOURCE_UPDATED_NOT_VERIFIED)
+
+- Added `query` to DefinitionContractConstants, the common envelope type enum, schema registry and PostgreSQL definition-type constraint (`011_query_definition_type.sql`).
+- Added frozen QueryDefinition schema: exact entity id/version/content_hash, projection, parameterized filter template, static sort, bounded pagination, parameter declarations, compiler_version and runtime_version.
+- DefinitionValidationCoordinator validates the exact published entity snapshot/hash and checks every projection/filter/sort field, declared parameter, parameter type/operator compatibility, page-size bounds and supported BQM version.
+- Added Definition schema unit tests and PostgreSQL management API tests for valid query publication, entity hash mismatch and unknown field rejection.
+- Remaining R2-DEC-09 work: QueryDefinition resolver/runtime binding contract, query_id+query_version-only BQM request, parameter substitution, exact Query/Entity/Field snapshot binding, and module publication id propagation. CI for this increment is pending.
