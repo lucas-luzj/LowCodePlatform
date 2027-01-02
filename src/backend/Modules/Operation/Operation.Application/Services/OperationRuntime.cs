@@ -1807,7 +1807,8 @@ public sealed class OperationRuntime : IOperationRuntime
             {
                 if (!input.TryGetProperty("to_principal_id", out var transferTarget)
                     || transferTarget.ValueKind != JsonValueKind.String
-                    || !Guid.TryParse(transferTarget.GetString(), out _))
+                    || !Guid.TryParse(transferTarget.GetString(), out var transferPrincipalId)
+                    || transferPrincipalId == Guid.Empty)
                 {
                     throw new OperationException(
                         OperationErrorCodes.InputInvalid,
