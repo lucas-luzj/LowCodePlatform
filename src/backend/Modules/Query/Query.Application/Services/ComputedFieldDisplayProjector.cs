@@ -8,6 +8,7 @@ using LowCodePlatform.Definition.Application.Computation;
 using LowCodePlatform.Expressions.Contracts;
 using LowCodePlatform.Expressions.Engine.Evaluation;
 using LowCodePlatform.Expressions.Engine.Parsing;
+using LowCodePlatform.Expressions.Engine.Functions;
 using LowCodePlatform.Query.Application.Abstractions;
 using LowCodePlatform.Query.Contracts;
 
@@ -34,15 +35,18 @@ public sealed class ComputedFieldDisplayProjector
     private readonly IDefinitionRepository _definitions;
     private readonly IComputedFieldAuthorizationEvaluator _authorization;
     private readonly IExpressionFunctionRegistry _functions;
+    private readonly ICanonicalJsonHasher _hasher;
 
     public ComputedFieldDisplayProjector(
         IDefinitionRepository definitions,
         IComputedFieldAuthorizationEvaluator authorization,
-        IExpressionFunctionRegistry functions)
+        IExpressionFunctionRegistry functions,
+        ICanonicalJsonHasher hasher)
     {
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _authorization = authorization ?? throw new ArgumentNullException(nameof(authorization));
         _functions = functions ?? throw new ArgumentNullException(nameof(functions));
+        _hasher = hasher ?? throw new ArgumentNullException(nameof(hasher));
     }
 
     public async Task<ComputedFieldDisplayPlan?> PrepareAsync(
@@ -78,13 +82,36 @@ public sealed class ComputedFieldDisplayProjector
             || snapshot.DefinitionVersion != plan.EntityDefinitionVersion
             || !string.Equals(snapshot.ApplicationId, plan.ApplicationCode, StringComparison.Ordinal)
             || !string.Equals(snapshot.EntityId, plan.EntityCode, StringComparison.Ordinal)
-            || !string.Equals(snapshot.SchemaVersion, ComputedDefinitionSnapshotBuilder.SnapshotSchemaVersion, StringComparison.Ordinal))
+            || !string.Equals(snapshot.SchemaVersion, ComputedDefinitionSnapshotBuilder.SnapshotSchemaVersion, StringComparison.Ordinal)
+            || !string.Equals(_hasher.ComputeSha256(snapshot.Snapshot), snapshot.SnapshotHash, StringComparison.Ordinal))
         {
             throw SnapshotUnavailable();
         }
 
         var root = snapshot.Snapshot;
         if (root.ValueKind != JsonValueKind.Object
+            || !TryReadString(root, "schema_version", out var snapshotSchemaVersion)
+            || !string.Equals(snapshotSchemaVersion, ComputedDefinitionSnapshotBuilder.SnapshotSchemaVersion, StringComparison.Ordinal)
+            || !TryReadString(root, "application_id", out var snapshotApplicationId)
+            || !string.Equals(snapshotApplicationId, plan.ApplicationCode, StringComparison.Ordinal)
+            || !TryReadString(root, "entity_id", out var snapshotEntityId)
+            || !string.Equals(snapshotEntityId, plan.EntityCode, StringComparison.Ordinal)
+            || !root.TryGetProperty("definition_version", out var definitionVersionElement)
+            || !definitionVersionElement.TryGetInt32(out var snapshotDefinitionVersion)
+            || snapshotDefinitionVersion != plan.EntityDefinitionVersion
+            || !TryReadString(root, "definition_schema_version", out var definitionSchemaVersion)
+            || !string.Equals(definitionSchemaVersion, "1.1.0", StringComparison.Ordinal)
+            || !TryReadString(root, "validator_compatibility_version", out var validatorVersion)
+            || !string.Equals(validatorVersion, "1.1.0", StringComparison.Ordinal)
+            || !root.TryGetProperty("registry", out var registry)
+            || registry.ValueKind != JsonValueKind.Object
+            || !TryReadString(registry, "registry_id", out var registryId)
+            || !string.Equals(registryId, "function-registry", StringComparison.Ordinal)
+            || !registry.TryGetProperty("registry_version", out var registryVersionElement)
+            || !registryVersionElement.TryGetInt32(out var registryVersion)
+            || registryVersion != _functions.RegistryVersion
+            || !TryReadString(registry, "content_hash", out var registryHash)
+            || !string.Equals(registryHash, JsonExpressionFunctionRegistryLoader.GetEmbeddedDefaultContentHash(), StringComparison.Ordinal)
             || !root.TryGetProperty("engine_semantic_version", out var engineElement)
             || engineElement.ValueKind != JsonValueKind.String
             || !string.Equals(engineElement.GetString(), ComputedDefinitionSnapshotBuilder.EngineSemanticVersion, StringComparison.Ordinal)
@@ -103,12 +130,26 @@ public sealed class ComputedFieldDisplayProjector
             if (item.ValueKind != JsonValueKind.Object
                 || !TryReadString(item, "field_id", out var fieldId)
                 || !TryReadString(item, "mode", out var mode)
+                || !TryReadString(item, "computed_schema_version", out var computedSchemaVersion)
+                || !string.Equals(computedSchemaVersion, "1.0.0", StringComparison.Ordinal)
+                || !TryReadString(item, "expression_profile", out var expressionProfile)
+                || !string.Equals(expressionProfile, ComputedDefinitionSnapshotBuilder.ExpressionProfile, StringComparison.Ordinal)
                 || !item.TryGetProperty("expression_version", out var expressionVersionElement)
                 || !expressionVersionElement.TryGetInt32(out var expressionVersion)
                 || expressionVersion != 2
                 || !item.TryGetProperty("expression", out var expressionElement)
                 || !item.TryGetProperty("dependency_graph", out var graph)
                 || graph.ValueKind != JsonValueKind.Object
+                || !graph.TryGetProperty("root_field_id", out var graphRootElement)
+                || graphRootElement.ValueKind != JsonValueKind.String
+                || !string.Equals(graphRootElement.GetString(), fieldId, StringComparison.Ordinal)
+                || !graph.TryGetProperty("acyclic", out var acyclicElement)
+                || acyclicElement.ValueKind != JsonValueKind.True
+                || !graph.TryGetProperty("engine_semantic_version", out var graphEngineElement)
+                || graphEngineElement.ValueKind != JsonValueKind.String
+                || !string.Equals(graphEngineElement.GetString(), ComputedDefinitionSnapshotBuilder.EngineSemanticVersion, StringComparison.Ordinal)
+                || !item.TryGetProperty("dependency_closure", out var closureElement)
+                || closureElement.ValueKind != JsonValueKind.Array
                 || !graph.TryGetProperty("topological_order", out var orderElement)
                 || orderElement.ValueKind != JsonValueKind.Array)
             {
@@ -135,7 +176,9 @@ public sealed class ComputedFieldDisplayProjector
             }
 
             var topologicalOrder = ReadStringArray(orderElement);
+            var dependencyClosure = ReadStringArray(closureElement);
             if (topologicalOrder.Count == 0
+                || !topologicalOrder.ToHashSet(StringComparer.Ordinal).SetEquals(dependencyClosure)
                 || !string.Equals(topologicalOrder[^1], fieldId, StringComparison.Ordinal)
                 || topologicalOrder.Distinct(StringComparer.Ordinal).Count() != topologicalOrder.Count
                 || !computedFields.TryAdd(fieldId, new ComputedFieldRuntimeDefinition(
