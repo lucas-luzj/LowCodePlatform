@@ -118,7 +118,8 @@ public sealed class OperationSequenceMappingEvaluatorTests
             OperationSequenceMappingEvaluator.ProjectOutput(child.RootElement,
                 [new OperationSequenceOutputProjection { OutputKey = "missing", SourcePointer = "/absent" }]));
 
-        using var large = JsonDocument.Parse("""{"payload":"x"}""");
+        var largeJson = "{\"payload\":\"" + new string('x', 65 * 1024) + "\"}";
+        using var large = JsonDocument.Parse(largeJson);
         Assert.Throws<OperationSequenceMappingException>(() =>
             OperationSequenceMappingEvaluator.ProjectOutput(large.RootElement,
                 [new OperationSequenceOutputProjection
