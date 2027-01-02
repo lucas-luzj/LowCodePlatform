@@ -108,6 +108,7 @@ public sealed class ComputedFieldDisplayProjector
                 || expressionVersion != 2
                 || !item.TryGetProperty("expression", out var expressionElement)
                 || !item.TryGetProperty("dependency_graph", out var graph)
+                || graph.ValueKind != JsonValueKind.Object
                 || !graph.TryGetProperty("topological_order", out var orderElement)
                 || orderElement.ValueKind != JsonValueKind.Array)
             {
@@ -283,8 +284,9 @@ public sealed class ComputedFieldDisplayProjector
                     }
                 }
 
-                if (!values.TryGetValue(fieldId, out value!))
+                if (!values.TryGetValue(fieldId, out var rootValue))
                     throw EvaluationFailed();
+                value = rootValue;
                 if (value is ExpressionValue.MissingValue or ExpressionValue.UnknownValue)
                     value = new ExpressionValue.NullValue();
             }
@@ -296,8 +298,8 @@ public sealed class ComputedFieldDisplayProjector
                     value,
                     computed: true,
                     masked: authorized.Masked,
-                    plan.DefinitionVersion,
-                    plan.EngineSemanticVersion);
+                    definitionVersion: plan.DefinitionVersion,
+                    engineSemanticVersion: plan.EngineSemanticVersion);
                 result[fieldId] = JsonSerializer.SerializeToElement(computationResult).Clone();
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
