@@ -14,15 +14,18 @@ namespace LowCodePlatform.Workflow.Application.Services;
 public sealed class WorkflowTaskResultProjector : IWorkflowTaskResultProjector
 {
     private readonly IApplicationRepository _applications;
+    private readonly IWorkflowStore _store;
     private readonly IWorkflowActionPort _workflowActionPort;
     private readonly IWorkflowTaskInputAuthorizationPort _taskInputAuthorizationPort;
 
     public WorkflowTaskResultProjector(
         IApplicationRepository applications,
+        IWorkflowStore store,
         IWorkflowActionPort workflowActionPort,
         IWorkflowTaskInputAuthorizationPort taskInputAuthorizationPort)
     {
         _applications = applications ?? throw new ArgumentNullException(nameof(applications));
+        _store = store ?? throw new ArgumentNullException(nameof(store));
         _workflowActionPort = workflowActionPort ?? throw new ArgumentNullException(nameof(workflowActionPort));
         _taskInputAuthorizationPort = taskInputAuthorizationPort
             ?? throw new ArgumentNullException(nameof(taskInputAuthorizationPort));
@@ -99,28 +102,7 @@ public sealed class WorkflowTaskResultProjector : IWorkflowTaskResultProjector
         HumanTask task,
         CancellationToken cancellationToken)
     {
-        // The task itself is not an authorization decision. Resolve its owning instance
-        // through the Workflow store-backed action port using the authenticated principal.
-        // The action port requires an application id, so locate the exact instance via the
-        // application-scoped workflow task snapshot repository exposed by the task target.
-        var applicationIds = await _applications.ListAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var application in applicationIds)
-        {
-            var target = await _workflowActionPort.ResolveTaskTargetAsync(
-                application.Id,
-                task.Id,
-                new PrincipalContext(
-                    Guid.Empty,
-                    string.Empty,
-                    string.Empty,
-                    null,
-                    [],
-                    []),
-                cancellationToken).ConfigureAwait(false);
-            if (target is not null)
-                return application.Id;
-        }
-
-        return null;
+        var instance = await _store.GetInstanceAsync(task.InstanceId, cancellationToken).ConfigureAwait(false);
+        return instance?.ApplicationDbId;
     }
 }
