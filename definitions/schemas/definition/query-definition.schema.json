@@ -69,7 +69,7 @@
                   "items": {
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["field_id", "operator", "parameter"],
+                    "required": ["field_id", "operator"],
                     "properties": {
                       "field_id": {
                         "type": "string",
@@ -88,7 +88,10 @@
                           "starts_with",
                           "ends_with",
                           "in",
-                          "not_in"
+                          "not_in",
+                          "between",
+                          "is_null",
+                          "is_not_null"
                         ]
                       },
                       "parameter": {
@@ -100,7 +103,23 @@
                         "default": false
                       }
                     }
-                  }
+                  },
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "operator": { "enum": ["is_null", "is_not_null"] }
+                        },
+                        "required": ["operator"]
+                      },
+                      "then": {
+                        "not": { "required": ["parameter"] }
+                      },
+                      "else": {
+                        "required": ["parameter"]
+                      }
+                    }
+                  ]
                 }
               }
             },
@@ -162,10 +181,6 @@
                   },
                   "required": {
                     "type": "boolean"
-                  },
-                  "nullable": {
-                    "type": "boolean",
-                    "default": false
                   },
                   "items_type": {
                     "type": "string",
