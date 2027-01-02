@@ -528,7 +528,7 @@
         "target_pointer": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^/(?:[^~/]|~[01])*$"
+          "pattern": "^/(?:[^~/]|~[01])*(?:/(?:[^~/]|~[01])*)*$"
         },
         "source": {
           "$ref": "#/$defs/sequence_value_source"
