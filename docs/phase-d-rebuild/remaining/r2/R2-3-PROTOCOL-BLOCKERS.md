@@ -1,7 +1,7 @@
 # R2-3 BusinessModule：协议阻塞项与当前可实现边界
 
 - 日期：2027-01-01
-- 状态：**DRAFT / 不代表协议变更已获批准**
+- 状态：**APPROVED AMENDMENTS / IMPLEMENTATION IN PROGRESS**
 - 范围：REM-BDM-001、REM-BDM-002、REM-BDM-015；A3-RESOURCE-AUTH-SPEC-001
 - 当前允许：Draft / Schema Validate / exact-reference validation / Compile Preview
 - 当前禁止：Published 生产发布、Activation、Runtime resolution、未授权管理 API
@@ -33,14 +33,14 @@ REM-BDM-015 冻结动作集合：
 - module:read_history
 - module:read_publication
 
-当前 A3 的 ResourceAuthorizationRegistry 只登记：
+负责人已批准 R2-DEC-06；A3 Registry、Schema 1.1.0、migration 016 与测试源码已提交。当前仍需把 BusinessModule 管理入口接入 PDP 并验证。原先阻塞描述保留为历史背景。\n\n当前 A3 的 ResourceAuthorizationRegistry 已登记：
 
 - application：discover、access、admin
 - page：read、interact、design、publish
 
-因此当前 A3 无法对上述 module actions 逐项建模。将所有动作粗略映射为 application.admin 会丢失 REM-BDM-015 要求的动作粒度；把 module actions 直接加入 Registry 又会改变 A3 冻结资源/动作契约。
+因此协议决策已批准并完成首个实现切片。所有动作必须按 business_module resource 精确匹配；不得粗略映射为 application.admin。尚未完成的 API PDP 接线仍保持 fail-closed。
 
-**不得自行选择其中一种实现。** 在模块管理 API 开发前，需要批准协议变更，明确：
+**批准方案（R2-DEC-06）：** 新增 business_module resource type，resource identity 为 application_id + module_code，动作采用上列八项；publish/activate 为 high-risk actions。未自动授予任何角色权限；显式 deny 优先，未知 resource/action 拒绝。
 
 1. 是否新增 business_module resource type 与上述 action allowlist；
 2. 资源 ID 的规范形式（建议以 application + module_code 为唯一定位，但需明确数据库/请求语义）；
@@ -48,15 +48,15 @@ REM-BDM-015 冻结动作集合：
 4. 每个动作的审计事件、缓存/高风险策略及错误码映射；
 5. 对现有 A3 application/page policy 的向后兼容要求。
 
-在批准前，草稿服务只能作为内部 Application service，不暴露给普通业务主体的 HTTP 管理端点。PlatformAdmin-only 临时接口也不能替代逐动作 A3 验收。
+在完成每个管理端点的 PDP 调用与逐动作测试前，草稿服务仍不得作为普通业务主体 HTTP 管理端点开放。PlatformAdmin-only 临时接口不能替代逐动作 A3 授权。
 
 ## 3. 阻塞二：BusinessModule content_hash 的哈希输入尚未明确
 
 当前冻结 Schema 将 content_hash 放在 BusinessModuleDefinition JSON 文档内部，同时该文档还包含 draft_revision、updated_at 等服务端维护字段。若对整个 JSON 直接计算哈希，会产生 content_hash 自引用；若随意排除字段，则会自行定义新的协议语义。
 
-当前 Draft service 仅校验请求 envelope 的 ContentHash 与定义 JSON 中 content_hash 字段相等，并由数据库校验其 sha256:<64 lowercase hex> 形状；**尚未声称或实现服务端可复算的内容哈希校验**。
+负责人已批准 R2-DEC-07。已新增 RFC 8785 JCS canonicalizer，服务端重算 SHA-256，并在 Draft service 与 PostgreSQL repository 两个边界校验；新增哈希单元测试源码。测试尚未执行，仍标记 NOT_VERIFIED。
 
-需要冻结：
+批准语义：
 
 1. canonical JSON 规则（对象属性排序、数组顺序、数字规范化、字符串转义、重复属性处理）；
 2. 哈希 preimage 明确排除的服务端字段（至少需决定是否排除 content_hash、updated_at、draft_revision）；
@@ -64,7 +64,7 @@ REM-BDM-015 冻结动作集合：
 4. Compile Preview 的 artifact_hash 如何绑定 content_hash 与编译器/schema/精确引用；
 5. 正反向哈希向量与跨语言复算向量。
 
-在此语义冻结前，content_hash 只能作为不可信输入元数据保存，不得用于证明内容完整性、信任上游绑定或生产发布。
+当前实现仅证明 Draft content hash 与 canonical content 一致；Compile Preview artifact_hash 仍须在后续切片绑定 compiler/schema/exact-reference receipts，Published/Activation/Runtime 仍 fail-closed。
 
 ## 4. 下一步
 
@@ -72,3 +72,16 @@ REM-BDM-015 冻结动作集合：
 2. 集中测试阶段再执行 backend build/test、真实 PostgreSQL 集成测试、frontend、Playwright 与 GitHub Actions；失败修复根因，不弱化断言、不用 Mock 替代 PostgreSQL。
 3. 提交并评审上述两个协议变更请求。它们未获批准前，不得开放管理 API、逐动作授权、审计动作链或发布 Job。
 4. 继续完善允许范围内的 Draft persistence、Schema vectors、并发/不可变性和精确引用检查；生产 Published、Activation、Runtime resolution 保持 fail-closed。
+
+## 5. 2027-01-02 批准后实施进度
+
+### R2-DEC-06
+- A3 Registry/Contract constants 新增 business_module 与八个动作；publish/activate 标记 high-risk。
+- resource-policy schema 1.1.0、正反向 vectors、migration 016、迁移执行器与测试数据库已更新。
+- BusinessModule 管理 API PDP 接线尚未完成，状态 IMPLEMENTED_NOT_VERIFIED。
+
+### R2-DEC-07
+- 新增 BusinessModuleContentHasher：对象 key ordinal 排序、数组顺序保留、根级服务元数据排除、重复属性拒绝、非有限数字拒绝、SHA-256。
+- Draft service 与 PostgreSQL repository 均重新计算并比较 content_hash，客户端不再能仅提交任意格式正确的 hash。
+- 新增 canonicalization/hash invariants 单元测试，并更新 Draft service / repository 集成测试 fixture。
+- 尚未执行编译、单测或真实 PostgreSQL；状态 IMPLEMENTED_NOT_VERIFIED。
