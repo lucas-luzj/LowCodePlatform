@@ -29,9 +29,25 @@ public sealed class BusinessModuleDraftCompiler
         _referenceResolver = referenceResolver;
     }
 
-    public async Task<BusinessModuleValidationResult> ValidateDraftAsync(
+    public Task<BusinessModuleValidationResult> ValidateDraftAsync(
         JsonElement document,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ValidateDraftCoreAsync(document, resolveReferences: true, cancellationToken);
+
+    /// <summary>
+    /// Validates the immutable draft document and its canonical hash without requiring
+    /// upstream references to be published yet. This is the save-draft boundary only;
+    /// validation/compile-preview still resolve every exact reference fail-closed.
+    /// </summary>
+    public Task<BusinessModuleValidationResult> ValidateDraftStructureAsync(
+        JsonElement document,
+        CancellationToken cancellationToken = default) =>
+        ValidateDraftCoreAsync(document, resolveReferences: false, cancellationToken);
+
+    private async Task<BusinessModuleValidationResult> ValidateDraftCoreAsync(
+        JsonElement document,
+        bool resolveReferences,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var diagnostics = _schemaValidator.Validate(document).ToList();
@@ -92,6 +108,11 @@ public sealed class BusinessModuleDraftCompiler
                     BusinessModuleContractConstants.ContentHashMismatch,
                     "BusinessModule content hash does not match its canonical content.")
             ]);
+        }
+
+        if (!resolveReferences)
+        {
+            return new BusinessModuleValidationResult(true, []);
         }
 
         var diagnosticsByReference = new List<BusinessModuleDiagnostic>();
