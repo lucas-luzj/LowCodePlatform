@@ -38,6 +38,7 @@ builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.M
 builder.Services.AddSingleton<PostgresConnectionFactory>();
 builder.Services.AddSingleton(_ => UiDefinitionValidator.CreateDefault());
 builder.Services.AddSingleton<UiDefinitionStore>();
+builder.Services.AddSingleton<IUiDefinitionSnapshotReader>(sp => sp.GetRequiredService<UiDefinitionStore>());
 builder.Services.AddDefinitionSchemaValidator();
 builder.Services.AddDefinitionSemanticValidators();
 builder.Services.AddDefinitionInfrastructure();
