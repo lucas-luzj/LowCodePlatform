@@ -1,5 +1,8 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using LowCodePlatform.Authorization.Contracts;
+using Npgsql;
 using LowCodePlatform.Query.Contracts;
 using LowCodePlatform.Query.IntegrationTests.Support;
 using Xunit;
@@ -12,6 +15,145 @@ namespace LowCodePlatform.Query.IntegrationTests.Acceptance;
 /// </summary>
 public sealed class SalesScenarioAcceptanceTests : SalesScenarioTestBase
 {
+    [PostgresFact]
+    public async Task Acceptance_ComputedDisplayProjection_UsesExactSnapshotA3AndMasking()
+    {
+        await PublishSalesOrderComputedVersionAsync();
+        await UpdateSalesRepOrderFieldPolicyAsync(allowDependencyCompute: true, maskComputedResult: false);
+
+        const string query = """
+            {
+              "source": { "entity_id": "sales_order" },
+              "projection": [ { "field_id": "order_no_copy" } ],
+              "sort": [ { "field_id": "order_no", "direction": "asc" } ]
+            }
+            """;
+
+        using (var response = await QueryAsync(query, ApiKeyA))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var body = await ReadJsonAsync(response);
+            Assert.Equal(2L, body.GetProperty("total_count").GetInt64());
+            foreach (var item in body.GetProperty("items").EnumerateArray())
+            {
+                var computed = item.GetProperty("data").GetProperty("order_no_copy");
+                Assert.Equal("result", computed.GetProperty("kind").GetString());
+                Assert.Equal("1.1.0", computed.GetProperty("protocol_version").GetString());
+                Assert.Equal("order_no_copy", computed.GetProperty("field_id").GetString());
+                Assert.True(computed.GetProperty("computed").GetBoolean());
+                Assert.False(computed.GetProperty("masked").GetBoolean());
+                Assert.Equal("string", computed.GetProperty("value").GetProperty("value_type").GetString());
+                Assert.StartsWith("SO-A-", computed.GetProperty("value").GetProperty("value").GetString());
+            }
+        }
+
+        // Read permission alone is insufficient: the complete dependency closure must also
+        // authorize compute usage before the query executor is allowed to access business data.
+        await UpdateSalesRepOrderFieldPolicyAsync(allowDependencyCompute: false, maskComputedResult: false);
+        using (var denied = await QueryAsync(query, ApiKeyA))
+        {
+            await AssertErrorAsync(denied, 403, QueryErrorCodes.QueryFieldUsageForbidden);
+        }
+
+        // A masked root field remains visible as a typed null result; no computed value is emitted.
+        await UpdateSalesRepOrderFieldPolicyAsync(allowDependencyCompute: true, maskComputedResult: true);
+        using (var maskedResponse = await QueryAsync(query, ApiKeyA))
+        {
+            Assert.Equal(HttpStatusCode.OK, maskedResponse.StatusCode);
+            var body = await ReadJsonAsync(maskedResponse);
+            var computed = body.GetProperty("items")[0].GetProperty("data").GetProperty("order_no_copy");
+            Assert.True(computed.GetProperty("masked").GetBoolean());
+            Assert.Equal("null", computed.GetProperty("value").GetProperty("value_type").GetString());
+            Assert.False(computed.GetProperty("value").TryGetProperty("value", out _));
+        }
+    }
+
+    private async Task PublishSalesOrderComputedVersionAsync()
+    {
+        using var currentResponse = await SendAsync(
+            HttpMethod.Get,
+            "/api/v1/management/definitions/sales_demo/entity/sales_order");
+        Assert.Equal(HttpStatusCode.OK, currentResponse.StatusCode);
+        var current = JsonNode.Parse(await currentResponse.Content.ReadAsStringAsync())!.AsObject();
+        var content = current["content"]!.DeepClone().AsObject();
+        var fields = content["fields"]!.AsArray();
+        fields.Add(new JsonObject
+        {
+            ["field_id"] = "order_no_copy",
+            ["name"] = "订单编号副本",
+            ["type"] = "string",
+            ["required"] = false,
+            ["readonly"] = true,
+            ["computed"] = new JsonObject
+            {
+                ["schema_version"] = "1.0.0",
+                ["field_id"] = "order_no_copy",
+                ["mode"] = "display",
+                ["result_type"] = "string",
+                ["expression"] = new JsonObject
+                {
+                    ["kind"] = "field_ref",
+                    ["field"] = "order_no"
+                },
+                ["dependencies"] = new JsonArray("order_no"),
+                ["expression_version"] = 2
+            }
+        });
+
+        var definition = new JsonObject
+        {
+            ["schema_version"] = "1.1.0",
+            ["application_id"] = "sales_demo",
+            ["definition_id"] = "sales_order",
+            ["definition_type"] = "entity",
+            ["definition_version"] = 2,
+            ["name"] = current["name"]!.GetValue<string>(),
+            ["content"] = content
+        };
+        if (current["description"] is JsonValue description
+            && description.TryGetValue<string>(out var descriptionText))
+        {
+            definition["description"] = descriptionText;
+        }
+        if (current["extensions"] is { } extensions)
+        {
+            definition["extensions"] = extensions.DeepClone();
+        }
+
+        var requestBody = new JsonObject { ["definition"] = definition }.ToJsonString();
+        using var createVersion = await SendAsync(
+            HttpMethod.Post,
+            "/api/v1/management/definitions/sales_demo/entity/sales_order/versions",
+            requestBody,
+            configure: request => request.Headers.TryAddWithoutValidation("If-Match", "\"1\""));
+        Assert.Equal(HttpStatusCode.Created, createVersion.StatusCode);
+
+        await PublishDefinitionAsync("entity", "sales_order");
+    }
+
+    private async Task UpdateSalesRepOrderFieldPolicyAsync(
+        bool allowDependencyCompute,
+        bool maskComputedResult)
+    {
+        var policies = await Database.Policies.ListPoliciesAsync(
+            ApplicationId,
+            "sales_order",
+            [SalesRepRole]);
+        var policy = Assert.Single(policies);
+        var fieldPolicies = policy.FieldPolicies.ToDictionary(
+            item => item.Key,
+            item => item.Value,
+            StringComparer.Ordinal);
+        fieldPolicies["order_no"] = new(
+            FieldPermissionLevel.Read,
+            Usages: allowDependencyCompute ? ["read", "compute"] : ["read"]);
+        fieldPolicies["order_no_copy"] = new(
+            maskComputedResult ? FieldPermissionLevel.Masked : FieldPermissionLevel.Read,
+            Usages: ["read"]);
+
+        await Database.Policies.SavePolicyAsync(policy with { FieldPolicies = fieldPolicies });
+    }
+
     [PostgresFact]
     public async Task Acceptance01_SalesRepA_OrderList_ExcludesSalesRepBOrders_AndTotalCount()
     {
