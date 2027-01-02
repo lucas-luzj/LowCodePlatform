@@ -21,8 +21,7 @@ public sealed class OperationSequenceDefinitionResolver
     public async Task<IReadOnlyList<OperationSequenceResolvedStep>> ResolveAsync(
         string applicationCode,
         Guid applicationId,
-        string parentOperationId,
-        int parentOperationVersion,
+        OperationDefinition parentDefinition,
         OperationBusinessActionBinding binding,
         CancellationToken cancellationToken = default)
     {
@@ -30,10 +29,11 @@ public sealed class OperationSequenceDefinitionResolver
             throw new ArgumentException("Application code is required.", nameof(applicationCode));
         if (applicationId == Guid.Empty)
             throw new ArgumentException("Application id is required.", nameof(applicationId));
-        if (string.IsNullOrWhiteSpace(parentOperationId))
-            throw new ArgumentException("Parent Operation id is required.", nameof(parentOperationId));
-        if (parentOperationVersion < 1)
-            throw new ArgumentOutOfRangeException(nameof(parentOperationVersion));
+        ArgumentNullException.ThrowIfNull(parentDefinition);
+        if (string.IsNullOrWhiteSpace(parentDefinition.OperationId))
+            throw new ArgumentException("Parent Operation id is required.", nameof(parentDefinition));
+        if (parentDefinition.Version < 1)
+            throw new ArgumentOutOfRangeException(nameof(parentDefinition));
         ArgumentNullException.ThrowIfNull(binding);
 
         if (!string.Equals(binding.Type, "operation_sequence", StringComparison.Ordinal)
@@ -54,7 +54,7 @@ public sealed class OperationSequenceDefinitionResolver
                 || step.Version < 1)
                 throw new OperationSequenceDefinitionException("A sequence step has an invalid or duplicate identity.");
 
-            if (string.Equals(step.OperationId, parentOperationId, StringComparison.Ordinal))
+            if (string.Equals(step.OperationId, parentDefinition.OperationId, StringComparison.Ordinal))
                 throw new OperationSequenceDefinitionException("A sequence cannot directly reference its parent Operation.");
 
             var record = await _definitions.GetPublishedAsync(
@@ -84,7 +84,7 @@ public sealed class OperationSequenceDefinitionResolver
             if (step.Compensation is { } compensation)
             {
                 if (string.IsNullOrWhiteSpace(compensation.OperationId) || compensation.Version < 1
-                    || string.Equals(compensation.OperationId, parentOperationId, StringComparison.Ordinal)
+                    || string.Equals(compensation.OperationId, parentDefinition.OperationId, StringComparison.Ordinal)
                     || string.Equals(compensation.OperationId, step.OperationId, StringComparison.Ordinal))
                     throw new OperationSequenceDefinitionException(
                         $"Sequence step '{step.StepId}' has an invalid compensation binding.");
@@ -116,6 +116,7 @@ public sealed class OperationSequenceDefinitionResolver
                 step, record, document, index, compensationRecord, compensationDefinition));
         }
 
+        OperationSequenceSchemaCompatibilityValidator.Validate(parentDefinition, resolved);
         return resolved;
     }
 
