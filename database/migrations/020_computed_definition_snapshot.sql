@@ -94,9 +94,15 @@ CREATE OR REPLACE FUNCTION definition.require_computed_snapshot_for_published_en
 RETURNS TRIGGER AS $$
 DECLARE
     v_has_computed_fields BOOLEAN;
+    v_definition_type VARCHAR(50);
 BEGIN
+    SELECT d.definition_type
+      INTO v_definition_type
+      FROM definition.definition d
+     WHERE d.id = NEW.definition_id;
+
     IF NEW.status <> 'published'
-       OR NEW.definition_type <> 'entity'
+       OR v_definition_type <> 'entity'
        OR NEW.schema_version <> '1.1.0' THEN
         RETURN NEW;
     END IF;
