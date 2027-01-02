@@ -1,6 +1,5 @@
 using System.Text.Json;
 using LowCodePlatform.BusinessData.IntegrationTests.Support;
-using LowCodePlatform.BusinessModule.Application.Services;
 using LowCodePlatform.BusinessModule.Contracts;
 using LowCodePlatform.BusinessModule.Infrastructure.Persistence;
 using Xunit;
