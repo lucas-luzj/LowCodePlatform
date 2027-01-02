@@ -228,12 +228,12 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
          field_permissions: allVisibleFieldPermissions,
           field_permissions: {
             order_no: {
-              can_read: true, can_write: false, can_filter: true, can_sort: true,
-              can_aggregate: false, can_export: false, can_compute: false, masked: false,
+              state: 'visible', can_filter: true, can_sort: true,
+              can_aggregate: false, can_export: false, can_compute: false,
             },
             amount: {
-              can_read: false, can_write: false, can_filter: false, can_sort: false,
-              can_aggregate: false, can_export: false, can_compute: false, masked: false,
+              state: 'hidden', can_filter: false, can_sort: false,
+              can_aggregate: false, can_export: false, can_compute: false,
             },
           },
         };
@@ -313,12 +313,12 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
        field_permissions: allVisibleFieldPermissions,
         field_permissions: {
           order_no: {
-            can_read: true, can_write: false, can_filter: true, can_sort: true,
-            can_aggregate: false, can_export: false, can_compute: false, masked: false,
+            state: 'readonly', can_filter: true, can_sort: true,
+            can_aggregate: false, can_export: false, can_compute: false,
           },
           unmapped_note: {
-            can_read: false, can_write: true, can_filter: false, can_sort: false,
-            can_aggregate: false, can_export: false, can_compute: false, masked: false,
+            state: 'write_only', can_filter: false, can_sort: false,
+            can_aggregate: false, can_export: false, can_compute: false,
           },
         },
       })),
