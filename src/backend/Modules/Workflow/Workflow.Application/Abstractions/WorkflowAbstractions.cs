@@ -353,6 +353,24 @@ public sealed record WorkflowEventDeliveryResult(
 /// and authorization, Timer/Wait/EventWait, timeout processing, event deduplication,
 /// compensation/manual recovery and explicit version migration.
 /// </summary>
+public interface IWorkflowTaskResultProjector
+{
+    Task<WorkflowInstanceDetail> ProjectInstanceDetailAsync(
+        WorkflowInstanceDetail detail,
+        PrincipalContext principal,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<HumanTask>> ProjectTasksAsync(
+        IReadOnlyList<HumanTask> tasks,
+        PrincipalContext principal,
+        CancellationToken cancellationToken = default);
+
+    Task<HumanTask> ProjectTaskAsync(
+        HumanTask task,
+        PrincipalContext principal,
+        CancellationToken cancellationToken = default);
+}
+
 public interface IWorkflowRuntime
 {
     Task<WorkflowInstanceDetail> StartAsync(
