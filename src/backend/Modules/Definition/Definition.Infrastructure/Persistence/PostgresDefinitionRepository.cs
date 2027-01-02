@@ -235,6 +235,55 @@ public sealed class PostgresDefinitionRepository : IDefinitionRepository
             reader.GetFieldValue<DateTimeOffset>(8));
     }
 
+    public async Task<ComputedDefinitionSnapshotRecord?> GetComputedDefinitionSnapshotByIdAsync(
+        Guid snapshotId,
+        CancellationToken cancellationToken = default)
+    {
+        if (snapshotId == Guid.Empty) throw new ArgumentException("Snapshot ID is required.", nameof(snapshotId));
+
+        const string sql = """
+            SELECT s.snapshot_id,
+                   s.definition_version_id,
+                   a.application_code,
+                   d.definition_code,
+                   dv.version,
+                   s.schema_version,
+                   s.snapshot_hash,
+                   s.snapshot::text,
+                   s.created_at
+            FROM definition.computed_definition_snapshot s
+            JOIN definition.definition_version dv ON dv.id = s.definition_version_id
+            JOIN definition.definition d ON d.id = dv.definition_id
+            JOIN definition.application a ON a.id = d.application_id
+            WHERE s.snapshot_id = @snapshot_id
+              AND dv.status = 'published'
+            LIMIT 1
+            """;
+
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("snapshot_id", NpgsqlDbType.Uuid)
+        {
+            Value = snapshotId
+        });
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            return null;
+
+        using var snapshotDocument = JsonDocument.Parse(reader.GetString(7));
+        return new ComputedDefinitionSnapshotRecord(
+            reader.GetGuid(0),
+            reader.GetGuid(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            reader.GetInt32(4),
+            reader.GetString(5),
+            reader.GetString(6),
+            snapshotDocument.RootElement.Clone(),
+            reader.GetFieldValue<DateTimeOffset>(8));
+    }
+
     public async Task<IReadOnlyList<StoredDefinitionRecord>> ListLatestPublishedAsync(
         string applicationId,
         string? definitionType = null,
