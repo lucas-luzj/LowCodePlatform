@@ -3279,11 +3279,29 @@ public sealed class OperationRuntime : IOperationRuntime
                 or FieldPermissionLevel.Masked
                 or FieldPermissionLevel.Read
                 or FieldPermissionLevel.Edit;
-            var stricter = !leftKnown
-                ? left with { Level = FieldPermissionLevel.Hidden }
-                : !rightKnown
-                    ? right with { Level = FieldPermissionLevel.Hidden }
-                    : (int)left.Level <= (int)right.Level ? left : right;
+            FieldPolicyRule stricter;
+            FieldPolicyRule other;
+            if (!leftKnown)
+            {
+                stricter = left with { Level = FieldPermissionLevel.Hidden };
+                other = right;
+            }
+            else if (!rightKnown)
+            {
+                stricter = right with { Level = FieldPermissionLevel.Hidden };
+                other = left;
+            }
+            else if ((int)left.Level <= (int)right.Level)
+            {
+                stricter = left;
+                other = right;
+            }
+            else
+            {
+                stricter = right;
+                other = left;
+            }
+
             IReadOnlyList<string>? usages;
             if (left.Usages is null)
                 usages = right.Usages;
@@ -3295,7 +3313,7 @@ public sealed class OperationRuntime : IOperationRuntime
             merged[fieldId] = stricter with
             {
                 Usages = usages,
-                MaskStrategy = stricter.MaskStrategy ?? (ReferenceEquals(stricter, left) ? right.MaskStrategy : left.MaskStrategy)
+                MaskStrategy = stricter.MaskStrategy ?? other.MaskStrategy
             };
         }
 
