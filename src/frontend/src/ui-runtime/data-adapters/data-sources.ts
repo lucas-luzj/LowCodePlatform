@@ -26,7 +26,7 @@ export interface ListPageResult {
   total_count: number | null;
   next_cursor?: string;
   has_more: boolean;
-  field_permissions?: Record<string, BqmFieldPermissionProjection>;
+  field_permissions: Record<string, BqmFieldPermissionProjection>;
 }
 
 export interface ListDataSource {
@@ -63,9 +63,7 @@ export function toListPageResult(page: BqmQueryResultPage): ListPageResult {
   if (page.next_cursor !== undefined) {
     result.next_cursor = page.next_cursor;
   }
-  if (page.field_permissions !== undefined) {
-    result.field_permissions = page.field_permissions;
-  }
+  result.field_permissions = page.field_permissions;
   return result;
 }
 
