@@ -679,6 +679,66 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     }
 
     [PostgresFact]
+    public async Task ReplaceChildCollection_EmptyDesiredCollectionClearsExistingChildren()
+    {
+        await SeedWriteApplicationAsync();
+        await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.All());
+        await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.All());
+        await GrantApplicationAccessAsync(WriteApplication, ViewerRole);
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_replace_empty",
+            BuildCreateParentDefinition("create_w_parent_for_replace_empty", withChildren: true));
+
+        using var created = await ExecuteForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_replace_empty",
+            BuildCreateExecuteBody(
+                """{ "title": "P-REPLACE-EMPTY", "items": [ { "label": "remove-1" }, { "label": "remove-2" } ] }""",
+                "replace-empty-parent-create"));
+        Assert.Equal(200, (int)created.StatusCode);
+        var createdJson = await ReadJsonAsync(created);
+        var parentId = createdJson.GetProperty("output").GetProperty("record_id").GetGuid();
+        var children = createdJson.GetProperty("output").GetProperty("children").GetProperty("w_parent_children");
+        var childIds = new[] { children[0].GetProperty("record_id").GetGuid(), children[1].GetProperty("record_id").GetGuid() };
+
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "replace_w_parent_children_empty",
+            BuildReplaceChildCollectionDefinition("replace_w_parent_children_empty"));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = parentId.ToString("D"),
+            ["expected_version"] = 1,
+            ["idempotency_key"] = "replace-child-collection-empty",
+            ["input"] = new JsonObject
+            {
+                ["order_id"] = parentId.ToString("D"),
+                ["lines"] = new JsonArray()
+            }
+        };
+        using var response = await ExecuteForAppAsync(
+            WriteApplication,
+            "replace_w_parent_children_empty",
+            request.ToJsonString());
+        Assert.Equal(200, (int)response.StatusCode);
+        var json = await ReadJsonAsync(response);
+        Assert.Equal(0, json.GetProperty("output").GetProperty("children").GetProperty("w_parent_children").GetArrayLength());
+
+        foreach (var childId in childIds)
+        {
+            var state = await Database.GetRecordDeleteStateAsync(childId);
+            Assert.NotNull(state);
+            Assert.NotNull(state!.DeletedAt);
+        }
+        Assert.Equal(2, await Database.CountExecutionAsync());
+        Assert.Equal(2, await Database.CountIdempotencyAsync());
+        Assert.Equal(2, await Database.CountAuditAsync());
+        Assert.Equal(3, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
     public async Task ReplaceChildCollection_StaleChildVersionRollsBackTheWholeReplacement()
     {
         await SeedWriteApplicationAsync();
