@@ -161,6 +161,78 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task PublicationSnapshot_IsImmutableAndActivationPointerUsesOptimisticRevision()
+    {
+        var applicationCode = "app_" + Guid.NewGuid().ToString("N");
+        await _database.CreateApplicationAsync(applicationCode);
+        var draftRepository = new PostgresBusinessModuleDraftRepository(_database.ConnectionString);
+        var publicationRepository = new PostgresBusinessModulePublicationRepository(_database.ConnectionString);
+        using var content = JsonDocument.Parse("""{"name":"Published order module","module_code":"publish_test"}""");
+        var contentHash = BusinessModuleContentHasher.Compute(content.RootElement);
+        var draft = await draftRepository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
+            applicationCode, "publish_test", 1, 0, content.RootElement, contentHash));
+
+        await using (var ready = new Npgsql.NpgsqlCommand(
+            """
+            UPDATE business_module.module_version
+            SET status = 'Ready'
+            WHERE id = @id AND status = 'Draft'
+            """,
+            await _database.OpenConnectionAsync()))
+        {
+            ready.Parameters.AddWithValue("id", draft.Id);
+            Assert.Equal(1, await ready.ExecuteNonQueryAsync());
+        }
+
+        var publicationId = Guid.NewGuid();
+        using var snapshot = JsonDocument.Parse(
+            $"""{"schema_version":"1.1.0","application_code":"{{applicationCode}}","module_code":"publish_test","module_version":1,"version_reference":[]}""");
+        const string artifactHash = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
+        var published = await publicationRepository.PublishAsync(new BusinessModulePublicationWriteRequest(
+            publicationId,
+            applicationCode,
+            "publish_test",
+            1,
+            1,
+            "1.1.0",
+            "1.0.0",
+            contentHash,
+            artifactHash,
+            snapshot.RootElement,
+            null));
+
+        Assert.Equal(publicationId, published.PublicationId);
+        Assert.Equal(contentHash, published.ContentHash);
+        Assert.Equal(artifactHash, published.ArtifactHash);
+        Assert.NotNull(await publicationRepository.GetPublicationAsync(publicationId));
+
+        var activated = await publicationRepository.ActivateAsync(
+            applicationCode, "publish_test", publicationId, 0, null);
+        Assert.Equal(1, activated.ActivationRevision);
+        Assert.Equal(publicationId, activated.PublicationId);
+
+        var moved = await publicationRepository.ActivateAsync(
+            applicationCode, "publish_test", publicationId, 1, null);
+        Assert.Equal(2, moved.ActivationRevision);
+
+        var current = await publicationRepository.GetActivationAsync(applicationCode, "publish_test");
+        Assert.NotNull(current);
+        Assert.Equal(2, current.ActivationRevision);
+        Assert.Equal(publicationId, current.PublicationId);
+
+        await Assert.ThrowsAsync<BusinessModuleActivationConcurrencyException>(() =>
+            publicationRepository.ActivateAsync(applicationCode, "publish_test", publicationId, 1, null));
+
+        await using var connection = await _database.OpenConnectionAsync();
+        await using var mutateSnapshot = new Npgsql.NpgsqlCommand(
+            "UPDATE business_module.publication_snapshot SET compiler_version = 'tampered' WHERE publication_id = @id",
+            connection);
+        mutateSnapshot.Parameters.AddWithValue("id", publicationId);
+        var immutable = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => mutateSnapshot.ExecuteNonQueryAsync());
+        Assert.Equal("23000", immutable.SqlState);
+    }
+
+    [PostgresFact]
     public async Task SaveDraft_RejectsApplicationCodeWithoutPersistedApplication()
     {
         var repository = new PostgresBusinessModuleDraftRepository(_database.ConnectionString);
