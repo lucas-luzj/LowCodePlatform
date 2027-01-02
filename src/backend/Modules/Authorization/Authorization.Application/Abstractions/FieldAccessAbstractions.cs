@@ -39,7 +39,7 @@ public sealed record FieldAccessDecision(
 /// <item><c>WriteOnly</c>: allowed only for write.</item>
 /// <item><c>Masked</c>: allowed only for read (masked output); denied for write, compute and
 /// query usages so results cannot be used to reconstruct the raw value.</item>
-/// <item><c>Read</c>: base-allowed for read and query usages, but not write/compute.</item>
+/// <item><c>Read</c>: base-allowed for read, compute and query usages, but not write.</item>
 /// <item><c>Edit</c>: base-allowed for read, write, compute and query usages.</item>
 /// <item>Non-null <c>usages</c> whitelist: each purpose requires its matching usage token.</item>
 /// <item>Undefined permission levels fail closed.</item>
