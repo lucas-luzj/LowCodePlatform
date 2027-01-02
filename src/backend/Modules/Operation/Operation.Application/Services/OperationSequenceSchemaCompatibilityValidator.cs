@@ -65,7 +65,10 @@ public static class OperationSequenceSchemaCompatibilityValidator
             if (step.Binding.ExpectedVersionMapping is { } expectedVersion)
             {
                 var expectedVersionSchema = ResolveSourceSchema(expectedVersion, parent.InputSchema, projectedSchemas);
-                EnsureAllowedTypes(expectedVersionSchema, ["integer", "null"], $"Step '{step.Binding.StepId}' expected_version mapping");
+                EnsureAllowedTypes(
+                    expectedVersionSchema,
+                    RequiresExpectedVersion(step.Definition) ? ["integer"] : ["integer", "null"],
+                    $"Step '{step.Binding.StepId}' expected_version mapping");
             }
 
             var projected = BuildProjectedSchema(step);
@@ -118,7 +121,10 @@ public static class OperationSequenceSchemaCompatibilityValidator
             if (compensation.ExpectedVersionMapping is { } expectedVersion)
             {
                 var expectedVersionSchema = ResolveSourceSchema(expectedVersion, parent.InputSchema, projectedSchemas);
-                EnsureAllowedTypes(expectedVersionSchema, ["integer", "null"], $"Step '{step.Binding.StepId}' compensation expected_version mapping");
+                EnsureAllowedTypes(
+                    expectedVersionSchema,
+                    RequiresExpectedVersion(step.CompensationDefinition) ? ["integer"] : ["integer", "null"],
+                    $"Step '{step.Binding.StepId}' compensation expected_version mapping");
             }
         }
 
