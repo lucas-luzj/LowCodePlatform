@@ -32,7 +32,7 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
             definition["domain_events"] = new JsonArray();
             definition["idempotency_policy"]!["required"] = true;
 
-            if (kind is "child_update" or "child_delete" or "replace_child_collection")
+            if (kind == "replace_child_collection")
             {
                 var inputSchema = (JsonObject)definition["input_schema"]!;
                 var inputProperties = (JsonObject)inputSchema["properties"]!;
@@ -88,18 +88,6 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                     ["failure_policy"] = "fail"
                 };
             }
-            else
-            {
-                definition["capabilities"] = new JsonArray("workflow_actions");
-                definition["workflow_binding"] = new JsonObject
-                {
-                    ["workflow_id"] = "sales_approval",
-                    ["workflow_version"] = 1
-                };
-                if (kind == "workflow_task_action")
-                    definition["workflow_binding"]!["action"] = "complete";
-            }
-
             await RegisterAndPublishForAppAsync(SalesDemoApplication, operationId, definition);
             using var response = await ExecuteForAppAsync(
                 SalesDemoApplication,
