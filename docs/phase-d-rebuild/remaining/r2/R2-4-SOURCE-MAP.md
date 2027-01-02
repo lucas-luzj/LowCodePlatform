@@ -46,14 +46,14 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 
 ### 2.6 条件求值与 Display Rules（R2-DEC-10/11 已批准）
 
-`visible_when` 已在 `LayoutNodeRenderer` 中通过统一 `evaluateCondition` 求值；`RuntimePageHost` 与 `PreviewPanel` 均可注入 `conditionResolver`，缺失 resolver/求值失败 fail-closed，已有 renderer 与 Preview/Production 一致性测试。`presentation.display_rules` 仍未实现 target/effect 消费；当前对非空规则 fail-closed。DEC-10 已批准 target 仅允许 RenderPlan 稳定 node_id/component_id；effect 限定 visible/enabled/required/readonly；安全收紧优先，冲突取最严格，UI 规则不替代服务端授权。DEC-11 已批准 ConditionRef 必须精确 condition_id@version，来自不可变 Published snapshot，由服务端 resolver 构造上下文；true/false/error 三态，缺失/错误 fail-closed。
+`visible_when` 已在 `LayoutNodeRenderer` 中通过统一 `evaluateCondition` 求值；`RuntimePageHost` 与 `PreviewPanel` 均可注入 `conditionResolver`，缺失 resolver/求值失败 fail-closed。`presentation.display_rules` 已由 `compileRuntimePlan` 编入 RenderPlan 并由 RenderPlanRenderer/LayoutNodeRenderer 消费；target 必须在所有 View 中唯一解析为 node id 或 component_id，show/hide 支持任意节点，enable/disable/require/readonly 仅投影到组件 Manifest 声明的 boolean ABI 属性；hide/disable 优先，required/readonly 只收紧，静态 disabled 与 visible_when/responsive hidden 不可被 enable/show 放宽。ConditionRef resolver provider 仍待 DEC-11 exact condition_id@version 实现；缺失/异常按 effect fail-closed。
 
 ## 3. 建议实施顺序
 
 1. 定义 View Adapter 输入快照 Contracts：ViewDefinition + exact Entity/Operation/Query snapshots；Query 按 DEC-09 只解析 query_id@version Published Snapshot。
 2. 实现纯函数 adapter 与 vectors：list/create-form/detail；Detail/Form 按 DEC-12 显式 locator 与参数映射；字段映射只使用 Entity snapshot 中已发布字段；缺失/歧义/隐藏/未知类型拒绝。workspace 仍保持未启用。
 3. 完善 data.business_list 的 BQM 筛选/排序/分页/选择语义；实现 form.form、detail.detail manifests/components；全部统一通过 RenderPlanRenderer 与 InteractionHost。
-4. 按 DEC-10/11 补齐 display_rules target/effect 合并与 ConditionRef exact-version resolver；预览/生产调用同一 resolver，且 UI 条件不承担授权。
+4. DEC-10 display_rules target/effect/ABI 合并源码已接通，待前端回归；继续按 DEC-11 补齐 ConditionRef exact-version provider，预览/生产调用同一 resolver，且 UI 条件不承担授权。
 5. 保持后端 Preview API 为明确的 validation-only 响应；管理预览由前端同一 compileRuntimePlan 编译，后端只负责受权读取/保存/校验定义；响应不得声称返回了不存在的 RenderPlan。
 6. REM-UI-006 Published read-only endpoint 只消费已发布 UiDefinition 与其 pinned Query/Operation snapshots；缺失任何精确引用时 fail-closed。
 7. 用真实 API + Playwright 验证预览 RenderPlan 与生产 RenderPlan 深度相等；移动/桌面视口均走同一 Plan。
