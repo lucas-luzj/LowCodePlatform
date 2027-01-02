@@ -26,6 +26,8 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
         const string deniedApiKey = "sk-computed-sales-order-reader-denied";
         const string allowedRoleCode = "computed_sales_order_reader_with_compute";
         const string allowedApiKey = "sk-computed-sales-order-reader-allowed";
+        const string maskedRoleCode = "computed_sales_order_reader_masked";
+        const string maskedApiKey = "sk-computed-sales-order-reader-masked";
 
         const string definitionRequest = """
             {
@@ -116,10 +118,23 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
                     AuthorizationContractConstants.FieldUsageCompute
                 ])
         };
+        var maskedFieldPolicies = new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal)
+        {
+            ["amount_copy"] = new(FieldPermissionLevel.Masked),
+            ["amount"] = new(
+                FieldPermissionLevel.Read,
+                null,
+                [
+                    AuthorizationContractConstants.FieldUsageRead,
+                    AuthorizationContractConstants.FieldUsageCompute
+                ])
+        };
         await SavePermitPolicyAsync(applicationId, entityCode, deniedRoleCode, fieldPolicies: deniedFieldPolicies);
         await SavePermitPolicyAsync(applicationId, entityCode, allowedRoleCode, fieldPolicies: allowedFieldPolicies);
+        await SavePermitPolicyAsync(applicationId, entityCode, maskedRoleCode, fieldPolicies: maskedFieldPolicies);
         await CreatePrincipalAsync("computed.sales.order.reader.denied", deniedApiKey, deniedRoleCode);
         await CreatePrincipalAsync("computed.sales.order.reader.allowed", allowedApiKey, allowedRoleCode);
+        await CreatePrincipalAsync("computed.sales.order.reader.masked", maskedApiKey, maskedRoleCode);
 
         var recordId = await CreateRecordAsync(entityCode, """{ "order_no": "CF-SO-001", "amount": 7 }""");
 
@@ -157,6 +172,18 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
             Assert.Equal("integer", value.GetProperty("value_type").GetString());
             Assert.Equal(7, value.GetProperty("value").GetInt32());
             Assert.Single(data.EnumerateObject());
+        }
+
+        using (var maskedResponse = await QueryAsync(query, maskedApiKey))
+        {
+            Assert.Equal(HttpStatusCode.OK, maskedResponse.StatusCode);
+            var maskedBody = await ReadJsonAsync(maskedResponse);
+            var maskedResult = maskedBody.GetProperty("items")[0]
+                .GetProperty("data")
+                .GetProperty("amount_copy");
+            Assert.True(maskedResult.GetProperty("masked").GetBoolean());
+            Assert.Equal("null", maskedResult.GetProperty("value").GetProperty("value_type").GetString());
+            Assert.False(maskedResult.GetProperty("value").TryGetProperty("value", out _));
         }
 
         // The computed result is a display projection, never a persisted business field.
