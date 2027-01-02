@@ -174,7 +174,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
                 1,
                 0,
                 content.RootElement,
-                "sha256:" + new string('a', 64))));
+                BusinessModuleContentHasher.Compute(content.RootElement))));
 
         Assert.Equal("23503", exception.SqlState);
     }
