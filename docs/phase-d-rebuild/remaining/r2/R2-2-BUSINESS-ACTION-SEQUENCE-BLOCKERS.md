@@ -102,3 +102,13 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - 代码提交：`89c0bb7f`（resolver）；`864656a9`（domain parsed definition 类型修正）。
 - **边界：** 尚未接入发布 API 的依赖图校验或 sequence consumer；尚未校验 input/output mapping 与子 Operation InputSchema/OutputSchema 的完整类型兼容；尚未实现 compensation Operation 的精确解析；未执行编译/测试。生产入口继续 501 fail-closed。
 
+## 10. Compensation binding exact-version resolution (IMPLEMENTED_NOT_VERIFIED)
+
+- Resolver 对每个配置了 compensation 的 Step，额外按 compensation `operation_id + version` 查询 Published Operation。
+- 不允许 compensation 指向 parent Operation 或当前正向 child Operation；拒绝缺失、非 Published、版本不一致、Operation id 不一致。
+- compensation definition 也经过既有 Domain Parser，并拒绝 nested `operation_sequence`。
+- `OperationSequenceResolvedStep` 现在同时携带正向 child 与 compensation 的 PublishedRecord/Domain Definition，供后续 compensation executor 使用。
+- 注册 `OperationSequenceDefinitionResolver` 为 scoped Application 服务。
+- Commits: `480835c4`（精确补偿解析），`197b9c1d`（DI 注册）。
+- **未完成/未验证：** 未验证 compensation InputSchema 与 mapping 的静态类型兼容；未实现逆序补偿执行、补偿幂等和恢复；未执行编译/测试。不得据此宣称 compensation 功能完成。
+
