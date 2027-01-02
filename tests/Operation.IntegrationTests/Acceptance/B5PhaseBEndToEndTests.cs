@@ -1116,7 +1116,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             Assert.Equal("Succeeded", first!.Status);
             Assert.Equal("CompensationFailed", first.CompensationStatus);
             Assert.NotNull(first.CompensationErrorCode);
-            Assert.Null(first.CompensationCompletedAt);
+            Assert.NotNull(first.CompensationCompletedAt);
         }
 
         await AssertBusinessRecordStateAsync(orderId, 2, "submitted");
