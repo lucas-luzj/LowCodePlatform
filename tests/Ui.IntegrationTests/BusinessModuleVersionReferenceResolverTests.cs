@@ -236,7 +236,7 @@ public sealed class BusinessModuleVersionReferenceResolverTests
         Assert.Equal(2, resolved.TargetVersion);
         Assert.Equal(hash, resolved.ArtifactHash);
         Assert.Equal(1, resolved.MappingVersion);
-        Assert.Equal(2, ((FakeDefinitionRepository)typeof(DispatchProxy).Assembly.GetType("LowCodePlatform.Ui.IntegrationTests.BusinessModuleVersionReferenceResolverTests+FakeDefinitionRepository")!).RequestedVersion);
+        Assert.Equal(2, ((FakeDefinitionRepository)(object)definitionRepository).RequestedVersion);
 
         var wrongVersion = await resolver.ResolveExactAsync(
             applicationCode,
