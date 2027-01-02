@@ -1602,9 +1602,12 @@ public sealed class OperationRuntime : IOperationRuntime
                     }
 
                     var auditId = Guid.NewGuid();
+                    var auditInput = taskInputForCompletion is not null
+                        ? RedactWorkflowTaskInputForAudit(input)
+                        : input;
                     var auditPayload = BuildAuditPayload(
                         definition,
-                        input,
+                        auditInput,
                         null,
                         targetSnapshot?.Data,
                         targetSnapshot?.Data,
@@ -1858,6 +1861,7 @@ public sealed class OperationRuntime : IOperationRuntime
                 {
                     await _workflowTaskInputAuthorizationPort.ValidateAsync(
                         applicationCode,
+                        definition.Authorization.Action,
                         applicationId,
                         taskTarget,
                         taskInput,
@@ -5719,6 +5723,23 @@ public sealed class OperationRuntime : IOperationRuntime
         }
 
         return JsonElementFromNode(merged);
+    }
+
+    private static JsonElement RedactWorkflowTaskInputForAudit(JsonElement input)
+    {
+        if (input.ValueKind != JsonValueKind.Object
+            || !input.TryGetProperty("input", out var taskInput)
+            || taskInput.ValueKind != JsonValueKind.Object)
+            return input;
+
+        var payload = JsonNode.Parse(input.GetRawText()) as JsonObject;
+        if (payload?["input"] is JsonObject taskInputObject)
+        {
+            foreach (var propertyName in taskInputObject.Select(pair => pair.Key).ToArray())
+                taskInputObject[propertyName] = "***";
+        }
+
+        return payload is null ? input : JsonElementFromNode(payload);
     }
 
     private static JsonElement BuildAuditPayload(
