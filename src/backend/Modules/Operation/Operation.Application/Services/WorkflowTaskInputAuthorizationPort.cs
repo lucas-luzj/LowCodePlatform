@@ -34,6 +34,7 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
 
     public async Task ValidateAsync(
         string applicationCode,
+        string authorizationAction,
         Guid applicationId,
         WorkflowTaskAuthorizationTarget taskTarget,
         JsonElement input,
@@ -44,6 +45,7 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
         ArgumentNullException.ThrowIfNull(taskTarget);
         ArgumentNullException.ThrowIfNull(principal);
         if (string.IsNullOrWhiteSpace(applicationCode)
+            || string.IsNullOrWhiteSpace(authorizationAction)
             || applicationId == Guid.Empty
             || taskTarget.ApplicationId != applicationId
             || input.ValueKind != JsonValueKind.Object)
@@ -144,7 +146,7 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
                 || (resolvedEntity is not null
                     && (resolvedEntity.EntityDbId != entity.EntityDbId
                         || resolvedEntity.DefinitionVersion != entity.DefinitionVersion))
-                || !EntityContainsField(entity, binding.FieldId))
+                || !EntityContainsWritableField(entity, binding.FieldId))
             {
                 throw AuthorizationException.Forbidden(
                     AuthorizationErrorCodes.Forbidden,
@@ -172,7 +174,7 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
                 applicationId,
                 applicationCode,
                 taskTarget.TargetEntityId!,
-                "update"),
+                authorizationAction),
             cancellationToken).ConfigureAwait(false);
         if (decision.Decision != AuthorizationDecisionType.Permit)
         {
@@ -192,6 +194,11 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
         if (snapshot is null)
         {
             throw AuthorizationException.ResourceMismatch("Workflow task target record is unavailable.");
+        }
+        if (snapshot.DefinitionVersion != resolvedEntity.DefinitionVersion)
+        {
+            throw AuthorizationException.PolicyInvalid(
+                "The workflow task target record definition version does not match the pinned field binding.");
         }
 
         var recordDecision = _recordAuthorizationEvaluator.Evaluate(
@@ -230,16 +237,37 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
         return properties.EnumerateObject().Select(property => property.Name).ToHashSet(StringComparer.Ordinal);
     }
 
-    private static bool EntityContainsField(ResolvedEntityDefinition entity, string fieldId)
+    private static bool EntityContainsWritableField(ResolvedEntityDefinition entity, string fieldId)
     {
         var content = entity.EntityRecord.Document.Content;
-        return content.ValueKind == JsonValueKind.Object
-            && content.TryGetProperty("fields", out var fields)
-            && fields.ValueKind == JsonValueKind.Array
-            && fields.EnumerateArray().Any(field =>
-                field.ValueKind == JsonValueKind.Object
-                && field.TryGetProperty("field_id", out var id)
-                && id.ValueKind == JsonValueKind.String
-                && string.Equals(id.GetString(), fieldId, StringComparison.Ordinal));
+        if (content.ValueKind != JsonValueKind.Object
+            || !content.TryGetProperty("fields", out var fields)
+            || fields.ValueKind != JsonValueKind.Array)
+            return false;
+
+        foreach (var field in fields.EnumerateArray())
+        {
+            if (field.ValueKind != JsonValueKind.Object
+                || !field.TryGetProperty("field_id", out var id)
+                || id.ValueKind != JsonValueKind.String
+                || !string.Equals(id.GetString(), fieldId, StringComparison.Ordinal))
+                continue;
+
+            if (field.TryGetProperty("readonly", out var readOnly)
+                && readOnly.ValueKind == JsonValueKind.True)
+                return false;
+            if (field.TryGetProperty("computed", out _))
+                return false;
+            if (field.TryGetProperty("storage_hint", out var storageHint)
+                && storageHint.ValueKind == JsonValueKind.Object
+                && storageHint.TryGetProperty("strategy", out var strategy)
+                && strategy.ValueKind == JsonValueKind.String
+                && strategy.GetString() is "system_column" or "relation_table")
+                return false;
+
+            return true;
+        }
+
+        return false;
     }
 }
