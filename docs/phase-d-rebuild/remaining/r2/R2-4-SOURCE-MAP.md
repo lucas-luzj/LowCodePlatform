@@ -42,7 +42,7 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 
 - 前端 `PreviewPanel` → `createPreviewPlan` → `compileToRenderPlan` → `compileRuntimePlan`；生产 `RuntimePageHost` 直接调用同一 `compileRuntimePlan`，两者共用 Component Registry/ABI/Interaction parser/RenderPlan 结构。预览测试数据只在克隆后的 UiDefinition 上注入，不修改原文档；预览交互只模拟，不触发真实业务副作用。
 - 后端 `UiDefinitionStore.CompilePreview` 不承担 RenderPlan 编译；已改为诚实的 validation-only 响应 `preview=false/mock=false`，有效定义附加 `UI_PREVIEW_NOT_COMPILED` warning。
-- 因此当前不存在“后端 mock 预览 + 前端另一套生产编译”的双编译语义；唯一 View Adapter 的 list/create-form 子集、业务组件与 RuntimePageHost 单 RenderPlan 路径已接通。完整筛选/排序/selection、detail/form query 参数、workspace、display_rules 与后端 RenderPlan/发布只读工件仍是独立缺口，不能宣称 R2-4 全部完成。
+- 因此当前不存在“后端 mock 预览 + 前端另一套生产编译”的双编译语义；唯一 View Adapter 的 list/create-form 子集、业务组件与 RuntimePageHost 单 RenderPlan 路径已接通。完整筛选/排序/selection、detail/form query 参数、workspace、ConditionRef exact-version provider 与后端 RenderPlan/发布只读工件仍是独立缺口，不能宣称 R2-4 全部完成。
 
 ### 2.6 条件求值与 Display Rules（R2-DEC-10/11 已批准）
 
@@ -115,7 +115,7 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - `RuntimePageHost` 已新增可选 `conditionResolver(condition, context)` 注入端口，并将其传入 `InteractionRuntime`。
 - 已新增真实宿主测试覆盖三种结果：解析为 true 时执行精确版本 Operation；解析为 false 时返回 skipped 且不请求 Operation；未注入 resolver 时返回 `CONDITION_UNRESOLVED` 且不请求 Operation。
 - 该改动只补齐 C 层依赖注入边界，**不代表 D 层表达式注册/解析服务已经接入生产宿主**。当前仓库尚无可供 `RuntimePageHost` 使用的权威生产 resolver provider；调用方未提供时仍严格 fail-closed。
-- 节点/组件 `visible_when` 与 `presentation.display_rules` 仍没有 RenderPlan 消费实现；不能把本次交互级 ConditionRef 接线描述为 REM-UI-002 完成。
+- 节点/组件 `visible_when` 与 `presentation.display_rules` 已有 RenderPlan 消费实现；ConditionRef exact-version provider 仍缺失，不能把 UI 条件完整链路描述为 REM-UI-002 完成。
 - 后续必须由同一 resolver 同时服务交互条件、节点条件和预览；表达式版本缺失/不匹配、未知目标或求值异常均需产生诊断并 fail-closed。条件显示仅影响展示，不构成授权。
 
 ### 5.7 RenderPlan 节点 visible_when 消费增量
@@ -124,7 +124,7 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - `RuntimePageHost` 使用当前受限 `InteractionContext` 调用统一 `evaluateCondition`；ConditionRef 仍由注入的权威 resolver 解析，未配置 resolver 或求值异常时节点不挂载并发出诊断。
 - 递归的 stack/grid/flex/component children 均传递同一 evaluator。
 - 已增加 renderer 测试覆盖 true/false 显示行为和无 resolver 时 fail-closed。 resolver 异常诊断仅返回稳定错误码和通用消息，不再把底层 exception message 透传到 UI；已有负向测试断言异常细节不泄露（未执行）。
-- 本增量只完成布局节点 `visible_when`。`presentation.display_rules` 的 target 解析、effect 叠加优先级、enable/disable/require/readonly 组件 ABI 投影仍未实现；不得将 REM-UI-002 标记为完成。
+- 本增量已完成布局节点 `visible_when` 与 DEC-10 display_rules target/effect/ABI 投影；ConditionRef exact-version provider 和完整 Preview/Production E2E 仍待实现/验证。
 
 ### 5.8 预览与生产共用 ConditionRef 求值入口
 
@@ -132,7 +132,7 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - 两侧均不内置表达式定义或默认“真”结果；缺失 resolver、版本不可用或解析异常均由 `evaluateCondition`/渲染器 fail-closed。
 - C8 一致性测试增加同一个 resolver 同时注入预览与生产宿主的正反条件断言。
 - D 层权威表达式注册来源仍需接入调用方；本次完成的是 C 层统一注入契约，不宣称已实现 D 表达式注册服务。
-- `presentation.display_rules` 的 target 语法/匹配规则、多个规则冲突优先级及 effect 到组件 ABI 的映射尚未在现有冻结材料中细化；在明确这些语义前不得自行猜测并落地。
+- DEC-10 已冻结 display_rules target 为 RenderPlan node_id/component_id，effect 为 visible/enabled/required/readonly，冲突取最严格；对应 target 唯一性和组件 ABI 映射已实现。
 
 ### 5.9 后端验证响应不再冒充预览（2027-01-01）
 
