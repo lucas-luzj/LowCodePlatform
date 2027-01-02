@@ -634,3 +634,10 @@
 - BusinessModule View Adapter now projects exact entity field types into BusinessForm for string/integer/decimal/boolean/date/datetime/uuid and validates compatibility against the exact published Operation input schema (decimal→number/decimal; date/datetime/uuid→string).
 - Unsupported field types such as money/quantity/reference, missing entity type metadata and mismatched Operation input types remain fail-closed.
 - Frontend adapter tests cover the full supported type matrix. This is source-updated but not yet included in a green CI run.
+
+### 11.50 R2-4 A3 field-permission sidecar and RenderPlan consumption
+
+- Query responses now carry an optional field_permissions projection computed from the same A3 IFieldAccessEvaluator used by the backend. It exposes independent read/write/filter/sort/aggregate/export/compute capabilities plus masked state and omits fields with no permitted usage.
+- RuntimePageHost applies the projection to bound RenderPlan components: list/detail columns/fields require read; bound forms hide fields with neither read nor write, make non-writable fields readonly, and never hydrate write-only values.
+- FieldAccessPurpose now covers all usage categories; WriteOnly/Masked/Read/Edit semantics and usage whitelists are tested. Existing PCR-004 masked query-usage behavior is preserved.
+- Added Query PostgreSQL assertions and frontend C7 list/form tests. This is source-updated but not yet CI-verified.
