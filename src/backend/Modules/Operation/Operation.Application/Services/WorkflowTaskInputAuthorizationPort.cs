@@ -181,10 +181,11 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
                 "The principal is not authorized to write the workflow task's target entity.");
         }
 
+        var entityDbId = resolvedEntity.EntityDbId;
         var snapshot = await _transactions.ExecuteAsync(
             (transaction, token) => transaction.GetRecordSnapshotAsync(
                 applicationId,
-                resolvedEntity.EntityDbId,
+                entityDbId,
                 targetRecordId,
                 token),
             cancellationToken).ConfigureAwait(false);
