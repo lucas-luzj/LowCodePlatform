@@ -80,13 +80,32 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             "permit",
             BusinessRole);
 
-        using var permitted = await SendAsync(HttpMethod.Get, path, apiKey: BusinessApiKey);
-        Assert.Equal(200, (int)permitted.StatusCode);
-        var body = await ReadJsonAsync(permitted);
-        Assert.Equal(publicationId, body.GetProperty("publicationId").GetGuid());
-        Assert.Equal(ApplicationCode, body.GetProperty("applicationCode").GetString());
-        Assert.Equal(ModuleCode, body.GetProperty("moduleCode").GetString());
-        Assert.Equal(1, body.GetProperty("moduleVersion").GetInt32());
+        using (var permitted = await SendAsync(HttpMethod.Get, path, apiKey: BusinessApiKey))
+        {
+            Assert.Equal(200, (int)permitted.StatusCode);
+            var body = await ReadJsonAsync(permitted);
+            Assert.Equal(publicationId, body.GetProperty("publicationId").GetGuid());
+            Assert.Equal(ApplicationCode, body.GetProperty("applicationCode").GetString());
+            Assert.Equal(ModuleCode, body.GetProperty("moduleCode").GetString());
+            Assert.Equal(1, body.GetProperty("moduleVersion").GetInt32());
+        }
+
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            "application",
+            ApplicationCode,
+            "access",
+            "permit",
+            BusinessRole);
+        var repository = new PostgresBusinessModulePublicationRepository(Database.ConnectionString);
+        await repository.ActivateAsync(ApplicationCode, ModuleCode, publicationId, 0, null);
+
+        var runtimePath = $"/api/v1/runtime/applications/{ApplicationCode}/business-modules/{ModuleCode}";
+        using var runtime = await SendAsync(HttpMethod.Get, runtimePath, apiKey: BusinessApiKey);
+        Assert.Equal(200, (int)runtime.StatusCode);
+        var runtimeBody = await ReadJsonAsync(runtime);
+        Assert.Equal(publicationId, runtimeBody.GetProperty("publication").GetProperty("publicationId").GetGuid());
+        Assert.Equal(1, runtimeBody.GetProperty("activation").GetProperty("activationRevision").GetInt64());
     }
 
     private async Task<Guid> SeedPublicationAsync()
