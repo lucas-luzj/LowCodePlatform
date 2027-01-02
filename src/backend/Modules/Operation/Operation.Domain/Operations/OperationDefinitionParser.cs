@@ -603,6 +603,11 @@ public static class OperationDefinitionParser
                 {
                     var projection = step.OutputProjection[projectionIndex];
                     var projectionPath = path + $".output_projection[{projectionIndex}]";
+                    if (projection is null)
+                    {
+                        AddError(diagnostics, projectionPath, "Output projection entry must be an object.");
+                        continue;
+                    }
                     if (string.IsNullOrWhiteSpace(projection.OutputKey) || !FieldIdRegex.IsMatch(projection.OutputKey))
                         AddError(diagnostics, projectionPath + ".output_key", $"output_key must match {FieldIdPattern}.");
                     else if (!projectionKeys.Add(projection.OutputKey))
