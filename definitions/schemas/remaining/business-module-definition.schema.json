@@ -67,7 +67,8 @@
       "items": { "$ref": "#/$defs/version_reference" }
     },
     "content_hash": {
-      "$ref": "#/$defs/sha256"
+      "$ref": "#/$defs/sha256",
+      "description": "Server-recomputed SHA-256 of RFC 8785 JCS canonical BusinessModuleDefinition content. Root service metadata fields are excluded as specified by R2-DEC-07."
     },
     "artifact_hash": {
       "$ref": "#/$defs/sha256"
@@ -191,5 +192,16 @@
     }
   ],
   "x-r1-protocol": "REM-BDM-001/REM-BDM-002/REM-BDM-003",
+  "x-r2-protocol-amendments": ["R2-DEC-07"],
+  "x-content-hash": {
+    "canonicalization": "RFC8785-JCS",
+    "algorithm": "SHA-256",
+    "format": "sha256:<lowercase-hex>",
+    "excluded_root_properties": ["content_hash", "draft_revision", "created_at", "updated_at", "created_by", "updated_by", "artifact_hash", "publication_id", "published_at", "diagnostics"],
+    "object_property_order": "UTF-16 ordinal",
+    "array_order": "preserved",
+    "duplicate_object_properties": "reject",
+    "non_finite_numbers": "reject"
+  },
   "x-r1-batch": "A"
 }
