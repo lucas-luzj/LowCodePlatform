@@ -11,8 +11,8 @@
 |---|---|---|---|
 | R2-1 Computed Field | R2-DEC-01 已批准 typed-value union；待更新 Result Schema/vectors/serializer | 不得输出违反冻结 Schema 的 typed result | `R2-1-SOURCE-MAP.md` §相关 PCR-CF-13 |
 | R2-1 Definition Snapshot | R2-DEC-02 已批准 immutable computed_definition_snapshot；待实现存储、发布与 exact resolver | BQM/Operation 不得从 Draft/latest 拼装计算定义 | `R2-1-SOURCE-MAP.md` §3–8；PCR-DEF-03 |
-| R2-2 Aggregate Replace | R2-DEC-03 已批准全量替换、逐子项授权/版本与单事务语义；Runtime 尚未实现 | `replace_child_collection` 继续 501 fail-closed | `R2-2-AGGREGATE-RUNTIME-EXECUTION.md` |
-| R2-2 Business Action Sequence | R2-DEC-04 已批准；acceptance/consumer/executor/receipt/replay/compensation 源码已接通，PG E2E 与 unit tests 待执行 | 生产入口源码已允许 fail/reject/compensate；尚未验证，不得视为发布通过 | `R2-2-BUSINESS-ACTION-SEQUENCE-BLOCKERS.md` |
+| R2-2 Aggregate Replace | R2-DEC-03 已批准全量替换、逐子项授权/版本与单事务语义；Runtime 已实现并接入固定 200 条预算 | 代码未验证；真实 PostgreSQL 整批回滚/幂等/并发验收前不得发布 | `R2-2-AGGREGATE-RUNTIME-EXECUTION.md` |
+| R2-2 Business Action Sequence | R2-DEC-04 已批准；acceptance/consumer/executor/receipt/replay/compensation 与 schema soundness hardening 已接通；unit + B5 PG E2E 测试源码已补齐 | 生产入口源码已接通但未验证；build/unit/PG/CI 未通过前不得视为已验收/发布 | `R2-2-BUSINESS-ACTION-SEQUENCE-BLOCKERS.md` |
 | R2-2 Workflow Task Input Authorization | R2-DEC-05 已批准；workflow_only/entity_field 显式绑定、两阶段授权与 exact app/workflow binding checks 已接线，集成测试待执行 | 保留 Task visibility、目标记录 A3 与 pinned InputSchema 校验；不将 property name 推断为实体字段；无映射的任意字段不自动授权 | `R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md` |
 | R2-3 BusinessModule Authorization | R2-DEC-06 已批准；A3 Registry/schema/migration 与 Draft create/edit_draft save、validate/compile-preview PDP 已接线 | Draft 管理 API 按动作授权；publish API/发布审计未实现，不开放 | `R2-3-PROTOCOL-BLOCKERS.md` §2 |
 | R2-3 content_hash | R2-DEC-07 已批准；canonicalizer/schema 1.1.0/vectors 已提交并接入 Draft API，待编译与测试 | 服务端 canonical hash 校验已接线；未验证不视为完整性门禁通过 | `R2-3-PROTOCOL-BLOCKERS.md` §3 |
