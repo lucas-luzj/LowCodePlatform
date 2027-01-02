@@ -164,7 +164,7 @@ R2 必须在 A3 建立一个供 BQM/Operation 调用的计算依赖授权服务�
 - 不得通过把 money 降级为裸 decimal/字符串来规避币种语义；
 - 对依赖该序列化合同的 BQM display 正式输出暂列 BLOCKED: CONTRACT_CONFLICT；其他可独立验证的 Engine 单测/类型检查可以继续。
 
-已批准语义见 R2-PROTOCOL-DECISION-PROPOSALS.md §2（R2-DEC-01）；本轮新增版本化 `computation-protocol/1.1.0` Schema/vectors（result 固定 `protocol_version=1.1.0`）、`ComputationResultValue` tagged union、严格 JSON converter、kind/version 不可变的 `ComputationResult` contract 与 `FromExpressionValue` adapter；旧 `1.0.0-draft` URI 保留不变。Operation.UnitTests 增加 serializer 与 schema-vector 测试源码，未执行。Engine Result 对外序列化、显式版本协商、Definition/BQM 生产接线仍未完成。
+已批准语义见 R2-PROTOCOL-DECISION-PROPOSALS.md §2（R2-DEC-01）；本轮新增版本化 `computation-protocol/1.1.0` Schema/vectors（result 固定 `protocol_version=1.1.0`）、`ComputationResultValue` tagged union、严格 JSON converter、kind/version 不可变的 `ComputationResult` contract 与 `FromExpressionValue` adapter；旧 `1.0.0-draft` URI 保留不变。Operation.UnitTests 增加 converter、Engine serializer 与 schema-vector 测试源码，未执行。Engine serializer 已固定 protocol_version 并在 masked 时强制 null；Definition/BQM 生产消费链、显式版本协商/历史读取仍未完成。
 
 ## 7. 实施分解与验收门禁
 
