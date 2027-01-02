@@ -2,6 +2,7 @@ using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.BusinessModule.Contracts;
 using LowCodePlatform.Infrastructure.Ui;
+using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Workflow.Application.Abstractions;
@@ -20,6 +21,7 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
     private readonly IRecordIdentityResolver _entities;
     private readonly IStorageMappingResolver _mappings;
     private readonly IUiDefinitionSnapshotReader _uiDefinitions;
+    private readonly IDefinitionRepository _definitions;
     private readonly IOperationDefinitionRepository _operations;
     private readonly IBepDefinitionRepository _beps;
     private readonly IWorkflowDefinitionRepository _workflows;
@@ -28,6 +30,7 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
         IRecordIdentityResolver entities,
         IStorageMappingResolver mappings,
         IUiDefinitionSnapshotReader uiDefinitions,
+        IDefinitionRepository definitions,
         IOperationDefinitionRepository operations,
         IBepDefinitionRepository beps,
         IWorkflowDefinitionRepository workflows)
@@ -35,6 +38,7 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
         _entities = entities ?? throw new ArgumentNullException(nameof(entities));
         _mappings = mappings ?? throw new ArgumentNullException(nameof(mappings));
         _uiDefinitions = uiDefinitions ?? throw new ArgumentNullException(nameof(uiDefinitions));
+        _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _operations = operations ?? throw new ArgumentNullException(nameof(operations));
         _beps = beps ?? throw new ArgumentNullException(nameof(beps));
         _workflows = workflows ?? throw new ArgumentNullException(nameof(workflows));
@@ -103,6 +107,26 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
         // this resolver adapter contract, while target_version pins the immutable artifact.
         if (reference.MappingVersion != 1)
             return null;
+
+        if (string.Equals(reference.TargetType, "relationship", StringComparison.Ordinal))
+        {
+            var relationship = await _definitions.GetPublishedAsync(
+                applicationCode,
+                "relationship",
+                reference.TargetCode,
+                reference.TargetVersion,
+                cancellationToken).ConfigureAwait(false);
+            return relationship is not null
+                && string.Equals(relationship.ApplicationId, applicationCode, StringComparison.Ordinal)
+                && string.Equals(relationship.DefinitionType, "relationship", StringComparison.Ordinal)
+                && string.Equals(relationship.DefinitionId, reference.TargetCode, StringComparison.Ordinal)
+                && relationship.Version == reference.TargetVersion
+                && string.Equals(relationship.Status, "published", StringComparison.Ordinal)
+                && string.Equals(relationship.ContentHash, reference.TargetArtifactHash, StringComparison.Ordinal)
+                    ? new BusinessModuleResolvedReference("relationship", relationship.DefinitionId,
+                        relationship.Version, relationship.ContentHash, 1, IsPublished: true)
+                    : null;
+        }
 
         if (string.Equals(reference.TargetType, "operation", StringComparison.Ordinal))
         {
