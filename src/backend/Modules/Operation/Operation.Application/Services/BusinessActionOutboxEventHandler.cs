@@ -422,11 +422,11 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                 return OutboxDeliveryResult.Success();
             }
 
-            var failure = OutboxDeliveryResult.NonRetryable("Business Action BEP execution failed.");
+            var bepFailure = OutboxDeliveryResult.NonRetryable("Business Action BEP execution failed.");
             await FinalizeActionExecutionAsync(
                 acceptedExecution,
                 evt,
-                failure,
+                bepFailure,
                 bepOutput,
                 OperationContractConstants.BusinessActionFailedResultCode,
                 "Business Action BEP execution failed.",
