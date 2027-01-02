@@ -92,7 +92,7 @@ BusinessModuleDefinition Schema 已升至 1.1.0，新增 x-content-hash amendmen
 - 新增 PublishedSnapshot 与 ActivationPointer 两份独立 JSON Schema/vectors；原 publication job schema 升至 1.1.0，移除 activated/activated_at 权威字段。
 - 新增 PostgresBusinessModulePublicationRepository：PublishAsync 仅接受 Ready 版本并在单事务内写 Published metadata + immutable snapshot；ActivateAsync 按 expectedActivationRevision 更新指针，支持回滚到既有 publication；ResolveActivePublicationAsync 只通过 activation_pointer 精确联接 publication_id，不存在 latest fallback。
 - 新增 PostgreSQL 集成测试源码覆盖发布快照、激活 revision、陈旧 revision 拒绝与快照不可变；尚未执行。
-- Runtime activation resolver、A3 publish/activate API 接线、完整 publication job/receipt orchestration 尚未完成；状态 IMPLEMENTED_NOT_VERIFIED。
+- 现有 publication read、activate（A3 activate）与 active snapshot read 路由已接线，但尚未执行真实 PostgreSQL/API 测试；publish API、完整 publication job/receipt orchestration 与发布审计仍未完成；状态 IMPLEMENTED_NOT_VERIFIED。
 
 ## 10. Draft management API vertical slice (IMPLEMENTED_NOT_VERIFIED)
 
