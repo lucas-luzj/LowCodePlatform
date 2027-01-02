@@ -13,6 +13,7 @@
 | R2-1 Definition Snapshot | computed definition、dependency graph、function registry version、engine semantic version 的发布快照生命周期尚未冻结/闭环 | BQM/Operation 不得从 Draft/latest 拼装计算定义 | `R2-1-SOURCE-MAP.md` §3–8；PCR-DEF-03 |
 | R2-2 Aggregate Replace | replace collection 的删除模式、差异规则、缺失子项、并发版本和父子授权语义仍有协议缺口 | `replace_child_collection` 继续 501 fail-closed | `R2-2-AGGREGATE-RUNTIME-EXECUTION.md` |
 | R2-2 Business Action Sequence | 每步 input/output/target/version mapping、step receipt、失败和补偿语义缺失 | `operation_sequence` 继续 501 fail-closed | `R2-2-BUSINESS-ACTION-SEQUENCE-BLOCKERS.md` |
+| R2-2 Workflow Task Input Authorization | Workflow InputSchema property 与 Entity field_id / A3 usage 无冻结映射；受理后策略变化语义未定义 | 保留 Task visibility、目标记录 A3 与 pinned InputSchema 校验；不将 property name 推断为实体字段 | `R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md` |
 | R2-3 BusinessModule Authorization | REM-BDM-015 module actions 不在 A3 Registry 的 resource/action allowlist | 不开放普通业务主体的管理 API；不得粗略映射为 application.admin | `R2-3-PROTOCOL-BLOCKERS.md` §2 |
 | R2-3 content_hash | canonical JSON、hash preimage、排除字段、跨语言向量未冻结 | content_hash 只作为不可信元数据，不可用于完整性证明或生产发布 | `R2-3-PROTOCOL-BLOCKERS.md` §3 |
 | R2-3 Published Lifecycle | published snapshot、activation pointer、精确版本 Runtime resolution 的生命周期未闭环 | 不启用 Published/Activation/Runtime resolution | `R2-3-PROTOCOL-BLOCKERS.md` §4 |
