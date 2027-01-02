@@ -380,6 +380,23 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         await RegisterAndPublishOperationAsync(
             operationId,
             BuildWorkflowTaskActionOperationDefinition(operationId, "complete"));
+        var executionCountBeforeInvalidInput = await Database.CountExecutionAsync();
+        var invalidRequest = new JsonObject
+        {
+            ["idempotency_key"] = "workflow-task-complete-invalid-input",
+            ["input"] = new JsonObject
+            {
+                ["task_id"] = taskId.ToString("D"),
+                ["expected_version"] = 2,
+                ["input"] = new JsonObject { ["comment"] = "decision is required" }
+            }
+        };
+        using (var invalid = await ExecuteOperationAsync(operationId, invalidRequest.ToJsonString(), ManagerApiKey))
+        {
+            await AssertErrorAsync(invalid, 422, "OPERATION_INPUT_INVALID");
+        }
+        Assert.Equal(executionCountBeforeInvalidInput, await Database.CountExecutionAsync());
+
         var request = new JsonObject
         {
             ["idempotency_key"] = "workflow-task-complete-operation",
