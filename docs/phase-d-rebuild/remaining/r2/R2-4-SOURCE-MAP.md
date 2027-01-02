@@ -123,7 +123,7 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - `LayoutNodeRenderer` 现对每个布局节点消费 `visible_when`，通过 `RenderPlanRenderer.conditionEvaluator` 接收宿主求值能力。
 - `RuntimePageHost` 使用当前受限 `InteractionContext` 调用统一 `evaluateCondition`；ConditionRef 仍由注入的权威 resolver 解析，未配置 resolver 或求值异常时节点不挂载并发出诊断。
 - 递归的 stack/grid/flex/component children 均传递同一 evaluator。
-- 已增加 renderer 测试覆盖 true/false 显示行为和无 resolver 时 fail-closed。
+- 已增加 renderer 测试覆盖 true/false 显示行为和无 resolver 时 fail-closed。 resolver 异常诊断仅返回稳定错误码和通用消息，不再把底层 exception message 透传到 UI；已有负向测试断言异常细节不泄露（未执行）。
 - 本增量只完成布局节点 `visible_when`。`presentation.display_rules` 的 target 解析、effect 叠加优先级、enable/disable/require/readonly 组件 ABI 投影仍未实现；不得将 REM-UI-002 标记为完成。
 
 ### 5.8 预览与生产共用 ConditionRef 求值入口
