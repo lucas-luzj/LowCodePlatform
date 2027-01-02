@@ -2,6 +2,8 @@ using LowCodePlatform.Infrastructure;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.Infrastructure.Bep;
 using LowCodePlatform.Operation.Infrastructure.Persistence;
+using LowCodePlatform.Operation.Infrastructure.Security;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -20,6 +22,9 @@ public static class OperationInfrastructureServiceCollectionExtensions
         services.TryAddSingleton<PostgresConnectionFactory>();
         services.TryAddScoped<IOperationDefinitionRepository>(sp =>
             new PostgresOperationDefinitionRepository(sp.GetRequiredService<PostgresConnectionFactory>()));
+        services.TryAddSingleton<IWorkflowTaskInputProtector>(sp =>
+            new AesGcmWorkflowTaskInputProtector(
+                sp.GetRequiredService<IConfiguration>()["WorkflowTaskInputEncryption:Key"]));
         services.TryAddScoped<IOperationTransactionRunner>(sp =>
             new PostgresOperationTransactionRunner(sp.GetRequiredService<PostgresConnectionFactory>()));
         services.TryAddScoped<IOperationSequenceStepReceiptRepository>(sp =>
