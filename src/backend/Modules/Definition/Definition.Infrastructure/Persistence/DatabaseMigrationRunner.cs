@@ -10,6 +10,7 @@ namespace LowCodePlatform.Definition.Infrastructure.Persistence;
 public sealed class DatabaseMigrationRunner
 {
     public const string MigrationFileName = "001_definition_schema.sql";
+    public const string ComputedSnapshotMigrationFileName = "020_computed_definition_snapshot.sql";
     public const string RelativeMigrationPath = "database/migrations/" + MigrationFileName;
 
     private readonly Func<CancellationToken, Task<NpgsqlConnection>> _openConnection;
@@ -48,6 +49,22 @@ public sealed class DatabaseMigrationRunner
             throw new InvalidOperationException($"Migration file '{_migrationFilePath}' is empty.");
         }
 
+        await ExecuteMigrationAsync(sql, cancellationToken).ConfigureAwait(false);
+
+        var snapshotMigrationPath = Path.Combine(
+            Path.GetDirectoryName(_migrationFilePath)!,
+            ComputedSnapshotMigrationFileName);
+        if (File.Exists(snapshotMigrationPath))
+        {
+            var snapshotSql = await File.ReadAllTextAsync(snapshotMigrationPath, cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(snapshotSql))
+                throw new InvalidOperationException($"Migration file '{snapshotMigrationPath}' is empty.");
+            await ExecuteMigrationAsync(snapshotSql, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task ExecuteMigrationAsync(string sql, CancellationToken cancellationToken)
+    {
         await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(sql, connection, transaction)
