@@ -55,7 +55,7 @@ public sealed class ComputationResultValueJsonConverter : JsonConverter<Computat
         "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
     private static readonly Regex DateTimeOffsetPattern = new(
-        "(Z|[+-][0-9]{2}:[0-9]{2})$",
+        "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
     public override ComputationResultValue Read(
         ref Utf8JsonReader reader,
