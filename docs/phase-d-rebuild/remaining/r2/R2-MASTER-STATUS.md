@@ -108,14 +108,14 @@
 - 已补 aggregate idempotency replay 的父/子 A3 重授权、children 输出投影及子事件目标识别；若事件不能唯一匹配已授权子实体则 fail-closed。
 - 已新增真实 PostgreSQL 集成测试源码：正向双子更新、幂等重放、第二条子记录 stale version 导致首条更新和所有 Operation 事务记录整体回滚。
 - 目前仍是**未验证代码**：未执行 backend build、单测、PostgreSQL integration 或 CI。首切片对包含父侧 effects/state_transitions/preconditions/invariants/rules 的 child_update 定义明确返回 501，不静默忽略；后续必须基于冻结语义补齐或记录协议解释缺口。
-- 代码提交：`8b9aff57`（错误码）、`afede737`/`82bf2e32`（Runtime）、`0e814573`/`0d56fe35`/`d379955a`/`6ec8f861`（重放授权与投影）、`d97f98fb`/`35bb438e`/`9431939d`/`000bfa60`/`804aa9a1`/`2cbf9b3d`（集成测试）。
+- 代码提交：`8b9aff57`（错误码）、`afede737`/`82bf2e32`（Runtime）、`0e814573`/`0d56fe35`/`d379955a`/`6ec8f861`（重放授权与投影）、`d97f98fb`/`35bb438e`/`9431939d`/`000bfa60`/`804aa9a1`/`2cbf9b3d`、`929e7ed7`（集成测试）。
 
 ### 4.6 2027-01-02 child_delete 首切片进度（未验证）
 
 - 已接入 `child_delete` 专用 Runtime handler：父/子显式 A3 action、父版本和子版本检查、子记录归属校验、BusinessData 删除端口同事务执行。
 - `delete_mode` 的 restrict/cascade override 当前 fail-closed；仅接受默认 BusinessData soft-delete 路径。BusinessData 对被删子实体自身的已发布 outgoing relationships 执行权威删除策略，Operation 不复制删除策略。
 - 输出使用最小 `{record_id, deleted:true}` 子记录回执；ReplayOutputProjector 已支持该封闭回执形状。重放时区分 active/deleted child，重新检查子记录范围和事件投影策略。
-- 已新增真实 PostgreSQL 集成测试源码覆盖多子删除、第二条子版本冲突整批回滚、软删除版本变化、Outbox 事件和幂等重放；另覆盖显式 restrict/cascade override 返回 501 且不产生业务/Operation 持久化副作用；尚未执行。
+- 已新增真实 PostgreSQL 集成测试源码覆盖多子删除、第二条子版本冲突整批回滚、软删除版本变化、Outbox 事件和幂等重放；显式 restrict/cascade override 返回 501 且无持久化副作用；新增跨父记录伪造子 ID 删除返回 404 且子记录保持 active 的负向测试；尚未执行。
 
 
 
