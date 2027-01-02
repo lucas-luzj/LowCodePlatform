@@ -146,7 +146,10 @@ public sealed class BusinessModuleDraftServiceTests
     private static string Definition(string applicationCode, string moduleCode, int draftRevision, bool includeReference = false)
     {
         const string placeholder = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-        var json = $$"""
+        var references = includeReference
+            ? """[{"target_type":"entity","target_code":"customer","target_version":1,"mapping_version":1,"target_artifact_hash":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]"""
+            : "[]";
+        var json = $"""
         {
           "schema_version": "1.0.0",
           "application_code": "{{applicationCode}}",
@@ -155,7 +158,7 @@ public sealed class BusinessModuleDraftServiceTests
           "module_version": 1,
           "status": "Draft",
           "draft_revision": {{draftRevision}},
-          "version_reference": {{(includeReference ? "[{\\\"target_type\\\":\\\"entity\\\",\\\"target_code\\\":\\\"customer\\\",\\\"target_version\\\":1,\\\"mapping_version\\\":1,\\\"target_artifact_hash\\\":\\\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\\"}]" : "[]")}},
+          "version_reference": {{references}},
           "content_hash": "{{placeholder}}",
           "updated_at": "2027-01-01T00:00:00Z"
         }
