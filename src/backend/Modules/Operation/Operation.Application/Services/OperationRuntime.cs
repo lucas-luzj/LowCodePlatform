@@ -2919,6 +2919,7 @@ public sealed class OperationRuntime : IOperationRuntime
         var projectedEvents = new List<OperationEmittedEvent>();
         var businessContext = BuildBusinessContext(executionId, principal, correlationId);
         var aggregateChanged = false;
+        var aggregateBatchSize = 0;
 
         foreach (var mutation in definition.AggregateMutations)
         {
@@ -2978,6 +2979,20 @@ public sealed class OperationRuntime : IOperationRuntime
                 parentRecordId,
                 cancellationToken).ConfigureAwait(false);
             var existingById = existingChildren.ToDictionary(child => child.Id);
+            var createItemCount = items.EnumerateArray().Count(item =>
+                item.ValueKind == JsonValueKind.Object
+                && item.TryGetProperty(itemOperationField, out var operation)
+                && operation.ValueKind == JsonValueKind.String
+                && string.Equals(operation.GetString(), "create", StringComparison.Ordinal));
+            aggregateBatchSize = checked(aggregateBatchSize + existingChildren.Count + createItemCount);
+            if (aggregateBatchSize > BusinessDataContractConstants.MaxChildrenPerRequest)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.ChildCollectionInvalid,
+                    $"replace_child_collection exceeds the platform batch limit of {BusinessDataContractConstants.MaxChildrenPerRequest} affected child records.",
+                    422);
+            }
+
             var retainedIds = new HashSet<Guid>();
             var relationshipOutput = new JsonArray();
 
