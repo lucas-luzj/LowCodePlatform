@@ -35,6 +35,22 @@ public sealed class OperationSequenceDefinitionResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_RejectsPublishedRecordFromAnotherApplication()
+    {
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2, Guid.Parse("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")));
+        var resolver = new OperationSequenceDefinitionResolver(repository);
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            resolver.ResolveAsync(
+                "crm",
+                ApplicationId,
+                "submit_order",
+                7,
+                Binding(Step("archive", "archive_customer", 2))));
+    }
+
+    [Fact]
     public async Task ResolveAsync_DoesNotFallBackWhenPinnedVersionIsUnavailable()
     {
         var repository = new FakeDefinitionRepository();
@@ -120,7 +136,7 @@ public sealed class OperationSequenceDefinitionResolverTests
     private static OperationBusinessActionStep Step(string stepId, string operationId, int version) =>
         new() { StepId = stepId, OperationId = operationId, Version = version };
 
-    private static OperationDefinitionRecord CreateRecord(string operationId, int version)
+    private static OperationDefinitionRecord CreateRecord(string operationId, int version, Guid? applicationId = null)
     {
         var node = JsonNode.Parse(SchemaTestHelper.ReadRepoText(
             "definitions/schemas/operation/samples/valid-archive-customer.json"))!.AsObject();
@@ -131,7 +147,7 @@ public sealed class OperationSequenceDefinitionResolverTests
         {
             Id = Guid.NewGuid(),
             DefinitionId = Guid.NewGuid(),
-            ApplicationDbId = ApplicationId,
+            ApplicationDbId = applicationId ?? ApplicationId,
             OperationId = operationId,
             Version = version,
             Status = OperationContractConstants.LifecyclePublished,
