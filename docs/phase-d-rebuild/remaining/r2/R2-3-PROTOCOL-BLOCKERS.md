@@ -43,19 +43,17 @@ REM-BDM-015 冻结动作集合已进入 A3 ResourceAuthorizationRegistry：
 
 **批准方案（R2-DEC-06）：** 新增 business_module resource type，resource identity 为 application_id + module_code，动作采用上列八项；publish/activate 为 high-risk actions。未自动授予任何角色权限；显式 deny 优先，未知 resource/action 拒绝。
 
-1. 是否新增 business_module resource type 与上述 action allowlist；
-2. 资源 ID 的规范形式（建议以 application + module_code 为唯一定位，但需明确数据库/请求语义）；
-3. 模块管理员如何映射为全部动作，及其与 application.admin 的关系；
-4. 每个动作的审计事件、缓存/高风险策略及错误码映射；
-5. 对现有 A3 application/page policy 的向后兼容要求。
+- 已按批准方案新增 `business_module` resource type，resource identity 为 application_id + module_code。
+- 八项动作已进入 allowlist；未自动授予角色权限，显式 deny 优先，未知 resource/action 拒绝。
+- Draft/history/publication/activation 路由逐动作执行 PDP 并记录摘要审计；publish API 尚未实现，不得因 registry 已登记 publish action 而误判为可发布。
 
 Draft create/edit/validate/read、history/publication read 与 activate 已逐动作接入 PDP；publish API/发布编排尚未实现，仍不得开放生产发布。PlatformAdmin-only 临时接口不能替代逐动作 A3 授权。
 
-## 3. R2-DEC-07 content_hash canonicalization (IMPLEMENTED_NOT_VERIFIED)
+## 3. R2-DEC-07 content_hash canonicalization (IMPLEMENTED_AND_VERIFIED)
 
 原始问题是 content_hash 自引用及服务端维护字段是否纳入 preimage。负责人已批准 R2-DEC-07，并冻结根级排除字段与 RFC 8785 JCS canonicalization。
 
-负责人已批准 R2-DEC-07。已新增 RFC 8785 JCS canonicalizer，服务端重算 SHA-256，并在 Draft service 与 PostgreSQL repository 两个边界校验；新增哈希单元测试源码。测试尚未执行，仍标记 NOT_VERIFIED。
+负责人已批准 R2-DEC-07。RFC 8785 JCS canonicalizer、服务端双边界 SHA-256 校验及 hash vectors 已由 CI run 53303344891 的 Backend unit/contract 与 Ui PostgreSQL suites 验证通过。
 
 批准语义（R2-DEC-07，已批准）：
 
@@ -65,7 +63,7 @@ Draft create/edit/validate/read、history/publication read 与 activate 已逐�
 4. hash 格式为 sha256:<lowercase hex>；重复 object property、非有限数字和无法 canonicalize 的内容拒绝。
 5. Compile Preview artifact 先固定 compiler/schema version、application/module identity、draft revision、content_hash 与精确版本引用，再对 canonical artifact JSON 计算 SHA-256。后续发布工件仍须绑定 publication snapshot 与完整验证收据。
 
-BusinessModuleDefinition Schema 已升至 1.1.0，新增 x-content-hash amendment 元数据；新增跨语言固定 vectors。当前代码已实现 Draft content hash 校验与 Compile Preview canonical artifact hash，但尚未执行编译/测试，仍为 NOT_VERIFIED。
+BusinessModuleDefinition Schema 已升至 1.1.0，新增 x-content-hash amendment 元数据；跨语言固定 vectors、Draft content hash 校验与 Compile Preview canonical artifact hash 已在 CI run 53303344891 的 Backend build/unit 与 Ui PostgreSQL suites 通过。完整发布工件仍需绑定 publication snapshot 与验证收据。
 ## 4. 下一步
 
 1. 按项目负责人 2027-01-01 的开发优先、验证后置指令，继续完成 R2 中不依赖未批准协议的实现；开发期间不等待 CI。
@@ -94,7 +92,7 @@ BusinessModuleDefinition Schema 已升至 1.1.0，新增 x-content-hash amendmen
 - PostgreSQL 集成测试覆盖发布快照、激活 revision、陈旧 revision 拒绝与快照不可变；当前 CI run 53303344891 的 Ui.IntegrationTests 56/56 通过。
 - 现有 publication read、activate（A3 activate）与 active snapshot read 路由已接线，但尚未执行真实 PostgreSQL/API 测试；publish API、完整 publication job/receipt orchestration 与发布审计仍未完成；状态 IMPLEMENTED_NOT_VERIFIED。
 
-## 10. Draft management API vertical slice (IMPLEMENTED_NOT_VERIFIED)
+## 10. Draft management API vertical slice (IMPLEMENTED_AND_VERIFIED_SLICES)
 
 - Platform.Api now references BusinessModule.Application and registers the offline BusinessModule JSON Schema validator, draft compiler/service, PostgreSQL draft repository and the exact entity/storage-mapping reference adapter. Unsupported target types remain fail-closed.
 - Added A3-protected routes:
@@ -104,7 +102,7 @@ BusinessModuleDefinition Schema 已升至 1.1.0，新增 x-content-hash amendmen
 - No BusinessModule publish endpoint is exposed. Activation remains limited to an existing immutable publication snapshot; this work does not provision upstream artifacts or bypass publication/activation gates.
 - Ui.IntegrationTests cover A3 denial-before-write, saving with unpublished references, validation/preview fail-closed behavior, reference-free preview and entity resolver exact version/hash/mapping checks. CI run 53303344891 passed the UI PostgreSQL integration suite 56/56.
 
-## 8. BusinessModule publication history route (IMPLEMENTED_NOT_VERIFIED)
+## 8. BusinessModule publication history route (IMPLEMENTED_AND_VERIFIED_SLICES)
 
 - `IBusinessModulePublicationRepository.ListPublicationsAsync` 与 PostgreSQL 实现按精确 application/module 返回不可变 publication snapshots，按 module_version/published_at 倒序；默认上限 100，调用方只能请求 1–100，不支持无界读取。
 - 新增 `GET /api/v1/management/applications/{applicationCode}/business-modules/{moduleCode}/history`，读取前执行 A3 `business_module + read_history`，并记录 `business_module.read_history` 审计摘要（仅数量与 limit，不含 snapshot payload）。
