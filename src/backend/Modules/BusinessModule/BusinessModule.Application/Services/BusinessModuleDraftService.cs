@@ -70,17 +70,26 @@ public sealed class BusinessModuleDraftService
                 "BusinessModule content cannot be canonicalized for hash verification.")]);
         }
 
-        if (definition is null
-            || !string.Equals(canonicalContentHash, request.ContentHash, StringComparison.Ordinal)
-            || !string.Equals(definition.ContentHash, canonicalContentHash, StringComparison.Ordinal)
-            || !string.Equals(definition.ApplicationCode, request.ApplicationCode, StringComparison.Ordinal)
+        if (definition is null)
+        {
+            return Invalid("BusinessModule definition could not be decoded.");
+        }
+
+        if (!string.Equals(canonicalContentHash, request.ContentHash, StringComparison.Ordinal)
+            || !string.Equals(definition.ContentHash, canonicalContentHash, StringComparison.Ordinal))
+        {
+            return new BusinessModuleDraftSaveResult(false, null, [new BusinessModuleDiagnostic(
+                BusinessModuleContractConstants.ContentHashMismatch,
+                "BusinessModule content hash does not match its canonical content.")]);
+        }
+
+        if (!string.Equals(definition.ApplicationCode, request.ApplicationCode, StringComparison.Ordinal)
             || !string.Equals(definition.ModuleCode, request.ModuleCode, StringComparison.Ordinal)
             || definition.ModuleVersion != request.ModuleVersion
             || !string.Equals(definition.Status, BusinessModuleContractConstants.StatusDraft, StringComparison.Ordinal)
-            || definition.DraftRevision != request.ExpectedDraftRevision + 1
-            || !string.Equals(definition.ContentHash, request.ContentHash, StringComparison.Ordinal))
+            || definition.DraftRevision != request.ExpectedDraftRevision + 1)
         {
-            return Invalid("Draft metadata, expected revision or content hash does not match the save request.");
+            return Invalid("Draft metadata or expected revision does not match the save request.");
         }
 
         var validation = await _compiler.ValidateDraftAsync(request.Content, cancellationToken)
