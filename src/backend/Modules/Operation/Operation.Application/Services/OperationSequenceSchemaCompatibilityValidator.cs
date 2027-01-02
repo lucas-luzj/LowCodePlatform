@@ -280,6 +280,12 @@ public static class OperationSequenceSchemaCompatibilityValidator
                 && items.ValueKind == JsonValueKind.Object
                 && IsArrayIndex(token))
             {
+                var index = int.Parse(token, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture);
+                if (!current.TryGetProperty("minItems", out var minimumItems)
+                    || !minimumItems.TryGetInt32(out var minimum)
+                    || minimum <= index)
+                    throw new OperationSequenceDefinitionException(
+                        $"JSON Pointer '{pointer}' addresses an array item that the source schema does not guarantee to exist.");
                 current = items;
                 continue;
             }
