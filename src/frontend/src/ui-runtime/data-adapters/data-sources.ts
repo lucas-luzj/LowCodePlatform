@@ -59,6 +59,7 @@ export function toListPageResult(page: BqmQueryResultPage): ListPageResult {
     page_size: page.page_size,
     total_count: page.total_count,
     has_more: page.has_more,
+    field_permissions: page.field_permissions,
   };
   if (page.next_cursor !== undefined) {
     result.next_cursor = page.next_cursor;
