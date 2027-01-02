@@ -550,15 +550,17 @@ public sealed class OperationSequenceDefinitionResolverTests
         {
             OutputProjection =
             [
+                new OperationSequenceOutputProjection { OutputKey = "id", SourcePointer = "/id" },
                 new OperationSequenceOutputProjection { OutputKey = "archived", SourcePointer = "/archived" }
             ]
         };
 
+        var parentOutput = JsonNode.Parse("""{"type":"object","properties":{"id":{"type":"string"},"archived":{"type":"boolean"}},"required":["archived"],"additionalProperties":false}""");
         await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
             new OperationSequenceDefinitionResolver(repository).ResolveAsync(
                 "crm",
                 ApplicationId,
-                ParentDefinition(),
+                ParentDefinition(outputSchemaOverride: parentOutput),
                 Binding(first, second)));
     }
 
