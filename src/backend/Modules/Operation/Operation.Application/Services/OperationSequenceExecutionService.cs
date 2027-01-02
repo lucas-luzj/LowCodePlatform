@@ -327,6 +327,18 @@ public sealed class OperationSequenceExecutionService
                 return await HandleFailureAsync(exception.Code, "A child Operation rejected the sequence step.").ConfigureAwait(false);
             }
 
+            if (string.Equals(childResult.Status, OperationContractConstants.ExecutionStatusInProgress, StringComparison.Ordinal)
+                || string.Equals(childResult.Status, OperationContractConstants.ExecutionStatusAccepted, StringComparison.Ordinal))
+            {
+                // A concurrent outbox delivery may observe the same child idempotency key while
+                // the first delivery is still executing. Keep the receipt Running and retry;
+                // never turn an in-progress child into a terminal sequence failure.
+                throw new OperationException(
+                    OperationErrorCodes.OutcomeUnknown,
+                    "A sequence child with the deterministic idempotency key is still in progress.",
+                    503);
+            }
+
             if (!string.Equals(childResult.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal))
             {
                 var errorCode = childResult.Error?.Code ?? "OPERATION_SEQUENCE_STEP_FAILED";
@@ -649,6 +661,17 @@ public sealed class OperationSequenceExecutionService
                     throw new OperationException(
                         OperationErrorCodes.OutcomeUnknown,
                         "A compensation Operation exceeded the remaining sequence execution budget.",
+                        503);
+                }
+
+                if (string.Equals(result.Status, OperationContractConstants.ExecutionStatusInProgress, StringComparison.Ordinal)
+                    || string.Equals(result.Status, OperationContractConstants.ExecutionStatusAccepted, StringComparison.Ordinal))
+                {
+                    // Keep the compensation receipt Running so a retry can replay the same
+                    // idempotency key and observe the child's eventual terminal result.
+                    throw new OperationException(
+                        OperationErrorCodes.OutcomeUnknown,
+                        "A compensation Operation with the deterministic idempotency key is still in progress.",
                         503);
                 }
 
