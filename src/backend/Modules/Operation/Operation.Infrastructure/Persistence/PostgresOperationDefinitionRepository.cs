@@ -343,12 +343,23 @@ public sealed class PostgresOperationDefinitionRepository : IOperationDefinition
         }
     }
 
-    public async Task<OperationDefinitionRecord> PublishAsync(
+    public Task<OperationDefinitionRecord> PublishAsync(
         string applicationCode,
         string operationId,
         Guid? operatorId,
+        CancellationToken cancellationToken = default) =>
+        PublishAsync(applicationCode, operationId, expectedContentHash: null, operatorId, cancellationToken);
+
+    public async Task<OperationDefinitionRecord> PublishAsync(
+        string applicationCode,
+        string operationId,
+        string? expectedContentHash,
+        Guid? operatorId,
         CancellationToken cancellationToken = default)
     {
+        if (expectedContentHash is not null && string.IsNullOrWhiteSpace(expectedContentHash))
+            throw new ArgumentException("Expected content hash cannot be blank.", nameof(expectedContentHash));
+
         await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
         await using var transaction = (NpgsqlTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -386,7 +397,7 @@ public sealed class PostgresOperationDefinitionRepository : IOperationDefinition
             string status;
             await using (var selectVersion = new NpgsqlCommand(
                 """
-                SELECT id, status
+                SELECT id, status, content_hash
                 FROM operation.definition_version
                 WHERE definition_id = @definition_id
                   AND version = @version
@@ -408,6 +419,15 @@ public sealed class PostgresOperationDefinitionRepository : IOperationDefinition
 
                 versionId = reader.GetGuid(0);
                 status = reader.GetString(1);
+                var currentContentHash = reader.GetString(2);
+                if (expectedContentHash is not null
+                    && !string.Equals(currentContentHash, expectedContentHash, StringComparison.Ordinal))
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.ConcurrencyConflict,
+                        "The Operation draft changed after publish-time dependency validation; validate and publish the latest draft.",
+                        409);
+                }
             }
 
             // Throws OPERATION_STATE_TRANSITION_INVALID (409) for published/deprecated versions.
