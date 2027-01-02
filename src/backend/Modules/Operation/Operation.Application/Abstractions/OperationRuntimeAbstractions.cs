@@ -22,7 +22,8 @@ public sealed record WorkflowTaskAuthorizationTarget(
     string? TargetEntityId,
     Guid? TargetRecordId,
     int TaskVersion,
-    JsonElement? TaskInputSchema);
+    JsonElement? TaskInputSchema,
+    IReadOnlyList<OperationWorkflowTaskInputPropertyBinding>? InputPropertyBindings = null);
 
 /// <summary>
 /// Operation-owned port for validating exact Workflow references and resolving task targets.
