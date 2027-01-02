@@ -61,7 +61,8 @@ public sealed class OperationSequenceExecutionService
 
         var failurePolicy = parentDefinition.BusinessAction?.FailurePolicy;
         if (!string.Equals(failurePolicy, "fail", StringComparison.Ordinal)
-            && !string.Equals(failurePolicy, "reject", StringComparison.Ordinal))
+            && !string.Equals(failurePolicy, "reject", StringComparison.Ordinal)
+            && !string.Equals(failurePolicy, "compensate", StringComparison.Ordinal))
             throw new OperationException(
                 OperationErrorCodes.Unsupported,
                 "The operation_sequence failure policy is not supported by the current executor.",
