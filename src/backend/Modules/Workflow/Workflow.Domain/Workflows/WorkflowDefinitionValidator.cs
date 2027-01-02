@@ -314,11 +314,10 @@ public static class WorkflowDefinitionValidator
                     schemaProperties.Add(property.Name);
             }
 
-            if (bindings.Count > 0
-                && (!schema.TryGetProperty("additionalProperties", out var additionalProperties)
-                    || additionalProperties.ValueKind != JsonValueKind.False))
+            if (!schema.TryGetProperty("additionalProperties", out var additionalProperties)
+                || additionalProperties.ValueKind != JsonValueKind.False)
             {
-                Add(diagnostics, WorkflowErrorCodes.StepConfigInvalid, path + ".input_schema.additionalProperties", "task input schemas with property bindings must set additionalProperties=false.");
+                Add(diagnostics, WorkflowErrorCodes.StepConfigInvalid, path + ".input_schema.additionalProperties", "task input schemas must set additionalProperties=false so every input property has an explicit binding.");
             }
         }
         else if (bindings.Count > 0)
