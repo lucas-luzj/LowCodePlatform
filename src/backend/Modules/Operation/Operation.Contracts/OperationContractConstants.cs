@@ -68,6 +68,10 @@ public static class OperationContractConstants
     public const string WorkflowStartRequestedEvent = "workflow.start.requested";
     public const string WorkflowTaskActionRequestedEvent = "workflow.task.action.requested";
     public const string BusinessActionExecuteRequestedEvent = "business_action.execute.requested";
+    public const int OperationSequenceMaxSteps = 16;
+    public const int OperationSequenceMaxOutputProjectionBytes = 64 * 1024;
+    public const int OperationSequenceMaxDurationSeconds = 10 * 60;
+    public const int OperationSequenceMaxNestingDepth = 1;
     public const string WorkflowAcceptedResultCode = "OPERATION_WORKFLOW_ACCEPTED";
     public const string WorkflowActionSucceededResultCode = "OPERATION_WORKFLOW_ACTION_SUCCEEDED";
     public const string WorkflowActionFailedResultCode = "OPERATION_WORKFLOW_ACTION_FAILED";
