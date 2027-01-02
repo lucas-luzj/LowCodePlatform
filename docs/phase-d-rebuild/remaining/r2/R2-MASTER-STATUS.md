@@ -259,3 +259,12 @@
 - 新增测试覆盖对象 key 顺序不敏感、根级服务元数据排除、业务字段/数组顺序敏感、数字规范化、重复属性拒绝、非有限数值拒绝；更新 Draft service 与 repository 测试 fixture。
 - 相关提交：d8d8ca1, 33f0652, c0b8dc7, 73c40ec, bf0110a, d606649, bb9eecf, cbe7508, e6bccd4, 52ad10b, a02003f, 4b85410, 7eada28。
 - 尚未编译、执行单元测试或真实 PostgreSQL 测试；状态 IMPLEMENTED_NOT_VERIFIED。RFC 8785 跨语言固定 vectors、Compile Preview artifact hash 绑定 compiler/schema/exact-reference receipts 仍需补齐。
+
+### 11.3 R2-DEC-07 追加闭环进展
+
+- BusinessModuleDefinition Schema 已升至 1.1.0；schema_version 与 $id 同步更新，旧 1.0.0-draft 保留为历史版本，不静默覆盖。
+- 新增 business-module-content-hash.vectors.json 跨语言固定向量，并在单元测试中校验 canonical preimage 与 SHA-256 digest。
+- Compile Preview artifact hash 已改为对 canonical JSON 计算，artifact 内容包含 schema/compiler version、application/module identity、draft revision、content_hash 和排序后的 exact version bindings。
+- Draft compiler 也会校验 definition 内 content_hash 与服务端重算值一致；不只在 SaveDraft 入口校验。
+- 相关追加提交：ab40c23, 4485f6a, 0496469, 4e262d8, 0adabd0, 16a82f6, 29b8e67, 7a89447, 93f846c, a7043d9, c6a40ed, e721ca3, a581ac3, c2e5f18, d1c1513, 36218a7, 743e752。
+- 所有新增测试仍未执行；DEC-07 当前状态仍为 IMPLEMENTED_NOT_VERIFIED。接下来应先做静态编译风险复核，再进入 DEC-08 发布快照/激活指针实现。
