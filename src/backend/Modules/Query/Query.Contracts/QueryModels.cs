@@ -4,7 +4,30 @@ using System.Text.Json.Serialization;
 namespace LowCodePlatform.Query.Contracts;
 
 public sealed record QuerySource(
-    [property: JsonPropertyName("entity_id")] string EntityId);
+    [property: JsonPropertyName("entity_id")] string EntityId,
+    [property: JsonPropertyName("entity_version")] int? EntityVersion = null);
+
+public sealed record QueryBindingPaginationRequest(
+    [property: JsonPropertyName("page")] int? Page = null,
+    [property: JsonPropertyName("page_size")] int? PageSize = null,
+    [property: JsonPropertyName("cursor")] string? Cursor = null);
+
+public sealed record QueryBindingRequest(
+    [property: JsonPropertyName("query_id")] string QueryId,
+    [property: JsonPropertyName("query_version")] int QueryVersion,
+    [property: JsonPropertyName("module_publication_id")] Guid ModulePublicationId,
+    [property: JsonPropertyName("parameters")] IReadOnlyDictionary<string, JsonElement>? Parameters = null,
+    [property: JsonPropertyName("pagination")] QueryBindingPaginationRequest? Pagination = null);
+
+public sealed record QueryBindingSnapshot(
+    [property: JsonPropertyName("query_id")] string QueryId,
+    [property: JsonPropertyName("query_version")] int QueryVersion,
+    [property: JsonPropertyName("query_content_hash")] string QueryContentHash,
+    [property: JsonPropertyName("entity_id")] string EntityId,
+    [property: JsonPropertyName("entity_version")] int EntityVersion,
+    [property: JsonPropertyName("entity_content_hash")] string EntityContentHash,
+    [property: JsonPropertyName("field_snapshot_hash")] string FieldSnapshotHash,
+    [property: JsonPropertyName("module_publication_id")] Guid ModulePublicationId);
 
 public sealed record QueryProjectionItem(
     [property: JsonPropertyName("field_id")] string FieldId,
@@ -104,7 +127,10 @@ public sealed record QueryResultPage(
     [property: JsonPropertyName("has_more")] bool HasMore = false,
     [property: JsonPropertyName("field_permissions")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyDictionary<string, QueryFieldPermissionProjection>? FieldPermissions = null);
+    IReadOnlyDictionary<string, QueryFieldPermissionProjection>? FieldPermissions = null,
+    [property: JsonPropertyName("binding_snapshot")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    QueryBindingSnapshot? BindingSnapshot = null);
 
 public sealed record AggregateResultRow(
     [property: JsonPropertyName("keys")] IReadOnlyDictionary<string, JsonElement?> Keys,
