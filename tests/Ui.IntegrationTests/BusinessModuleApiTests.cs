@@ -235,7 +235,7 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
         var finalContent = content.ToJsonString();
         using var finalDocument = JsonDocument.Parse(finalContent);
         var contentHash = BusinessModuleContentHasher.Compute(finalDocument.RootElement);
-        var saveRequest = $"""
+        var saveRequest = $$"""
             {
               "expected_draft_revision": 0,
               "content": {{finalContent}},
