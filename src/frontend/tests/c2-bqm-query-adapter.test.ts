@@ -91,12 +91,12 @@ describe('BqmQueryAdapter 请求构造与响应解析', () => {
           has_more: true,
           field_permissions: {
             order_no: {
-              can_read: true, can_write: false, can_filter: true, can_sort: true,
-              can_aggregate: false, can_export: true, can_compute: false, masked: false,
+              state: 'readonly', can_filter: true, can_sort: true,
+              can_aggregate: false, can_export: true, can_compute: false,
             },
             total_amount: {
-              can_read: true, can_write: true, can_filter: true, can_sort: true,
-              can_aggregate: true, can_export: true, can_compute: true, masked: true,
+              state: 'masked', can_filter: true, can_sort: true,
+              can_aggregate: true, can_export: true, can_compute: false,
             },
           },
         },
@@ -123,16 +123,14 @@ describe('BqmQueryAdapter 请求构造与响应解析', () => {
     expect(page.next_cursor).toBe('cursor-2');
     expect(page.has_more).toBe(true);
     expect(page.field_permissions?.order_no).toMatchObject({
-      can_read: true,
-      can_write: false,
+      state: 'readonly',
       can_filter: true,
       can_sort: true,
       can_aggregate: false,
       can_export: true,
       can_compute: false,
-      masked: false,
     });
-    expect(page.field_permissions?.total_amount.masked).toBe(true);
+    expect(page.field_permissions?.total_amount.state).toBe('masked');
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const call = fetchImpl.mock.calls[0];
@@ -415,8 +413,8 @@ describe('BqmQueryAdapter 请求构造与响应解析', () => {
           has_more: false,
           field_permissions: {
             order_no: {
-              can_read: true, can_write: false, can_filter: true, can_sort: true,
-              can_aggregate: false, can_export: false, can_compute: false, masked: false,
+              state: 'readonly', can_filter: true, can_sort: true,
+              can_aggregate: false, can_export: false, can_compute: false,
             },
           },
         },
@@ -431,7 +429,7 @@ describe('BqmQueryAdapter 请求构造与响应解析', () => {
     });
     expect(result.items[0]?.data.order_no).toBe('SO-002');
     expect(result.items[0]?.relations?.customer).toEqual({ name: '客户A' });
-    expect(result.field_permissions?.order_no.can_read).toBe(true);
+    expect(result.field_permissions?.order_no.state).toBe('readonly');
     const init = fetchImpl.mock.calls[0]?.[1];
     const body = JSON.parse(String(init?.body)) as BqmQueryRequest;
     expect(body.pagination).toEqual({ mode: 'offset', page: 1, page_size: 5 });
