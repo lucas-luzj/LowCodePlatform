@@ -116,6 +116,22 @@ BEGIN
         END IF;
     END IF;
 
+    IF NEW.status = 'Succeeded'
+        AND (NEW.child_execution_id IS NULL OR NEW.projected_output IS NULL) THEN
+        RAISE EXCEPTION 'Succeeded sequence step requires child execution and projected output'
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+
+    IF NEW.compensation_status = 'Compensated' AND NEW.compensation_execution_id IS NULL THEN
+        RAISE EXCEPTION 'Compensated sequence step requires compensation execution'
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+
+    IF NEW.compensation_status = 'CompensationFailed' AND NEW.compensation_error_code IS NULL THEN
+        RAISE EXCEPTION 'CompensationFailed sequence step requires compensation error code'
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+
     IF TG_OP = 'UPDATE' THEN
         IF ROW(
             NEW.id, NEW.application_id, NEW.parent_execution_id, NEW.step_id, NEW.step_order,
