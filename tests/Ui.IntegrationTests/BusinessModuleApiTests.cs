@@ -129,9 +129,8 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             Assert.Equal(200, (int)validation.StatusCode);
             var result = await ReadJsonAsync(validation);
             Assert.False(result.GetProperty("isValid").GetBoolean());
-            Assert.Contains(
-                result.GetProperty("diagnostics").EnumerateArray(),
-                item => item.GetProperty("code").GetString() == BusinessModuleContractConstants.BindingUnresolvable);
+            Assert.True(result.GetProperty("diagnostics").EnumerateArray().Any(
+                item => item.GetProperty("code").GetString() == BusinessModuleContractConstants.BindingUnresolvable));
         }
 
         using (var preview = await SendAsync(HttpMethod.Post, previewPath, content, apiKey: BusinessApiKey))
