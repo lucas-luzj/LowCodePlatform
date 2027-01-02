@@ -125,6 +125,31 @@ public sealed class OperationSequenceDefinitionResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_AcceptsUnconstrainedSourceWhenTargetMinimumItemsIsZero()
+    {
+        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"string"}}},"required":["items"],"additionalProperties":false}""")!;
+        var childInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"string"},"minItems":0}},"additionalProperties":false}""")!;
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2, inputSchemaOverride: childInput));
+        var step = Step("archive", "archive_customer", 2) with
+        {
+            InputMapping =
+            [
+                new OperationSequenceInputMapping
+                {
+                    TargetPointer = "/items",
+                    Source = new OperationSequenceValueSource { Kind = "input_ref", Pointer = "/items" }
+                }
+            ]
+        };
+
+        var resolved = await new OperationSequenceDefinitionResolver(repository).ResolveAsync(
+            "crm", ApplicationId, ParentDefinition(inputSchemaOverride: parentInput), Binding(step));
+
+        Assert.Single(resolved);
+    }
+
+    [Fact]
     public async Task ResolveAsync_RejectsArraySourceWithoutGuaranteedTargetMinimumItems()
     {
         var parentInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}""")!;
