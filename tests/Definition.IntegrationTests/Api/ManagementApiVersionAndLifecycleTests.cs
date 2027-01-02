@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using LowCodePlatform.Definition.Application.Schema;
 using LowCodePlatform.Definition.Contracts;
 using LowCodePlatform.Definition.Infrastructure.Hashing;
 using LowCodePlatform.Definition.IntegrationTests.Repositories;
@@ -228,6 +230,41 @@ public sealed class ManagementApiVersionAndLifecycleTests : ManagementApiTestBas
         var publishedV2 = await ReadJsonAsync(publishV2);
         Assert.Equal(2, publishedV2.GetProperty("definition_version").GetInt32());
         Assert.Equal("published", publishedV2.GetProperty("status").GetString());
+    }
+
+    [PostgresFact]
+    public async Task Publish_ComputedEntity_PersistsSnapshotBoundToExactPublishedVersion()
+    {
+        await CreateApplicationAsync();
+        var samplePath = Path.Combine(
+            JsonDefinitionSchemaValidator.FindRepositoryRoot(),
+            "definitions",
+            "schemas",
+            "definition",
+            "samples",
+            "valid-computed-entity-1.1.0.json");
+        var root = JsonNode.Parse(await File.ReadAllTextAsync(samplePath))!.AsObject();
+        root["application_id"] = "sales_demo";
+        await CreateDefinitionAsync(
+            "sales_demo",
+            DefinitionContractConstants.TypeEntity,
+            root.ToJsonString());
+
+        const string path = "/api/v1/management/definitions/sales_demo/entity/sales_order";
+        var response = await SendAsync(HttpMethod.Post, path + "/publish");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var snapshot = await DefinitionsRepository.GetComputedDefinitionSnapshotAsync(
+            "sales_demo",
+            "sales_order",
+            1);
+        Assert.NotNull(snapshot);
+        Assert.Equal("sales_demo", snapshot!.ApplicationId);
+        Assert.Equal("sales_order", snapshot.EntityId);
+        Assert.Equal(1, snapshot.DefinitionVersion);
+        Assert.Equal("1.1.0", snapshot.SchemaVersion);
+        Assert.Equal("sales_order", snapshot.Snapshot.GetProperty("entity_id").GetString());
+        Assert.Equal(snapshot.SnapshotId.ToString("D"), snapshot.Snapshot.GetProperty("snapshot_id").GetString());
     }
 
     [PostgresFact]
