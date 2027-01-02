@@ -822,7 +822,8 @@ public static class OperationDefinitionParser
                 continue;
             }
 
-            if (!HasRequiredInputField(inputSchema, mutation.InputField))
+            var isReplaceCollection = string.Equals(mutation.Operation, "replace", StringComparison.Ordinal);
+            if (!isReplaceCollection && !HasRequiredInputField(inputSchema, mutation.InputField))
             {
                 AddError(diagnostics, "$.input_schema.required", $"Aggregate input field '{mutation.InputField}' must be required.");
             }
@@ -836,7 +837,6 @@ public static class OperationDefinitionParser
                 continue;
             }
 
-            var isReplaceCollection = string.Equals(mutation.Operation, "replace", StringComparison.Ordinal);
             if (isReplaceCollection)
             {
                 if (mutation.ItemOperationField is not null)
