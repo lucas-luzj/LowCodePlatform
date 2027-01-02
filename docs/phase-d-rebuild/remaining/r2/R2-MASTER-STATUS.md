@@ -637,7 +637,7 @@
 
 ### 11.50 R2-4 A3 field-permission sidecar and RenderPlan consumption
 
-- Query responses now carry an optional field_permissions projection computed from the same A3 IFieldAccessEvaluator used by the backend. It exposes independent read/write/filter/sort/aggregate/export/compute capabilities plus masked state and omits fields with no permitted usage.
-- RuntimePageHost applies the projection to bound RenderPlan components: list/detail columns/fields require read; bound forms hide fields with neither read nor write, make non-writable fields readonly, and never hydrate write-only values.
+- Query responses now carry the required field_permissions projection computed from the same A3 IFieldAccessEvaluator used by the backend. Each field uses the approved DEC-13 state enum (visible/masked/readonly/write_only/hidden) plus independent filter/sort/aggregate/export/compute capabilities; missing evaluator state maps to hidden.
+- BqmQueryAdapter rejects missing/malformed permission snapshots. RuntimePageHost applies the projection to bound RenderPlan components: list/detail fields require visible/readonly/masked; bound forms keep visible/readonly/masked/write_only, make readonly/masked fields readonly, and never hydrate write_only values. Missing/custom permission metadata hides fields, and bound fields stay hidden while loading/error.
 - FieldAccessPurpose now covers all usage categories; WriteOnly/Masked/Read/Edit semantics and usage whitelists are tested. Existing PCR-004 masked query-usage behavior is preserved.
 - Added Query PostgreSQL assertions and frontend C7 list/form tests. This is source-updated but not yet CI-verified.
