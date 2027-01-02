@@ -167,3 +167,13 @@ R2-DEC-03 已由项目负责人批准。Runtime 必须按以下确定语义实�
 - Replace definition 增加 `item_operation_field`；`aggregate_mutation.operation=replace` 表示该 relationship 是声明式完整期望集合，item operation enum 仅允许 `create|update`。ID/version 字段在定义中声明，但在 item schema 中保持 optional，具体按 item operation 条件要求；Parser 拒绝字段名冲突与客户端 delete_mode。
 - 新增 parser 测试源码与 vectors；相关 Schema 严格 JSON 语法已修复并可解析。
 - 尚未将 replace 接入 Runtime，也未实现 item payload partition、现存集合差异、逐项授权/字段策略、BDM create/update/delete port、平台批量上限、审计/Outbox 和真实 PostgreSQL 测试。当前 replace 仍 501；状态仅为契约与锁定基础设施已实现、未验证。
+
+
+### 8.5 DEC-03 replace_child_collection Runtime first vertical slice
+
+- Runtime 已新增 replace handler：父记录由既有主事务管线先锁定；随后使用 `IOperationAggregateCollectionReader` 锁定该 parent 的全部 active child rows（PostgreSQL 按 UUID 顺序 `FOR UPDATE`）。
+- 输入项必须显式标记 `create|update`；update 必须携带 child id + expected_version 并且属于当前 parent 的锁定子集合；create 不接受旧 child id/version。重复 update id 拒绝。
+- replace 是完整期望集合：保留/更新仅由 update 项表达；create 项新增；所有未在 update 项中保留的现存子记录都走 BusinessData delete port，删除策略由已发布关系策略决定；空数组因此表示清空集合。
+- create/update/delete 分别使用 child_authorization 对应 action 做 PDP；每个既有 child 做记录范围授权，create 使用主体归属构造合成记录上下文并检查写字段。不同动作返回字段策略合并时采用最严格等级及 usages 交集。
+- 业务写入通过同一事务中的 `IBusinessDataWritePort`；Operation execution/idempotency/audit/outbox 仍在该事务中写入。domain event 为每个变更子项产生记录。
+- 新增集成测试源码覆盖 update+create+implicit delete 组合。尚未运行编译或 PostgreSQL 测试；当前属于实现未验证，不是已完成/已验收。
