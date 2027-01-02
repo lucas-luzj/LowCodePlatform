@@ -84,14 +84,15 @@ public sealed class BusinessModuleDraftServiceTests
     }
 
     [Fact]
-    public async Task SaveDraft_PropagatesReferenceResolverInfrastructureFailures()
+    public async Task SaveDraft_DoesNotResolveUpstreamReferencesBeforePersistence()
     {
         var repository = new FakeDraftRepository();
         var schemaPath = FindRepositoryFile(Path.Combine(
             "definitions", "schemas", "remaining", "business-module-definition.schema.json"));
+        var resolver = new CountingReferenceResolver();
         var compiler = new BusinessModuleDraftCompiler(
             new JsonBusinessModuleSchemaValidator(schemaPath),
-            new ThrowingReferenceResolver());
+            resolver);
         var service = new BusinessModuleDraftService(repository, compiler);
         using var document = JsonDocument.Parse(Definition(
             applicationCode: "sales",
@@ -99,16 +100,17 @@ public sealed class BusinessModuleDraftServiceTests
             draftRevision: 1,
             includeReference: true));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
-                "sales", "order_center", 1, 0, document.RootElement,
-                BusinessModuleContentHasher.Compute(document.RootElement))));
+        var result = await service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
+            "sales", "order_center", 1, 0, document.RootElement,
+            BusinessModuleContentHasher.Compute(document.RootElement)));
 
-        Assert.Equal(0, repository.SaveCount);
+        Assert.True(result.Saved);
+        Assert.Equal(1, repository.SaveCount);
+        Assert.Equal(0, resolver.CallCount);
     }
 
     [Fact]
-    public async Task SaveDraft_PropagatesReferenceResolverCancellationBeforePersistence()
+    public async Task SaveDraft_DoesNotInvokeOrWaitForReferenceResolver()
     {
         var repository = new FakeDraftRepository();
         var schemaPath = FindRepositoryFile(Path.Combine(
@@ -124,13 +126,13 @@ public sealed class BusinessModuleDraftServiceTests
             draftRevision: 1,
             includeReference: true));
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
-                "sales", "order_center", 1, 0, document.RootElement,
-                BusinessModuleContentHasher.Compute(document.RootElement)), cancellation.Token));
+        var result = await service.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
+            "sales", "order_center", 1, 0, document.RootElement,
+            BusinessModuleContentHasher.Compute(document.RootElement)), cancellation.Token);
 
-        Assert.True(cancellation.IsCancellationRequested);
-        Assert.Equal(0, repository.SaveCount);
+        Assert.True(result.Saved);
+        Assert.False(cancellation.IsCancellationRequested);
+        Assert.Equal(1, repository.SaveCount);
     }
 
     private static BusinessModuleDraftService CreateService(FakeDraftRepository repository)
