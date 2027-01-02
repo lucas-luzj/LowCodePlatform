@@ -92,7 +92,7 @@ public sealed class BusinessModuleDraftService
             return Invalid("Draft metadata or expected revision does not match the save request.");
         }
 
-        var validation = await _compiler.ValidateDraftAsync(request.Content, cancellationToken)
+        var validation = await _compiler.ValidateDraftStructureAsync(request.Content, cancellationToken)
             .ConfigureAwait(false);
         if (!validation.IsValid)
         {
