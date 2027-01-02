@@ -128,7 +128,6 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             "permit",
             BusinessRole);
 
-        var content = BuildDraftContent(includeUnpublishedReference: false);
         using (var save = await SendAsync(
                    HttpMethod.Post,
                    DraftPath,
@@ -138,6 +137,27 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             Assert.Equal(200, (int)save.StatusCode);
         }
 
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            "business_module",
+            ModuleCode,
+            "edit_draft",
+            "permit",
+            BusinessRole);
+        using (var update = await SendAsync(
+                   HttpMethod.Post,
+                   DraftPath,
+                   BuildDraftSaveRequest(
+                       includeUnpublishedReference: false,
+                       expectedDraftRevision: 1,
+                       draftRevision: 2),
+                   apiKey: BusinessApiKey))
+        {
+            Assert.Equal(200, (int)update.StatusCode);
+            Assert.Equal(2, (await ReadJsonAsync(update)).GetProperty("draft").GetProperty("draftRevision").GetInt64());
+        }
+
+        var content = BuildDraftContent(includeUnpublishedReference: false, draftRevision: 2);
         var validatePath = $"/api/v1/management/applications/{ApplicationCode}/business-modules/{ModuleCode}/versions/1/validate";
         var previewPath = $"/api/v1/management/applications/{ApplicationCode}/business-modules/{ModuleCode}/versions/1/compile-preview";
         using (var validation = await SendAsync(HttpMethod.Post, validatePath, content, apiKey: BusinessApiKey))
@@ -362,27 +382,30 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
         return publicationId;
     }
 
-    private string BuildDraftSaveRequest(bool includeUnpublishedReference)
+    private string BuildDraftSaveRequest(
+        bool includeUnpublishedReference,
+        long expectedDraftRevision = 0,
+        int draftRevision = 1)
     {
-        var content = BuildDraftContent(includeUnpublishedReference);
+        var content = BuildDraftContent(includeUnpublishedReference, draftRevision);
         using var document = JsonDocument.Parse(content);
         var hash = BusinessModuleContentHasher.Compute(document.RootElement);
-        return $"""
+        return $$"""
             {
-              "expected_draft_revision": 0,
+              "expected_draft_revision": {{expectedDraftRevision}},
               "content": {{content}},
               "content_hash": "{{hash}}"
             }
             """;
     }
 
-    private string BuildDraftContent(bool includeUnpublishedReference)
+    private string BuildDraftContent(bool includeUnpublishedReference, int draftRevision = 1)
     {
         const string placeholder = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         var references = includeUnpublishedReference
             ? """[{"target_type":"entity","target_code":"missing_customer","target_version":1,"mapping_version":1,"target_artifact_hash":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]"""
             : "[]";
-        var json = $"""
+        var json = $$"""
             {
               "schema_version": "1.1.0",
               "application_code": "{{ApplicationCode}}",
@@ -390,7 +413,7 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
               "name": "订单中心",
               "module_version": 1,
               "status": "Draft",
-              "draft_revision": 1,
+              "draft_revision": {{draftRevision}},
               "version_reference": {{references}},
               "content_hash": "{{placeholder}}",
               "updated_at": "2027-01-01T00:00:00Z"
