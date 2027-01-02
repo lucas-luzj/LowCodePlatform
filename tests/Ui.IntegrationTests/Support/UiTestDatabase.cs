@@ -29,7 +29,9 @@ public sealed class UiTestDatabase : IAsyncLifetime
         "009_bep_workflow_definition_immutability.sql",
         "010_bc_fix_workflow_event_inbox.sql",
         "011_a3_resource_authorization.sql",
-        "016_a3_business_module_resource_authorization.sql"
+        "014_business_module_draft.sql",
+        "016_a3_business_module_resource_authorization.sql",
+        "017_business_module_publication_activation.sql"
     ];
 
     private readonly string _adminConnectionString;
