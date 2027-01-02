@@ -449,6 +449,82 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task WorkflowTaskRejectOperation_RejectsTaskAndReplays()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-WF-OP-07", "name": "Workflow Reject", "contact_phone": "13800138007", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-WF-OP-07", customerId, RepId);
+        await RegisterAndPublishWorkflowAsync(WorkflowId, BuildStandaloneTaskWorkflow());
+
+        Guid taskId;
+        using (var started = await StartWorkflowAsync(orderId, RepApiKey))
+        {
+            Assert.Equal(200, (int)started.StatusCode);
+            var detail = await ReadJsonAsync(started);
+            taskId = GetPropertyIgnoreCase(detail, "humanTasks")[0].GetProperty("id").GetGuid();
+        }
+
+        const string operationId = "reject_sales_order_approval_task";
+        await RegisterAndPublishOperationAsync(
+            operationId,
+            BuildWorkflowTaskActionOperationDefinition(operationId, "reject"));
+        var request = new JsonObject
+        {
+            ["idempotency_key"] = "workflow-task-reject-operation",
+            ["input"] = new JsonObject
+            {
+                ["task_id"] = taskId.ToString("D"),
+                ["expected_version"] = 1,
+                ["reason"] = "The submitted information is incomplete."
+            }
+        };
+
+        Guid executionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), ManagerApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var result = await ReadJsonAsync(response);
+            Assert.Equal("Accepted", result.GetProperty("status").GetString());
+            executionId = result.GetProperty("execution_id").GetGuid();
+        }
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
+            var dispatch = await dispatcher.DispatchAsync(10, "b5-workflow-task-reject");
+            Assert.Equal(1, dispatch.Succeeded);
+            var directory = scope.ServiceProvider.GetRequiredService<IPrincipalDirectory>();
+            var manager = await directory.GetByIdAsync(ManagerId, DepartmentId);
+            Assert.NotNull(manager);
+            var workflow = scope.ServiceProvider.GetRequiredService<IWorkflowRuntime>();
+            var task = await workflow.GetTaskAsync(taskId, manager!);
+            Assert.Equal("Rejected", task.Status);
+            Assert.Equal(
+                "The submitted information is incomplete.",
+                task.Result!.Value.GetProperty("reason").GetString());
+
+            var transactions = scope.ServiceProvider.GetRequiredService<IOperationTransactionRunner>();
+            var execution = await transactions.ExecuteAsync(
+                (transaction, token) => transaction.GetExecutionAsync(executionId, token));
+            Assert.NotNull(execution);
+            Assert.Equal("Succeeded", execution!.Status);
+        }
+
+        using (var replay = await ExecuteOperationAsync(operationId, request.ToJsonString(), ManagerApiKey))
+        {
+            Assert.Equal(200, (int)replay.StatusCode);
+            var result = await ReadJsonAsync(replay);
+            Assert.Equal("Succeeded", result.GetProperty("status").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
+        }
+    }
+
+    [PostgresFact]
     public async Task WorkflowTaskTransferOperation_TransfersToAuthorizedCandidateAndReplays()
     {
         await ImportAndPublishSalesDemoAsync();
