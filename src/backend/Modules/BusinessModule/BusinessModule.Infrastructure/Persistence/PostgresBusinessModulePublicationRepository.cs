@@ -14,6 +14,12 @@ public sealed class PostgresBusinessModulePublicationRepository : IBusinessModul
 {
     private readonly Func<CancellationToken, Task<NpgsqlConnection>> _openConnection;
 
+    public PostgresBusinessModulePublicationRepository(LowCodePlatform.Infrastructure.PostgresConnectionFactory factory)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        _openConnection = factory.OpenConnectionAsync;
+    }
+
     public PostgresBusinessModulePublicationRepository(string connectionString)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
