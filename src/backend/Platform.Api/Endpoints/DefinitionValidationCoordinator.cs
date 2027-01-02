@@ -219,6 +219,21 @@ public sealed class DefinitionValidationCoordinator
                     continue;
                 }
 
+                if (operation is "is_null" or "is_not_null")
+                {
+                    if (parameterName is not null)
+                    {
+                        diagnostics.Add(QueryDiagnostic(
+                            DiagnosticCode.QueryParameterInvalid,
+                            candidate,
+                            $"{path}.parameter",
+                            $"Null operator '{operation}' must not declare a parameter."));
+                    }
+
+                    index++;
+                    continue;
+                }
+
                 if (parameterName is null || !parameters.TryGetValue(parameterName, out var parameter))
                 {
                     diagnostics.Add(QueryDiagnostic(
@@ -232,7 +247,7 @@ public sealed class DefinitionValidationCoordinator
 
                 var fieldType = fieldTypes[fieldId!];
                 var expectedType = ToQueryParameterType(fieldType);
-                var isArrayOperator = operation is "in" or "not_in";
+                var isArrayOperator = operation is "in" or "not_in" or "between";
                 var compatible = isArrayOperator
                     ? parameter.Type == "array" && string.Equals(parameter.ItemsType, expectedType, StringComparison.Ordinal)
                     : string.Equals(parameter.Type, expectedType, StringComparison.Ordinal);
