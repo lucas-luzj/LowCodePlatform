@@ -115,9 +115,11 @@ BusinessModuleDefinition Schema 已升至 1.1.0，新增 x-content-hash amendmen
 ## 11. 2027-01-02 exact entity reference adapter
 
 - Added `BusinessModuleVersionReferenceResolver` in Platform.Api and registered it as a scoped service.
-- Supported target type: `entity` only. The resolver calls `ResolvePublishedEntityAsync(applicationCode, entityCode, exactVersion)`, verifies application/entity identity, published status, exact definition version and `target_artifact_hash == StoredDefinitionRecord.ContentHash`.
-- It then calls `IStorageMappingResolver.ResolveExistingAsync` (read-only) and verifies active mapping, application/entity identity, definition version and exact `mapping_version`. It never calls `ResolveOrCompileAsync`, never provisions storage, and never resolves latest.
-- Unsupported target types return unresolved and remain fail-closed. This is a usable first adapter, not completion of REM-BDM-002.
-- Added resolver regression tests for exact success, hash mismatch, mapping-version mismatch and unsupported target type.
-- CI run [53303344891](https://github.com/lucas-luzj/LowCodePlatform/actions/runs/53303344891) passed all jobs; Ui.IntegrationTests 56/56.
-- Remaining: relationship, computed_field, query_definition, ui_definition, permission_definition, storage_mapping, operation, bep and workflow adapters; actual compile artifacts; publish API/job/receipt orchestration; full publication audit and runtime module loading.
+- Exact adapters currently implemented in source (verification pending for the newest increments):
+  - `entity`: calls `ResolvePublishedEntityAsync(applicationCode, entityCode, exactVersion)`, verifies application/entity identity, published status, exact definition version and `target_artifact_hash == StoredDefinitionRecord.ContentHash`; then performs read-only `ResolveExistingAsync` and verifies active storage mapping identity/version. Never provisions or falls back to latest.
+  - `storage_mapping`: resolves the exact published entity version and existing active mapping; verifies `target_artifact_hash == StorageMapping.MappingHash`, entity definition version and exact `mapping_version`. No compile/provision path.
+  - `ui_definition`: reads the exact immutable published UI revision by application/page/revision, verifies status, identity and content hash; `mapping_version=1` pins this adapter contract.
+  - `operation`, `bep`, `workflow`: call each domain repository's exact `GetPublishedAsync(..., target_version)`, then verify target identity, published status, version and content hash; `mapping_version=1` pins the resolver adapter contract for these non-storage artifacts.
+- Missing adapters remain fail-closed: `relationship`, `computed_field`, `query_definition`, and `permission_definition`. Do not infer them from a latest definition or a related entity.
+- Resolver regression tests now cover entity/storage-mapping/UI/Operation/BEP/Workflow positive and negative identity/hash/version cases. The new tests and adapter increments are awaiting a non-cancelled full CI run.
+- Remaining: relationship/computed_field/query_definition/permission_definition adapters; actual executable compile artifacts; publish API/job/receipt orchestration; full publication audit and runtime module loading.
