@@ -218,6 +218,6 @@
 - 本轮新增的 Workflow Start/Task Action、Business Action pinned BEP、A3-filtered action rules、规则拒绝幂等重放、consumer finalization 都有源码与 PostgreSQL 集成测试源码；**尚未编译或执行**。
 - 主记录 + 子记录创建是既有窄能力；child_update/child_delete 已有专用 Runtime 首切片；replace_child_collection 仍协议阻塞。不得重新造主从创建模型。
 - 本轮已静态复核 child_update/delete 的事务入口与专用 handler：父记录 FOR UPDATE/版本复核、显式 parent PDP、逐关系解析、逐子记录锁/归属/版本、child-specific PDP/record-scope、BusinessData 同事务写入/删除，以及 execution/idempotency/audit/outbox 同事务路径均存在；新增父/子 record-scope、跨父 ID、重复 ID、权限收紧后重放测试源码。该结论仅为源码核查，不代表测试通过。
-- 下一纵向工作转向 Workflow/Business Action consumer 的静态一致性与缺失测试覆盖；不再增加聚合定义层字段。对 R2-PROTOCOL-GATE.md 中受阻语义继续保持 fail-closed，需要决策时提交清晰 PCR/DEC 草案，不自行批准或实现私有语义。
+- 本轮补齐 Business Action consumer 的关键负向证据：持久 Outbox binding 被篡改时拒绝启动、终结失败并审计；受理阶段不创建 BEP instance，只有 consumer 才启动。下一纵向工作继续核对 Workflow consumer 的 retryable/non-retryable 终态与审计一致性；不再增加聚合定义层字段。对 R2-PROTOCOL-GATE.md 中受阻语义继续保持 fail-closed，需要决策时提交清晰 PCR/DEC 草案，不自行批准或实现私有语义。
 - R2-5 仍全部 NOT_RUN。按负责人指令，当前不启动 CI、不等待 CI；待可实施代码完成且协议阻塞清楚隔离后，再统一进行构建、真实 PostgreSQL、HTTP、Frontend、Playwright、CI 与安全复核。
 
