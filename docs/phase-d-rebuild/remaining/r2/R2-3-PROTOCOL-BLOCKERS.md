@@ -103,3 +103,11 @@ BusinessModuleDefinition Schema 已升至 1.1.0，新增 x-content-hash amendmen
 - Save Draft intentionally does **not** resolve upstream references: drafts may be authored before referenced entity/query/operation/workflow/UI artifacts are published. Validation and compile-preview still resolve every reference fail-closed. The current default resolver returns unavailable for all non-empty references until exact adapters for each target type are implemented; therefore a reference-bearing draft can be saved but cannot yet validate or compile successfully.
 - No BusinessModule publish endpoint is exposed. Activation remains limited to an existing immutable publication snapshot; this work does not provision upstream artifacts or bypass publication/activation gates.
 - Added Ui.IntegrationTests source for A3 denial-before-write, saving with unpublished references, validation/compile-preview rejection of unresolved references, and successful validate/compile-preview for a reference-free draft. Tests/build/CI not yet run.
+
+## 8. BusinessModule publication history route (IMPLEMENTED_NOT_VERIFIED)
+
+- `IBusinessModulePublicationRepository.ListPublicationsAsync` 与 PostgreSQL 实现按精确 application/module 返回不可变 publication snapshots，按 module_version/published_at 倒序；默认上限 100，调用方只能请求 1–100，不支持无界读取。
+- 新增 `GET /api/v1/management/applications/{applicationCode}/business-modules/{moduleCode}/history`，读取前执行 A3 `business_module + read_history`，并记录 `business_module.read_history` 审计摘要（仅数量与 limit，不含 snapshot payload）。
+- Activation 成功后新增独立 `business_module.activate` 审计事件，包含 publication_id 与 activation_revision，不包含业务内容。
+- 新增 Ui Integration test 源码覆盖 read_history deny/permit、精确 publication snapshot 与超限拒绝；尚未执行。
+- 这不代表发布编排/Publish API/上游 exact-reference adapters 已完成；production publish remains unavailable。
