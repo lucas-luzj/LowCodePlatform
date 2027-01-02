@@ -159,6 +159,7 @@ defineExpose({
         v-if="parsed.plan"
         :node="parsed.plan.root_layout"
         :condition-evaluator="props.conditionEvaluator"
+        :display-rules="parsed.plan.display_rules ?? []"
         @component-event="emit('component-event', $event)"
       />
     </template>
