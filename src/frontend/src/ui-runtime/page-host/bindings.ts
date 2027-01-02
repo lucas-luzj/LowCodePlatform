@@ -5,27 +5,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+type FieldPermissionState = 'visible' | 'masked' | 'readonly' | 'write_only' | 'hidden';
+
 interface FieldPermissionProjection {
-  can_read?: boolean;
-  can_write?: boolean;
+  state: FieldPermissionState;
 }
 
-function readFieldPermissions(data: unknown): Record<string, FieldPermissionProjection> | null {
-  if (!isRecord(data) || !Object.prototype.hasOwnProperty.call(data, 'field_permissions')) {
-    return null;
-  }
-  if (!isRecord(data['field_permissions'])) {
+function readFieldPermissions(data: unknown): Record<string, FieldPermissionProjection> {
+  if (!isRecord(data) || !isRecord(data['field_permissions'])) {
     return {};
   }
 
   const permissions: Record<string, FieldPermissionProjection> = {};
+  const states: readonly FieldPermissionState[] = ['visible', 'masked', 'readonly', 'write_only', 'hidden'];
   for (const [fieldId, value] of Object.entries(data['field_permissions'])) {
-    if (!isRecord(value)) {
-      continue;
-    }
     permissions[fieldId] = {
-      can_read: value['can_read'] === true,
-      can_write: value['can_write'] === true,
+      state: isRecord(value) && typeof value['state'] === 'string' && states.includes(value['state'] as FieldPermissionState)
+        ? value['state'] as FieldPermissionState
+        : 'hidden',
     };
   }
   return permissions;
@@ -48,15 +45,19 @@ function projectFields(
     if (!permission) {
       return [];
     }
+    const canRead = permission.state === 'visible'
+      || permission.state === 'readonly'
+      || permission.state === 'masked';
+    const canWrite = permission.state === 'visible' || permission.state === 'write_only';
     if (mode === 'read') {
-      return permission.can_read ? [field] : [];
+      return canRead ? [field] : [];
     }
-    if (!permission.can_read && !permission.can_write) {
+    if (!canRead && !canWrite) {
       return [];
     }
     return [{
       ...field,
-      readonly: field['readonly'] === true || !permission.can_write,
+      readonly: field['readonly'] === true || !canWrite,
     }];
   });
 }
@@ -71,7 +72,8 @@ function projectReadableValues(
       projected[key] = value;
       continue;
     }
-    if (permissions[key]?.can_read === true) {
+    const state = permissions[key]?.state;
+    if (state === 'visible' || state === 'readonly' || state === 'masked') {
       projected[key] = value;
     }
   }
@@ -153,9 +155,7 @@ export function applyBindingDataToPlan(
             props['error'] = null;
             props['rows'] = normalizeBindingRows(state.data);
             const fieldPermissions = readFieldPermissions(state.data);
-            if (fieldPermissions) {
-              props['columns'] = projectFields(props['columns'], fieldPermissions, 'read');
-            }
+            props['columns'] = projectFields(props['columns'], fieldPermissions, 'read');
             const metadata = isRecord(state.data) ? state.data : {};
             if (Number.isInteger(metadata['page']) && (metadata['page'] as number) >= 1) {
               props['page'] = metadata['page'];
@@ -184,13 +184,11 @@ export function applyBindingDataToPlan(
           } else if (state.status === 'success' || state.status === 'empty') {
             const rows = normalizeBindingRows(state.data);
             const fieldPermissions = readFieldPermissions(state.data);
-            if (fieldPermissions) {
-              props['fields'] = projectFields(
-                props['fields'],
-                fieldPermissions,
-                componentId === 'form.form' ? 'form' : 'read',
-              );
-            }
+            props['fields'] = projectFields(
+              props['fields'],
+              fieldPermissions,
+              componentId === 'form.form' ? 'form' : 'read',
+            );
             props['loading'] = false;
             if (rows.length !== 1) {
               props['error'] = 'SINGLE_RECORD_BINDING_REQUIRED';
@@ -199,13 +197,9 @@ export function applyBindingDataToPlan(
             } else {
               props['error'] = null;
               if (componentId === 'form.form') {
-                props['initial_values'] = fieldPermissions
-                  ? projectReadableValues(rows[0]!, fieldPermissions)
-                  : rows[0];
+                props['initial_values'] = projectReadableValues(rows[0]!, fieldPermissions);
               } else {
-                props['record'] = fieldPermissions
-                  ? projectReadableValues(rows[0]!, fieldPermissions)
-                  : rows[0];
+                props['record'] = projectReadableValues(rows[0]!, fieldPermissions);
               }
             }
           }
