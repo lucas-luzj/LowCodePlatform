@@ -45,6 +45,19 @@ public static class BusinessModuleEndpoints
             .Produces<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)
             .RequireAuthorization();
 
+        endpoints.MapGet(
+                "/api/v1/runtime/applications/{applicationCode}/business-modules/{moduleCode}",
+                GetActivePublicationAsync)
+            .WithTags("Runtime - Business Modules")
+            .WithName("GetActiveBusinessModulePublication")
+            .Produces<BusinessModuleActivePublicationRecord>(StatusCodes.Status200OK)
+            .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)
+            .RequireAuthorization();
+
         return endpoints;
     }
 
@@ -166,6 +179,77 @@ public static class BusinessModuleEndpoints
         }
 
         return Results.Ok(publication);
+    }
+
+    private static async Task<IResult> GetActivePublicationAsync(
+        string applicationCode,
+        string moduleCode,
+        HttpContext context,
+        IApplicationRepository applications,
+        IBusinessModulePublicationRepository publications,
+        IAuthorizationService authorizationService,
+        CancellationToken cancellationToken)
+    {
+        // Runtime resolves only the exact activation pointer. No latest-publication fallback.
+        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
+        if (!IsValidIdentifier(applicationCode) || !IsValidIdentifier(moduleCode))
+        {
+            throw new DefinitionDomainException(
+                "INVALID_REQUEST",
+                "applicationCode and moduleCode are required.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken)
+            .ConfigureAwait(false);
+        if (application is null
+            || !string.Equals(application.Status, "active", StringComparison.Ordinal))
+        {
+            throw DefinitionDomainException.NotFound(
+                DiagnosticCode.ApplicationNotFound,
+                $"Application '{applicationCode}' was not found.");
+        }
+
+        var correlationId = CorrelationId.GetOrCreate(context);
+        var applicationDecision = await authorizationService.EvaluateResourceAsync(
+                new ResourceAuthorizationRequest(
+                    principal,
+                    new AuthorizationResource(
+                        application.Id,
+                        AuthorizationContractConstants.ResourceTypeApplication,
+                        application.ApplicationCode),
+                    AuthorizationContractConstants.ActionAccess,
+                    correlationId),
+                cancellationToken)
+            .ConfigureAwait(false);
+        ThrowIfNotPermitted(applicationDecision);
+
+        var moduleDecision = await authorizationService.EvaluateResourceAsync(
+                new ResourceAuthorizationRequest(
+                    principal,
+                    new AuthorizationResource(
+                        application.Id,
+                        AuthorizationContractConstants.ResourceTypeBusinessModule,
+                        moduleCode),
+                    AuthorizationContractConstants.ActionReadPublication,
+                    correlationId),
+                cancellationToken)
+            .ConfigureAwait(false);
+        ThrowIfNotPermitted(moduleDecision);
+
+        var active = await publications.ResolveActivePublicationAsync(
+                application.ApplicationCode,
+                moduleCode,
+                cancellationToken)
+            .ConfigureAwait(false);
+        if (active is null)
+        {
+            throw DefinitionDomainException.NotFound(
+                "BUSINESS_MODULE_NOT_ACTIVE",
+                $"BusinessModule '{moduleCode}' has no active publication.");
+        }
+
+        return Results.Ok(active);
     }
 
     private static bool IsValidIdentifier(string value) =>
