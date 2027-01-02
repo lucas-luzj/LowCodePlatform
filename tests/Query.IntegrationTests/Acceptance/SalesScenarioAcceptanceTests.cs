@@ -2,7 +2,6 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LowCodePlatform.Authorization.Contracts;
-using Npgsql;
 using LowCodePlatform.Query.Contracts;
 using LowCodePlatform.Query.IntegrationTests.Support;
 using Xunit;
