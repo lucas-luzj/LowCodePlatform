@@ -4,6 +4,7 @@ using System.Text.Json;
 using LowCodePlatform.Authorization.Application.Abstractions;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Operation.Application.Abstractions;
+using LowCodePlatform.Operation.Application.Services;
 using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Workflow.Application.Abstractions;
 using LowCodePlatform.Workflow.Contracts;
@@ -167,7 +168,20 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                         ReadRequiredString(payload, "target_entity_id"),
                         operationDocument.Target?.EntityId,
                         StringComparison.Ordinal)
-                    || ReadOptionalGuid(payload, "target_record_id") != execution.TargetRecordId)
+                    || ReadOptionalGuid(payload, "target_record_id") != execution.TargetRecordId
+                    || !payload.TryGetProperty("input", out var startInput)
+                    || !string.Equals(
+                        OperationInputHasher.ComputeSha256Hex(startInput),
+                        execution.InputHash,
+                        StringComparison.Ordinal)
+                    || !string.Equals(
+                        ReadOptionalString(payload, "idempotency_key"),
+                        execution.IdempotencyKey,
+                        StringComparison.Ordinal)
+                    || !string.Equals(
+                        ReadOptionalString(payload, "correlation_id"),
+                        execution.CorrelationId,
+                        StringComparison.Ordinal))
                 {
                     return await RejectAndFinalizeAsync(
                         execution,
