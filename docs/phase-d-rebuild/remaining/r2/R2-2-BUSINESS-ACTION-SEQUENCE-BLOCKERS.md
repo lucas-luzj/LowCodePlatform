@@ -137,7 +137,7 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - 10 分钟预算按 parent execution StartedAt 计算；超时后通过 child idempotency record 查询已提交执行，避免把已提交 child 错误标记为未执行；不确定的非终态 outcome 返回 retryable，不猜测成功/失败。
 - Child output projection 失败时，receipt 仍记录 child Operation 已提交（Succeeded + 空 projection + projection error），并触发补偿，避免遗漏已发生的业务副作用。
 - 新增 unit test 源码覆盖 fail-fast 执行、成功 receipt 重放、child 失败持久化、多个已成功步骤逆序补偿。未执行编译/单测；已新增 B5 真实 PostgreSQL E2E 源码覆盖 consumer/replay/compensation，但尚未执行编译/单测/PG E2E。
-- **生产入口已接通**：OperationRuntime 在原 Business Action acceptance 事务中受理 sequence 并写 Outbox；BusinessActionOutboxEventHandler 重新解析固定 Operation definition、验证事件/执行身份、correlation id 与输入 hash、重建 active principal 后调用 executor；成功/失败分别终结 parent execution 并写 completion audit。所有 child/compensation 仍走普通 Operation Runtime。
+- **生产入口已接通**：OperationRuntime 在原 Business Action acceptance 事务中受理 sequence 并写 Outbox；BusinessActionOutboxEventHandler 重新解析固定 Operation definition、拒绝重复 JSON 属性和非 ABI context 字段，验证事件/执行身份、correlation id、business_key 与输入 hash，重建 active principal 后调用 executor；成功/失败分别终结 parent execution 并写 completion audit。所有 child/compensation 仍走普通 Operation Runtime。
 - 新增真实 PostgreSQL B5 E2E 源码覆盖 sequence acceptance→consumer→child Operation→parent completion/replay、已提交 child 后续失败→逆序 compensation→恢复业务记录，以及 compensation 自身失败时持久化 CompensationFailed 且不伪装回滚；仍未运行。
 - 新增并发 duplicate child idempotency in-progress 单测源码；executor 保持 Running receipt 并返回 retryable OutcomeUnknown，不把并发重复 delivery 误标为失败。
 - **当前状态**：生产入口源码 gate 已打开，但未执行 build/unit/PG/B5/CI。若集中验收失败，应先关闭入口，修复后再重新启用；不能把已启用等同于已验收。
