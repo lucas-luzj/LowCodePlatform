@@ -836,13 +836,19 @@ public static class OperationDefinitionParser
                 continue;
             }
 
+            var isReplaceCollection = string.Equals(mutation.Operation, "replace", StringComparison.Ordinal);
+            if (isReplaceCollection)
+            {
+                if (mutation.ItemOperationField is not null)
+                    ValidateAggregateItemOperationField(itemSchema, mutation.ItemOperationField, mutation.InputField, diagnostics);
+            }
             if (mutation.IdField is not null)
             {
-                ValidateAggregateItemField(itemSchema, mutation.IdField, "string", mutation.InputField, diagnostics);
+                ValidateAggregateItemField(itemSchema, mutation.IdField, "string", mutation.InputField, diagnostics, required: !isReplaceCollection);
             }
             if (mutation.ExpectedVersionField is not null)
             {
-                ValidateAggregateItemField(itemSchema, mutation.ExpectedVersionField, "integer", mutation.InputField, diagnostics);
+                ValidateAggregateItemField(itemSchema, mutation.ExpectedVersionField, "integer", mutation.InputField, diagnostics, required: !isReplaceCollection);
             }
 
             if (mutation.IdField is not null
@@ -866,6 +872,46 @@ public static class OperationDefinitionParser
         }
     }
 
+    private static void ValidateAggregateItemOperationField(
+        JsonElement itemSchema,
+        string fieldId,
+        string inputField,
+        List<OperationDiagnostic> diagnostics)
+    {
+        var path = "$.input_schema.properties." + inputField + ".items.properties." + fieldId;
+        if (!itemSchema.TryGetProperty("properties", out var properties)
+            || properties.ValueKind != JsonValueKind.Object
+            || !properties.TryGetProperty(fieldId, out var fieldSchema)
+            || fieldSchema.ValueKind != JsonValueKind.Object
+            || !HasSchemaType(fieldSchema, "string")
+            || !fieldSchema.TryGetProperty("enum", out var enumValues)
+            || enumValues.ValueKind != JsonValueKind.Array)
+        {
+            AddError(diagnostics, path, "The replace item operation field must be a required string enum containing create and update.");
+            return;
+        }
+
+        var values = enumValues.EnumerateArray()
+            .Where(value => value.ValueKind == JsonValueKind.String)
+            .Select(value => value.GetString())
+            .ToArray();
+        if (values.Length != 2
+            || !values.Contains("create", StringComparer.Ordinal)
+            || !values.Contains("update", StringComparer.Ordinal))
+        {
+            AddError(diagnostics, path, "The replace item operation enum must contain exactly create and update.");
+        }
+
+        if (!itemSchema.TryGetProperty("required", out var required)
+            || required.ValueKind != JsonValueKind.Array
+            || !required.EnumerateArray().Any(item =>
+                item.ValueKind == JsonValueKind.String
+                && string.Equals(item.GetString(), fieldId, StringComparison.Ordinal)))
+        {
+            AddError(diagnostics, "$.input_schema.properties." + inputField + ".items.required", "The replace item operation field must be required.");
+        }
+    }
+
     private static bool HasSchemaType(JsonElement schema, string expectedType) =>
         schema.TryGetProperty("type", out var type)
         && type.ValueKind == JsonValueKind.String
@@ -883,7 +929,8 @@ public static class OperationDefinitionParser
         string fieldId,
         string expectedType,
         string inputField,
-        List<OperationDiagnostic> diagnostics)
+        List<OperationDiagnostic> diagnostics,
+        bool required = true)
     {
         var path = "$.input_schema.properties." + inputField + ".items.properties." + fieldId;
         if (!itemSchema.TryGetProperty("properties", out var properties)
@@ -896,11 +943,12 @@ public static class OperationDefinitionParser
             return;
         }
 
-        if (!itemSchema.TryGetProperty("required", out var required)
-            || required.ValueKind != JsonValueKind.Array
-            || !required.EnumerateArray().Any(item =>
-                item.ValueKind == JsonValueKind.String
-                && string.Equals(item.GetString(), fieldId, StringComparison.Ordinal)))
+        if (required
+            && (!itemSchema.TryGetProperty("required", out var requiredFields)
+                || requiredFields.ValueKind != JsonValueKind.Array
+                || !requiredFields.EnumerateArray().Any(item =>
+                    item.ValueKind == JsonValueKind.String
+                    && string.Equals(item.GetString(), fieldId, StringComparison.Ordinal))))
         {
             AddError(diagnostics, "$.input_schema.properties." + inputField + ".items.required", $"Aggregate item field '{fieldId}' must be required.");
         }
@@ -943,8 +991,19 @@ public static class OperationDefinitionParser
             if (string.IsNullOrEmpty(mutation.InputField) || !FieldIdRegex.IsMatch(mutation.InputField))
                 AddError(diagnostics, path + ".input_field", $"input_field must match {FieldIdPattern}.");
 
-            if (!IsOneOf(mutation.Operation, "create", "update", "delete"))
-                AddError(diagnostics, path + ".operation", "operation must be create, update or delete.");
+            if (!IsOneOf(mutation.Operation, "create", "update", "delete", "replace"))
+                AddError(diagnostics, path + ".operation", "operation must be create, update, delete or replace.");
+            var isReplaceCollection = string.Equals(mutation.Operation, "replace", StringComparison.Ordinal);
+            if (isReplaceCollection
+                && !string.Equals(operationKind, OperationContractConstants.OperationKindReplaceChildCollection, StringComparison.Ordinal))
+            {
+                AddError(diagnostics, path + ".operation", "replace mutations are only valid for replace_child_collection operations.");
+            }
+            if (string.Equals(operationKind, OperationContractConstants.OperationKindReplaceChildCollection, StringComparison.Ordinal)
+                && !isReplaceCollection)
+            {
+                AddError(diagnostics, path + ".operation", "replace_child_collection requires operation = replace.");
+            }
             if (string.Equals(operationKind, OperationContractConstants.OperationKindChildUpdate, StringComparison.Ordinal)
                 && !string.Equals(mutation.Operation, "update", StringComparison.Ordinal))
             {
@@ -961,6 +1020,23 @@ public static class OperationDefinitionParser
 
             if (mutation.ExpectedVersionField is { } versionField && !FieldIdRegex.IsMatch(versionField))
                 AddError(diagnostics, path + ".expected_version_field", $"expected_version_field must match {FieldIdPattern}.");
+            if (isReplaceCollection)
+            {
+                if (string.IsNullOrWhiteSpace(mutation.ItemOperationField)
+                    || !FieldIdRegex.IsMatch(mutation.ItemOperationField))
+                    AddError(diagnostics, path + ".item_operation_field", "replace mutations require a valid item_operation_field.");
+                if (string.IsNullOrWhiteSpace(mutation.IdField))
+                    AddError(diagnostics, path + ".id_field", "replace mutations require id_field for update items.");
+                if (string.IsNullOrWhiteSpace(mutation.ExpectedVersionField))
+                    AddError(diagnostics, path + ".expected_version_field", "replace mutations require expected_version_field for update items.");
+                if (mutation.DeleteMode is not null)
+                    AddError(diagnostics, path + ".delete_mode", "replace mutations must use the published relationship delete policy and must not declare delete_mode.");
+            }
+            else if (mutation.ItemOperationField is not null)
+            {
+                AddError(diagnostics, path + ".item_operation_field", "item_operation_field is only valid for replace mutations.");
+            }
+
             var requiresExistingChildIdentity = string.Equals(mutation.Operation, "update", StringComparison.Ordinal)
                 || string.Equals(mutation.Operation, "delete", StringComparison.Ordinal);
             if (requiresExistingChildIdentity && string.IsNullOrWhiteSpace(mutation.IdField))
@@ -999,7 +1075,8 @@ public static class OperationDefinitionParser
                 mutation.IdField,
                 mutation.ExpectedVersionField,
                 parentBinding,
-                mutation.DeleteMode));
+                mutation.DeleteMode,
+                mutation.ItemOperationField));
             index++;
         }
 
