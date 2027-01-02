@@ -249,6 +249,20 @@ public interface IOperationTransaction : IBusinessDataTransactionScope
         CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// Optional transaction capability for locking the complete current child collection of a parent.
+/// Implementations must return active rows in deterministic lock order within the caller's transaction.
+/// </summary>
+public interface IOperationAggregateCollectionReader
+{
+    Task<IReadOnlyList<OperationRecordSnapshot>> LockRelatedRecordsAsync(
+        Guid applicationId,
+        Guid childEntityId,
+        string relationshipFieldId,
+        Guid parentRecordId,
+        CancellationToken cancellationToken = default);
+}
+
 public interface IOperationTransactionRunner
 {
     Task<T> ExecuteAsync<T>(
