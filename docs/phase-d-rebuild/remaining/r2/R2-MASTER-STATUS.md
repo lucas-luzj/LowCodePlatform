@@ -344,3 +344,11 @@
 - Publication 测试 seed 改为在同一 PostgreSQL transaction 内分别执行 module 与 Ready module_version INSERT，避免依赖单条 Npgsql command 多语句行为；deferred current_version consistency trigger 在 commit 时检查完整聚合。
 - 重新回读确认 017 migration 已包含合法 `DO $$ ... $$;`，016 migration 不再自行 BEGIN/COMMIT。
 - 仍未执行测试或编译；所有 API 测试结果均为源码预期，不是运行结果。
+
+
+### 11.16 DEC-03 aggregate collection lock primitive (IMPLEMENTED_NOT_VERIFIED)
+
+- 在 Operation Application 增加可选事务能力接口 `IOperationAggregateCollectionReader`，避免改变既有 `IOperationTransaction` 的全部实现者/测试替身契约。
+- PostgreSQL Operation transaction 实现 `LockRelatedRecordsAsync`：按 application/entity/relationship field/parent id 精确筛选活动子记录，按 UUID 稳定排序并在调用方同一事务内执行 `FOR UPDATE`，返回完整锁定快照；字段和值均使用参数绑定，不拼接 SQL。
+- 该能力为 DEC-03 的“父锁后锁定现存子集合”提供基础设施，但尚未接入 `replace_child_collection` Runtime，也未实现 item-level create/update 映射、差异计算、逐项 A3/record-scope/field policy、批量上限与原子审计/Outbox。
+- 当前 Runtime 对 `replace_child_collection` 仍在入口返回 501。新增接口/SQL 尚未编译或经真实 PostgreSQL 测试；不能标记 DEC-03 完成。
