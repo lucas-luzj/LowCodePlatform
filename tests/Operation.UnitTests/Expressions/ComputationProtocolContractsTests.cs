@@ -79,7 +79,7 @@ public sealed class ComputationProtocolContractsTests
             "order_total",
             Computed: true,
             Masked: false,
-            new ComputationResultValue.MoneyValue("128.50", "USD"),
+            Value: new ComputationResultValue.MoneyValue("128.50", "USD"),
             DefinitionVersion: 3,
             EngineSemanticVersion: "2.0.0");
 
