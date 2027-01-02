@@ -30,13 +30,13 @@ JSON property name 不等于 Definition field_id。不能仅因名称相同就�
 
 ## 3. 已批准的协议决策（R2-DEC-05）
 
-| ID | 决策 | 必须明确的内容 |
+| ID | 已批准字段规则 | 执行要求 |
 |---|---|---|
-| WF-AUTH-01 | 输入字段身份 | 新增显式 property-to-field binding，或声明 Workflow 专属输入字段不映射业务 Entity field；两类字段如何区分 |
-| WF-AUTH-02 | 用途语义 | 每种输入字段要求的 A3 usage（例如 write/read），是否允许无 Entity 映射的专属字段 |
-| WF-AUTH-03 | 检查阶段 | Operation acceptance、Outbox consumer，或两阶段均检查；策略变化时采用何种拒绝/恢复行为 |
-| WF-AUTH-04 | 脱敏与审计 | input 在 execution/audit/outbox 中的允许形状、敏感字段投影与禁止回显规则 |
-| WF-AUTH-05 | 版本绑定 | property-to-field binding 是否随 Workflow definition 固定版本，以及如何与 target Entity 精确版本绑定 |
+| WF-AUTH-01 | workflow_only / entity_field 两类 property 必须显式标注 | workflow_only 不映射 Entity field；entity_field 必须绑定 entity_id + field_id + entity_definition_version |
+| WF-AUTH-02 | entity_field 默认用途为 write；用途必须显式声明 | 不允许从 JSON property name 推断 field_id；workflow_only 不调用 Entity field evaluator |
+| WF-AUTH-03 | acceptance 与 consumer 两阶段均检查 | consumer 使用当前 A3 policy 重新授权；策略收紧则拒绝执行并记录稳定终态 |
+| WF-AUTH-04 | 审计与 Outbox 不保存未脱敏敏感输入 | 按 field usage 与既有 audit projection 脱敏；不得回显 Hidden/Masked 原值 |
+| WF-AUTH-05 | binding 固定 Entity definition version | 版本漂移、跨应用或目标实体不一致均拒绝；不得 latest fallback |
 
 ## 4. 当前执行边界
 
