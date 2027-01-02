@@ -27,6 +27,7 @@ public sealed class WorkflowActionPort : IWorkflowActionPort
     }
 
     public async Task<int?> ResolvePublishedWorkflowVersionAsync(
+        Guid applicationId,
         string applicationCode,
         string workflowId,
         int? requestedVersion,
@@ -39,12 +40,15 @@ public sealed class WorkflowActionPort : IWorkflowActionPort
             return null;
         }
 
-        var record = await _definitions.GetPublishedAsync(
-            applicationCode,
+        var record = await _definitions.GetPublishedByApplicationIdAsync(
+            applicationId,
             workflowId,
             requestedVersion,
             cancellationToken).ConfigureAwait(false);
-        return record?.Document is null ? null : record.Version;
+        return record?.Document is null
+            || !string.Equals(record.ApplicationCode, applicationCode, StringComparison.Ordinal)
+                ? null
+                : record.Version;
     }
 
     public async Task<WorkflowTaskAuthorizationTarget?> ResolveTaskTargetAsync(
