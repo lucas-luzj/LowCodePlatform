@@ -243,6 +243,11 @@ public sealed class BusinessModuleVersionReferenceResolverTests
             new BusinessModuleVersionReference("relationship", relationshipCode, 3, hash, 1));
         Assert.Null(wrongVersion);
 
+        var wrongApplication = await resolver.ResolveExactAsync(
+            "other_app",
+            new BusinessModuleVersionReference("relationship", relationshipCode, 2, hash, 1));
+        Assert.Null(wrongApplication);
+
         var wrongHash = await resolver.ResolveExactAsync(
             applicationCode,
             new BusinessModuleVersionReference(
