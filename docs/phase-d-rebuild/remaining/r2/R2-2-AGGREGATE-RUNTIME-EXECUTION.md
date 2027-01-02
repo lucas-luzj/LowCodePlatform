@@ -110,7 +110,7 @@ R2-DEC-03 已由项目负责人批准。Runtime 必须按以下确定语义实�
 5. 父记录先锁定；随后锁定该 relationship 下全部现存子记录并检查归属/版本；父、保留/新增/删除子项分别执行 A3 action 与 record-scope/field usage。
 6. 删除策略由 BusinessData 已发布 relationship policy 决定；客户端不得覆盖 restrict/cascade。任何策略拒绝则整体失败。
 7. 所有 create/update/delete 在同一 PostgreSQL transaction 中执行；任一失败全部回滚，audit/Outbox 与业务写入同事务。
-8. 不新增独立 collection revision；父 expected_version 是本次聚合操作的并发门禁，子项 expected_version 是逐子项并发门禁。最大批量 100 items；超限在受理阶段拒绝。
+8. 不新增独立 collection revision；父 expected_version 是本次聚合操作的并发门禁，子项 expected_version 是逐子项并发门禁。平台配置固定最大批量上限；超限在受理阶段拒绝，客户端不得请求放宽。
 
 ## 6. 实施任务与验收
 
