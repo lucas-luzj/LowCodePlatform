@@ -114,6 +114,41 @@ public sealed class OperationSequenceExecutionServiceTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_CompensatesWhenCommittedChildOutputCannotBeProjected()
+    {
+        var repository = new FakeDefinitionRepository(
+            CreateChildRecord("archive_customer", 2),
+            CreateChildRecord("restore_customer", 4));
+        var receipts = new FakeReceiptRepository();
+        var runtime = new FakeOperationRuntime();
+        var step = StepWithCompensation("archive", "archive_customer", 2, "restore_customer", 4) with
+        {
+            OutputProjection =
+            [
+                new OperationSequenceOutputProjection { OutputKey = "archived", SourcePointer = "/archived" }
+            ]
+        };
+        var service = CreateService(runtime, receipts, repository);
+
+        var result = await service.ExecuteAsync(
+            "crm",
+            ParentDefinition([step], "compensate"),
+            ParentExecution(),
+            Parse("""{}"""),
+            Principal(),
+            "sequence-test");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED", result.ErrorCode);
+        Assert.Equal(new[] { "archive_customer", "restore_customer" },
+            runtime.Commands.Select(command => command.OperationRequest.OperationId));
+        var receipt = Assert.Single(await receipts.ListByParentAsync(ParentExecutionId));
+        Assert.Equal("Succeeded", receipt.Status);
+        Assert.Equal("OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED", receipt.ErrorCode);
+        Assert.Equal("Compensated", receipt.CompensationStatus);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_StopsAfterFirstFailedChildAndPersistsFailedReceipt()
     {
         var repository = new FakeDefinitionRepository(CreateChildRecord());
@@ -155,15 +190,16 @@ public sealed class OperationSequenceExecutionServiceTests
         IReadOnlyList<OperationBusinessActionStep>? steps = null,
         string failurePolicy = "fail")
     {
-        using var schema = JsonDocument.Parse("""{"type":"object","additionalProperties":false}""");
+        using var inputSchema = JsonDocument.Parse("""{"type":"object","additionalProperties":false}""");
+        using var outputSchema = JsonDocument.Parse("""{"type":"object","properties":{"archived":{"type":"boolean"}},"additionalProperties":false}""");
         return new OperationDefinition
         {
             OperationId = "submit_order",
             Version = 7,
             OperationKind = OperationContractConstants.OperationKindBusinessAction,
             Target = new OperationTarget { EntityId = "customer" },
-            InputSchema = schema.RootElement.Clone(),
-            OutputSchema = schema.RootElement.Clone(),
+            InputSchema = inputSchema.RootElement.Clone(),
+            OutputSchema = outputSchema.RootElement.Clone(),
             BusinessAction = new OperationBusinessAction
             {
                 ActionBinding = new OperationBusinessActionBinding
@@ -235,6 +271,7 @@ public sealed class OperationSequenceExecutionServiceTests
             "definitions/schemas/operation/samples/valid-archive-customer.json"))!.AsObject();
         node["operation_id"] = operationId;
         node["version"] = version;
+        node["output_schema"] = JsonNode.Parse("""{"type":"object","properties":{"archived":{"type":"boolean"}},"additionalProperties":false}""");
         var document = JsonSerializer.Deserialize<OperationDefinitionDocument>(node.ToJsonString())!;
         return new OperationDefinitionRecord
         {
