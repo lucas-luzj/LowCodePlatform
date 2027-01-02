@@ -648,6 +648,11 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         await RegisterAndPublishOperationAsync(
             operationId,
             BuildWorkflowTaskActionOperationDefinition(operationId, "complete"));
+        await SetSalesOrderFieldPolicyAsync(
+            SalesManagerRole,
+            "business_status",
+            FieldPermissionLevel.Edit,
+            ["write"]);
         var request = new JsonObject
         {
             ["idempotency_key"] = "workflow-task-a3-policy-change",
