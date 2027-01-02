@@ -2,6 +2,7 @@ import type { ApiClient } from '../../shared/api-client';
 import type {
   BqmAggregateResult,
   BqmAggregateResultRow,
+  BqmFieldPermissionProjection,
   BqmQueryRequest,
   BqmQueryResultPage,
   BqmQueryResultRow,
@@ -123,6 +124,44 @@ export function parseQueryResultPage(raw: unknown): BqmQueryResultPage {
   if (typeof nextCursorValue === 'string' && nextCursorValue.length > 0) {
     page.next_cursor = nextCursorValue;
   }
+
+  if (Object.prototype.hasOwnProperty.call(raw, 'field_permissions')) {
+    const rawPermissions = raw['field_permissions'];
+    if (!isPlainRecord(rawPermissions)) {
+      throw createInvalidResponseError('查询响应 field_permissions 必须为对象');
+    }
+    const fieldPermissions: Record<string, BqmFieldPermissionProjection> = {};
+    for (const [fieldId, value] of Object.entries(rawPermissions)) {
+      if (!FIELD_ID_PATTERN.test(fieldId) || !isPlainRecord(value)) {
+        throw createInvalidResponseError('查询响应 field_permissions 字段结构不合法');
+      }
+      const booleanKeys = [
+        'can_read',
+        'can_write',
+        'can_filter',
+        'can_sort',
+        'can_aggregate',
+        'can_export',
+        'can_compute',
+        'masked',
+      ] as const;
+      if (booleanKeys.some((key) => typeof value[key] !== 'boolean')) {
+        throw createInvalidResponseError(`查询响应 field_permissions.${fieldId} 缺少布尔权限项`);
+      }
+      fieldPermissions[fieldId] = {
+        can_read: value['can_read'] as boolean,
+        can_write: value['can_write'] as boolean,
+        can_filter: value['can_filter'] as boolean,
+        can_sort: value['can_sort'] as boolean,
+        can_aggregate: value['can_aggregate'] as boolean,
+        can_export: value['can_export'] as boolean,
+        can_compute: value['can_compute'] as boolean,
+        masked: value['masked'] as boolean,
+      };
+    }
+    page.field_permissions = fieldPermissions;
+  }
+
   return page;
 }
 
