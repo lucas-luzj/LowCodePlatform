@@ -123,3 +123,14 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - 新增 resolver tests 源码覆盖精确版本、跨应用拒绝、缺失 pinned version、compensation 精确版本、parent recursion、重复引用、合法 schema mapping、source/target type mismatch、parent output mismatch、缺失 source pointer、target entity mismatch。
 - Commits: `8547b03f`（限制同步 child kinds）、`4833db12`（schema compatibility 接入 resolver）、`67f71ee7`/`2add3276`/`2f78ff30`/`d5fc269c`/`134ce863`（测试与修正）。
 - **仍未实现**：sequence consumer/receipt runtime 接线、step execution/recovery、partial failure finalization、逆序 compensation worker、10 分钟预算执行；所有新增测试未运行，生产入口继续 501 fail-closed。
+
+## 12. Durable forward execution and reverse compensation source (IMPLEMENTED_NOT_VERIFIED)
+
+- 新增 `OperationSequenceExecutionService`，使用已解析的 pinned child definitions，逐步通过既有 `IOperationRuntime.ExecuteAsync` 执行同步 Operation；child 仍独立走 A3、record scope、field access、幂等、审计与自己的 BusinessData transaction。
+- 每步先 EnsurePending durable receipt，再用 parent execution + step_id 确定性 idempotency key 调用 child；成功后保存 child execution id、mapped input hash 与 output projection。Outbox 重投读取已完成 receipt，不重复调用已成功步骤；Running step 使用同一 idempotency key 恢复。
+- `failure_policy=fail` 停止后续步骤并保留 partial success；`reject` 仅允许所有映射在启动前从 parent input/literal 完成预检，不允许依赖 step output；`compensate` 对已成功步骤按逆序调用精确 pinned compensation Operation，并持久记录 Pending/Running/Compensated/CompensationFailed 状态与 execution id。
+- 10 分钟预算按 parent execution StartedAt 计算；超时后通过 child idempotency record 查询已提交执行，避免把已提交 child 错误标记为未执行；不确定的非终态 outcome 返回 retryable，不猜测成功/失败。
+- Child output projection 失败时，receipt 仍记录 child Operation 已提交（Succeeded + 空 projection + projection error），并触发补偿，避免遗漏已发生的业务副作用。
+- 新增 unit test 源码覆盖 fail-fast 执行、成功 receipt 重放、child 失败持久化、多个已成功步骤逆序补偿。未执行编译/单测；尚未新增真实 PostgreSQL sequence consumer/compensation integration tests。
+- **生产入口仍保持 501 fail-closed**：`OperationRuntime.ExecuteBusinessActionAsync` 明确拒绝 `operation_sequence`，直到本 executor 的单测、真实 PostgreSQL CAS/重投/补偿测试，以及 A3/record-scope/field-policy 闭环验收通过。
+- Commits: forward executor、service tests、compensation 与 projection recovery、timeout idempotency recovery；具体提交以 GitHub 历史为准。
