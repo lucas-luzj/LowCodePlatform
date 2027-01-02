@@ -115,6 +115,7 @@ function makePage(items: ListRecord[], overrides: Partial<ListPageResult> = {}):
     page_size: 10,
     total_count: items.length,
     has_more: false,
+    field_permissions: {},
     ...overrides,
   };
 }
