@@ -24,6 +24,7 @@ public sealed class QueryRuntime : IQueryRuntime
     private readonly IAggregateSqlCompiler _aggregateSqlCompiler;
     private readonly IQueryExecutor _executor;
     private readonly IFieldMasker _fieldMasker;
+    private readonly ComputedFieldDisplayProjector? _computedFieldDisplayProjector;
 
     public QueryRuntime(
         IBqmSchemaValidator schemaValidator,
@@ -31,7 +32,8 @@ public sealed class QueryRuntime : IQueryRuntime
         IQuerySqlCompiler sqlCompiler,
         IAggregateSqlCompiler aggregateSqlCompiler,
         IQueryExecutor executor,
-        IFieldMasker fieldMasker)
+        IFieldMasker fieldMasker,
+        ComputedFieldDisplayProjector? computedFieldDisplayProjector = null)
     {
         _schemaValidator = schemaValidator ?? throw new ArgumentNullException(nameof(schemaValidator));
         _validator = validator ?? throw new ArgumentNullException(nameof(validator));
@@ -39,6 +41,7 @@ public sealed class QueryRuntime : IQueryRuntime
         _aggregateSqlCompiler = aggregateSqlCompiler ?? throw new ArgumentNullException(nameof(aggregateSqlCompiler));
         _executor = executor ?? throw new ArgumentNullException(nameof(executor));
         _fieldMasker = fieldMasker ?? throw new ArgumentNullException(nameof(fieldMasker));
+        _computedFieldDisplayProjector = computedFieldDisplayProjector;
     }
 
     public async Task<QueryResultPage> QueryAsync(
@@ -68,9 +71,33 @@ public sealed class QueryRuntime : IQueryRuntime
                 "Aggregate queries must be sent to the aggregate query endpoint.");
         }
 
+        var hasDerivedProjection = plan.Projection.Any(item =>
+            plan.Fields.TryGetValue(item.FieldId, out var metadata) && metadata.IsDerived);
+        ComputedFieldDisplayProjector.ComputedFieldDisplayPlan? computedProjection = null;
+        if (hasDerivedProjection)
+        {
+            if (_computedFieldDisplayProjector is null)
+            {
+                throw QueryException.Unprocessable(
+                    QueryErrorCodes.QueryDerivedFieldUnsupported,
+                    "The computed display projection service is not available.");
+            }
+
+            computedProjection = await _computedFieldDisplayProjector
+                .PrepareAsync(plan, cancellationToken).ConfigureAwait(false);
+            if (computedProjection is null)
+            {
+                throw QueryException.Unprocessable(
+                    QueryErrorCodes.QueryComputedFieldSnapshotUnavailable,
+                    "The exact published computed-field snapshot is unavailable.");
+            }
+
+            plan = plan with { RecordScope = computedProjection.RecordScope };
+        }
+
         var command = _sqlCompiler.Compile(plan);
         var page = await _executor.ExecuteListAsync(command, plan, cancellationToken).ConfigureAwait(false);
-        return ApplyListFieldSecurity(page, plan);
+        return ApplyListFieldSecurity(page, plan, computedProjection);
     }
 
     public async Task<AggregateQueryResult> AggregateAsync(
@@ -148,7 +175,10 @@ public sealed class QueryRuntime : IQueryRuntime
     private static bool IsAggregateRequest(QueryRequest request) =>
         (request.Aggregates is { Count: > 0 }) || (request.GroupBy is { Count: > 0 });
 
-    private QueryResultPage ApplyListFieldSecurity(QueryResultPage page, ValidatedQueryPlan plan)
+    private QueryResultPage ApplyListFieldSecurity(
+        QueryResultPage page,
+        ValidatedQueryPlan plan,
+        ComputedFieldDisplayProjector.ComputedFieldDisplayPlan? computedProjection)
     {
         ArgumentNullException.ThrowIfNull(page);
         var relationshipPlans = CollectProjectRelationshipPlans(plan);
@@ -161,13 +191,17 @@ public sealed class QueryRuntime : IQueryRuntime
                 continue;
             }
 
+            var computedValues = computedProjection is null
+                ? null
+                : ComputedFieldDisplayProjector.EvaluateRow(row, computedProjection);
             var data = ShapeFields(
                 row.Data,
                 plan.Projection,
                 plan.Fields,
                 plan.FieldPolicies,
                 row.Id,
-                row.Version);
+                row.Version,
+                computedValues);
 
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, JsonElement?>?>? relations = null;
             if (row.Relations is not null)
@@ -241,7 +275,8 @@ public sealed class QueryRuntime : IQueryRuntime
         IReadOnlyDictionary<string, QueryFieldMetadata> fields,
         IReadOnlyDictionary<string, FieldPolicyRule> policies,
         Guid? rowId,
-        long? rowVersion)
+        long? rowVersion,
+        IReadOnlyDictionary<string, JsonElement?>? computedValues = null)
     {
         var result = new Dictionary<string, JsonElement?>(StringComparer.Ordinal);
 
@@ -262,6 +297,12 @@ public sealed class QueryRuntime : IQueryRuntime
 
                 if (fields.TryGetValue(item.FieldId, out var metadata) && metadata.IsDerived)
                 {
+                    if (computedValues is not null
+                        && computedValues.TryGetValue(item.FieldId, out var computedValue))
+                    {
+                        result[item.Alias ?? item.FieldId] = computedValue;
+                    }
+
                     continue;
                 }
 
