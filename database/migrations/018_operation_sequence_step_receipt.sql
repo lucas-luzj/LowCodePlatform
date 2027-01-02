@@ -55,6 +55,9 @@ CREATE TABLE IF NOT EXISTS operation.sequence_step_receipt (
         OR
         (compensation_operation_id IS NOT NULL AND compensation_operation_version IS NOT NULL
             AND compensation_idempotency_key IS NOT NULL)
+    ),
+    CONSTRAINT ck_operation_sequence_compensation_requires_binding CHECK (
+        compensation_status IS NULL OR compensation_operation_id IS NOT NULL
     )
 );
 
