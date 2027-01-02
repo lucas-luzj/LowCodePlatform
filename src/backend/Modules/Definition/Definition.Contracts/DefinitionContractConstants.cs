@@ -3,6 +3,7 @@ namespace LowCodePlatform.Definition.Contracts;
 public static class DefinitionContractConstants
 {
     public const string CurrentSchemaVersion = "1.0.0";
+    public const string ComputedEntitySchemaVersion = "1.1.0";
     public const string ApiVersion = "v1";
 
     public const string TypeApplication = "application";
