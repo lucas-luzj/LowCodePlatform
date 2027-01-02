@@ -1,11 +1,11 @@
 # R2-2 Business Action operation_sequence 协议阻塞清单
 
 - 日期：2027-01-02
-- 状态：`IMPLEMENTED_NOT_VERIFIED`
+- 状态：`IMPLEMENTED_AND_VERIFIED_SLICES / R2-5_NOT_SIGNED_OFF`
 - 对应冻结范围：REM-OP-005；Operation Definition Schema 与 vectors
 - 目的：记录 operation_sequence 的协议约束、实现边界、持久执行/补偿与验收状态。
 
-> 当前实现状态以 §12–§13 和 `R2-MASTER-STATUS.md` 为准；§1–§11 保留逐步实现历史，部分早期 fail-closed 描述已被后续实现替代。生产入口源码已接通，但未通过集中 build/unit/PostgreSQL/B5 验收，不能视为发布完成。
+> 当前实现状态以 §17 和 `R2-MASTER-STATUS.md` 为准；§1–§16 保留逐步实现历史，部分早期 fail-closed/NOT_VERIFIED 描述已被后续实现和 CI 证据替代。Sequence unit/真实 PostgreSQL/B5 与 BEP 终态回写测试已在 CI 通过，但 R2-5 集中验收尚未签字，不能视为 Phase D 完成。
 
 ## 1. 当前可机读定义
 
@@ -41,7 +41,7 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - `operation_sequence` 已接入 Operation Business Action acceptance、Outbox consumer、durable step executor 和 parent execution 终态回写；不进入同步 CRUD。
 - 已有精确 Published Operation/compensation resolver、schema/type preflight、durable receipt、step-level deterministic idempotency/recovery、fail/reject/compensate 路径源码，以及真实 PostgreSQL repository 集成测试源码和 B5 sequence E2E 测试源码。
 - 与 BEP binding 不同，sequence 每个 child Operation 独立通过 IOperationRuntime 执行；receipt 只记录 orchestration checkpoint，不宣称多个 child transaction 原子回滚。
-- 当前 production gate 已打开，但所有新 sequence 单测、B5 E2E、PostgreSQL repository/compensation tests 与 CI 仍未执行；因此状态仍为 IMPLEMENTED_NOT_VERIFIED，不得标记 DEC-04 通过。
+- 当前 production gate 已打开；最新 CI run 53303344891 已执行 Sequence unit/Operation PostgreSQL/B5 E2E 测试并通过。DEC-04 的代码与测试切片已验证，但仍须在 R2-5 统一矩阵中检查所有故障恢复、并发、Outbox/audit 原子性，不得单凭本轮 CI 关闭整个 R2-2。
 
 ## 4. 实施与验收条件
 
@@ -140,7 +140,7 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - **生产入口已接通**：OperationRuntime 在原 Business Action acceptance 事务中受理 sequence 并写 Outbox；BusinessActionOutboxEventHandler 重新解析固定 Operation definition、拒绝重复 JSON 属性和非 ABI context 字段，验证事件/执行身份、correlation id、business_key 与输入 hash，重建 active principal 后调用 executor；成功/失败分别终结 parent execution 并写 completion audit。所有 child/compensation 仍走普通 Operation Runtime。
 - 新增真实 PostgreSQL B5 E2E 源码覆盖 sequence acceptance→consumer→child Operation→parent completion/replay、已提交 child 后续失败→逆序 compensation→恢复业务记录，以及 compensation 自身失败时持久化 CompensationFailed 且不伪装回滚；仍未运行。
 - 新增并发 duplicate child idempotency in-progress 单测源码；executor 保持 Running receipt 并返回 retryable OutcomeUnknown，不把并发重复 delivery 误标为失败。
-- **当前状态**：生产入口源码 gate 已打开，但未执行 build/unit/PG/B5/CI。若集中验收失败，应先关闭入口，修复后再重新启用；不能把已启用等同于已验收。
+- **历史状态说明**：生产入口在当时提交后尚未验证；当前以 §17 最新 CI 证据为准。若后续集中验收失败，应先关闭入口，修复后再重新启用；不能把已启用等同于已验收。
 - Commits: forward executor、service tests、compensation 与 projection recovery、timeout idempotency recovery、sequence acceptance 与 B5 E2E 测试；具体 SHA 以 GitHub 历史为准。
 
 ## 13. Publish-time dependency preflight (IMPLEMENTED_NOT_VERIFIED)
@@ -175,3 +175,14 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - 当 step receipt 为 Running 且超过 10 分钟预算时，必须查询 Operation idempotency record / child execution 才能判定已提交结果。若 transaction lookup capability 不可用，executor 返回 retryable `OutcomeUnknown` 并保留 Running receipt；禁止把“无法查询”当作“child 不存在”，从而误报 timeout/失败。
 - Create step 的 compensation 必须将本步骤 projected output 中创建的记录 ID 映射到同一 entity 的 compensation Operation；跨实体 compensation 会在发布/解析期拒绝，避免把创建记录的 UUID 错当成另一实体记录 ID。
 - 新增单测源码覆盖 transaction lookup 缺失时 Running receipt 不被终结，以及 create compensation 跨实体拒绝。测试尚未执行。
+
+## 17. 2027-01-02 latest Operation/BEP/Sequence verification
+
+- Verified commit: `84d08e3d483cc2b874e64157dee5bf9444f804a3`.
+- GitHub Actions run: [53303344891](https://github.com/lucas-luzj/LowCodePlatform/actions/runs/53303344891); all jobs successful, including backend build, backend unit, Operation PostgreSQL integration, E2E and merge gate.
+- Operation unit/contract suite: **561 passed, 0 failed**.
+- Operation real PostgreSQL integration suite: **178 passed, 0 failed**. This includes the B5 Business Action BEP failure test, Sequence acceptance/consumer/step receipt/replay/compensation paths and existing child collection/Workflow Action coverage.
+- The new BEP parent-result mapping is verified: BEP Succeeded/Rejected/Failed/OutcomeUnknown maps to the corresponding parent Operation execution terminal status/result code; Running remains retryable; terminal redelivery acknowledges without repeating the BEP side effect.
+- The new Sequence resolver/mapping/forward executor/recovery/compensation tests are included in the passing Operation unit/PG suites. This does not promise cross-Operation atomic rollback; each child Operation remains independently committed and compensation is a saga-style recovery action.
+- Remaining R2-2 work is not zero: relation link writes still lack an approved Operation replacement contract; the complete REM-OP-009 action matrix, all rare recovery/error permutations, Outbox/audit atomicity and R2-5 security/acceptance matrix remain open.
+- Therefore this document's earlier sections that say "not executed" are historical implementation notes; this section is the current verification record. Do not mark R2-2 or Phase D complete until R2-5 sign-off.
