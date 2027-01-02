@@ -42,7 +42,7 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             ApplicationId,
             "business_module",
             ModuleCode,
-            "read_draft",
+            "validate",
             "permit",
             BusinessRole);
 
@@ -84,7 +84,7 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             ApplicationId,
             "business_module",
             ModuleCode,
-            "edit_draft",
+            "create",
             "permit",
             BusinessRole);
 
