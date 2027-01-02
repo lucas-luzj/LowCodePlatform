@@ -184,16 +184,19 @@ public static class OperationSequenceSchemaCompatibilityValidator
     private static JsonElement BuildProjectedSchema(OperationSequenceResolvedStep step)
     {
         var properties = new JsonObject();
+        var required = new JsonArray();
         foreach (var projection in step.Binding.OutputProjection)
         {
             var source = ResolveGuaranteedSourceSchemaPointer(step.Definition.OutputSchema, projection.SourcePointer);
             properties.Add(projection.OutputKey, JsonNode.Parse(source.GetRawText()));
+            required.Add(JsonValue.Create(projection.OutputKey));
         }
 
         var schema = new JsonObject
         {
             ["type"] = "object",
             ["properties"] = properties,
+            ["required"] = required,
             ["additionalProperties"] = false
         };
         using var document = JsonDocument.Parse(schema.ToJsonString());
