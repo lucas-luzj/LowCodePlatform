@@ -147,7 +147,7 @@ public sealed class SalesScenarioAcceptanceTests : SalesScenarioTestBase
             StringComparer.Ordinal);
         fieldPolicies["order_no"] = new(
             FieldPermissionLevel.Read,
-            Usages: allowDependencyCompute ? ["read", "compute"] : ["read"]);
+            Usages: allowDependencyCompute ? ["read", "sort", "compute"] : ["read", "sort"]);
         fieldPolicies["order_no_copy"] = new(
             maskComputedResult ? FieldPermissionLevel.Masked : FieldPermissionLevel.Read,
             Usages: ["read"]);
