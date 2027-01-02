@@ -6,9 +6,13 @@ namespace LowCodePlatform.BusinessModule.Infrastructure.Migrations;
 /// <summary>Runs only the additive BusinessModule persistence migration.</summary>
 public sealed class BusinessModuleMigrationRunner
 {
-    public const string MigrationFileName = "014_business_module_draft.sql";
+    public static readonly IReadOnlyList<string> MigrationFileNames =
+    [
+        "014_business_module_draft.sql",
+        "017_business_module_publication_activation.sql"
+    ];
     private readonly Func<CancellationToken, Task<NpgsqlConnection>> _openConnection;
-    private readonly string _migrationPath;
+    private readonly IReadOnlyList<string> _migrationPaths;
 
     public BusinessModuleMigrationRunner(string connectionString, string? migrationPath = null)
     {
@@ -19,7 +23,7 @@ public sealed class BusinessModuleMigrationRunner
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
             return connection;
         };
-        _migrationPath = ResolveMigrationPath(migrationPath);
+        _migrationPaths = ResolveMigrationPaths(migrationPath);
     }
 
     public BusinessModuleMigrationRunner(PostgresConnectionFactory factory, string? migrationPath = null)
@@ -31,34 +35,40 @@ public sealed class BusinessModuleMigrationRunner
 
     public async Task MigrateAsync(CancellationToken cancellationToken = default)
     {
-        var sql = await File.ReadAllTextAsync(_migrationPath, cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(sql))
-            throw new InvalidOperationException($"Migration file '{_migrationPath}' is empty.");
-
         await using var connection = await _openConnection(cancellationToken).ConfigureAwait(false);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand(sql, connection, transaction) { CommandTimeout = 120 };
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var migrationPath in _migrationPaths)
+        {
+            var sql = await File.ReadAllTextAsync(migrationPath, cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(sql))
+                throw new InvalidOperationException($"Migration file '{migrationPath}' is empty.");
+
+            await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            await using var command = new NpgsqlCommand(sql, connection, transaction) { CommandTimeout = 120 };
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
-    private static string ResolveMigrationPath(string? explicitPath)
+    private static IReadOnlyList<string> ResolveMigrationPaths(string? explicitPath)
     {
         if (!string.IsNullOrWhiteSpace(explicitPath))
         {
             var path = Path.GetFullPath(explicitPath);
             if (!File.Exists(path)) throw new FileNotFoundException("BusinessModule migration was not found.", path);
-            return path;
+            return [path];
         }
 
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null)
         {
-            var path = Path.Combine(directory.FullName, "database", "migrations", MigrationFileName);
-            if (File.Exists(path)) return path;
+            var migrationDirectory = Path.Combine(directory.FullName, "database", "migrations");
+            var paths = MigrationFileNames
+                .Select(fileName => Path.Combine(migrationDirectory, fileName))
+                .ToArray();
+            if (paths.All(File.Exists)) return paths;
             directory = directory.Parent;
         }
 
-        throw new FileNotFoundException($"Could not locate database/migrations/{MigrationFileName}.");
+        throw new FileNotFoundException("Could not locate all BusinessModule database migrations.");
     }
 }
