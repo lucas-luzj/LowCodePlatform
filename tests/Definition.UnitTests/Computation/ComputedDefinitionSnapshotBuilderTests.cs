@@ -50,6 +50,8 @@ public sealed class ComputedDefinitionSnapshotBuilderTests
 
         var computed = Assert.Single(snapshot.GetProperty("computed_fields").EnumerateArray());
         Assert.Equal("is_priority", computed.GetProperty("field_id").GetString());
+        Assert.Equal("1.0.0", computed.GetProperty("computed_schema_version").GetString());
+        Assert.Equal(ComputedDefinitionSnapshotBuilder.ExpressionProfile, computed.GetProperty("expression_profile").GetString());
         Assert.Contains(
             "order_no",
             computed.GetProperty("dependency_closure").EnumerateArray().Select(item => item.GetString()));
