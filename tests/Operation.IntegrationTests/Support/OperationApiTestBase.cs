@@ -47,7 +47,8 @@ public sealed class OperationApiFactory : WebApplicationFactory<Program>
                 ["Database:ConnectionStringEnvVar"] = "LOWCODE_OPERATION_API_TEST_UNUSED_ENV_VAR",
                 ["Admin:ApiKey"] = _apiKey,
                 ["Admin:OperatorId"] = _operatorId.ToString("D"),
-                ["Query:CursorSigningKey"] = "operation-api-test-cursor-signing-key-0123456789"
+                ["Query:CursorSigningKey"] = "operation-api-test-cursor-signing-key-0123456789",
+                ["WorkflowTaskInputEncryption:Key"] = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
             };
             configuration.AddInMemoryCollection(settings);
         });
