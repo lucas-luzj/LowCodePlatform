@@ -169,6 +169,70 @@ public sealed class PostgresDefinitionRepository : IDefinitionRepository
             : null;
     }
 
+    public async Task<ComputedDefinitionSnapshotRecord?> GetComputedDefinitionSnapshotAsync(
+        string applicationId,
+        string entityId,
+        int version,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(applicationId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(entityId);
+        if (version < 1) throw new ArgumentOutOfRangeException(nameof(version));
+
+        const string sql = """
+            SELECT s.snapshot_id,
+                   s.definition_version_id,
+                   a.application_code,
+                   d.definition_code,
+                   dv.version,
+                   s.schema_version,
+                   s.snapshot_hash,
+                   s.snapshot::text,
+                   s.created_at
+            FROM definition.computed_definition_snapshot s
+            JOIN definition.definition_version dv ON dv.id = s.definition_version_id
+            JOIN definition.definition d ON d.id = dv.definition_id
+            JOIN definition.application a ON a.id = d.application_id
+            WHERE a.application_code = @application_code
+              AND d.definition_type = 'entity'
+              AND d.definition_code = @entity_id
+              AND dv.version = @version
+              AND dv.status = 'published'
+            LIMIT 1
+            """;
+
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("application_code", NpgsqlDbType.Varchar)
+        {
+            Value = applicationId
+        });
+        command.Parameters.Add(new NpgsqlParameter("entity_id", NpgsqlDbType.Varchar)
+        {
+            Value = entityId
+        });
+        command.Parameters.Add(new NpgsqlParameter("version", NpgsqlDbType.Integer)
+        {
+            Value = version
+        });
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            return null;
+
+        using var snapshotDocument = JsonDocument.Parse(reader.GetString(7));
+        return new ComputedDefinitionSnapshotRecord(
+            reader.GetGuid(0),
+            reader.GetGuid(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            reader.GetInt32(4),
+            reader.GetString(5),
+            reader.GetString(6),
+            snapshotDocument.RootElement.Clone(),
+            reader.GetFieldValue<DateTimeOffset>(8));
+    }
+
     public async Task<IReadOnlyList<StoredDefinitionRecord>> ListLatestPublishedAsync(
         string applicationId,
         string? definitionType = null,
