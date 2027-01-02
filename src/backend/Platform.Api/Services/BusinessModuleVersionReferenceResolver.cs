@@ -11,8 +11,8 @@ namespace LowCodePlatform.Api.Services;
 
 /// <summary>
 /// Resolves exact published BusinessModule references using read-only, domain-owned ports.
-/// Entity/storage mappings are verified as one pinned pair; UI, Operation, BEP and Workflow
-/// artifacts are verified by exact immutable version and content hash. This resolver never
+/// Entity/storage mappings are verified as one pinned pair; Relationship, UI, Operation,
+/// BEP and Workflow artifacts are verified by exact immutable version and content hash. This resolver never
 /// provisions storage, reads drafts, or falls back to a newer version. Unsupported artifact
 /// types remain unresolved until their own adapters are registered.
 /// </summary>
@@ -104,12 +104,12 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
         }
 
         // These definition families have no storage mapping. mapping_version=1 pins
-        // this resolver adapter contract, while target_version pins the immutable artifact.
-        if (reference.MappingVersion != 1)
-            return null;
-
+        // their resolver adapter contract, while target_version pins the immutable artifact.
         if (string.Equals(reference.TargetType, "relationship", StringComparison.Ordinal))
         {
+            if (reference.MappingVersion != 1)
+                return null;
+
             var relationship = await _definitions.GetPublishedAsync(
                 applicationCode,
                 "relationship",
@@ -130,6 +130,9 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
 
         if (string.Equals(reference.TargetType, "operation", StringComparison.Ordinal))
         {
+            if (reference.MappingVersion != 1)
+                return null;
+
             var operation = await _operations.GetPublishedAsync(
                 applicationCode,
                 reference.TargetCode,
@@ -147,6 +150,9 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
 
         if (string.Equals(reference.TargetType, "bep", StringComparison.Ordinal))
         {
+            if (reference.MappingVersion != 1)
+                return null;
+
             var bep = await _beps.GetPublishedAsync(
                 applicationCode,
                 reference.TargetCode,
@@ -165,6 +171,9 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
 
         if (string.Equals(reference.TargetType, "workflow", StringComparison.Ordinal))
         {
+            if (reference.MappingVersion != 1)
+                return null;
+
             var workflow = await _workflows.GetPublishedAsync(
                 applicationCode,
                 reference.TargetCode,
