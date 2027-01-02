@@ -267,7 +267,7 @@ public sealed class QueryFieldUsageValidatorTests
     }
 
     [Fact]
-    public async Task Projection_OnDerivedField_IsRejectedExplicitly()
+    public async Task Projection_OnDerivedField_IsAllowedForDisplayRuntime()
     {
         var fixture = new QueryValidationFixture();
         fixture.Resolver.AddEntity(QueryValidationTestData.Entity(
@@ -281,6 +281,43 @@ public sealed class QueryFieldUsageValidatorTests
         var request = QueryValidationTestData.Query(
             "order_with_profit",
             projection: [new QueryProjectionItem("profit")]);
+
+        var plan = await fixture.Validator.ValidateAndAuthorizeAsync(
+            QueryValidationTestData.ApplicationCode,
+            request,
+            QueryValidationTestData.Principal);
+
+        Assert.Equal("profit", Assert.Single(plan.Projection).FieldId);
+        Assert.True(plan.Fields["profit"].IsDerived);
+    }
+
+    [Theory]
+    [InlineData("filter")]
+    [InlineData("sort")]
+    [InlineData("group_by")]
+    public async Task DerivedField_IsRejectedOutsideDisplayProjection(string usage)
+    {
+        var fixture = new QueryValidationFixture();
+        fixture.Resolver.AddEntity(QueryValidationTestData.Entity(
+            "order_with_profit",
+            """
+            [
+              { "field_id": "revenue", "type": "money" },
+              { "field_id": "profit", "type": "money", "extensions": { "is_computed": true } }
+            ]
+            """));
+        var request = usage switch
+        {
+            "filter" => QueryValidationTestData.Query(
+                "order_with_profit",
+                filter: QueryValidationTestData.Json("""{ "operator": "and", "conditions": [{ "field_id": "profit", "operator": "eq", "value": 1 }] }""")),
+            "sort" => QueryValidationTestData.Query(
+                "order_with_profit",
+                sort: [new SortSpec("profit", "asc")]),
+            _ => QueryValidationTestData.Query(
+                "order_with_profit",
+                groupBy: ["profit"])
+        };
 
         await ExpectAsync(fixture, request, QueryErrorCodes.QueryDerivedFieldUnsupported, 422);
     }
