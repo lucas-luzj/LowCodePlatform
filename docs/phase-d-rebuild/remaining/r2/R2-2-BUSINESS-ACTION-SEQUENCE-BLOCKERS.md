@@ -1,7 +1,7 @@
 # R2-2 Business Action operation_sequence 协议阻塞清单
 
 - 日期：2027-01-02
-- 状态：`PROTOCOL_CLARIFICATION_REQUIRED / NOT_IMPLEMENTED`
+- 状态：`APPROVED / IMPLEMENTATION_REQUIRED`
 - 对应冻结范围：REM-OP-005；Operation Definition Schema 与 vectors
 - 目的：说明为什么当前只接通 BEP binding，不能擅自实现 operation_sequence。
 
@@ -24,9 +24,9 @@
 
 因此，仅凭当前 Schema 无法构造一条确定、可审计的多 Operation 执行链。把父 Action 的整个 input 原样传给每一步、把前一步 output 自动合并到下一步 input，或把相同 target_record_id/expected_version 传给所有步骤，都是实现者自行发明协议语义。
 
-## 2. 必须冻结的语义
+## 2. 已批准的协议语义（R2-DEC-04）
 
-| ID | 决策问题 | 当前缺口 | 建议冻结方向（待批准） |
+| ID | 决策问题 | 当前缺口 | 已批准语义 |
 |---|---|---|---|
 | BA-SEQ-01 | 每步输入来源 | step 只有 Operation id/version | 每步显式 `input_mapping`，映射只允许 input_ref、previous_step_output_ref 与受限 literal；不允许任意表达式/请求注入 |
 | BA-SEQ-02 | 输出依赖 | 没有 output reference 语法 | 通过稳定 step_id 引用前序 step 的已投影 output；禁止引用未完成/失败步骤 |
@@ -47,9 +47,9 @@
 - 当前没有 sequence consumer、step receipt 表或 sequence output projection。
 - 不得将 BEP binding 的幂等实现简单复制为 sequence 实现：BEP 自身已有 instance/node checkpoint；Operation sequence 需要每个 child Operation 的确定性 idempotency key 与可恢复 step receipt。
 
-## 4. 最低可实施验收条件
+## 4. 实施与验收条件
 
-协议批准后，operation_sequence 才能进入 Runtime 开发。最低验收需覆盖：
+项目负责人已批准 DEC-04；可以进入 Runtime 开发。必须按提案 §5 实施：显式 step_id、精确 operation_id@version、受限 input/target/expected_version/output mappings；fail-fast partial success receipt；compensate 按成功步骤逆序执行精确 compensation Operation；每步重新授权/审计/幂等；禁止跨 Operation 原子性承诺。最低验收需覆盖：
 
 1. 所有 step 精确解析已发布 Operation 版本；任何缺失/草稿/版本漂移 fail-closed。
 2. 发布期依赖图拒绝递归、环和预算超限。
@@ -61,9 +61,6 @@
 
 ## 5. 执行决定
 
-在上述语义冻结前：
-- 保持 `operation_sequence` 501 fail-closed；
-- 不新增 step input/output mapping 字段；
-- 不把父 input 原样传递给所有步骤；
-- 不自行实现 compensation；
-- 不把 BEP 的 node checkpoint 当作 Operation sequence 的 step receipt。
+- R2-DEC-04 已批准；新增最小 Schema/Contracts mapping 字段与持久 step receipt，按批准的预算限制执行。
+- 在 sequence consumer、step receipt、重放/补偿、A3/record-scope/field-policy 完整闭环前，生产入口继续 501 fail-closed。
+- 不把父 input 原样传递给所有步骤；不把 BEP node checkpoint 当作 Operation sequence step receipt。
