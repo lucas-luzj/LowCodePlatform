@@ -140,28 +140,28 @@ public static class BusinessModuleContentHasher
                 case '"':
                     builder.Append("\\\"");
                     break;
-                case '\\\\':
-                    builder.Append("\\\\\\\\");
+                case '\\':
+                    builder.Append("\\\\");
                     break;
-                case '\\b':
-                    builder.Append("\\\\b");
+                case '\b':
+                    builder.Append("\\b");
                     break;
-                case '\\t':
-                    builder.Append("\\\\t");
+                case '\t':
+                    builder.Append("\\t");
                     break;
-                case '\\n':
-                    builder.Append("\\\\n");
+                case '\n':
+                    builder.Append("\\n");
                     break;
-                case '\\f':
-                    builder.Append("\\\\f");
+                case '\f':
+                    builder.Append("\\f");
                     break;
-                case '\\r':
-                    builder.Append("\\\\r");
+                case '\r':
+                    builder.Append("\\r");
                     break;
                 default:
                     if (character < 0x20)
                     {
-                        builder.Append("\\\\u");
+                        builder.Append("\\u");
                         builder.Append(((int)character).ToString("x4", CultureInfo.InvariantCulture));
                     }
                     else
