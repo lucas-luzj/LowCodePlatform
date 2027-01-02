@@ -247,7 +247,6 @@
 - 新增迁移 016_a3_business_module_resource_authorization.sql，扩展数据库 resource/action CHECK 约束；不自动授予任何角色权限，保持未知 resource/action fail-closed。
 - A3 MigrationRunner、Operation/Workflow/UI 集成测试数据库迁移序列及迁移 README 已纳入 016。
 - 新增 Registry 单元测试、Migration PostgreSQL 测试源码与 ResourcePolicy API 正/负向测试源码。
-- 相关提交：9c9ab1c, 2576208, 952861d, 53ad05c, 93f8cb3, dffcd92, 979bf60, 2d90132, 57d0048, d207f46, 0c6ac79, 7299311, fa9c4d8。
 - 未执行编译、单元测试、真实 PostgreSQL 或 API 集成测试；此切片状态为 IMPLEMENTED_NOT_VERIFIED。BusinessModule Draft/Publish 端点目前仍须完成 A3 PDP 接线，不能因为策略词汇已注册就开放未经授权的 API。
 
 ### 11.2 R2-DEC-07 BusinessModule canonical content hash — implementation slice (NOT_VERIFIED)
@@ -257,7 +256,6 @@
 - Draft service 与 PostgreSQL repository 均服务端复算 content_hash；仅检查客户端提交的 hash 格式已不再足够。
 - BusinessModuleDefinition Schema 增加 R2-DEC-07 canonicalization 扩展元数据。
 - 新增测试覆盖对象 key 顺序不敏感、根级服务元数据排除、业务字段/数组顺序敏感、数字规范化、重复属性拒绝、非有限数值拒绝；更新 Draft service 与 repository 测试 fixture。
-- 相关提交：d8d8ca1, 33f0652, c0b8dc7, 73c40ec, bf0110a, d606649, bb9eecf, cbe7508, e6bccd4, 52ad10b, a02003f, 4b85410, 7eada28。
 - 尚未编译、执行单元测试或真实 PostgreSQL 测试；状态 IMPLEMENTED_NOT_VERIFIED。RFC 8785 跨语言固定 vectors、Compile Preview artifact hash 绑定 compiler/schema/exact-reference receipts 仍需补齐。
 
 ### 11.3 R2-DEC-07 追加闭环进展
@@ -266,7 +264,6 @@
 - 新增 business-module-content-hash.vectors.json 跨语言固定向量，并在单元测试中校验 canonical preimage 与 SHA-256 digest。
 - Compile Preview artifact hash 已改为对 canonical JSON 计算，artifact 内容包含 schema/compiler version、application/module identity、draft revision、content_hash 和排序后的 exact version bindings。
 - Draft compiler 也会校验 definition 内 content_hash 与服务端重算值一致；不只在 SaveDraft 入口校验。
-- 相关追加提交：ab40c23, 4485f6a, 0496469, 4e262d8, 0adabd0, 16a82f6, 29b8e67, 7a89447, 93f846c, a7043d9, c6a40ed, e721ca3, a581ac3, c2e5f18, d1c1513, 36218a7, 743e752。
 - 所有新增测试仍未执行；DEC-07 当前状态仍为 IMPLEMENTED_NOT_VERIFIED。接下来应先做静态编译风险复核，再进入 DEC-08 发布快照/激活指针实现。
 
 ### 11.4 R2-DEC-08 Published / Activation / Runtime lifecycle — implementation slice (NOT_VERIFIED)
@@ -276,7 +273,6 @@
 - 新增 BusinessModulePublishedSnapshot 与 BusinessModuleActivationPointer Schema/vectors；原 publication job schema 升至 1.1.0，删除 activated/activated_at 权威字段，避免发布与激活耦合。
 - 新增 IBusinessModulePublicationRepository 合同及 PostgresBusinessModulePublicationRepository：PublishAsync 只接受 Ready 版本，在同一事务内完成 module_version Published 转换与 snapshot 插入；ActivateAsync 锁定模块并检查 expected activation revision，更新独立 pointer。
 - 新增 PostgreSQL 集成测试源码覆盖 publication snapshot 写入/读取/不可变、activation revision 更新和 stale revision 拒绝。
-- 相关提交：ec3e6f5, 20a2560, fd75ac1, 5be791a, 1778afe, 2224400, b6217c1, 27c2286, a566430, 1a14a23, fd3bb16, ecb0df2, 4023e30, c5b93d3, d9fd46d, 2f8cfa3, dfd9e45, b1fe82f。
 - 尚未执行编译、Schema vectors、真实 PostgreSQL 集成测试；Runtime resolver、A3 publish/activate API 接线、publication job orchestration 与审计尚未完成。状态 IMPLEMENTED_NOT_VERIFIED。
 
 ### 11.5 R2-DEC-08 follow-up hardening
