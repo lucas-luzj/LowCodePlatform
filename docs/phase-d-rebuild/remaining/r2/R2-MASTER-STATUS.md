@@ -387,3 +387,13 @@
 - 既有 `NonCrudOperationKinds_FailClosedBeforeTheCrudExecutionPipeline` 集成测试原来用 child-update mutation 形状伪装 replace definition；新 Parser 会正确拒绝这种定义，导致测试不再真正覆盖 Runtime 501。
 - 已将 fixture 更新为合法的 `operation=replace + item_operation_field=create|update` 定义形状，继续验证 Runtime 在未实现前返回 501 且不产生 execution/idempotency/audit/outbox 副作用。
 - 仅更新测试源码，尚未运行。
+
+
+### 11.22 DEC-03 replace_child_collection Runtime 首轮接线 (IMPLEMENTED_NOT_VERIFIED)
+
+- `OperationRuntime` 新增 `ExecuteReplaceChildCollectionInTransactionAsync` 并在 `operation_kind=replace_child_collection` 分支接入。
+- 执行顺序：父记录已由主事务管线锁定并校验版本/记录范围 → 按父后子顺序锁定完整现存子集合 → 解析完整期望集合 → 每项明确 create/update → 未出现在 update 项中的现存子记录按 BDM 已发布删除策略删除。
+- create/update/delete 分别执行子实体 PDP action 与记录范围/字段策略检查；跨父子 ID 不匹配按 ChildNotFound 处理；update 要求稳定 child id + expected_version；create 禁止携带旧记录 id/version；同一 update child 不允许重复。
+- 所有写入复用同一 Operation transaction 和 `IBusinessDataWritePort`；子项事件、Operation execution/idempotency/audit/outbox 与业务写入在同一事务路径中。不同动作的字段策略按最严格等级合并，避免混合 create/update/delete 输出时采用宽松策略。
+- 新增 PostgreSQL 集成测试源码覆盖“更新一个、创建一个、遗漏一个自动删除”的组合场景，并断言业务记录版本/软删除状态及 execution/idempotency/audit/outbox 数量。
+- 当前仅为源码实现与测试源码；未执行 dotnet build、Operation 单测或 PostgreSQL 集成测试。不能标记 DEC-03 完成。需要重点验证 SQL 锁定、BDM delete policy、字段策略合并与事件数量。
