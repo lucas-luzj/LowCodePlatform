@@ -196,7 +196,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
             1,
             1,
             "1.1.0",
-            "1.0.0",
+            "1.1.0",
             contentHash,
             artifactHash,
             snapshot.RootElement,
