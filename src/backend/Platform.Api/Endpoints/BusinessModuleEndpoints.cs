@@ -50,7 +50,7 @@ public static class BusinessModuleEndpoints
     {
         // Resolve identity before validating identifiers or looking up the target, then authorize
         // the exact application/module pair before reading draft existence or content.
-        var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
+        var principal = AdminIdentity.RequirePrincipalContext(context);
         if (!IsValidIdentifier(applicationCode)
             || !IsValidIdentifier(moduleCode)
             || moduleVersion < 1)
