@@ -302,3 +302,10 @@
 - 该路由不附加 PlatformAdminPolicy，也不以 bootstrap/admin 身份绕过 PDP；平台管理员/应用管理员是否可访问仍由 A3 具体策略决定，显式 deny 不被覆盖。
 - Platform.Api 已添加 BusinessModule Contracts/Infrastructure 项目引用、Draft Repository DI 注册及端点映射。该切片只开放读取，不开放保存/校验/发布/激活。
 - 尚未补齐 BusinessModule API 集成测试，未执行 build、单测或 PostgreSQL/API 验证；不能据此将 DEC-06 或 R2-3 标记完成。其余 `edit_draft / validate / publish / activate / read_history / read_publication` 端点及各自 A3/audit 闭环仍待实现。
+
+### 11.11 BusinessModule read_draft API integration test source (NOT_RUN)
+
+- Ui.IntegrationTests 临时数据库迁移清单已加入 014 BusinessModule draft、016 BusinessModule A3 resource/action 与 017 publication/activation migration。
+- 新增 `BusinessModuleApiTests`：覆盖没有 `business_module.read_draft` permit 时返回 403，以及精确 role/resource/action permit 后返回对应 Draft 内容。
+- 测试通过真实 PostgreSQL repository 写入 Draft，并通过 HTTP + 真实认证/PDP 读取；目前只增加测试源码，尚未执行。
+- 需在 R2-5 确认迁移顺序、测试数据库 fixture、HTTP 认证、PDP 审计及响应序列化均通过。R2-3 仍为 `PARTIAL`。
