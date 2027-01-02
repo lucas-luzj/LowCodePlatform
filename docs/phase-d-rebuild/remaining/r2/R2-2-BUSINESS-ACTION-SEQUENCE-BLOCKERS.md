@@ -36,9 +36,10 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 
 - `business_action` + `action_binding.type=bep` 已接入专用 Operation acceptance / Outbox / BusinessActionOutboxEventHandler。
 - BEP start 使用 parent Operation execution id 作为唯一幂等身份；Outbox 重投读取/恢复同一 BEP instance。
-- `operation_sequence` 目前在 Business Action handler 中 fail-closed，返回 501；不会误入同步 CRUD。
-- DTO/Schema/Parser 已表达 sequence mapping 与 output projection，但没有 sequence consumer、持久 step receipt、step-level idempotency recovery 或 compensation executor。
-- 不得将 BEP binding 的幂等实现简单复制为 sequence 实现：BEP 自身已有 instance/node checkpoint；Operation sequence 需要每个 child Operation 的确定性 idempotency key 与可恢复 step receipt。
+- `operation_sequence` 已接入 Operation Business Action acceptance、Outbox consumer、durable step executor 和 parent execution 终态回写；不进入同步 CRUD。
+- 已有精确 Published Operation/compensation resolver、schema/type preflight、durable receipt、step-level deterministic idempotency/recovery、fail/reject/compensate 路径源码，以及真实 PostgreSQL repository 集成测试源码和 B5 sequence E2E 测试源码。
+- 与 BEP binding 不同，sequence 每个 child Operation 独立通过 IOperationRuntime 执行；receipt 只记录 orchestration checkpoint，不宣称多个 child transaction 原子回滚。
+- 当前 production gate 已打开，但所有新 sequence 单测、B5 E2E、PostgreSQL repository/compensation tests 与 CI 仍未执行；因此状态仍为 IMPLEMENTED_NOT_VERIFIED，不得标记 DEC-04 通过。
 
 ## 4. 实施与验收条件
 
@@ -55,7 +56,8 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 ## 5. 执行决定
 
 - R2-DEC-04 已批准；新增最小 Schema/Contracts mapping 字段与持久 step receipt，按批准的预算限制执行。
-- 在 sequence consumer、step receipt、重放/补偿、A3/record-scope/field-policy 完整闭环前，生产入口继续 501 fail-closed。
+- 已接通 sequence consumer、step receipt、重放/补偿；每个 child 通过普通 Operation Runtime 重新执行 A3、record-scope、field policy、幂等、审计和独立事务。
+- 生产入口已允许 operation_sequence 的 fail/reject/compensate policy；必须在 R2-5 验收失败前及时恢复 fail-closed gate，不得将源码提交视为发布批准。
 - 不把父 input 原样传递给所有步骤；不把 BEP node checkpoint 当作 Operation sequence step receipt。
 
 
@@ -132,8 +134,11 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - 10 分钟预算按 parent execution StartedAt 计算；超时后通过 child idempotency record 查询已提交执行，避免把已提交 child 错误标记为未执行；不确定的非终态 outcome 返回 retryable，不猜测成功/失败。
 - Child output projection 失败时，receipt 仍记录 child Operation 已提交（Succeeded + 空 projection + projection error），并触发补偿，避免遗漏已发生的业务副作用。
 - 新增 unit test 源码覆盖 fail-fast 执行、成功 receipt 重放、child 失败持久化、多个已成功步骤逆序补偿。未执行编译/单测；尚未新增真实 PostgreSQL sequence consumer/compensation integration tests。
-- **生产入口仍保持 501 fail-closed**：`OperationRuntime.ExecuteBusinessActionAsync` 明确拒绝 `operation_sequence`，直到本 executor 的单测、真实 PostgreSQL CAS/重投/补偿测试，以及 A3/record-scope/field-policy 闭环验收通过。
-- Commits: forward executor、service tests、compensation 与 projection recovery、timeout idempotency recovery；具体提交以 GitHub 历史为准。
+- **生产入口已接通**：OperationRuntime 在原 Business Action acceptance 事务中受理 sequence 并写 Outbox；BusinessActionOutboxEventHandler 重新解析固定 Operation definition、验证事件身份与输入 hash、重建 active principal 后调用 executor；成功/失败分别终结 parent execution 并写 completion audit。所有 child/compensation 仍走普通 Operation Runtime。
+- 新增真实 PostgreSQL B5 E2E 源码覆盖 sequence acceptance→consumer→child Operation→parent completion/replay，以及已提交 child 后续失败→逆序 compensation→恢复业务记录；仍未运行。
+- 新增并发 duplicate child idempotency in-progress 单测源码；executor 保持 Running receipt 并返回 retryable OutcomeUnknown，不把并发重复 delivery 误标为失败。
+- **当前状态**：生产入口源码 gate 已打开，但未执行 build/unit/PG/B5/CI。若集中验收失败，应先关闭入口，修复后再重新启用；不能把已启用等同于已验收。
+- Commits: forward executor、service tests、compensation 与 projection recovery、timeout idempotency recovery、sequence acceptance 与 B5 E2E 测试；具体 SHA 以 GitHub 历史为准。
 
 ## 13. Publish-time dependency preflight (IMPLEMENTED_NOT_VERIFIED)
 
