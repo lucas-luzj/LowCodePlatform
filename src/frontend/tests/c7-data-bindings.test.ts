@@ -210,6 +210,16 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
           page_size: 10,
           total_count: 2,
           has_more: false,
+          field_permissions: {
+            order_no: {
+              can_read: true, can_write: false, can_filter: true, can_sort: true,
+              can_aggregate: false, can_export: false, can_compute: false, masked: false,
+            },
+            amount: {
+              can_read: false, can_write: false, can_filter: false, can_sort: false,
+              can_aggregate: false, can_export: false, can_compute: false, masked: false,
+            },
+          },
         };
       }),
     };
@@ -241,6 +251,9 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
 
     expect(wrapper.text()).toContain('SO-001');
     expect(wrapper.text()).toContain('SO-002');
+    expect(wrapper.text()).not.toContain('金额');
+    expect(wrapper.text()).not.toContain('150.00');
+    expect(wrapper.text()).not.toContain('260.00');
     expect(wrapper.text()).not.toContain('内部备注');
     expect(wrapper.text()).not.toContain('写入口令');
     expect(wrapper.find('.f9-list__filters').exists()).toBe(false);
