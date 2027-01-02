@@ -177,3 +177,10 @@ R2-DEC-03 已由项目负责人批准。Runtime 必须按以下确定语义实�
 - create/update/delete 分别使用 child_authorization 对应 action 做 PDP；每个既有 child 做记录范围授权，create 使用主体归属构造合成记录上下文并检查写字段。不同动作返回字段策略合并时采用最严格等级及 usages 交集。
 - 业务写入通过同一事务中的 `IBusinessDataWritePort`；Operation execution/idempotency/audit/outbox 仍在该事务中写入。domain event 为每个变更子项产生记录。
 - 新增集成测试源码覆盖 update+create+implicit delete 组合。尚未运行编译或 PostgreSQL 测试；当前属于实现未验证，不是已完成/已验收。
+
+
+#### 8.6 Published relationship delete policy enforcement
+
+- Replace 不再把所有遗漏项一律删除。按父子关系已发布的 `delete_policy` 执行：`restrict` 拒绝；`set_null` 通过 child update PDP/record/field auth + BDM update 清空 FK；`cascade`/`soft_delete` 通过 child delete PDP/record auth + BDM delete 软删除；未知策略拒绝。
+- 说明：BDM Delete port 执行的是被删除子实体自身 outgoing relationship policies；它不能替代父子关系本身的 delete_policy，因此 replace handler 显式处理父子关系策略，再委托 BDM 完成子记录物理/逻辑写入。
+- 新增 stale child version 整批回滚测试源码。所有测试仍未运行。
