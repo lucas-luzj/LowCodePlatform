@@ -2579,6 +2579,12 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         var definition = BuildChildUpdateDefinition(operationId);
         definition["operation_kind"] = "replace_child_collection";
         var inputSchema = (JsonObject)definition["input_schema"]!;
+        var required = (JsonArray)inputSchema["required"]!;
+        for (var index = required.Count - 1; index >= 0; index--)
+        {
+            if (string.Equals(required[index]?.GetValue<string>(), "lines", StringComparison.Ordinal))
+                required.RemoveAt(index);
+        }
         var lines = (JsonObject)((JsonObject)inputSchema["properties"]!)["lines"]!;
         var itemSchema = (JsonObject)lines["items"]!;
         itemSchema["required"] = new JsonArray("item_operation", "label");
