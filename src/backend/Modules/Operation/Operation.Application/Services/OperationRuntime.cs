@@ -2071,7 +2071,7 @@ public sealed class OperationRuntime : IOperationRuntime
                         ?? throw new OperationException(
                             OperationErrorCodes.Unsupported,
                             "Workflow task input encryption is not configured.",
-                            503)).Protect(completedTaskInput)
+                            503)).Protect(completedTaskInput, applicationId, executionId)
                     : null,
                 executionId,
                 correlationId);
