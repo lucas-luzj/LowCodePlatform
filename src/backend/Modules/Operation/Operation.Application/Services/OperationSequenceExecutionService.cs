@@ -226,17 +226,18 @@ public sealed class OperationSequenceExecutionService
                         || string.Equals(recoveredExecution.Status, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal)
                         || string.Equals(recoveredExecution.Status, OperationContractConstants.ExecutionStatusRejected, StringComparison.Ordinal))
                     {
+                        var recoveredFailureCode = recoveredExecution?.ResultCode ?? "OPERATION_SEQUENCE_TIMEOUT";
+                        var recoveredFailureMessage = recoveredExecution?.ResultMessage
+                            ?? "The sequence exceeded its maximum execution duration.";
                         await MarkFailedAsync(
                             receipt,
-                            recoveredExecution?.ResultCode ?? "OPERATION_SEQUENCE_TIMEOUT",
-                            recoveredExecution is null
-                                ? "The sequence exceeded its maximum execution duration."
-                                : recoveredExecution?.ResultMessage ?? "The previously submitted child Operation did not complete successfully.",
+                            recoveredFailureCode,
+                            recoveredFailureMessage,
                             cancellationToken,
                             recoveredExecution?.Id).ConfigureAwait(false);
                         return await HandleFailureAsync(
-                            "OPERATION_SEQUENCE_TIMEOUT",
-                            "The sequence exceeded its maximum execution duration.").ConfigureAwait(false);
+                            recoveredFailureCode,
+                            recoveredFailureMessage).ConfigureAwait(false);
                     }
 
                     throw new OperationException(
