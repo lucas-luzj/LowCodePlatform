@@ -4,6 +4,7 @@ using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.BusinessModule.Contracts;
 using LowCodePlatform.Definition.Contracts;
+using LowCodePlatform.Infrastructure.Ui;
 using Xunit;
 
 namespace LowCodePlatform.Ui.IntegrationTests;
@@ -74,7 +75,7 @@ public sealed class BusinessModuleVersionReferenceResolverTests
             mappingHash);
         var entityResolver = new FakeRecordIdentityResolver(resolvedEntity);
         var mappingResolver = new FakeStorageMappingResolver(mapping);
-        var resolver = new BusinessModuleVersionReferenceResolver(entityResolver, mappingResolver);
+        var resolver = new BusinessModuleVersionReferenceResolver(entityResolver, mappingResolver, new FakeUiDefinitionSnapshotReader(null));
 
         var resolved = await resolver.ResolveExactAsync(
             applicationCode,
@@ -111,6 +112,57 @@ public sealed class BusinessModuleVersionReferenceResolverTests
         Assert.Null(unsupported);
     }
 
+    [Fact]
+    public async Task ResolveExactAsync_ResolvesOnlyExactPublishedUiDefinitionRevision()
+    {
+        const string applicationCode = "sales_demo";
+        const string pageId = "sales_order_page";
+        const string artifactHash = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+        var now = DateTimeOffset.UtcNow;
+        using var contentDocument = JsonDocument.Parse("""{"page_id":"sales_order_page","views":[]}""");
+        var published = new UiDefinitionRecord(
+            pageId,
+            4,
+            "published",
+            "1.0.0",
+            contentDocument.RootElement.Clone(),
+            artifactHash,
+            now,
+            now);
+        var uiReader = new FakeUiDefinitionSnapshotReader(published);
+        var resolver = new BusinessModuleVersionReferenceResolver(
+            new FakeRecordIdentityResolver(null!),
+            new FakeStorageMappingResolver(null!),
+            uiReader);
+
+        var resolved = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference("ui_definition", pageId, 4, artifactHash, 1));
+
+        Assert.NotNull(resolved);
+        Assert.Equal(pageId, resolved!.TargetCode);
+        Assert.Equal(4, resolved.TargetVersion);
+        Assert.Equal(artifactHash, resolved.ArtifactHash);
+        Assert.Equal(1, resolved.MappingVersion);
+        Assert.True(resolved.IsPublished);
+        Assert.Equal(4, uiReader.RequestedRevision);
+
+        var wrongHash = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference(
+                "ui_definition",
+                pageId,
+                4,
+                "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                1));
+        Assert.Null(wrongHash);
+
+        var wrongMapping = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference("ui_definition", pageId, 4, artifactHash, 2));
+        Assert.Null(wrongMapping);
+    }
+
     private sealed class FakeRecordIdentityResolver(ResolvedEntityDefinition entity) : IRecordIdentityResolver
     {
         public int? RequestedVersion { get; private set; }
@@ -131,6 +183,22 @@ public sealed class BusinessModuleVersionReferenceResolverTests
             string relationshipCode,
             CancellationToken cancellationToken = default) =>
             Task.FromException<ResolvedRelationshipDefinition>(new NotSupportedException());
+    }
+
+    private sealed class FakeUiDefinitionSnapshotReader(UiDefinitionRecord? record) : IUiDefinitionSnapshotReader
+    {
+        public long? RequestedRevision { get; private set; }
+
+        public Task<UiDefinitionRecord?> GetPublishedVersionAsync(
+            string applicationCode,
+            string pageId,
+            long revision,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RequestedRevision = revision;
+            return Task.FromResult(record);
+        }
     }
 
     private sealed class FakeStorageMappingResolver(StorageMapping mapping) : IStorageMappingResolver
