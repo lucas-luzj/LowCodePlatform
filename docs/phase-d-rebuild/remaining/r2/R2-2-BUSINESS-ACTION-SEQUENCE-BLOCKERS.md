@@ -157,6 +157,6 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - Array source pointer 访问 `/items/N/...` 时要求数组 `minItems >= N+1`；array-to-array mapping 要求 source 的 `minItems`/`maxItems` 能证明满足 target 的 cardinality bounds，未知边界按 fail-closed 处理。
 - `BuildProjectedSchema` 将声明的 output keys 标记为 required，因为运行时 `ProjectOutput` 要么完整构造全部 key，要么整体失败。
 - Create child/compensation 必须显式声明 `target_mapping` 且其 record id schema 只能为 null；非-create target mapping 只能为 string，拒绝 nullable target 造成中途执行失败。无 target mapping 的非-create step 继续继承 parent target，并由普通 Operation Runtime 校验目标记录。
-- 新增 resolver tests 覆盖 optional source property、nested required、additionalProperties、array cardinality、array index existence、create null target 与 update non-null target。
+- 新增 resolver tests 覆盖 optional source property、source/target 嵌套 required（包括 optional parent object 下的 nested required）、additionalProperties、array cardinality、array index existence、create null target 与 update non-null target；mapping target overlap 在 resolve 阶段提前拒绝。
 - 输出 projection 上限与 sequence deadline 改为复用 Contracts 中的固定常量，避免实现层重复定义数值。
 - 所有新增测试源码尚未执行；不改变生产验收状态。
