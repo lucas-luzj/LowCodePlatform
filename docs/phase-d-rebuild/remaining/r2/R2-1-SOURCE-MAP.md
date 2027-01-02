@@ -164,7 +164,7 @@ R2 必须在 A3 建立一个供 BQM/Operation 调用的计算依赖授权服务�
 - 不得通过把 money 降级为裸 decimal/字符串来规避币种语义；
 - 对依赖该序列化合同的 BQM display 正式输出暂列 BLOCKED: CONTRACT_CONFLICT；其他可独立验证的 Engine 单测/类型检查可以继续。
 
-已批准语义见 R2-PROTOCOL-DECISION-PROPOSALS.md §2（R2-DEC-01）；本轮新增版本化 `computation-protocol/1.1.0` Schema/vectors（result 固定 `protocol_version=1.1.0`）、`ComputationResultValue` tagged union、严格 JSON converter、kind/version 不可变的 `ComputationResult` contract 与 `FromExpressionValue` adapter；旧 `1.0.0-draft` URI 保留不变。Operation.UnitTests 增加 converter、Engine serializer 与 schema-vector 测试源码，未执行。Engine serializer 已固定 protocol_version 并在 masked 时强制 null；Definition/BQM 生产消费链、显式版本协商/历史读取仍未完成。
+已批准语义见 R2-PROTOCOL-DECISION-PROPOSALS.md §2（R2-DEC-01）；新增版本化 `computation-protocol/1.1.0` Schema/vectors、`ComputationResultValue` tagged union、严格 JSON converter 与固定 kind/version 的 `ComputationResult`。Engine serializer 已固定输出 1.1.0，masked 时强制 typed null；Query 的 `ComputedFieldDisplayProjector` 已在生产投影中调用该 serializer。新增真实 PG + HTTP 集成测试源码覆盖 Definition publish snapshot → A3 → BQM typed display → 不落库，尚未执行。显式 snapshot_id pin 与历史协议读取仍待核验。
 
 ## 7. 实施分解与验收门禁
 
@@ -175,7 +175,7 @@ R2 必须在 A3 建立一个供 BQM/Operation 调用的计算依赖授权服务�
 | R2-1.3 V2 AST 与 Registry | V2 AST parser、strict profile、versioned Function Registry、类型检查和求值 | R1 所有 AST/Registry vectors 正反向；未知节点/函数/context_ref fail-closed |
 | R2-1.4 类型与依赖图 | Money/Quantity/DateTime typed model；依赖收集、DAG、cycle 和冻结预算 | 类型矩阵、币种/单位不匹配、深度/节点/扇出/环负向测试 |
 | R2-1.5 A3 依赖闭包端口 | read/compute 决策、Hidden/WriteOnly/Masked 拒绝、策略版本绑定缓存 | Authorization 单测 + 真实 PG/HTTP 负向；不泄露字段值/存在性 |
-| R2-1.6 首个生产消费方 | 先接 Definition 发布校验与快照；之后 BQM display；business 等 Operation/BEP 授权闭环完成后再启用 | 真实 PG/HTTP、历史版本纯读、BQM display 仅投影、不参与查询操作 |
+| R2-1.6 首个生产消费方 | Definition publish snapshot → BQM display 的源码链已接通；business 等 Operation/BEP 授权闭环完成后再启用 | 真实 PG/HTTP、历史版本纯读、snapshot_id pin 核验、BQM display 仅投影且不参与查询操作 |
 
 未经该子阶段门禁，不得进入下一子阶段。R2-DEC-01 已授权的 Result schema amendment 不得静默改写历史 1.0.0；其他未批准协议冲突仍须单独提交 PCR。
 
@@ -187,10 +187,10 @@ R2 必须在 A3 建立一个供 BQM/Operation 调用的计算依赖授权服务�
 |---|---|---|
 | R2-1.1 工程骨架 | **代码已存在**：独立 Contracts/Engine csproj 已加入 Solution；Engine 仅引用 Contracts | 依赖方向架构测试与完整 CI 证据仍需确认 |
 | R2-1.2 V1 兼容迁移 | **主要代码已存在**：Operation Rule parser/type-checker/evaluator 为共享 Engine 兼容门面；Workflow 直接调用 Engine V1 parser/evaluator；BEP 经 Operation 兼容门面消费 | 需以全部 Operation/BEP/Workflow 历史回归测试证明 1.0.0 行为不变 |
-| R2-1.3 V2 AST/Registry | **代码已存在并补齐生产加载**：严格 V2 parser、Registry 元数据、类型检查、求值器；Registry artifact loader 支持从 Engine 程序集加载嵌入的 1.0.0 固定 artifact；Operation Application DI 以 `TryAddSingleton<IExpressionFunctionRegistry>` 注册该固定版本 | 需执行冻结 Schema/向量对照、加载器测试和函数实现一致性测试；V2 evaluator/TypeChecker 的生产消费链尚未接入 |
-| R2-1.4 类型/依赖图/预算 | **主要代码已存在**：内部 Money/Quantity 类型、类型检查、依赖图构建、循环/深度/节点/扇出预算 | 需补齐完整类型矩阵、算术精度/舍入测试和所有边界负向测试；外部 Money/Quantity Result 受 PCR-CF-13 阻塞 |
-| R2-1.5 A3 依赖闭包授权 | **A3 evaluator 实现已存在，但调用接线未完成**：evaluator 按依赖字段所属实体分别调用 PDP，检查 root read + dependency read/compute，逐实体返回 record scope，并绑定策略版本/缓存身份；当前仓库搜索未发现 BQM/Operation/Definition 的 `IComputedFieldAuthorizationEvaluator` 调用点 | 需要把 Definition 发布快照依赖闭包接入 BQM/Operation 的真实计算执行链；调用方必须逐实体在读取/聚合前执行返回的 record scope。PCR-CF-13/Definition snapshot 依赖未解决前保持 fail-closed，不得宣称 R2-1.5 完成 |
-| R2-1.6 Definition/BQM display | **未完成** | 尚未把发布定义中的计算字段/依赖图快照接入 Definition，也尚未在 BQM 授权投影后执行 display 计算；query/stored 继续拒绝 |
+| R2-1.3 V2 AST/Registry | **主要代码已存在，BQM display 已接入**：严格 V2 parser/evaluator、类型检查、固定 Registry；Definition snapshot 固定 Registry id/version/hash，Query projector 校验固定资源版本和 SHA-256 | 冻结 Schema/vectors、完整函数/类型矩阵、版本漂移与历史兼容仍待 R2-5；Operation business-mode consumer 未接入 |
+| R2-1.4 类型/依赖图/预算 | **主要代码已存在**：内部 Money/Quantity 类型、类型检查、依赖图构建、循环/深度/节点/扇出预算 | 完整类型矩阵、精度/舍入、Money/Quantity typed result 及边界负向测试仍待 R2-5 |
+| R2-1.5 A3 依赖闭包授权 | **本地依赖 display 链已接入**：Query projector 在 SQL 前调用 `IComputedFieldAuthorizationEvaluator`，对根字段/依赖字段执行 A3 read + compute、逐实体 record scope 与 policy revision 检查 | 新增真实 PG/HTTP 负向测试待执行；relationship_path/aggregate_ref 跨实体依赖尚未解析，Operation business-mode consumer 未接入，继续 fail-closed |
+| R2-1.6 Definition/BQM display | **生产源码链已接通，IMPLEMENTED_NOT_VERIFIED**：Definition 1.1 schema/semantic validator；发布时构建并原子持久化 computed_definition_snapshot；QueryRuntime 在 SQL 前读取精确版本快照、校验哈希/Registry/Engine、A3 授权后执行 display 并输出 typed Result | 真实 PostgreSQL + HTTP 集成测试待执行；核验 snapshot_id 外部 pin、历史纯读、typed Money/Quantity 与跨实体依赖边界；query/stored 继续拒绝 |
 
 ### 2.6 R2-1.4 内部强类型算术回归增量（2027-01-01）
 
@@ -200,7 +200,7 @@ R2 必须在 A3 建立一个供 BQM/Operation 调用的计算依赖授权服务�
 
 ### 当前阻塞与安全边界
 
-R2-1.6 Definition 发布快照接入的具体协议缺口见 [R2-1.6-PROTOCOL-BLOCKERS.md](R2-1.6-PROTOCOL-BLOCKERS.md)。当前 Definition 1.0.0 field/entity Schema 不接受 REM-CF-001 的字段级 computed 对象，依赖图产物的快照存储形状也未冻结；不得直接修改已冻结 1.0.0 Schema。
+R2-1.6 剩余协议缺口见 [R2-1.6-PROTOCOL-BLOCKERS.md](R2-1.6-PROTOCOL-BLOCKERS.md)。Definition 已通过不可变 1.1.0 schema 和 computed_definition_snapshot 承载本地计算字段依赖图；BQM display 生产调用链已接通。剩余问题是 relationship_path/aggregate_ref 跨实体解析、snapshot_id 外部 pin 语义核验及真实 PostgreSQL + HTTP 验收；不得据此开放 query/stored 或 Operation business-mode。
 
 - 当前主线 CI 尚未取得最新提交的最终结果；不能把上述实现标记为通过。
 - Function Registry artifact 是版本化静态输入，运行时必须按精确版本加载，不能从客户端请求接收 Registry。
