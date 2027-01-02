@@ -35,7 +35,6 @@ public static class QueryApplicationServiceCollectionExtensions
         services.TryAddScoped<IQueryRuntime, QueryRuntime>();
         services.TryAddSingleton<IExpressionFunctionRegistry>(_ =>
             JsonExpressionFunctionRegistryLoader.LoadEmbeddedDefault());
-        services.TryAddScoped<ComputedFieldDisplayProjector>();
 
         return services;
     }
