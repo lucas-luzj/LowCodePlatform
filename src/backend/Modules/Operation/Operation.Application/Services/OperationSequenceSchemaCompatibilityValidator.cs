@@ -354,7 +354,7 @@ public static class OperationSequenceSchemaCompatibilityValidator
                         .ToArray();
                     itemSchema = new JsonObject
                     {
-                        ["type"] = new JsonArray(types.Select(JsonValue.Create).ToArray())
+                        ["type"] = new JsonArray(types.Select(type => (JsonNode?)JsonValue.Create(type)).ToArray())
                     };
                 }
                 else
