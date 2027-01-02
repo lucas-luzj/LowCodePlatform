@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.Application.Services;
 using LowCodePlatform.Operation.Contracts;
+using LowCodePlatform.Operation.Domain.Operations;
 using LowCodePlatform.Operation.UnitTests.TestSupport;
 using Xunit;
 
@@ -21,8 +22,7 @@ public sealed class OperationSequenceDefinitionResolverTests
         var resolved = await resolver.ResolveAsync(
             "crm",
             ApplicationId,
-            "submit_order",
-            7,
+            ParentDefinition(),
             Binding(Step("archive", "archive_customer", 2)));
 
         var lookup = Assert.Single(repository.Lookups);
@@ -45,8 +45,7 @@ public sealed class OperationSequenceDefinitionResolverTests
             resolver.ResolveAsync(
                 "crm",
                 ApplicationId,
-                "submit_order",
-                7,
+                ParentDefinition(),
                 Binding(Step("archive", "archive_customer", 2))));
     }
 
@@ -84,7 +83,7 @@ public sealed class OperationSequenceDefinitionResolverTests
             }
         };
 
-        var resolved = await resolver.ResolveAsync("crm", ApplicationId, "submit_order", 7, Binding(step));
+        var resolved = await resolver.ResolveAsync("crm", ApplicationId, ParentDefinition(), Binding(step));
 
         var item = Assert.Single(resolved);
         Assert.NotNull(item.CompensationRecord);
@@ -103,8 +102,8 @@ public sealed class OperationSequenceDefinitionResolverTests
         await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
             resolver.ResolveAsync(
                 "crm",
-                "submit_order",
-                7,
+                ApplicationId,
+                ParentDefinition(),
                 Binding(Step("recursive", "submit_order", 7))));
 
         Assert.Empty(repository.Lookups);
@@ -128,6 +127,20 @@ public sealed class OperationSequenceDefinitionResolverTests
         Assert.Equal(2, resolved.Count);
         Assert.Equal(new[] { 0, 1 }, resolved.Select(x => x.Order));
         Assert.Equal(2, repository.Lookups.Count);
+    }
+
+    private static OperationDefinition ParentDefinition()
+    {
+        using var input = JsonDocument.Parse("""{"type":"object","additionalProperties":false}""");
+        using var output = JsonDocument.Parse("""{"type":"object","additionalProperties":false}""");
+        return new OperationDefinition
+        {
+            OperationId = "submit_order",
+            Version = 7,
+            Target = new OperationTarget { EntityId = "customer" },
+            InputSchema = input.RootElement.Clone(),
+            OutputSchema = output.RootElement.Clone()
+        };
     }
 
     private static OperationBusinessActionBinding Binding(params OperationBusinessActionStep[] steps) =>
