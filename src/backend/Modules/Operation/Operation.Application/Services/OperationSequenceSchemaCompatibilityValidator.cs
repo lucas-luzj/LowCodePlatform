@@ -104,7 +104,7 @@ public static class OperationSequenceSchemaCompatibilityValidator
             if (compensation.ExpectedVersionMapping is { } expectedVersion)
             {
                 var expectedVersionSchema = ResolveSourceSchema(expectedVersion, parent.InputSchema, projectedSchemas);
-                EnsureAllowedTypes(expectedVersionSchema, ["integer"], $"Step '{step.Binding.StepId}' compensation expected_version mapping");
+                EnsureAllowedTypes(expectedVersionSchema, ["integer", "null"], $"Step '{step.Binding.StepId}' compensation expected_version mapping");
             }
         }
 
@@ -244,6 +244,8 @@ public static class OperationSequenceSchemaCompatibilityValidator
             throw new OperationSequenceDefinitionException($"JSON Pointer '{pointer}' does not resolve in the published schema.");
         }
 
+        if (current.ValueKind == JsonValueKind.Object && current.TryGetProperty("$ref", out _))
+            throw new OperationSequenceDefinitionException("Schema references are not supported in sequence mapping paths.");
         return current.Clone();
     }
 
@@ -256,11 +258,15 @@ public static class OperationSequenceSchemaCompatibilityValidator
             return property.Clone();
 
         if (objectSchema.ValueKind == JsonValueKind.Object
-            && objectSchema.TryGetProperty("additionalProperties", out var additional)
-            && additional.ValueKind == JsonValueKind.True)
+            && objectSchema.TryGetProperty("additionalProperties", out var additional))
         {
-            using var anySchema = JsonDocument.Parse("{}");
-            return anySchema.RootElement.Clone();
+            if (additional.ValueKind == JsonValueKind.True)
+            {
+                using var anySchema = JsonDocument.Parse("{}");
+                return anySchema.RootElement.Clone();
+            }
+            if (additional.ValueKind == JsonValueKind.Object)
+                return additional.Clone();
         }
 
         throw new OperationSequenceDefinitionException(
@@ -315,9 +321,11 @@ public static class OperationSequenceSchemaCompatibilityValidator
 
         foreach (var requiredProperty in targetRequired)
         {
-            if (!sourceRequired.Contains(requiredProperty))
+            if (!sourceRequired.Contains(requiredProperty)
+                || sourceProperties is null
+                || !sourceProperties.Value.TryGetProperty(requiredProperty, out _))
                 throw new OperationSequenceDefinitionException(
-                    $"{description} does not guarantee required nested property '{requiredProperty}'.");
+                    $"{description} does not guarantee required nested property '{requiredProperty}' with a known schema.");
         }
 
         if (sourceProperties is not null)
