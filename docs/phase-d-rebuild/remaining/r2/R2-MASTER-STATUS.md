@@ -134,6 +134,10 @@
 - 代码提交：`9f16569f`（注入 port）、`b9220b9d`（Workflow acceptance/outbox）、`3a38ab36`（nullable audit target）、`d0fb5212`（replay 前目标授权）、`ac8991b7`/`3713eb5e`（输入/版本校验）、`d118dc5f`/`0e16f04a`/`61a8d3db`/`73dfe2b9`/`085998f7`（B5/构造注入测试源码）、`75a17d61`/`29522276`/`4d9dba9f`（pinned task input schema 接线与校验）、`51bf87ca`/`acf5aed0`/`8a569aac`/`26ae6648`/`1f19711f`/`a646b084`/`3ea6b02e`/`f2340479`/`bf4b7745`/`24770e29`/`983202c7`、`fe997441`、`4a1904c6`、`5c3595e5`/`bbc01785`/`186e8cc1`/`7f3b5e49`/`1b37addb`/`991c9995`/`ed573b28`/`445edfad`/`092faab4`/`6c3e5505`/`e90bfb8f`/`ca9a0358`/`44e1e721`（Workflow consumer 终态与审计、Task candidate 授权对齐、动作输入约束/非空 UUID 校验、complete/reject/transfer 正向、pinned input 正负向、不同候选人并发领取冲突、start/task 成功/失败重放 E2E 测试源码）、`be114186`/`23fd6c6d`/`69b0db5b`/`38dfe375`（unsupported reject/compensate fail-closed + 负向测试）、`6d9e4d8f`/`c08f8a38`/`f98f77d2`/`c601e33f`/`02bf3798`/`68df405c`/`843c2a3e`（A3-filtered action rule evaluation、rejected idempotent replay 与测试源码）。
 
 
+- Follow-up hardening: `IWorkflowActionPort` now binds exact Workflow resolution to both application UUID and application code; acceptance and consumer pass the authoritative application UUID.
+- Workflow Outbox consumer reloads the exact published parent Operation definition and compares the event's operation_kind/workflow_id/workflow_version/action against its immutable WorkflowBinding before execution. Invalid accepted envelopes are terminally finalized; retryable failures remain retryable.
+- Added PostgreSQL test source for a tampered workflow_id Outbox payload and cross-application lookup rejection; not yet run.
+
 ### 4.8 2027-01-02 Business Action BEP 首切片进度（未验证）
 
 - `business_action` Runtime 已允许 `action_binding.type=bep`，在 Operation 事务内完成 target A3/record-scope 授权、精确 published BEP version 解析、Accepted execution + idempotency + audit + `business_action.execute.requested` Outbox 原子提交。
