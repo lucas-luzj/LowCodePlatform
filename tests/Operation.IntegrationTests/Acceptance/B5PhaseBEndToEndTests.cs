@@ -77,6 +77,69 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task WorkflowStartConsumer_BindingMismatchFinalizesFailedWithoutStartingWorkflow()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        await RegisterAndPublishWorkflowAsync(WorkflowId, BuildSalesOrderApprovalWorkflow());
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-WF-OP-04", "name": "Workflow Binding Guard", "contact_phone": "13800138044", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-WF-OP-04", customerId, RepId);
+        const string operationId = "start_workflow_binding_guard";
+        await RegisterAndPublishOperationAsync(operationId, BuildWorkflowStartOperationDefinition(operationId));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = orderId.ToString("D"),
+            ["idempotency_key"] = "workflow-binding-guard",
+            ["input"] = new JsonObject { ["business_key"] = "SO-WF-OP-04" }
+        };
+        Guid executionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var accepted = await ReadJsonAsync(response);
+            Assert.Equal("Accepted", accepted.GetProperty("status").GetString());
+            executionId = accepted.GetProperty("execution_id").GetGuid();
+        }
+
+        await Database.ExecuteSqlAsync($"""
+            UPDATE operation.outbox_event
+            SET payload = jsonb_set(payload, '{workflow_id}', '"tampered_workflow"'::jsonb, false)
+            WHERE execution_id = '{{executionId:D}}'
+              AND event_type = 'workflow.start.requested'
+            """);
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
+            var dispatch = await dispatcher.DispatchAsync(10, "b5-workflow-binding-guard");
+            Assert.Equal(1, dispatch.Failed);
+            var transactions = scope.ServiceProvider.GetRequiredService<IOperationTransactionRunner>();
+            var failed = await transactions.ExecuteAsync(
+                (transaction, token) => transaction.GetExecutionAsync(executionId, token));
+            Assert.NotNull(failed);
+            Assert.Equal("Failed", failed!.Status);
+            Assert.Equal(OperationContractConstants.WorkflowActionFailedResultCode, failed.ResultCode);
+        }
+
+        using (var replay = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            var result = await ReadJsonAsync(replay);
+            Assert.Equal("Failed", result.GetProperty("status").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
+        }
+
+        var audits = (await Database.ListAuditsAsync()).Where(row => row.ExecutionId == executionId).ToArray();
+        Assert.Equal(2, audits.Length);
+        Assert.Contains(audits, row => row.Result == "Accepted");
+        Assert.Contains(audits, row => row.Action == "workflow.action.failed" && row.Result == "Failed");
+    }
+
+    [PostgresFact]
     public async Task WorkflowStartOperation_RuleRejectionIsAuditedAndIdempotentlyReplayed()
     {
         await ImportAndPublishSalesDemoAsync();
