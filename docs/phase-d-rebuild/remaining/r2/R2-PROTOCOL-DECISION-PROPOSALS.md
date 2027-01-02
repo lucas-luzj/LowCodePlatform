@@ -1,14 +1,15 @@
-# R2 协议决策提案（待负责人批准）
+# R2 协议决策提案（负责人已批准）
 
 - 日期：2027-01-02
-- 状态：`PROPOSED / NOT_APPROVED`
+- 状态：`APPROVED_FOR_R2_IMPLEMENTATION`
 - 对应门禁：`R2-PROTOCOL-GATE.md`
 - 目的：将 R2 的协议阻塞转换为可逐项批准、拒绝或修改的明确决策。
-- 权限边界：本文是协议变更提案，不自动修改 R1 冻结协议，不构成批准。批准后须将决策编号、批准人、日期写入 R1 协议登记册/DEC，并更新 Schema、vectors、Contracts 与实现任务。
+- 批准记录：项目负责人于 2027-01-02 在 ChatGPT 对 R2-DEC-01 至 R2-DEC-13 全部推荐方案作出明确整体批准。批准范围仅限本文件列明的 13 项决策，不代表批准 R1 Batch B/C 其他提案。
+- 执行约束：将本文件作为 R2 协议修订基线；逐项更新权威协议登记册、Schema、vectors、Contracts 与实现任务。与既有 R1 FROZEN 合同冲突时，必须以本次明确批准的修订形成可追踪的 amendment，不得静默覆盖旧合同。
 
-## 0. 批准规则
+## 0. 批准记录
 
-每项提案均可独立作出 `APPROVE`、`REJECT` 或 `REVISE` 决定。批准时应明确批准的提案 ID 和版本；未明确批准的项目继续 fail-closed。不得把“同意继续开发”解释为批准所有协议语义。
+项目负责人已明确批准本文件版本中的全部推荐决策：`R2-DEC-01` 至 `R2-DEC-13`，无排除项、无保留项。批准时间：2027-01-02（对话确认）。后续若实现中发现需要改变已批准语义，必须另提修订决策，不得自行偏离。
 
 本文建议优先采用最小、显式、可审计且默认拒绝的合同。任何跨步骤写入均不宣称跨事务原子性；任何 UI 条件均不构成授权；所有业务数据访问仍由 A3/BQM/Operation 服务端执行授权。
 
@@ -249,17 +250,17 @@ Detail query 必须固定 query_id@version，且 Query parameter schema 显式�
 
 | ID | 决定（APPROVE/REJECT/REVISE） | 批准人 | 日期 | 备注/修订版 |
 |---|---|---|---|---|
-| R2-DEC-01 | PENDING | | | |
-| R2-DEC-02 | PENDING | | | |
-| R2-DEC-03 | PENDING | | | |
-| R2-DEC-04 | PENDING | | | |
-| R2-DEC-05 | PENDING | | | |
-| R2-DEC-06 | PENDING | | | |
-| R2-DEC-07 | PENDING | | | |
-| R2-DEC-08 | PENDING | | | |
-| R2-DEC-09 | PENDING | | | |
-| R2-DEC-10 | PENDING | | | |
-| R2-DEC-11 | PENDING | | | |
-| R2-DEC-12 | PENDING | | | |
-| R2-DEC-13 | PENDING | | | |
+| R2-DEC-01 | APPROVED | 项目负责人 | 2027-01-02 | 本文件推荐方案 |
+| R2-DEC-02 | APPROVED | 项目负责人 | 2027-01-02 | 本文件推荐方案 |
+| R2-DEC-03 | APPROVED | 项目负责人 | 2027-01-02 | 本文件推荐方案 |
+| R2-DEC-04 | APPROVED | 项目负责人 | 2027-01-02 | 本文件推荐方案 |
+| R2-DEC-05 | APPROVED | 项目负责人 | 2027-01-02 | 本文件推荐方案 |
+| R2-DEC-06 | APPROVED | 项目负责人 | 2027-01-02 | 本文件推荐方案 |
+| R2-DEC-07 | APPROVED | 项目负责人 | 2027-01-02 | 本文件推荐方案 |
+| R2-DEC-08 | APPROVED | 项目负责人 | 2027-01-02 | 本文件推荐方案 |
+| R2-DEC-09 | APPROVED | 项目负责人 | 2027-01-02 | 本文件推荐方案 |
+| R2-DEC-10 | APPROVED | 项目负责人 | 2027-01-02 | 本文件推荐方案 |
+| R2-DEC-11 | APPROVED | 项目负责人 | 2027-01-02 | 本文件推荐方案 |
+| R2-DEC-12 | APPROVED | 项目负责人 | 2027-01-02 | 本文件推荐方案 |
+| R2-DEC-13 | APPROVED | 项目负责人 | 2027-01-02 | 本文件推荐方案 |
 
