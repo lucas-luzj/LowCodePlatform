@@ -44,19 +44,22 @@ public sealed class QueryValidator : IQueryValidator
     private readonly IAuthorizationPdp _pdp;
     private readonly IApplicationAccessEvaluator _applicationAccessEvaluator;
     private readonly IApplicationRepository _applications;
+    private readonly IAuthorizationPolicyStore? _policyStore;
     private readonly FilterAstParser _filterParser = new();
 
     public QueryValidator(
         IRecordIdentityResolver identityResolver,
         IAuthorizationPdp pdp,
         IApplicationAccessEvaluator applicationAccessEvaluator,
-        IApplicationRepository applications)
+        IApplicationRepository applications,
+        IAuthorizationPolicyStore? policyStore = null)
     {
         _identityResolver = identityResolver ?? throw new ArgumentNullException(nameof(identityResolver));
         _pdp = pdp ?? throw new ArgumentNullException(nameof(pdp));
         _applicationAccessEvaluator = applicationAccessEvaluator
             ?? throw new ArgumentNullException(nameof(applicationAccessEvaluator));
         _applications = applications ?? throw new ArgumentNullException(nameof(applications));
+        _policyStore = policyStore;
     }
 
     public async Task<ValidatedQueryPlan> ValidateAndAuthorizeAsync(
@@ -88,6 +91,7 @@ public sealed class QueryValidator : IQueryValidator
                 $"Application '{applicationCode}' was not found.");
         }
 
+        var policyRevisionBefore = await ReadPolicyRevisionAsync(application.Id, cancellationToken).ConfigureAwait(false);
         var applicationDecision = await _applicationAccessEvaluator.EvaluateAsync(
             principal,
             application.Id,
@@ -146,6 +150,15 @@ public sealed class QueryValidator : IQueryValidator
             cache,
             cancellationToken).ConfigureAwait(false);
 
+        var policyRevisionAfter = await ReadPolicyRevisionAsync(application.Id, cancellationToken).ConfigureAwait(false);
+        if (policyRevisionBefore is { } beforeRevision
+            && policyRevisionAfter is { } afterRevision
+            && beforeRevision != afterRevision)
+        {
+            throw AuthorizationException.Indeterminate(
+                "Authorization policy changed while the query plan was being validated.");
+        }
+
         return new ValidatedQueryPlan(
             ApplicationDbId: entity.ApplicationDbId,
             ApplicationCode: entity.ApplicationCode,
@@ -166,7 +179,40 @@ public sealed class QueryValidator : IQueryValidator
             RecordScope: decision.RecordScope,
             FieldPolicies: decision.FieldPolicies,
             Fields: fields,
-            EntityDefinitionVersion: entity.DefinitionVersion);
+            EntityDefinitionVersion: entity.DefinitionVersion,
+            AuthorizationPolicyRevision: policyRevisionAfter ?? 0,
+            AuthorizationPolicyRevisionVerified: policyRevisionAfter.HasValue);
+    }
+
+    private async Task<long?> ReadPolicyRevisionAsync(
+        Guid applicationId,
+        CancellationToken cancellationToken)
+    {
+        if (_policyStore is null)
+            return null;
+
+        try
+        {
+            var revision = await _policyStore.GetPolicyRevisionAsync(applicationId, cancellationToken)
+                .ConfigureAwait(false);
+            if (revision < 0)
+                throw AuthorizationException.Indeterminate("Authorization policy revision is invalid.");
+            return revision;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (AuthorizationException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            throw AuthorizationException.Indeterminate(
+                "Authorization policy revision could not be verified.",
+                exception);
+        }
     }
 
     private async Task<ResolvedEntityDefinition> ResolveEntityAsync(
