@@ -273,6 +273,7 @@ public static class BusinessModuleEndpoints
         IApplicationRepository applications,
         IBusinessModuleDraftRepository drafts,
         IAuthorizationService authorizationService,
+        IAuditTrail auditTrail,
         CancellationToken cancellationToken)
     {
         // Resolve identity before validating identifiers or looking up the target, then authorize
@@ -325,6 +326,22 @@ public static class BusinessModuleEndpoints
                 $"Draft '{moduleCode}' version {moduleVersion} was not found.");
         }
 
+        await auditTrail.RecordAsync(
+            new AuditEventRecord(
+                principal.PrincipalId,
+                principal.ActiveDepartmentId,
+                "business_module.read_draft",
+                AuthorizationContractConstants.ResourceTypeBusinessModule,
+                $"{application.ApplicationCode}/{moduleCode}",
+                "Succeeded",
+                CorrelationId.GetOrCreate(context),
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["module_version"] = moduleVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["draft_revision"] = draft.DraftRevision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["content_hash"] = draft.ContentHash
+                }),
+            cancellationToken).ConfigureAwait(false);
         return Results.Ok(draft);
     }
 
@@ -337,6 +354,7 @@ public static class BusinessModuleEndpoints
         IApplicationRepository applications,
         BusinessModuleDraftService drafts,
         IAuthorizationService authorizationService,
+        IAuditTrail auditTrail,
         CancellationToken cancellationToken)
     {
         var principal = AdminIdentity.RequirePrincipalContext(context);
@@ -376,6 +394,25 @@ public static class BusinessModuleEndpoints
                 request.Content,
                 request.ContentHash),
             cancellationToken).ConfigureAwait(false);
+        if (result.Saved)
+        {
+            await auditTrail.RecordAsync(
+                new AuditEventRecord(
+                    principal.PrincipalId,
+                    principal.ActiveDepartmentId,
+                    request.ExpectedDraftRevision == 0 ? "business_module.create" : "business_module.edit_draft",
+                    AuthorizationContractConstants.ResourceTypeBusinessModule,
+                    $"{application.ApplicationCode}/{moduleCode}",
+                    "Succeeded",
+                    CorrelationId.GetOrCreate(context),
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["module_version"] = moduleVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["draft_revision"] = result.DraftRevision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        ["content_hash"] = result.ContentHash
+                    }),
+                cancellationToken).ConfigureAwait(false);
+        }
         return result.Saved ? Results.Ok(result) : Results.BadRequest(result);
     }
 
@@ -388,6 +425,7 @@ public static class BusinessModuleEndpoints
         IApplicationRepository applications,
         BusinessModuleDraftCompiler compiler,
         IAuthorizationService authorizationService,
+        IAuditTrail auditTrail,
         CancellationToken cancellationToken)
     {
         var principal = AdminIdentity.RequirePrincipalContext(context);
@@ -419,7 +457,23 @@ public static class BusinessModuleEndpoints
                     "Draft content identity does not match the authorized application/module route.")]));
         }
 
-        return Results.Ok(await compiler.ValidateDraftAsync(content, cancellationToken).ConfigureAwait(false));
+        var validation = await compiler.ValidateDraftAsync(content, cancellationToken).ConfigureAwait(false);
+        await auditTrail.RecordAsync(
+            new AuditEventRecord(
+                principal.PrincipalId,
+                principal.ActiveDepartmentId,
+                "business_module.validate",
+                AuthorizationContractConstants.ResourceTypeBusinessModule,
+                $"{application.ApplicationCode}/{moduleCode}",
+                validation.IsValid ? "Succeeded" : "Rejected",
+                CorrelationId.GetOrCreate(context),
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["module_version"] = moduleVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["diagnostic_count"] = validation.Diagnostics.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                }),
+            cancellationToken).ConfigureAwait(false);
+        return Results.Ok(validation);
     }
 
     private static async Task<IResult> CompileDraftPreviewAsync(
@@ -431,6 +485,7 @@ public static class BusinessModuleEndpoints
         IApplicationRepository applications,
         BusinessModuleDraftCompiler compiler,
         IAuthorizationService authorizationService,
+        IAuditTrail auditTrail,
         CancellationToken cancellationToken)
     {
         var principal = AdminIdentity.RequirePrincipalContext(context);
@@ -464,7 +519,23 @@ public static class BusinessModuleEndpoints
                     "Draft content identity does not match the authorized application/module route.")]));
         }
 
-        return Results.Ok(await compiler.CompilePreviewAsync(content, cancellationToken).ConfigureAwait(false));
+        var preview = await compiler.CompilePreviewAsync(content, cancellationToken).ConfigureAwait(false);
+        await auditTrail.RecordAsync(
+            new AuditEventRecord(
+                principal.PrincipalId,
+                principal.ActiveDepartmentId,
+                "business_module.compile_preview",
+                AuthorizationContractConstants.ResourceTypeBusinessModule,
+                $"{application.ApplicationCode}/{moduleCode}",
+                preview.Succeeded ? "Succeeded" : "Rejected",
+                CorrelationId.GetOrCreate(context),
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["module_version"] = moduleVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["diagnostic_count"] = preview.Diagnostics.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                }),
+            cancellationToken).ConfigureAwait(false);
+        return Results.Ok(preview);
     }
 
     private static void ValidateModuleRoute(string applicationCode, string moduleCode, int moduleVersion)
@@ -644,6 +715,7 @@ public static class BusinessModuleEndpoints
         IApplicationRepository applications,
         IBusinessModulePublicationRepository publications,
         IAuthorizationService authorizationService,
+        IAuditTrail auditTrail,
         CancellationToken cancellationToken)
     {
         // Runtime resolves only the exact activation pointer. No latest-publication fallback.
@@ -705,6 +777,21 @@ public static class BusinessModuleEndpoints
                 $"BusinessModule '{moduleCode}' has no active publication.");
         }
 
+        await auditTrail.RecordAsync(
+            new AuditEventRecord(
+                principal.PrincipalId,
+                principal.ActiveDepartmentId,
+                "business_module.read_active_publication",
+                AuthorizationContractConstants.ResourceTypeBusinessModule,
+                $"{application.ApplicationCode}/{moduleCode}",
+                "Succeeded",
+                correlationId,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["publication_id"] = active.PublicationId.ToString("D"),
+                    ["module_version"] = active.ModuleVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                }),
+            cancellationToken).ConfigureAwait(false);
         return Results.Ok(active);
     }
 
