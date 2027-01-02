@@ -83,7 +83,7 @@
 |---|---|---|---|
 | OP-AGG-01 | 子记录 update/delete/replace collection | 三种 Runtime 路径均已有源码；replace 已实现全量替换与 published delete_policy，但平台固定最大批量上限仍未接入 | 真实 PostgreSQL 验收逐子记录授权/版本、BDM 同事务、整批回滚、审计/Outbox、安全重放与 parent version concurrency；batch cap 未闭环前 DEC-03 不完成 |
 | OP-WF-01 | Workflow Start/Task Action | 精确 Workflow/Task target、A3 entity/record scope、pinned task InputSchema、action rules、受理/幂等/审计/Outbox、consumer durable receipt 与 Operation execution 终态回写均有源码实现 | A3 field-usage policy 到 task input 字段映射已由 DEC-05 批准，Runtime 接线尚未完成；真实 PG + outbox consumer E2E 验收未执行 |
-| OP-BA-01 | Business Action | pinned BEP binding 已有固定版本受理/Outbox consumer；BEP instance 以 Operation execution id 唯一去重；成功启动后 Operation execution 终结并记录 BEP instance id/status | operation_sequence 的 input/output/target/version mapping 与 step receipt 已由 DEC-04 批准，Runtime 未实现；reject/compensate 语义未闭环；BEP 后续运行终态仍独立于 Operation execution；真实 PG 验收未执行 |
+| OP-BA-01 | Business Action | pinned BEP binding 已有固定版本受理/Outbox consumer；operation_sequence 的 DTO/Schema/Parser mapping 首切片已提交 | sequence 精确版本依赖解析、发布期递归/环检查、durable step receipt、deterministic child idempotency、fail/compensate consumer 与预算 enforcement 尚未实现；生产入口继续 501；真实 PG 验收未执行 |
 | OP-AUTH-01 | REM-OP-009 目标授权 | Workflow Task Action 与 Business Action 已在 Operation acceptance 对目标实体/记录执行 A3；Workflow consumer 重新检查任务/实例访问；旧关系写入口固定拒绝 | 关系 link 写入尚无 Operation 替代类型；剩余目标类型/动作需按冻结 REM-OP-009 逐项验收，不得以 principal context 代替 PDP |
 | OP-AUDIT-01 | 子记录/动作事件完整性 | Workflow/Business Action 受理与 consumer 完成/失败已有 Operation audit；child update/delete 已有子事件输出路径 | 集中验收子记录逐对象审计、关系写入替代路径、consumer retry/dead-letter 及跨模块事件原子性；不得把源码存在标记为通过 |
 
@@ -475,3 +475,12 @@
 - Runtime 在 property 缺失时跳过该 relationship，不解析/锁定/修改子集合；显式空数组仍执行全量清空。父版本仅在实际 create/update/delete/set_null 发生时通过 BDM touch 递增。
 - 新增 Parser 正向测试与 PostgreSQL 集成测试源码：缺失 relationship field 后 child/parent 版本与关系值不变，且不新增 child event。
 - 测试未运行。
+
+
+### 11.33 DEC-04 operation_sequence contract first slice (IMPLEMENTED_NOT_VERIFIED)
+
+- Contracts 新增显式 step_id、input/target/expected_version mapping、output projection 与 exact compensation Operation DTO。
+- Operation Definition Schema 增加 RFC 6901 JSON Pointer mapping source union（input_ref/step_output_ref/literal）、16-step schema cap、failure_policy 必填和 compensate 时逐 step compensation required。
+- Parser 校验 step_id 唯一、映射 pointer、目标字段重复、只引用已完成前序 step 的已投影 output key；补偿映射允许引用本 step 的已投影 output；拒绝 null/未知 source 结构。
+- 新增 schema vectors 与 Parser 测试源码。JSON 语法静态检查成功；Schema vectors/Parser 单测未执行。
+- 尚未接入 sequence Runtime/consumer/receipt；Operation sequence 仍由 Business Action handler fail-closed 501。DEC-04 不完成。
