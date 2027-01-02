@@ -12,8 +12,8 @@
 | R2-1 Computed Field | R2-DEC-01 已批准 typed-value union；待更新 Result Schema/vectors/serializer | 不得输出违反冻结 Schema 的 typed result | `R2-1-SOURCE-MAP.md` §相关 PCR-CF-13 |
 | R2-1 Definition Snapshot | R2-DEC-02 已批准 immutable computed_definition_snapshot；待实现存储、发布与 exact resolver | BQM/Operation 不得从 Draft/latest 拼装计算定义 | `R2-1-SOURCE-MAP.md` §3–8；PCR-DEF-03 |
 | R2-2 Aggregate Replace | R2-DEC-03 已批准全量替换、逐子项授权/版本与单事务语义；Runtime 尚未实现 | `replace_child_collection` 继续 501 fail-closed | `R2-2-AGGREGATE-RUNTIME-EXECUTION.md` |
-| R2-2 Business Action Sequence | R2-DEC-04 已批准 mapping、durable receipt、fail-fast/compensation 与预算；Runtime 尚未实现 | `operation_sequence` 继续 501 fail-closed | `R2-2-BUSINESS-ACTION-SEQUENCE-BLOCKERS.md` |
-| R2-2 Workflow Task Input Authorization | R2-DEC-05 已批准 workflow_only/entity_field 显式绑定与两阶段授权；Runtime 尚未接线 | 保留 Task visibility、目标记录 A3 与 pinned InputSchema 校验；不将 property name 推断为实体字段 | `R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md` |
+| R2-2 Business Action Sequence | R2-DEC-04 已批准；acceptance/consumer/executor/receipt/replay/compensation 源码已接通，PG E2E 与 unit tests 待执行 | 生产入口源码已允许 fail/reject/compensate；尚未验证，不得视为发布通过 | `R2-2-BUSINESS-ACTION-SEQUENCE-BLOCKERS.md` |
+| R2-2 Workflow Task Input Authorization | R2-DEC-05 已批准；workflow_only/entity_field 显式绑定、两阶段授权与 exact app/workflow binding checks 已接线，集成测试待执行 | 保留 Task visibility、目标记录 A3 与 pinned InputSchema 校验；不将 property name 推断为实体字段；无映射的任意字段不自动授权 | `R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md` |
 | R2-3 BusinessModule Authorization | R2-DEC-06 已批准；A3 Registry/schema/migration 已提交，管理 API PDP 接线待完成 | 不开放普通业务主体的管理 API；不得粗略映射为 application.admin | `R2-3-PROTOCOL-BLOCKERS.md` §2 |
 | R2-3 content_hash | R2-DEC-07 已批准；canonicalizer/schema 1.1.0/vectors 已提交，待编译与测试 | content_hash 只作为不可信元数据，不可用于完整性证明或生产发布 | `R2-3-PROTOCOL-BLOCKERS.md` §3 |
 | R2-3 Published Lifecycle | R2-DEC-08 已批准；snapshot/activation migration 与 repository slice 已提交，Runtime/API/审计待完成 | 不启用 Published/Activation/Runtime resolution | `R2-3-PROTOCOL-BLOCKERS.md` §4 |
