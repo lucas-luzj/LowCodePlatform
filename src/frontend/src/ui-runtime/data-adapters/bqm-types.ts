@@ -134,7 +134,7 @@ export interface BqmQueryResultPage {
   total_count: number | null;
   next_cursor?: string;
   has_more: boolean;
-  field_permissions?: Record<string, BqmFieldPermissionProjection>;
+  field_permissions: Record<string, BqmFieldPermissionProjection>;
 }
 
 export interface BqmAggregateResultRow {
