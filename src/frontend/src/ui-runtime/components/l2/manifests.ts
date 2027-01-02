@@ -102,6 +102,7 @@ const BUSINESS_FORM_MANIFEST = createBuiltinManifest({
           type: 'object',
           properties: {
             field_id: { type: 'string', max_length: 150 },
+            type: { type: 'enum', enum: ['string', 'integer', 'decimal', 'boolean', 'date', 'datetime', 'uuid'] },
             label: { type: 'string', max_length: 200 },
             visible: { type: 'boolean' },
             readonly: { type: 'boolean' },
