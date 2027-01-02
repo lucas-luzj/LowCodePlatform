@@ -327,6 +327,53 @@ describe('C8 预览与生产统一编译链一致性', () => {
     }
   });
 
+  it('display rules apply required/readonly and cannot relax a statically disabled component', async () => {
+    const doc = createBlankDocument({ page_id: 'display_rule_abi', title: '显示规则 ABI' });
+    const view = doc.views[0];
+    if (!view || view.layout.type === 'component') return;
+    view.layout.children = [
+      createComponentNode('core.input', '1.0.0', { label: '客户名称' }, { id: 'customer_name_input' }),
+      createComponentNode('core.button', '1.0.0', { label: '不可启用', disabled: true }, { id: 'locked_button' }),
+    ];
+    doc.presentation = {
+      display_rules: [
+        {
+          rule_id: 'require_name',
+          condition: { expression_id: 'expr_true', expression_version: 1 },
+          target: 'customer_name_input',
+          effect: 'require',
+        },
+        {
+          rule_id: 'readonly_name',
+          condition: { expression_id: 'expr_true', expression_version: 1 },
+          target: 'customer_name_input',
+          effect: 'readonly',
+        },
+        {
+          rule_id: 'enable_locked_button',
+          condition: { expression_id: 'expr_true', expression_version: 1 },
+          target: 'locked_button',
+          effect: 'enable',
+        },
+      ],
+    };
+
+    const compiled = compileRuntimePlan(doc);
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+    const wrapper = mount(RenderPlanRenderer, {
+      props: { plan: compiled.plan, conditionEvaluator: () => true },
+    });
+    await nextTick();
+
+    const input = wrapper.find('input');
+    expect(input.attributes('required')).toBeDefined();
+    expect(input.attributes('readonly')).toBeDefined();
+    const button = wrapper.find('button');
+    expect(button.attributes('disabled')).toBeDefined();
+    wrapper.unmount();
+  });
+
   it('display rule ConditionRef 缺少解析器时按限制效果处理并报告诊断', async () => {
     const compiled = compileRuntimePlan(buildConsistencyDocument());
     expect(compiled.ok).toBe(true);
