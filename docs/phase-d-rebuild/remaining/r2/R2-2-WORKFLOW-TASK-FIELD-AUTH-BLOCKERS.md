@@ -2,7 +2,7 @@
 
 - 日期：2027-01-02
 - 状态：`APPROVED / IMPLEMENTATION_REQUIRED`
-- 对应冻结协议：REM-OP-004、REM-OP-009、A3 authorization-contract/1.0.0
+- 对应冻结协议：REM-OP-004、REM-OP-009、A3 authorization-contract/1.1.0
 - 目的：明确 Workflow Task Action 的 InputSchema 校验与 A3 字段用途授权之间缺失的绑定语义；按已批准 R2-DEC-05 实施显式字段绑定；禁止运行时按 property name 猜测。
 
 ## 1. 当前已实现且边界明确的能力
