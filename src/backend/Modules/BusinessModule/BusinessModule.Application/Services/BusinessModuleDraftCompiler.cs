@@ -167,9 +167,10 @@ public sealed class BusinessModuleDraftCompiler
                 .ThenBy(static reference => reference.TargetCode, StringComparer.Ordinal)
                 .ToArray()));
 
-        var artifactBytes = JsonSerializer.SerializeToUtf8Bytes(artifact, ArtifactJsonOptions);
-        var artifactHash = "sha256:" + Convert.ToHexString(SHA256.HashData(artifactBytes)).ToLowerInvariant();
         var artifactJson = JsonSerializer.SerializeToElement(artifact, ArtifactJsonOptions);
+        var canonicalArtifact = BusinessModuleContentHasher.Canonicalize(artifactJson);
+        var artifactBytes = System.Text.Encoding.UTF8.GetBytes(canonicalArtifact);
+        var artifactHash = "sha256:" + Convert.ToHexString(SHA256.HashData(artifactBytes)).ToLowerInvariant();
 
         return new BusinessModuleCompilePreviewResult(true, artifactHash, artifactJson, []);
     }
