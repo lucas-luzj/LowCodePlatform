@@ -74,7 +74,7 @@
 - BusinessData write port 与 Operation 事务 scope 共用事务；mapping、reference、validation、delete policy 和业务记录写入由 BusinessData 执行。
 - 主记录 + 子记录创建的既有 `child_collections` 路径存在；父记录锁定、父实体 PDP/记录范围授权和外键注入已有实现。
 - Operation 幂等、并发、审计、Outbox 基础设施已存在；Outbox event-type router 与 Workflow consumer 已接入。
-- `child_update` 与 `child_delete` Runtime 首切片均已提交但未验证；`replace_child_collection` 已新增独立 handler，包含完整集合差异、逐项 A3/record scope/field policy、BDM 同事务写入、关系 delete_policy、父版本 touch 与测试源码。replace 仍缺平台固定批量上限，所有 PostgreSQL 测试未执行。
+- `child_update` 与 `child_delete` Runtime 首切片均已提交但未验证；`replace_child_collection` 已新增独立 handler，包含完整集合差异、逐项 A3/record scope/field policy、BDM 同事务写入、关系 delete_policy、父版本 touch 与测试源码。replace 已复用 BusinessData 平台固定 `MaxChildrenPerRequest=200`，按锁定现存子记录 + 显式 create 数跨 relationship 累计限制；所有 PostgreSQL 测试未执行。
 - Workflow store 的实例锁回调已使用同一连接/事务；此能力只保证 Workflow 自身事务，不代表 Workflow 动作已经由 Operation 受理。
 - BEP read 的 A3 entity PDP、record scope、field projection/compute 用途限制已有接线；Resume 会重新授权并重读成功 read 节点。
 
@@ -88,7 +88,7 @@
 | OP-AUDIT-01 | 子记录/动作事件完整性 | Workflow/Business Action 受理与 consumer 完成/失败已有 Operation audit；child update/delete 已有子事件输出路径 | 集中验收子记录逐对象审计、关系写入替代路径、consumer retry/dead-letter 及跨模块事件原子性；不得把源码存在标记为通过 |
 
 ### 4.3 特别澄清：主从创建与聚合变更不能混为一谈
-历史 REM-002 `CURRENT-STATE.md` 明确记录：主记录 + 子记录创建已实现；子记录 update/delete/replace collection 当时未实现。R2 已提交 child_update/child_delete 首切片，并于 2027-01-02 新增 replace Runtime first slice；三者均未验证。**create child collection 是已有窄能力，replace 目前还缺平台固定批量上限与真实 PostgreSQL 验收。** 后续不得再次为已存在的主从创建重复造模型。
+历史 REM-002 `CURRENT-STATE.md` 明确记录：主记录 + 子记录创建已实现；子记录 update/delete/replace collection 当时未实现。R2 已提交 child_update/child_delete 首切片，并于 2027-01-02 新增 replace Runtime first slice；三者均未验证。**create child collection 是已有窄能力，replace 已接入平台固定 200 条受影响子记录上限，仍待真实 PostgreSQL 验收。** 后续不得再次为已存在的主从创建重复造模型。
 
 ### 4.4 R2-2 执行顺序
 
@@ -452,11 +452,13 @@
 - 新增/调整集成测试断言：成功 replace（含 empty/set_null）父版本递增；restrict 拒绝及 child stale 回滚时父版本不变。
 - 该版本门禁仅在 replace handler 实施；现有 child_update/child_delete 的父版本语义未在本轮改变。真实 PostgreSQL 测试仍未执行。
 
-### 11.29 Platform fixed aggregate batch limit (OPEN_BLOCKER)
+### 11.29 Platform fixed aggregate batch limit (IMPLEMENTED_NOT_VERIFIED)
 
-- DEC-03 要求平台配置固定最大批量上限，并在受理阶段拒绝超限请求；客户端不得放宽。
-- 当前仓库未找到可复用的 Operation aggregate batch limit 配置/常量。未擅自写入任意数值，也未让客户端可传上限。
-- replace handler 目前尚未执行 item count 上限检查；DEC-03 仍有此项待实现。需要由平台配置给出权威固定值/配置来源后接入 Runtime 与 Schema/API guardrail。
+- 复用 BusinessData 平台级 `BusinessDataContractConstants.MaxChildrenPerRequest = 200` 作为 replace collection 单次受影响子记录总上限，不引入第二个可被客户端放宽的配置。
+- `OperationAggregateBatchBudget` 按每个 relationship 的锁定现存子记录数 + 显式 create item 数累计；更新项已包含在现存集合中，不重复计数；跨多个 relationship 累加，超过 200 返回 422 `CHILD_COLLECTION_INVALID`。
+- 检查发生在每个 relationship 锁定现存集合之后、该 relationship 任何 create/update/delete 写入之前；超限异常使整个 Operation 事务回滚。
+- 新增 unit test 源码覆盖 200 边界、超限拒绝和跨 relationship 累计；尚未执行。
+- Commits: `1d6a00f9`（预算 helper）、`5d075fbc`（Runtime 接线）、`398c7450`（测试）。
 
 
 ### 11.30 Replace stale parent-version regression source (SOURCE_UPDATED_NOT_RUN)
