@@ -2,7 +2,7 @@ using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.BusinessModule.Contracts;
 
-namespace LowCodePlatform.Platform.Api.Services;
+namespace LowCodePlatform.Api.Services;
 
 /// <summary>
 /// Resolves only exact published entity references whose already-provisioned storage mapping
