@@ -40,7 +40,42 @@
         },
         "due_seconds": { "type": "integer", "minimum": 1 },
         "priority": { "type": "integer", "minimum": 0, "maximum": 1000 },
-        "input_schema": { "type": "object" }
+        "input_schema": { "type": "object" },
+        "input_property_bindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["property_name", "kind"],
+            "properties": {
+              "property_name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,149}$" },
+              "kind": { "type": "string", "enum": ["workflow_only", "entity_field"] },
+              "entity_id": { "$ref": "#/$defs/id" },
+              "field_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,149}$" },
+              "entity_definition_version": { "type": "integer", "minimum": 1 },
+              "usage": { "type": "string", "const": "write" }
+            },
+            "allOf": [
+              {
+                "if": { "properties": { "kind": { "const": "entity_field" } }, "required": ["kind"] },
+                "then": { "required": ["entity_id", "field_id", "entity_definition_version", "usage"] }
+              },
+              {
+                "if": { "properties": { "kind": { "const": "workflow_only" } }, "required": ["kind"] },
+                "then": {
+                  "not": {
+                    "anyOf": [
+                      { "required": ["entity_id"] },
+                      { "required": ["field_id"] },
+                      { "required": ["entity_definition_version"] },
+                      { "required": ["usage"] }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        }
       }
     },
     "wait": {
