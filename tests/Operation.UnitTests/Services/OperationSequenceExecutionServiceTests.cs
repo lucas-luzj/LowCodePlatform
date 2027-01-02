@@ -67,6 +67,59 @@ public sealed class OperationSequenceExecutionServiceTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_RejectPolicyRejectsStepOutputDependenciesBeforeStarting()
+    {
+        var repository = new FakeDefinitionRepository(
+            CreateChildRecord("archive_first", 2),
+            CreateChildRecord("archive_second", 3));
+        var receipts = new FakeReceiptRepository();
+        var runtime = new FakeOperationRuntime();
+        var first = new OperationBusinessActionStep
+        {
+            StepId = "first",
+            OperationId = "archive_first",
+            Version = 2,
+            OutputProjection =
+            [
+                new OperationSequenceOutputProjection { OutputKey = "id", SourcePointer = "/id" }
+            ]
+        };
+        var second = new OperationBusinessActionStep
+        {
+            StepId = "second",
+            OperationId = "archive_second",
+            Version = 3,
+            InputMapping =
+            [
+                new OperationSequenceInputMapping
+                {
+                    TargetPointer = "/customer_id",
+                    Source = new OperationSequenceValueSource
+                    {
+                        Kind = "step_output_ref",
+                        StepId = "first",
+                        Pointer = "/id"
+                    }
+                }
+            ]
+        };
+        var service = CreateService(runtime, receipts, repository);
+
+        var result = await service.ExecuteAsync(
+            "crm",
+            ParentDefinition([first, second], "reject"),
+            ParentExecution(),
+            Parse("""{}"""),
+            Principal(),
+            "sequence-test");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("OPERATION_SEQUENCE_REJECT_REQUIRES_PARENT_ONLY_MAPPINGS", result.ErrorCode);
+        Assert.Empty(runtime.Commands);
+        Assert.Empty(await receipts.ListByParentAsync(ParentExecutionId));
+    }
+
+    [Fact]
     public async Task ExecuteAsync_CompensatesSuccessfulStepsInReverseOrder()
     {
         var repository = new FakeDefinitionRepository(
@@ -271,7 +324,8 @@ public sealed class OperationSequenceExecutionServiceTests
             "definitions/schemas/operation/samples/valid-archive-customer.json"))!.AsObject();
         node["operation_id"] = operationId;
         node["version"] = version;
-        node["output_schema"] = JsonNode.Parse("""{"type":"object","properties":{"archived":{"type":"boolean"}},"additionalProperties":false}""");
+        node["input_schema"] = JsonNode.Parse("""{"type":"object","properties":{"customer_id":{"type":"string"}},"additionalProperties":false}""");
+        node["output_schema"] = JsonNode.Parse("""{"type":"object","properties":{"archived":{"type":"boolean"},"id":{"type":"string"}},"additionalProperties":false}""");
         var document = JsonSerializer.Deserialize<OperationDefinitionDocument>(node.ToJsonString())!;
         return new OperationDefinitionRecord
         {
