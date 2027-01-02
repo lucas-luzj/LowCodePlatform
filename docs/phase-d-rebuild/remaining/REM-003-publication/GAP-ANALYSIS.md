@@ -52,17 +52,17 @@
 
 ## GAP-03 平台定义类型不足
 
-- **描述**：`definition.definition.definition_type` 与常量只允许 `application/entity/relationship`。没有 ComputedField、QueryDefinition、PermissionDefinition、UiDefinition、OperationDefinition 作为统一平台定义类型，也没有统一的版本/发布/只读解析语义。
-- **证据**：`database/migrations/001_definition_schema.sql:36`；`DefinitionContractConstants.cs:8-18`；`DefinitionPackageImporter.cs:207-235` 仅识别 application；`docs/remediation/PCR-004/ACCEPTANCE-REPORT.md:9`（无 computed 类型/引擎）；`QueryAbstractions.cs` 无 QueryDefinition；`ui.ui_definition`（`007:9-31`）与 `auth.access_policy`（`004:53-74`）独立于 Definition。
+- **描述**：`definition.definition.definition_type` 原先仅允许 `application/entity/relationship`；本轮已新增 `query` 类型及 QueryDefinition schema/迁移，但 ComputedField、PermissionDefinition、UiDefinition、OperationDefinition 仍未统一纳入 Definition，也尚未形成所有类型共用的精确版本解析/发布清单。
+- **证据**：`database/migrations/001_definition_schema.sql:36` + `011_query_definition_type.sql`；`DefinitionContractConstants.cs`；`definitions/schemas/definition/query.schema.json`；`JsonDefinitionSchemaValidator.cs`；`DefinitionValidationCoordinator.cs` 的 QueryDefinition 精确实体版本/哈希校验；`ui.ui_definition`（`007:9-31`）与 `auth.access_policy`（`004:53-74`）仍独立于 Definition。
 - **影响**：模块无法把计算字段、查询、权限、UI、操作纳入统一“精确定义版本”引用；不同工件不可变性/发布语义不一致（有的有触发器，有的没有）；发布产物无法形成统一清单。
 - **责任层/工程**：Definition（Schema/常量/迁移/校验）+ Query/Authorization/C 层。
 - **是否阻塞 Phase D**：是（需 PCR 批准扩展定义类型或明确替代引用契约）。
 
 ## GAP-04 Query 无定义存储/版本/发布
 
-- **描述**：BQM 查询请求即席校验/编译执行，无 QueryDefinition 表、仓储、版本、发布状态或不可变产物；`ValidatedQueryPlan.EntityDefinitionVersion` 仅单次请求内存值，不持久化。
-- **证据**：`database/migrations/001..010` 无 query 表；`src/backend/Modules/Query` 无定义仓储；`QueryRuntime.cs:44-105`；`QueryAbstractions.cs:36-56,132-145`；`QueryValidator.cs:130`。
-- **影响**：模块无法声明“该视图/列表使用的查询定义 vN”；发布快照无法绑定查询及其字段权限/版本；无法对查询定义做历史纯读或回滚。
+- **描述**：BQM 仍以即席 QueryRequest 校验/编译执行；已新增一等 QueryDefinition Definition 类型、JSON Schema、数据库类型白名单迁移、精确 published entity version/content_hash 语义校验，但尚无 QueryDefinition 专用解析端口/运行时绑定端点，也未把 QueryDefinition 的 projection/filter/sort/pagination/parameters 编译成唯一可执行请求。
+- **证据**：`011_query_definition_type.sql`；`definitions/schemas/definition/query.schema.json`；`JsonDefinitionSchemaValidator.cs`；`DefinitionValidationCoordinator.cs`；`QueryRuntime.cs` 仍接受即席 QueryRequest；`QueryAbstractions.cs` 尚无 QueryDefinition resolver/runtime binding contract。
+- **影响**：Definition API 已可存储/版本化/发布 QueryDefinition，但 RuntimePageHost 尚不能通过 query_id + query_version 精确解析该不可变快照；模块仍无法保证视图绑定与实际执行使用同一查询版本/实体字段快照。
 - **责任层/工程**：Query/BQM（新增 QueryDefinition 平台契约或模块快照内嵌不可变查询产物并绑定实体精确版本）。
 - **是否阻塞 Phase D**：是（D5 UI 列表/搜索/导出依赖）。
 
