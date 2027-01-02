@@ -186,3 +186,10 @@
 - 根级服务元数据排除字段、对象 key 排序、数组顺序、重复属性/非有限数值拒绝规则记录在 Schema 的 x-content-hash 扩展；
 - 新增跨语言固定向量：business-module-content-hash.vectors.json。
 旧 1.0.0-draft 作为历史协议版本保留；新版本不静默改变旧协议语义。
+
+## R2-DEC-08 Schema Amendments（2027-01-02）
+
+为落实 Published 与 Activation 分离，新增两份独立 Schema 与 vectors：
+- business-module-published-snapshot.schema.json：不可变 Published snapshot，固定 publication_id、application/module/version、definition schema/compiler version、content_hash、artifact_hash、snapshot 与 published_at；不含 activated 状态。
+- business-module-activation.schema.json：独立 activation pointer，固定 publication_id 与 activation_revision；每次切换/回滚都递增 revision。
+- 原 business-module-publication.schema.json 修订为 1.1.0，继续描述 publication job/terminal result；移除 activated/activated_at 权威字段，ActivationPointer 是唯一运行时激活事实来源。
