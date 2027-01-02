@@ -7,7 +7,7 @@ namespace LowCodePlatform.Definition.IntegrationTests.Api;
 
 public sealed class ManagementApiQueryDefinitionTests : ManagementApiTestBase
 {
-    [PostgresFact]
+    [Fact]
     public async Task QueryDefinition_ValidatesAndPublishesAgainstExactEntitySnapshot()
     {
         const string applicationId = "query_app";
@@ -51,7 +51,7 @@ public sealed class ManagementApiQueryDefinitionTests : ManagementApiTestBase
         Assert.Equal(1, published.GetProperty("definition_version").GetInt32());
     }
 
-    [PostgresFact]
+    [Fact]
     public async Task QueryDefinition_RejectsEntityHashMismatchAndUnknownFields()
     {
         const string applicationId = "query_validation_app";
