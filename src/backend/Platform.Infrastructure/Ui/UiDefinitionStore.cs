@@ -230,6 +230,31 @@ public sealed class UiDefinitionStore : IUiDefinitionSnapshotReader
             {
                 throw new UiDefinitionValidationException(validation.Diagnostics);
             }
+
+            var content = contentDocument.RootElement;
+            if (!content.TryGetProperty("application_id", out var definitionApplication)
+                || definitionApplication.ValueKind != JsonValueKind.String
+                || !string.Equals(definitionApplication.GetString(), applicationCode, StringComparison.Ordinal)
+                || !content.TryGetProperty("page_id", out var definitionPage)
+                || definitionPage.ValueKind != JsonValueKind.String
+                || !string.Equals(definitionPage.GetString(), pageId, StringComparison.Ordinal))
+            {
+                throw new UiDefinitionException(
+                    UiErrorCodes.DefinitionInvalid,
+                    "Stored UI definition application_id and page_id do not match its publication identity.",
+                    409);
+            }
+
+            var canonical = UiJsonCanonicalizer.Canonicalize(content);
+            var recalculatedHash = "sha256:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)))
+                .ToLowerInvariant();
+            if (!string.Equals(recalculatedHash, contentHash, StringComparison.Ordinal))
+            {
+                throw new UiDefinitionException(
+                    UiErrorCodes.DefinitionInvalid,
+                    "Stored UI definition content hash does not match its canonical content.",
+                    409);
+            }
         }
 
         await using (var snapshotInsert = new NpgsqlCommand(
