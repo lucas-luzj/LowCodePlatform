@@ -176,6 +176,31 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
     }
 
     [Fact]
+    public async Task ValidateDraft_RequiresValidatePermitNotReadDraftPermit()
+    {
+        await Database.CreateBusinessPrincipalWithRoleAsync(
+            "module.reader.cannot_validate",
+            BusinessApiKey,
+            BusinessRole);
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            "business_module",
+            ModuleCode,
+            "read_draft",
+            "permit",
+            BusinessRole);
+
+        var validatePath = $"/api/v1/management/applications/{ApplicationCode}/business-modules/{ModuleCode}/versions/1/validate";
+        using var response = await SendAsync(
+            HttpMethod.Post,
+            validatePath,
+            BuildDraftContent(includeUnpublishedReference: false),
+            apiKey: BusinessApiKey);
+
+        Assert.Equal(403, (int)response.StatusCode);
+    }
+
+    [Fact]
     public async Task ValidateAndCompilePreview_RejectUnpublishedReferencesWithoutPublishing()
     {
         await Database.CreateBusinessPrincipalWithRoleAsync(
