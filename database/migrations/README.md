@@ -23,6 +23,7 @@
 - `014_business_module_draft.sql`：REM-BDM-001 第一批草稿持久化（`business_module.module`、`business_module.module_version`），包含精确模块/版本唯一键、草稿修订号、内容与哈希约束、版本指针一致性检查及已发布/归档版本不可变触发器；不包含发布 Job、租约、上游预备、激活指针或运行时解析。
 - `015_bep_operation_execution_idempotency.sql`：为 `operation.bep_instance` 增加可空 `operation_execution_id` 与非空唯一索引；仅 Operation Business Action 触发的 BEP start 使用该身份，保证 Outbox 至少一次投递不会创建重复 BEP 实例。
 - `016_a3_business_module_resource_authorization.sql`：R2-DEC-06（负责人 2027-01-02 批准）扩展 `auth.resource_policy` 允许 `business_module` resource type 与 `create/edit_draft/validate/publish/activate/read_draft/read_history/read_publication` actions；不自动授予任何主体权限，未知动作仍拒绝。
+- `017_business_module_publication_activation.sql`：R2-DEC-08 创建不可变 `business_module.publication_snapshot` 与独立 `business_module.activation_pointer`；发布快照精确绑定模块版本、schema/compiler version、content/artifact hash 和快照 JSON；激活指针按 activation_revision 乐观并发更新，可回滚到历史 publication，不修改历史快照。
 
 ## 本地开发库初始化
 - 一键建库并按序执行 `001` → `002` → `003` → `004` → `005`（可选种子基础授权数据）：
