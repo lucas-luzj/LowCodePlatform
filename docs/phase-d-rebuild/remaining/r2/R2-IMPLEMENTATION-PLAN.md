@@ -160,7 +160,7 @@ Batch B 其余项目（例如完整导出、完整 Query 高级能力、stored �
 
 实现草稿/修订/Schema 校验/依赖检查/编译产物/发布 job/租约/代次/收据/激活指针/历史纯读；管理端逐动作调用 A3 并审计；发布使用精确版本与 artifact_hash；失败不得半激活；重试按 publication_id/generation 幂等。按 DEC-05：Batch B 的 Query/UI/Permission 独立版本协议尚未冻结时，只允许模块草稿/验证/编译预览；缺上游精确版本必须 fail-closed，不得宣称完整 Published 生产快照就绪。REM-BDM-010/011/012/016 不得提前实现。
 
-当前实现进度与未解决协议问题见 [R2-3-PROTOCOL-BLOCKERS.md](R2-3-PROTOCOL-BLOCKERS.md)。A3 Draft save/validate/compile-preview 已分别使用 edit_draft/read_draft 动作，BusinessModule content_hash 已通过 canonical hasher 校验；Draft save 可在上游引用未发布时持久化结构有效内容。剩余阻塞是所有非空 version_reference 的 exact resolver adapters、真实 Preview artifact、publish API/发布编排与完整审计；当前不开放 publish API。
+当前实现进度与未解决协议问题见 [R2-3-PROTOCOL-BLOCKERS.md](R2-3-PROTOCOL-BLOCKERS.md)。A3 Draft create/edit 分别使用 create/edit_draft，validate/compile-preview 使用 validate 动作，BusinessModule content_hash 已通过 canonical hasher 校验；Draft save 可在上游引用未发布时持久化结构有效内容。剩余阻塞是所有非空 version_reference 的 exact resolver adapters、真实 Preview artifact、publish API/发布编排与完整审计；当前不开放 publish API。
 
 ### R2-4：统一 UI View 适配与 Runtime（REM-005）
 
