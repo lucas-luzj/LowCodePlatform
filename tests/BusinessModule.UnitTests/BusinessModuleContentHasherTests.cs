@@ -1,5 +1,5 @@
 using System.Text.Json;
-using LowCodePlatform.BusinessModule.Application.Services;
+using LowCodePlatform.BusinessModule.Contracts;
 using Xunit;
 
 namespace LowCodePlatform.BusinessModule.UnitTests;
