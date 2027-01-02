@@ -31,7 +31,7 @@ const visibility = computed(() => {
   }
   try {
     return { visible: props.conditionEvaluator(condition) };
-  } catch {
+  } catch (error) {
     const rawCode =
       typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
         ? error.code
