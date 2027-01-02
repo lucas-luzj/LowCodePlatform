@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.BusinessModule.Contracts;
 using LowCodePlatform.Definition.Application.Abstractions;
@@ -176,7 +177,10 @@ public sealed class QueryBindingRuntime
         {
             return JsonSerializer.Deserialize<QueryBindingRequest>(
                     rawRequest.GetRawText(),
-                    new JsonSerializerOptions(JsonSerializerDefaults.Web))
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web)
+                    {
+                        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+                    })
                 ?? throw new JsonException("Query binding request is empty.");
         }
         catch (JsonException exception)
@@ -250,10 +254,19 @@ public sealed class QueryBindingRuntime
         foreach (var parameter in parameters.EnumerateArray())
         {
             var name = GetRequiredString(parameter, "name");
+            var type = GetRequiredString(parameter, "type");
+            var itemsType = GetString(parameter, "items_type");
+            if ((type == "array" && itemsType is null) || (type != "array" && itemsType is not null))
+            {
+                throw QueryException.Unprocessable(
+                    QueryErrorCodes.QueryDefinitionSnapshotInvalid,
+                    $"Query parameter '{name}' has an invalid items_type declaration.");
+            }
+
             var definition = new ParameterDefinition(
-                GetRequiredString(parameter, "type"),
-                GetString(parameter, "items_type"),
-                GetBoolean(parameter, "required") ?? false);
+                type,
+                itemsType,
+                GetRequiredBoolean(parameter, "required"));
             if (!result.TryAdd(name, definition))
             {
                 throw QueryException.Unprocessable(
@@ -431,8 +444,8 @@ public sealed class QueryBindingRuntime
         if (page < 1
             || pageSize < 1
             || pageSize > maxPageSize
-            || (mode == "offset" && !string.IsNullOrWhiteSpace(cursor))
-            || (mode == "cursor" && page > 1)
+            || (mode == "offset" && cursor is not null)
+            || (mode == "cursor" && (page > 1 || (cursor is not null && string.IsNullOrWhiteSpace(cursor))))
             || (cursor?.Length ?? 0) > MaxCursorLength)
         {
             throw QueryException.BadRequest(
@@ -601,6 +614,12 @@ public sealed class QueryBindingRuntime
         && value.ValueKind is JsonValueKind.True or JsonValueKind.False
             ? value.GetBoolean()
             : null;
+
+    private static bool GetRequiredBoolean(JsonElement element, string propertyName) =>
+        GetBoolean(element, propertyName)
+        ?? throw QueryException.Unprocessable(
+            QueryErrorCodes.QueryDefinitionSnapshotInvalid,
+            $"QueryDefinition is missing boolean '{propertyName}'.");
 
     private static bool IsIdentifier(string value) =>
         value.Length > 0
