@@ -180,7 +180,7 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
               }
             }
             """;
-        using var filteredResponse = await QueryAsync(filteredQuery, apiKey);
+        using var filteredResponse = await QueryAsync(filteredQuery, allowedApiKey);
         var error = await AssertErrorAsync(
             filteredResponse,
             422,
