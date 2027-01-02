@@ -22,13 +22,21 @@ public sealed class ComputedDefinitionSnapshotBuilderTests
     {
         var json = Mutate(Sample, root =>
         {
-            var computed = root["content"]!["fields"]!.AsArray()[^1]!["computed"]!;
+            var fields = root["content"]!["fields"]!.AsArray();
+            fields.Insert(fields.Count - 1, new JsonObject
+            {
+                ["field_id"] = "is_active",
+                ["name"] = "Is Active",
+                ["type"] = "boolean",
+                ["required"] = false
+            });
+            var computed = fields[^1]!["computed"]!;
             computed["expression"] = new JsonObject
             {
                 ["kind"] = "field_ref",
-                ["field"] = "order_no"
+                ["field"] = "is_active"
             };
-            computed["dependencies"] = new JsonArray("order_no");
+            computed["dependencies"] = new JsonArray("is_active");
         });
         var record = CreateRecord(json);
         var hasher = new CanonicalJsonHasher();
@@ -53,11 +61,11 @@ public sealed class ComputedDefinitionSnapshotBuilderTests
         Assert.Equal("1.0.0", computed.GetProperty("computed_schema_version").GetString());
         Assert.Equal(ComputedDefinitionSnapshotBuilder.ExpressionProfile, computed.GetProperty("expression_profile").GetString());
         Assert.Contains(
-            "order_no",
+            "is_active",
             computed.GetProperty("dependency_closure").EnumerateArray().Select(item => item.GetString()));
         Assert.Contains(
             snapshot.GetProperty("dependency_fields").EnumerateArray(),
-            field => field.GetProperty("field_id").GetString() == "order_no");
+            field => field.GetProperty("field_id").GetString() == "is_active");
         Assert.True(computed.GetProperty("dependency_graph").GetProperty("acyclic").GetBoolean());
     }
 
