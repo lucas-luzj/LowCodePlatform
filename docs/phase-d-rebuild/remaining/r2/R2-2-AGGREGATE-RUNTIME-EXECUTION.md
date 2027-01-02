@@ -159,3 +159,11 @@ R2-DEC-03 已由项目负责人批准。Runtime 必须按以下确定语义实�
 - 上述 Runtime 代码和集成测试源码已存在，但本轮尚未编译或执行。
 - R2-5 必须使用真实 PostgreSQL 验证：parent/child PDP 拒绝、跨 parent child id 不泄漏存在性、parent/child expected_version 冲突、单个 child 失败整批回滚、BusinessData delete policy、审计/outbox 原子性、重复请求幂等重放。
 - 在这些测试通过前，状态为 `IMPLEMENTED_NOT_VERIFIED`，不能标记 aggregate runtime 完成。
+
+
+### 8.4 DEC-03 implementation follow-up: collection lock + item selector
+
+- `IOperationAggregateCollectionReader.LockRelatedRecordsAsync` 已增加并由 PostgreSQL Operation transaction 实现；查询仅返回当前 application/entity、relationship FK 指向目标 parent 的 active rows，按 UUID 排序后在当前事务中 `FOR UPDATE`。
+- Replace definition 增加 `item_operation_field`；`aggregate_mutation.operation=replace` 表示该 relationship 是声明式完整期望集合，item operation enum 仅允许 `create|update`。ID/version 字段在定义中声明，但在 item schema 中保持 optional，具体按 item operation 条件要求；Parser 拒绝字段名冲突与客户端 delete_mode。
+- 新增 parser 测试源码与 vectors；相关 Schema 严格 JSON 语法已修复并可解析。
+- 尚未将 replace 接入 Runtime，也未实现 item payload partition、现存集合差异、逐项授权/字段策略、BDM create/update/delete port、平台批量上限、审计/Outbox 和真实 PostgreSQL 测试。当前 replace 仍 501；状态仅为契约与锁定基础设施已实现、未验证。
