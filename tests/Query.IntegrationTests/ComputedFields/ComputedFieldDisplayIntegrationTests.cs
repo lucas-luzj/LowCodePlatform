@@ -208,10 +208,38 @@ public sealed class ComputedFieldDisplayIntegrationTests : QueryApiTestBase
             }
             """;
         using var filteredResponse = await QueryAsync(filteredQuery, allowedApiKey);
-        var error = await AssertErrorAsync(
+        var filterError = await AssertErrorAsync(
             filteredResponse,
             422,
-            "QUERY_DERIVED_FIELD_UNSUPPORTED");
-        Assert.False(error.TryGetProperty("items", out _));
+            QueryErrorCodes.QueryDerivedFieldUnsupported);
+        Assert.False(filterError.TryGetProperty("items", out _));
+
+        const string sortedQuery = """
+            {
+              "source": { "entity_id": "computed_sales_order" },
+              "sort": [ { "field_id": "amount_copy", "direction": "asc" } ]
+            }
+            """;
+        using var sortedResponse = await QueryAsync(sortedQuery, allowedApiKey);
+        var sortError = await AssertErrorAsync(
+            sortedResponse,
+            422,
+            QueryErrorCodes.QueryDerivedFieldUnsupported);
+        Assert.False(sortError.TryGetProperty("items", out _));
+
+        const string aggregateQuery = """
+            {
+              "source": { "entity_id": "computed_sales_order" },
+              "aggregates": [
+                { "function": "sum", "field_id": "amount_copy", "alias": "amount_copy_sum" }
+              ]
+            }
+            """;
+        using var aggregateResponse = await AggregateAsync(aggregateQuery, allowedApiKey);
+        var aggregateError = await AssertErrorAsync(
+            aggregateResponse,
+            422,
+            QueryErrorCodes.QueryDerivedFieldUnsupported);
+        Assert.False(aggregateError.TryGetProperty("rows", out _));
     }
 }
