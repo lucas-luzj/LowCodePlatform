@@ -95,6 +95,27 @@ public sealed class OperationSequenceDefinitionResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_RejectsMappingTargetsInsideArrays()
+    {
+        var repository = new FakeDefinitionRepository(CreateRecord("archive_customer", 2, useArrayInput: true));
+        var resolver = new OperationSequenceDefinitionResolver(repository);
+        var step = Step("archive", "archive_customer", 2) with
+        {
+            InputMapping =
+            [
+                new OperationSequenceInputMapping
+                {
+                    TargetPointer = "/items/0/id",
+                    Source = new OperationSequenceValueSource { Kind = "input_ref", Pointer = "/customer_id" }
+                }
+            ]
+        };
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            resolver.ResolveAsync("crm", ApplicationId, ParentDefinition(), Binding(step)));
+    }
+
+    [Fact]
     public async Task ResolveAsync_RejectsSourcePointerMissingFromParentInputSchema()
     {
         var repository = new FakeDefinitionRepository();
@@ -280,21 +301,23 @@ public sealed class OperationSequenceDefinitionResolverTests
     private static OperationBusinessActionStep Step(string stepId, string operationId, int version) =>
         new() { StepId = stepId, OperationId = operationId, Version = version };
 
-    private static OperationDefinitionRecord CreateRecord(string operationId, int version, Guid? applicationId = null, string inputType = "string", bool requireCustomerId = false)
+    private static OperationDefinitionRecord CreateRecord(string operationId, int version, Guid? applicationId = null, string inputType = "string", bool requireCustomerId = false, bool useArrayInput = false)
     {
         var node = JsonNode.Parse(SchemaTestHelper.ReadRepoText(
             "definitions/schemas/operation/samples/valid-archive-customer.json"))!.AsObject();
         node["operation_id"] = operationId;
         node["version"] = version;
-        var inputSchema = new JsonObject
-        {
-            ["type"] = "object",
-            ["properties"] = new JsonObject
+        var inputSchema = useArrayInput
+            ? JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"}},"additionalProperties":false}}},"additionalProperties":false}""")!.AsObject()
+            : new JsonObject
             {
-                ["customer_id"] = new JsonObject { ["type"] = inputType }
-            },
-            ["additionalProperties"] = false
-        };
+                ["type"] = "object",
+                ["properties"] = new JsonObject
+                {
+                    ["customer_id"] = new JsonObject { ["type"] = inputType }
+                },
+                ["additionalProperties"] = false
+            };
         if (requireCustomerId)
             inputSchema["required"] = new JsonArray { JsonValue.Create("customer_id") };
         node["input_schema"] = inputSchema;
