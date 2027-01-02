@@ -1,6 +1,7 @@
 using System.Text.Json;
 using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Definition.Contracts;
+using LowCodePlatform.Definition.Infrastructure.Hashing;
 using LowCodePlatform.Infrastructure;
 using Npgsql;
 using NpgsqlTypes;
@@ -22,6 +23,7 @@ public sealed class PostgresDefinitionRepository : IDefinitionRepository
         """;
 
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.General);
+    private static readonly CanonicalJsonHasher SnapshotHasher = new();
 
     private readonly PostgresConnectionProvider _connections;
 
@@ -700,7 +702,11 @@ public sealed class PostgresDefinitionRepository : IDefinitionRepository
                     snapshot.SnapshotHash,
                     "^sha256:[a-f0-9]{64}$",
                     System.Text.RegularExpressions.RegexOptions.CultureInvariant)
-                || snapshot.Snapshot.ValueKind != JsonValueKind.Object)
+                || snapshot.Snapshot.ValueKind != JsonValueKind.Object
+                || !string.Equals(
+                    SnapshotHasher.ComputeSha256(snapshot.Snapshot),
+                    snapshot.SnapshotHash,
+                    StringComparison.Ordinal))
             {
                 throw new ArgumentException("Computed definition snapshot publication payload is invalid.", nameof(snapshot));
             }
