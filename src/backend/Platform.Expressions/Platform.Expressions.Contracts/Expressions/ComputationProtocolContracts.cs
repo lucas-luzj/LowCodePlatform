@@ -296,7 +296,9 @@ public sealed class ComputationResultValueJsonConverter : JsonConverter<Computat
 
     private static void ValidateCurrency(string currency)
     {
-        if (currency.Length != 3 || currency.Any(character => character is < 'A' or > 'Z'))
+        if (string.IsNullOrWhiteSpace(currency)
+            || currency.Length != 3
+            || currency.Any(character => character is < 'A' or > 'Z'))
             throw new JsonException("Money currency must be a three-letter uppercase ISO-4217 code.");
     }
 
