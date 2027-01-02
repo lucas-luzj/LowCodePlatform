@@ -150,6 +150,8 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                     : OperationContractConstants.OperationKindWorkflowTaskAction;
             var payloadWorkflowId = ReadRequiredString(payload, "workflow_id");
             if (!string.Equals(operationDocument.OperationKind, expectedOperationKind, StringComparison.Ordinal)
+                || operationDocument.Authorization is null
+                || string.IsNullOrWhiteSpace(operationDocument.Authorization.Action)
                 || workflowBinding is null
                 || !string.Equals(workflowBinding.WorkflowId, payloadWorkflowId, StringComparison.Ordinal))
             {
