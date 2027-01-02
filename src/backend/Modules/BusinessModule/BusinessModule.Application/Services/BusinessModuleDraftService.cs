@@ -65,11 +65,14 @@ public sealed class BusinessModuleDraftService
         }
         catch (JsonException)
         {
-            return Invalid("BusinessModule content is not valid canonical JSON.");
+            return new BusinessModuleDraftSaveResult(false, null, [new BusinessModuleDiagnostic(
+                BusinessModuleContractConstants.ContentHashMismatch,
+                "BusinessModule content cannot be canonicalized for hash verification.")]);
         }
 
         if (definition is null
             || !string.Equals(canonicalContentHash, request.ContentHash, StringComparison.Ordinal)
+            || !string.Equals(definition.ContentHash, canonicalContentHash, StringComparison.Ordinal)
             || !string.Equals(definition.ApplicationCode, request.ApplicationCode, StringComparison.Ordinal)
             || !string.Equals(definition.ModuleCode, request.ModuleCode, StringComparison.Ordinal)
             || definition.ModuleVersion != request.ModuleVersion
