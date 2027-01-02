@@ -235,6 +235,24 @@ public sealed class OperationSequenceDefinitionResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_RejectsProjectionFromOptionalChildOutputProperty()
+    {
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2, requireArchivedOutput: false));
+        var step = Step("archive", "archive_customer", 2) with
+        {
+            OutputProjection =
+            [
+                new OperationSequenceOutputProjection { OutputKey = "archived", SourcePointer = "/archived" }
+            ]
+        };
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            new OperationSequenceDefinitionResolver(repository).ResolveAsync(
+                "crm", ApplicationId, ParentDefinition(), Binding(step)));
+    }
+
+    [Fact]
     public async Task ResolveAsync_RejectsFinalProjectionIncompatibleWithParentOutputSchema()
     {
         var repository = new FakeDefinitionRepository();
@@ -541,7 +559,7 @@ public sealed class OperationSequenceDefinitionResolverTests
     private static OperationBusinessActionStep Step(string stepId, string operationId, int version) =>
         new() { StepId = stepId, OperationId = operationId, Version = version };
 
-    private static OperationDefinitionRecord CreateRecord(string operationId, int version, Guid? applicationId = null, string inputType = "string", bool requireCustomerId = false, bool useArrayInput = false, string concurrencyMode = "none", JsonNode? inputSchemaOverride = null, string operationKind = "update")
+    private static OperationDefinitionRecord CreateRecord(string operationId, int version, Guid? applicationId = null, string inputType = "string", bool requireCustomerId = false, bool useArrayInput = false, string concurrencyMode = "none", JsonNode? inputSchemaOverride = null, string operationKind = "update", bool requireArchivedOutput = true)
     {
         var node = JsonNode.Parse(SchemaTestHelper.ReadRepoText(
             "definitions/schemas/operation/samples/valid-archive-customer.json"))!.AsObject();
@@ -562,7 +580,9 @@ public sealed class OperationSequenceDefinitionResolverTests
         if (requireCustomerId)
             inputSchema["required"] = new JsonArray { JsonValue.Create("customer_id") };
         node["input_schema"] = inputSchemaOverride ?? inputSchema;
-        node["output_schema"] = JsonNode.Parse("""{"type":"object","properties":{"archived":{"type":"boolean"}},"required":["archived"],"additionalProperties":false}""");
+        node["output_schema"] = JsonNode.Parse(requireArchivedOutput
+            ? """{"type":"object","properties":{"archived":{"type":"boolean"}},"required":["archived"],"additionalProperties":false}"""
+            : """{"type":"object","properties":{"archived":{"type":"boolean"}},"additionalProperties":false}""");
         node["concurrency_policy"] = concurrencyMode == "none"
             ? new JsonObject { ["mode"] = "none" }
             : new JsonObject { ["mode"] = concurrencyMode, ["field_id"] = "version" };
