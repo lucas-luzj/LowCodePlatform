@@ -2920,21 +2920,25 @@ public sealed class OperationRuntime : IOperationRuntime
 
         foreach (var mutation in definition.AggregateMutations)
         {
+            var itemOperationField = itemOperationField;
+            var idField = idField;
+            var expectedVersionField = expectedVersionField;
             if (!string.Equals(mutation.Operation, "replace", StringComparison.Ordinal)
-                || string.IsNullOrWhiteSpace(mutation.ItemOperationField)
-                || string.IsNullOrWhiteSpace(mutation.IdField)
-                || string.IsNullOrWhiteSpace(mutation.ExpectedVersionField))
+                || string.IsNullOrWhiteSpace(itemOperationField)
+                || string.IsNullOrWhiteSpace(idField)
+                || string.IsNullOrWhiteSpace(expectedVersionField))
             {
                 throw new OperationException(OperationErrorCodes.DefinitionInvalid, "replace mutation item operation, id and version fields are required.", 422);
             }
 
             var relationship = await ResolveRelationshipForWriteAsync(applicationCode, mutation.RelationshipId, cancellationToken)
                 .ConfigureAwait(false);
+            var relationshipFieldId = relationshipFieldId;
             var supportedRelationship = string.Equals(relationship.RelationshipType, "one_to_many", StringComparison.Ordinal)
                 || string.Equals(relationship.RelationshipType, "one_to_one", StringComparison.Ordinal);
             if (!supportedRelationship
                 || relationship.SourceEntityDbId != parentEntity.EntityDbId
-                || string.IsNullOrWhiteSpace(relationship.TargetFieldId))
+                || string.IsNullOrWhiteSpace(relationshipFieldId))
             {
                 throw new OperationException(OperationErrorCodes.ChildCollectionInvalid, "The aggregate relationship does not describe children of the target parent entity.", 422);
             }
@@ -2966,7 +2970,7 @@ public sealed class OperationRuntime : IOperationRuntime
             var existingChildren = await collectionReader.LockRelatedRecordsAsync(
                 applicationId,
                 childEntity.EntityDbId,
-                relationship.TargetFieldId,
+                relationshipFieldId,
                 parentRecordId,
                 cancellationToken).ConfigureAwait(false);
             var existingById = existingChildren.ToDictionary(child => child.Id);
@@ -2980,7 +2984,7 @@ public sealed class OperationRuntime : IOperationRuntime
             foreach (var item in items.EnumerateArray())
             {
                 if (item.ValueKind != JsonValueKind.Object
-                    || !item.TryGetProperty(mutation.ItemOperationField, out var operationElement)
+                    || !item.TryGetProperty(itemOperationField, out var operationElement)
                     || operationElement.ValueKind != JsonValueKind.String)
                 {
                     throw new OperationException(OperationErrorCodes.ChildCollectionInvalid, "Each desired child item must declare create or update.", 422);
@@ -2989,8 +2993,8 @@ public sealed class OperationRuntime : IOperationRuntime
                 var itemOperation = operationElement.GetString();
                 if (string.Equals(itemOperation, "create", StringComparison.Ordinal))
                 {
-                    if (item.TryGetProperty(mutation.IdField, out var createId) && createId.ValueKind != JsonValueKind.Null
-                        || item.TryGetProperty(mutation.ExpectedVersionField, out var createVersion) && createVersion.ValueKind != JsonValueKind.Null)
+                    if (item.TryGetProperty(idField, out var createId) && createId.ValueKind != JsonValueKind.Null
+                        || item.TryGetProperty(expectedVersionField, out var createVersion) && createVersion.ValueKind != JsonValueKind.Null)
                         throw new OperationException(OperationErrorCodes.ChildCollectionInvalid, "Create items must not supply an existing child id or expected version.", 422);
 
                     createDecision ??= await _pdp.EvaluateAsync(
@@ -3002,11 +3006,11 @@ public sealed class OperationRuntime : IOperationRuntime
                     var dataNode = new JsonObject();
                     foreach (var property in item.EnumerateObject())
                     {
-                        if (string.Equals(property.Name, mutation.ItemOperationField, StringComparison.Ordinal)
-                            || string.Equals(property.Name, mutation.IdField, StringComparison.Ordinal)
-                            || string.Equals(property.Name, mutation.ExpectedVersionField, StringComparison.Ordinal))
+                        if (string.Equals(property.Name, itemOperationField, StringComparison.Ordinal)
+                            || string.Equals(property.Name, idField, StringComparison.Ordinal)
+                            || string.Equals(property.Name, expectedVersionField, StringComparison.Ordinal))
                             continue;
-                        if (string.Equals(property.Name, relationship.TargetFieldId, StringComparison.Ordinal))
+                        if (string.Equals(property.Name, relationshipFieldId, StringComparison.Ordinal))
                         {
                             if (property.Value.ValueKind != JsonValueKind.String
                                 || !Guid.TryParse(property.Value.GetString(), out var suppliedParentId)
@@ -3016,7 +3020,7 @@ public sealed class OperationRuntime : IOperationRuntime
                         }
                         dataNode[property.Name] = JsonNode.Parse(property.Value.GetRawText());
                     }
-                    dataNode[relationship.TargetFieldId] = parentRecordId.ToString("D");
+                    dataNode[relationshipFieldId] = parentRecordId.ToString("D");
                     var childData = JsonElementFromNode(dataNode);
                     var childRecordId = Guid.NewGuid();
                     var syntheticChild = new OperationRecordSnapshot(
@@ -3046,11 +3050,11 @@ public sealed class OperationRuntime : IOperationRuntime
                 }
 
                 if (!string.Equals(itemOperation, "update", StringComparison.Ordinal)
-                    || !item.TryGetProperty(mutation.IdField, out var idElement)
+                    || !item.TryGetProperty(idField, out var idElement)
                     || idElement.ValueKind != JsonValueKind.String
                     || !Guid.TryParse(idElement.GetString(), out var childId)
                     || childId == Guid.Empty
-                    || !item.TryGetProperty(mutation.ExpectedVersionField, out var versionElement)
+                    || !item.TryGetProperty(expectedVersionField, out var versionElement)
                     || versionElement.ValueKind != JsonValueKind.Number
                     || !versionElement.TryGetInt64(out var expectedChildVersion)
                     || expectedChildVersion <= 0)
@@ -3074,11 +3078,11 @@ public sealed class OperationRuntime : IOperationRuntime
                 var patchNode = new JsonObject();
                 foreach (var property in item.EnumerateObject())
                 {
-                    if (string.Equals(property.Name, mutation.ItemOperationField, StringComparison.Ordinal)
-                        || string.Equals(property.Name, mutation.IdField, StringComparison.Ordinal)
-                        || string.Equals(property.Name, mutation.ExpectedVersionField, StringComparison.Ordinal))
+                    if (string.Equals(property.Name, itemOperationField, StringComparison.Ordinal)
+                        || string.Equals(property.Name, idField, StringComparison.Ordinal)
+                        || string.Equals(property.Name, expectedVersionField, StringComparison.Ordinal))
                         continue;
-                    if (string.Equals(property.Name, relationship.TargetFieldId, StringComparison.Ordinal))
+                    if (string.Equals(property.Name, relationshipFieldId, StringComparison.Ordinal))
                     {
                         if (property.Value.ValueKind != JsonValueKind.String
                             || !Guid.TryParse(property.Value.GetString(), out var suppliedParentId)
@@ -3135,11 +3139,11 @@ public sealed class OperationRuntime : IOperationRuntime
                         foreach (var childSnapshot in omittedChildren)
                         {
                             var detachAuthorization = EvaluateRecordAuthorization(
-                                principal, updateDecision, childSnapshot, new[] { relationship.TargetFieldId });
+                                principal, updateDecision, childSnapshot, new[] { relationshipFieldId });
                             if (!detachAuthorization.Allowed)
                                 throw BuildRecordAuthorizationException(detachAuthorization);
 
-                            var detachPatch = new JsonObject { [relationship.TargetFieldId] = null };
+                            var detachPatch = new JsonObject { [relationshipFieldId] = null };
                             var detached = await UpdateBusinessRecordInTransactionAsync(
                                 childEntity,
                                 new UpdateRecordCommand(
