@@ -116,6 +116,17 @@ export interface BqmQueryResultRow {
   relations?: Record<string, Record<string, unknown> | boolean | null>;
 }
 
+export interface BqmFieldPermissionProjection {
+  can_read: boolean;
+  can_write: boolean;
+  can_filter: boolean;
+  can_sort: boolean;
+  can_aggregate: boolean;
+  can_export: boolean;
+  can_compute: boolean;
+  masked: boolean;
+}
+
 export interface BqmQueryResultPage {
   items: BqmQueryResultRow[];
   page: number;
@@ -123,6 +134,7 @@ export interface BqmQueryResultPage {
   total_count: number | null;
   next_cursor?: string;
   has_more: boolean;
+  field_permissions?: Record<string, BqmFieldPermissionProjection>;
 }
 
 export interface BqmAggregateResultRow {
