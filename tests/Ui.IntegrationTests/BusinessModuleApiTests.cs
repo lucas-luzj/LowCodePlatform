@@ -97,8 +97,46 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             "access",
             "permit",
             BusinessRole);
-        var repository = new PostgresBusinessModulePublicationRepository(Database.ConnectionString);
-        await repository.ActivateAsync(ApplicationCode, ModuleCode, publicationId, 0, null);
+        var activationPath = $"/api/v1/management/applications/{ApplicationCode}/business-modules/{ModuleCode}/activate";
+        const string activationBody = """
+            {
+              "publication_id": "{{publication_id}}",
+              "expected_activation_revision": 0
+            }
+            """;
+        using (var deniedActivation = await SendAsync(
+                   HttpMethod.Post,
+                   activationPath,
+                   activationBody.Replace("{{publication_id}}", publicationId.ToString("D"), StringComparison.Ordinal),
+                   apiKey: BusinessApiKey))
+        {
+            Assert.Equal(403, (int)deniedActivation.StatusCode);
+        }
+
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            "business_module",
+            ModuleCode,
+            "activate",
+            "permit",
+            BusinessRole);
+        var activationJson = $"""
+            {
+              "publication_id": "{{publicationId:D}}",
+              "expected_activation_revision": 0
+            }
+            """;
+        using (var activationResponse = await SendAsync(
+                   HttpMethod.Post,
+                   activationPath,
+                   activationJson,
+                   apiKey: BusinessApiKey))
+        {
+            Assert.Equal(200, (int)activationResponse.StatusCode);
+            var activation = await ReadJsonAsync(activationResponse);
+            Assert.Equal(publicationId, activation.GetProperty("publicationId").GetGuid());
+            Assert.Equal(1, activation.GetProperty("activationRevision").GetInt64());
+        }
 
         var runtimePath = $"/api/v1/runtime/applications/{ApplicationCode}/business-modules/{ModuleCode}";
         using var runtime = await SendAsync(HttpMethod.Get, runtimePath, apiKey: BusinessApiKey);
