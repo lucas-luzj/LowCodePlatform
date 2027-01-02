@@ -27,6 +27,7 @@
 - `018_operation_sequence_step_receipt.sql`：R2-DEC-04 建立 durable `operation.sequence_step_receipt`，按 parent execution + step_id/order 唯一记录每一步的固定 Operation 版本、child idempotency key、child execution、input hash、projected output、失败信息及 compensation Operation/执行状态；用于跨 Operation 独立事务的恢复与逆序补偿，不宣称跨 Operation 原子事务。
 - `019_operation_execution_accepted_status.sql`：REM-OP-004 Workflow 动作受理将 Operation execution 状态记录为 `Accepted`，异步 consumer 再终结为 `Succeeded`/`Failed`；扩展 `chk_operation_exec_status` 约束以允许 `Accepted`（幂等）。
 - `020_computed_definition_snapshot.sql`：R2-DEC-02 为已发布 entity version 持久化不可变 computed-definition snapshot，校验 snapshot 与发布定义版本/内容哈希/应用身份精确一致，并在事务提交时强制含 computed 字段的 entity 1.1.0 发布必须同时存在 snapshot。
+- `021_ui_definition_publication_snapshot.sql`：R2-3/R2-4 为每个已发布 UI Definition revision 写入不可变 `ui.ui_definition_publication` 快照，按 application/page/revision 精确读取；更新/删除由数据库触发器拒绝，支持 BusinessModule 对 UI page 的 exact-version binding。
 
 ## 本地开发库初始化
 - 一键建库并按序执行 `001` → `002` → `003` → `004` → `005`（可选种子基础授权数据）：
