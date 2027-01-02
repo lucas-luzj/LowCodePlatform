@@ -73,6 +73,14 @@ public static class DiagnosticCode
     public const string RelationshipJunctionEntityRequired = "RELATIONSHIP_JUNCTION_ENTITY_REQUIRED";
     public const string RelationshipDeletePolicyInvalid = "RELATIONSHIP_DELETE_POLICY_INVALID";
     public const string DefinitionVersionInvalid = "DEFINITION_VERSION_INVALID";
+    public const string QueryEntitySnapshotNotFound = "QUERY_ENTITY_SNAPSHOT_NOT_FOUND";
+    public const string QueryEntityContentHashMismatch = "QUERY_ENTITY_CONTENT_HASH_MISMATCH";
+    public const string QueryFieldReferenceNotFound = "QUERY_FIELD_REFERENCE_NOT_FOUND";
+    public const string QueryParameterInvalid = "QUERY_PARAMETER_INVALID";
+    public const string QueryFilterParameterNotDeclared = "QUERY_FILTER_PARAMETER_NOT_DECLARED";
+    public const string QueryParameterTypeMismatch = "QUERY_PARAMETER_TYPE_MISMATCH";
+    public const string QueryRuntimeVersionUnsupported = "QUERY_RUNTIME_VERSION_UNSUPPORTED";
+    public const string QueryPaginationInvalid = "QUERY_PAGINATION_INVALID";
     public const string ApplicationContextMismatch = "APPLICATION_CONTEXT_MISMATCH";
 
     // Repository / Lifecycle
