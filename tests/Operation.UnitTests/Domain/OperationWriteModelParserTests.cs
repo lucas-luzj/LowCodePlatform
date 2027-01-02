@@ -541,6 +541,91 @@ public sealed class OperationWriteModelParserTests
     }
 
     [Fact]
+    public void Parse_AcceptsReplaceCollectionWithExplicitItemOperations()
+    {
+        var node = BaseDefinition(null);
+        node["operation_kind"] = OperationContractConstants.OperationKindReplaceChildCollection;
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["capabilities"] = new JsonArray("aggregate_mutations");
+        node["idempotency_policy"]!["required"] = true;
+        node["effects"] = new JsonArray();
+        node["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
+        node["child_authorization"] = new JsonObject
+        {
+            ["create_action"] = "line.create",
+            ["update_action"] = "line.update",
+            ["delete_action"] = "line.delete"
+        };
+        ConfigureAggregateInputSchema(node);
+        var itemSchema = (JsonObject)((JsonObject)node["input_schema"]!["properties"]!)["items"]!["items"]!;
+        var itemProperties = (JsonObject)itemSchema["properties"]!;
+        itemSchema["required"] = new JsonArray("item_operation");
+        itemProperties["item_operation"] = new JsonObject
+        {
+            ["type"] = "string",
+            ["enum"] = new JsonArray("create", "update")
+        };
+        itemSchema["required"]!.AsArray().Add("name");
+        node["aggregate_mutations"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["relationship_id"] = "order_lines",
+                ["input_field"] = "items",
+                ["operation"] = "replace",
+                ["item_operation_field"] = "item_operation",
+                ["id_field"] = "item_id",
+                ["expected_version_field"] = "item_version"
+            }
+        };
+
+        var parsed = Validator.ValidateDocument(JsonSerializer.SerializeToElement(node)).Definition;
+
+        var mutation = Assert.Single(parsed.AggregateMutations);
+        Assert.Equal(OperationContractConstants.OperationKindReplaceChildCollection, parsed.OperationKind);
+        Assert.Equal("replace", mutation.Operation);
+        Assert.Equal("item_operation", mutation.ItemOperationField);
+        Assert.Equal("item_id", mutation.IdField);
+        Assert.Equal("item_version", mutation.ExpectedVersionField);
+    }
+
+    [Fact]
+    public void Parse_RejectsReplaceCollectionWithoutRequiredItemOperationSelector()
+    {
+        var node = BaseDefinition(null);
+        node["operation_kind"] = OperationContractConstants.OperationKindReplaceChildCollection;
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["capabilities"] = new JsonArray("aggregate_mutations");
+        node["idempotency_policy"]!["required"] = true;
+        node["effects"] = new JsonArray();
+        node["parent_authorization"] = new JsonObject { ["action"] = "order.update" };
+        node["child_authorization"] = new JsonObject
+        {
+            ["create_action"] = "line.create",
+            ["update_action"] = "line.update",
+            ["delete_action"] = "line.delete"
+        };
+        ConfigureAggregateInputSchema(node);
+        node["aggregate_mutations"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["relationship_id"] = "order_lines",
+                ["input_field"] = "items",
+                ["operation"] = "replace",
+                ["id_field"] = "item_id",
+                ["expected_version_field"] = "item_version"
+            }
+        };
+
+        var exception = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(node.ToJsonString()));
+
+        Assert.Contains(exception.Diagnostics, diagnostic =>
+            diagnostic.Path == "$.aggregate_mutations[0].item_operation_field");
+    }
+
+    [Fact]
     public void Parse_RejectsAggregateParentBindingForDifferentRelationship()
     {
         var node = BaseDefinition(null);
