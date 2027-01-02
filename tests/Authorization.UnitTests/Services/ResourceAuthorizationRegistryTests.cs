@@ -14,6 +14,14 @@ public sealed class ResourceAuthorizationRegistryTests
     [InlineData(AuthorizationContractConstants.ResourceTypePage, AuthorizationContractConstants.ActionInteract)]
     [InlineData(AuthorizationContractConstants.ResourceTypePage, AuthorizationContractConstants.ActionDesign)]
     [InlineData(AuthorizationContractConstants.ResourceTypePage, AuthorizationContractConstants.ActionPublish)]
+    [InlineData(AuthorizationContractConstants.ResourceTypeBusinessModule, AuthorizationContractConstants.ActionCreate)]
+    [InlineData(AuthorizationContractConstants.ResourceTypeBusinessModule, AuthorizationContractConstants.ActionEditDraft)]
+    [InlineData(AuthorizationContractConstants.ResourceTypeBusinessModule, AuthorizationContractConstants.ActionValidate)]
+    [InlineData(AuthorizationContractConstants.ResourceTypeBusinessModule, AuthorizationContractConstants.ActionPublish)]
+    [InlineData(AuthorizationContractConstants.ResourceTypeBusinessModule, AuthorizationContractConstants.ActionActivate)]
+    [InlineData(AuthorizationContractConstants.ResourceTypeBusinessModule, AuthorizationContractConstants.ActionReadDraft)]
+    [InlineData(AuthorizationContractConstants.ResourceTypeBusinessModule, AuthorizationContractConstants.ActionReadHistory)]
+    [InlineData(AuthorizationContractConstants.ResourceTypeBusinessModule, AuthorizationContractConstants.ActionReadPublication)]
     public void IsValidAction_RegisteredPairs_ReturnsTrue(string resourceType, string action)
     {
         Assert.True(ResourceAuthorizationRegistry.IsValidResourceType(resourceType));
@@ -163,6 +171,9 @@ public sealed class ResourceAuthorizationRegistryTests
     [InlineData(AuthorizationContractConstants.ResourceTypeApplication, AuthorizationContractConstants.ActionAccess, false)]
     [InlineData(AuthorizationContractConstants.ResourceTypePage, AuthorizationContractConstants.ActionRead, false)]
     [InlineData(AuthorizationContractConstants.ResourceTypePage, AuthorizationContractConstants.ActionInteract, false)]
+    [InlineData(AuthorizationContractConstants.ResourceTypeBusinessModule, AuthorizationContractConstants.ActionPublish, true)]
+    [InlineData(AuthorizationContractConstants.ResourceTypeBusinessModule, AuthorizationContractConstants.ActionActivate, true)]
+    [InlineData(AuthorizationContractConstants.ResourceTypeBusinessModule, AuthorizationContractConstants.ActionEditDraft, false)]
     [InlineData("Page", "design", false)]
     [InlineData("application", "Admin", false)]
     public void IsHighRiskAction_ReturnsExpectedFlag(string resourceType, string action, bool expected)
