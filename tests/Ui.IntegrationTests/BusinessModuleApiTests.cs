@@ -58,6 +58,95 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
 
 
     [Fact]
+    public async Task SaveDraft_RequiresEditDraftPermitBeforePersistence()
+    {
+        await Database.CreateBusinessPrincipalWithRoleAsync(
+            "module.writer.denied",
+            BusinessApiKey,
+            BusinessRole);
+        var request = BuildDraftSaveRequest(includeUnpublishedReference: true);
+
+        using var response = await SendAsync(HttpMethod.Post, DraftPath, request, apiKey: BusinessApiKey);
+
+        Assert.Equal(403, (int)response.StatusCode);
+        var repository = new PostgresBusinessModuleDraftRepository(Database.ConnectionString);
+        Assert.Null(await repository.GetDraftAsync(ApplicationCode, ModuleCode, 1));
+    }
+
+    [Fact]
+    public async Task SaveDraft_PersistsSchemaValidDraftBeforeUpstreamReferencesArePublished()
+    {
+        await Database.CreateBusinessPrincipalWithRoleAsync(
+            "module.writer.allowed",
+            BusinessApiKey,
+            BusinessRole);
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            "business_module",
+            ModuleCode,
+            "edit_draft",
+            "permit",
+            BusinessRole);
+
+        using var response = await SendAsync(
+            HttpMethod.Post,
+            DraftPath,
+            BuildDraftSaveRequest(includeUnpublishedReference: true),
+            apiKey: BusinessApiKey);
+
+        Assert.Equal(200, (int)response.StatusCode);
+        var body = await ReadJsonAsync(response);
+        Assert.True(body.GetProperty("saved").GetBoolean());
+        Assert.Equal(1, body.GetProperty("draft").GetProperty("draftRevision").GetInt64());
+
+        var repository = new PostgresBusinessModuleDraftRepository(Database.ConnectionString);
+        var saved = await repository.GetDraftAsync(ApplicationCode, ModuleCode, 1);
+        Assert.NotNull(saved);
+        Assert.Equal(1, saved!.DraftRevision);
+        Assert.Equal(BusinessModuleContentHasher.Compute(saved.Content), saved.ContentHash);
+    }
+
+    [Fact]
+    public async Task ValidateAndCompilePreview_RejectUnpublishedReferencesWithoutPublishing()
+    {
+        await Database.CreateBusinessPrincipalWithRoleAsync(
+            "module.validator",
+            BusinessApiKey,
+            BusinessRole);
+        await Database.CreateResourcePolicyAsync(
+            ApplicationId,
+            "business_module",
+            ModuleCode,
+            "read_draft",
+            "permit",
+            BusinessRole);
+        var content = BuildDraftContent(includeUnpublishedReference: true);
+        var validatePath = $"/api/v1/management/applications/{ApplicationCode}/business-modules/{ModuleCode}/versions/1/validate";
+        var previewPath = $"/api/v1/management/applications/{ApplicationCode}/business-modules/{ModuleCode}/versions/1/compile-preview";
+
+        using (var validation = await SendAsync(HttpMethod.Post, validatePath, content, apiKey: BusinessApiKey))
+        {
+            Assert.Equal(200, (int)validation.StatusCode);
+            var result = await ReadJsonAsync(validation);
+            Assert.False(result.GetProperty("isValid").GetBoolean());
+            Assert.Contains(
+                result.GetProperty("diagnostics").EnumerateArray(),
+                item => item.GetProperty("code").GetString() == BusinessModuleContractConstants.BindingUnresolvable);
+        }
+
+        using (var preview = await SendAsync(HttpMethod.Post, previewPath, content, apiKey: BusinessApiKey))
+        {
+            Assert.Equal(200, (int)preview.StatusCode);
+            var result = await ReadJsonAsync(preview);
+            Assert.False(result.GetProperty("isValid").GetBoolean());
+            Assert.False(result.TryGetProperty("artifact", out var artifact) && artifact.ValueKind != JsonValueKind.Null);
+        }
+
+        var repository = new PostgresBusinessModuleDraftRepository(Database.ConnectionString);
+        Assert.Null(await repository.GetDraftAsync(ApplicationCode, ModuleCode, 1));
+    }
+
+    [Fact]
     public async Task GetPublication_RequiresExactA3Permit_AndReturnsImmutableSnapshot()
     {
         var publicationId = await SeedPublicationAsync();
@@ -223,6 +312,45 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
             snapshot.RootElement,
             null));
         return publicationId;
+    }
+
+    private string BuildDraftSaveRequest(bool includeUnpublishedReference)
+    {
+        var content = BuildDraftContent(includeUnpublishedReference);
+        using var document = JsonDocument.Parse(content);
+        var hash = BusinessModuleContentHasher.Compute(document.RootElement);
+        return $"""
+            {
+              "expected_draft_revision": 0,
+              "content": {{content}},
+              "content_hash": "{{hash}}"
+            }
+            """;
+    }
+
+    private string BuildDraftContent(bool includeUnpublishedReference)
+    {
+        const string placeholder = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        var references = includeUnpublishedReference
+            ? """[{"target_type":"entity","target_code":"missing_customer","target_version":1,"mapping_version":1,"target_artifact_hash":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]"""
+            : "[]";
+        var json = $"""
+            {
+              "schema_version": "1.1.0",
+              "application_code": "{{ApplicationCode}}",
+              "module_code": "{{ModuleCode}}",
+              "name": "订单中心",
+              "module_version": 1,
+              "status": "Draft",
+              "draft_revision": 1,
+              "version_reference": {{references}},
+              "content_hash": "{{placeholder}}",
+              "updated_at": "2027-01-01T00:00:00Z"
+            }
+            """;
+        using var document = JsonDocument.Parse(json);
+        var hash = BusinessModuleContentHasher.Compute(document.RootElement);
+        return json.Replace(placeholder, hash, StringComparison.Ordinal);
     }
 
     private async Task<string> SeedDraftAsync()
