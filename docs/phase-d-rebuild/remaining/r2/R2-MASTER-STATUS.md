@@ -8,17 +8,17 @@
 - 状态规则：代码/DTO/Schema/Parser/测试源码存在 ≠ Runtime 完成；测试源码存在 ≠ 测试通过；单测通过 ≠ 真实 PostgreSQL/API/E2E 验收通过。
 - 验证策略：遵循负责人 2027-01-01 指令，开发期间不等待 CI；所有未执行检查明确标记 `NOT_RUN`，集中进入 R2-5。
 
-> **当前结论：R2 尚未完成，不得进入 R2-5 集中验收，也不得宣称 Phase D 可交付。** 当前主要阻塞不是缺少更多 DTO/Schema/Parser，而是若干功能尚未形成端到端生产执行链，以及多个协议依赖尚未获批。
+> **当前结论：R2 尚未完成，不得进入 R2-5 集中验收，也不得宣称 Phase D 可交付。** 当前主要阻塞不是缺少更多 DTO/Schema/Parser，而是若干功能尚未形成端到端生产执行链，以及已批准协议尚未全部落实为生产实现。
 
 ## 0. 总体状态
 
 | 工作包 | 状态 | 已有生产能力 | 主要未完成项 | 是否可关闭 |
 |---|---|---|---|---|
 | R2-0 基线 | `IMPLEMENTED / NOT_VERIFIED` | 旧记录/关系写入口固定拒绝；Operation/BDM 事务端口；基线文档 | main 全量构建、测试、真实 PG 与 HTTP 基线尚未集中执行 | 否，等 R2-5 |
-| R2-1 表达式 | `PARTIAL` | 独立 Contracts/Engine；V1 迁移；V2 AST/Registry/类型/依赖算法部分实现 | A3 依赖闭包授权生产接线；Definition 发布快照；BQM display 消费；PCR-CF-13 | 否 |
-| R2-2 Operation | `PARTIAL / NOT_VERIFIED` | CRUD/主从创建；child_update/child_delete 专用事务 Runtime；Workflow Start/Task Action 受理与 consumer；Business Action pinned-BEP 受理与 consumer；统一幂等、A3、audit/Outbox 基础链 | replace collection 语义协议阻塞；Business Action operation_sequence 映射/补偿协议阻塞；Workflow task input 的 A3 field-usage 映射未冻结；BEP 后续终态投影未闭环；全部新增 PG/API 测试未执行 | 否 |
-| R2-3 BusinessModule | `PARTIAL / PROTOCOL_BLOCKED` | Draft 保存、Schema/引用校验、Compile Preview 元数据 | 逐动作 A3 授权协议；canonical content hash；发布/激活/运行时精确解析协议和生产链 | 否 |
-| R2-4 UI Runtime | `PARTIAL` | 唯一 RenderPlan 生产渲染链；组件 Registry；list/create-form adapter；visible_when 注入求值；非空 display_rules 已 fail-closed | Published 工件接入；ConditionRef 精确版本 resolver provider；Query 精确版本；display_rules target/effect；详情定位/表单查询等协议能力；真实 E2E | 否 |
+| R2-1 表达式 | `PARTIAL` | 独立 Contracts/Engine；V1 迁移；V2 AST/Registry/类型/依赖算法部分实现 | A3 依赖闭包授权生产接线；Definition 发布快照；BQM display 消费；R2-DEC-01（原 PCR-CF-13） | 否 |
+| R2-2 Operation | `PARTIAL / NOT_VERIFIED` | CRUD/主从创建；child_update/child_delete 专用事务 Runtime；Workflow Start/Task Action 受理与 consumer；Business Action pinned-BEP 受理与 consumer；统一幂等、A3、audit/Outbox 基础链 | R2-DEC-03/04/05 已批准但对应 Runtime 语义尚未实现；BEP 后续终态投影未闭环；全部新增 PG/API 测试未执行 | 否 |
+| R2-3 BusinessModule | `PARTIAL / APPROVED_IMPLEMENTATION_IN_PROGRESS` | Draft 保存、Schema/引用校验、Compile Preview 元数据 | A3 管理 API PDP 接线；canonical hash 验证；发布快照/激活指针已开始实现；Runtime 精确解析与审计尚未闭环 | 否 |
+| R2-4 UI Runtime | `PARTIAL` | 唯一 RenderPlan 生产渲染链；组件 Registry；list/create-form adapter；visible_when 注入求值；非空 display_rules 已 fail-closed | DEC09..13 已批准但 Query 精确版本、ConditionRef、display_rules、Detail/Form locator 与权限投影尚未实现；真实 E2E | 否 |
 | R2-5 集中验收 | `NOT_STARTED` | 验收范围已定义 | 后端/PG/API/前端/Playwright/CI/安全复核均需集中执行 | 尚不可开始 |
 
 ## 1. 防止重复工作的执行规则
@@ -28,7 +28,7 @@
 1. **先闭环再扩展定义层。** 已有 DTO、Domain、Parser、Schema、vectors 不再作为默认开发目标。只有发现明确且可复现的协议缺陷时才允许修改这些文件。
 2. **每个任务必须指向一个生产调用链缺口。** 任务描述必须列出入口、调用者、服务、端口、持久化/事务、授权点、错误行为和测试证据；不能只写“补充支持某 operation kind”。
 3. **不重复实现已有能力。** 开始任务前先检查本表及对应 SOURCE-MAP；已存在的能力只做接线/复用/修复，不另建第二套实现。
-4. **未冻结协议不推测。** 任何涉及资源/动作授权、版本身份、canonical hash、条件 target/effect、Query 参数绑定等未冻结语义，一律 fail-closed，并登记协议阻塞。
+4. **未落地协议不得推测。** 任何涉及资源/动作授权、版本身份、canonical hash、条件 target/effect、Query 参数绑定等已批准但尚未实现的语义，生产入口一律 fail-closed，并登记协议阻塞。
 5. **完成状态必须有证据。** 生产链完成需要实现位置与调用链证据；功能完成需要测试覆盖；验收通过需要真实执行结果。未执行测试统一记 `NOT_RUN`。
 6. **每次提交只解决一个可验收的纵向切片。** 不再以大量零散 Schema/Parser 小提交累计“进度”；一个切片应从 API/consumer 进入，贯穿授权、事务、持久化、审计/事件和测试。
 7. **不得因 R2-5 延后而降低安全要求。** 生产功能实现阶段仍需静态检查和必要的小范围验证；仅将完整回归/CI 延后。
@@ -59,7 +59,7 @@
 ### 未闭环项
 - R2-1.5：A3 的 read + compute 依赖闭包授权必须由实际 Definition/BQM/Operation 生产消费点调用；不得仅以单字段 Compute evaluator 存在作为完成。
 - R2-1.6：Definition 发布快照必须固定表达式、依赖图、函数版本及引擎语义版本；BQM display 必须在授权后的投影流程中消费。
-- PCR-CF-13：冻结 computation Result Schema 与 Money/Quantity 对象返回语义冲突。批准前禁止对外发布违反 Schema 的 typed Result。
+- PCR-CF-13：冻结 computation Result Schema 与 Money/Quantity 对象返回语义冲突。批准已完成；在 Schema/Contracts/vectors 与 Runtime 兼容实现完成前，禁止对外发布 typed Result。
 - V1 历史兼容、V2 类型/精度/预算、真实 A3 权限测试未执行。
 
 ### 下一步唯一任务方向
@@ -81,9 +81,9 @@
 ### 4.2 关键未闭环项
 | ID | 功能 | 当前断点 | 必须完成的生产闭环 |
 |---|---|---|---|
-| OP-AGG-01 | 子记录 update/delete/replace collection | `child_update` 与 `child_delete` 已有独立 Runtime 执行路径；`replace_child_collection` 仍因集合替换协议语义缺口 fail-closed | 集中验收逐子记录授权/版本、BDM 同事务、整批回滚、审计/Outbox 与安全重放；replace 等待协议澄清，不得自行实现差异/删除语义 |
-| OP-WF-01 | Workflow Start/Task Action | 精确 Workflow/Task target、A3 entity/record scope、pinned task InputSchema、action rules、受理/幂等/审计/Outbox、consumer durable receipt 与 Operation execution 终态回写均有源码实现 | A3 field-usage policy 到 task input 字段映射仍未冻结；真实 PG + outbox consumer E2E 验收未执行 |
-| OP-BA-01 | Business Action | pinned BEP binding 已有固定版本受理/Outbox consumer；BEP instance 以 Operation execution id 唯一去重；成功启动后 Operation execution 终结并记录 BEP instance id/status | operation_sequence 的 input/output/target/version mapping 与 step receipt 未冻结；reject/compensate 语义未闭环；BEP 后续运行终态仍独立于 Operation execution；真实 PG 验收未执行 |
+| OP-AGG-01 | 子记录 update/delete/replace collection | `child_update` 与 `child_delete` 已有独立 Runtime 执行路径；`replace_child_collection` 仍因集合替换协议语义缺口 fail-closed | 集中验收逐子记录授权/版本、BDM 同事务、整批回滚、审计/Outbox 与安全重放；replace 等待 DEC-03 Runtime 实现，不得偏离已批准差异/删除语义 |
+| OP-WF-01 | Workflow Start/Task Action | 精确 Workflow/Task target、A3 entity/record scope、pinned task InputSchema、action rules、受理/幂等/审计/Outbox、consumer durable receipt 与 Operation execution 终态回写均有源码实现 | A3 field-usage policy 到 task input 字段映射已由 DEC-05 批准，Runtime 接线尚未完成；真实 PG + outbox consumer E2E 验收未执行 |
+| OP-BA-01 | Business Action | pinned BEP binding 已有固定版本受理/Outbox consumer；BEP instance 以 Operation execution id 唯一去重；成功启动后 Operation execution 终结并记录 BEP instance id/status | operation_sequence 的 input/output/target/version mapping 与 step receipt 已由 DEC-04 批准，Runtime 未实现；reject/compensate 语义未闭环；BEP 后续运行终态仍独立于 Operation execution；真实 PG 验收未执行 |
 | OP-AUTH-01 | REM-OP-009 目标授权 | Workflow Task Action 与 Business Action 已在 Operation acceptance 对目标实体/记录执行 A3；Workflow consumer 重新检查任务/实例访问；旧关系写入口固定拒绝 | 关系 link 写入尚无 Operation 替代类型；剩余目标类型/动作需按冻结 REM-OP-009 逐项验收，不得以 principal context 代替 PDP |
 | OP-AUDIT-01 | 子记录/动作事件完整性 | Workflow/Business Action 受理与 consumer 完成/失败已有 Operation audit；child update/delete 已有子事件输出路径 | 集中验收子记录逐对象审计、关系写入替代路径、consumer retry/dead-letter 及跨模块事件原子性；不得把源码存在标记为通过 |
 
@@ -93,9 +93,9 @@
 ### 4.4 R2-2 执行顺序
 
 1. child_update/child_delete Runtime 首切片均已存在；下一步只做静态调用链复核，确认 A3、parent/child record scope、expected_version、BusinessData 同事务、audit/outbox 和整批回滚，没有证据的地方不重复造代码。
-2. replace_child_collection 继续 fail-closed；按 `R2-2-AGGREGATE-RUNTIME-EXECUTION.md` 提交协议澄清，未批准前不实现集合差异/删除语义。
+2. replace_child_collection 继续 fail-closed；按 R2-DEC-03 实现已批准的集合全量替换、逐子项授权/版本及单事务语义。
 3. Workflow Start/Task Action acceptance、durable consumer receipt、Operation execution Succeeded/Failed 终态回写和审计源码已接通；只修静态复核发现的具体问题。
-4. Business Action pinned BEP binding acceptance/consumer、BEP instance execution-id 幂等和 Operation start execution finalization 已接通；operation_sequence 与 reject/compensate 继续按 `R2-2-BUSINESS-ACTION-SEQUENCE-BLOCKERS.md` fail-closed。
+4. Business Action pinned BEP binding acceptance/consumer、BEP instance execution-id 幂等和 Operation start execution finalization 已接通；operation_sequence 与 reject/compensate 按 R2-DEC-04 的已批准语义实现，完成前继续 fail-closed。
 5. A3 task input field-usage mapping 仍需协议核实；不得将 JSON Schema property 自动等同于实体 field id。决策项已单独登记在 [R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md](R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md)。
 6. 所有上述测试源码尚未执行；R2-5 统一验证父子原子性、授权、幂等、并发、故障恢复、审计/Outbox。
 7. 不再新增聚合 Parser/Schema/vectors，除非纵向实现暴露出具体、可证明的冻结协议缺陷。
