@@ -28,7 +28,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
                 "sales", "order_center", 1, -1, content.RootElement,
-                "sha256:" + new string('a', 64))));
+                BusinessModuleContentHasher.Compute(content.RootElement))));
     }
 
     [PostgresFact]
@@ -59,7 +59,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
         var stored = await repository.GetDraftAsync(applicationCode, moduleCode, 1);
         Assert.NotNull(stored);
         Assert.Equal(2, stored.DraftRevision);
-        Assert.Equal("sha256:" + new string('b', 64), stored.ContentHash);
+        Assert.Equal(BusinessModuleContentHasher.Compute(secondContent.RootElement), stored.ContentHash);
 
         await Assert.ThrowsAsync<BusinessModuleDraftConcurrencyException>(() =>
             repository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
