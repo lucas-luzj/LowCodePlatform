@@ -2766,7 +2766,11 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
                     "decision": { "type": "string", "enum": [ "approved", "rejected" ] },
                     "comment": { "type": "string" }
                   }
-                }
+                },
+                "input_property_bindings": [
+                  { "property_name": "decision", "kind": "workflow_only" },
+                  { "property_name": "comment", "kind": "workflow_only" }
+                ]
               },
               "transitions": [ { "to": "done" } ]
             },
@@ -2807,7 +2811,11 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
                     "decision": { "type": "string", "enum": [ "approved", "rejected" ] },
                     "comment": { "type": "string" }
                   }
-                }
+                },
+                "input_property_bindings": [
+                  { "property_name": "decision", "kind": "workflow_only" },
+                  { "property_name": "comment", "kind": "workflow_only" }
+                ]
               },
               "transitions": [
                 { "to": "approve_order" }
