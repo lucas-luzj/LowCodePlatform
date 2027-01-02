@@ -9,7 +9,7 @@ public static class DefinitionContractConstants
     public const string TypeApplication = "application";
     public const string TypeEntity = "entity";
     public const string TypeRelationship = "relationship";
-    public const string TypeQuery = "query";
+    public const string TypeQueryDefinition = "query_definition";
 
     public static readonly IReadOnlySet<string> SupportedDefinitionTypes =
         new HashSet<string>(StringComparer.Ordinal)
@@ -17,7 +17,7 @@ public static class DefinitionContractConstants
             TypeApplication,
             TypeEntity,
             TypeRelationship,
-            TypeQuery
+            TypeQueryDefinition
         };
 
     public static readonly IReadOnlySet<string> SystemFieldNames =
