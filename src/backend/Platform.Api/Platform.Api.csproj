@@ -17,6 +17,7 @@
     <ProjectReference Include="..\Modules\BusinessData\BusinessData.Application\BusinessData.Application.csproj" />
     <ProjectReference Include="..\Modules\BusinessData\BusinessData.Infrastructure\BusinessData.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\BusinessModule\BusinessModule.Contracts\BusinessModule.Contracts.csproj" />
+    <ProjectReference Include="..\Modules\BusinessModule\BusinessModule.Application\BusinessModule.Application.csproj" />
     <ProjectReference Include="..\Modules\BusinessModule\BusinessModule.Infrastructure\BusinessModule.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Authorization\Authorization.Contracts\Authorization.Contracts.csproj" />
     <ProjectReference Include="..\Modules\Authorization\Authorization.Application\Authorization.Application.csproj" />
