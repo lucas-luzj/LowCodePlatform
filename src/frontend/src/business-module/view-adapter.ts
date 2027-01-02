@@ -67,6 +67,39 @@ export type ViewAdapterResult =
 
 const COMPONENT_VERSION = '1.0.0';
 
+type BusinessFormFieldType = Extract<FieldType, 'string' | 'integer' | 'decimal' | 'boolean' | 'date' | 'datetime' | 'uuid'>;
+
+function toBusinessFormFieldType(fieldType: FieldType): BusinessFormFieldType | null {
+  switch (fieldType) {
+    case 'string':
+    case 'integer':
+    case 'decimal':
+    case 'boolean':
+    case 'date':
+    case 'datetime':
+    case 'uuid':
+      return fieldType;
+    default:
+      return null;
+  }
+}
+
+function isOperationInputTypeCompatible(fieldType: BusinessFormFieldType, inputType: string): boolean {
+  switch (fieldType) {
+    case 'integer':
+      return inputType === 'integer';
+    case 'decimal':
+      return inputType === 'number' || inputType === 'decimal';
+    case 'boolean':
+      return inputType === 'boolean';
+    case 'string':
+    case 'date':
+    case 'datetime':
+    case 'uuid':
+      return inputType === 'string';
+  }
+}
+
 function fail(code: string, path: string, message: string): ViewAdapterResult {
   return { ok: false, diagnostics: [{ code, path, message }] };
 }
@@ -346,15 +379,29 @@ export function toBusinessModuleUiDefinition(
     if (editableFormFields.some((field) => !context.publishedEntityFieldTypes.has(field.field_id))) {
       return fail('ADAPTER_ENTITY_FIELD_TYPE_UNAVAILABLE', '$.fields', '已发布实体字段快照缺少可编辑字段的类型信息。');
     }
-    if (editableFormFields.some((field) => context.publishedEntityFieldTypes.get(field.field_id) !== 'string')) {
-      return fail('ADAPTER_FORM_FIELD_TYPE_UNSUPPORTED', '$.fields', '当前 BusinessForm 仅支持 string 类型的可编辑字段；其他字段类型必须等待对应控件与校验 ABI。');
+    const formFieldTypes = new Map<string, BusinessFormFieldType>();
+    for (const field of editableFormFields) {
+      const entityFieldType = context.publishedEntityFieldTypes.get(field.field_id)!;
+      const formFieldType = toBusinessFormFieldType(entityFieldType);
+      if (!formFieldType) {
+        return fail(
+          'ADAPTER_FORM_FIELD_TYPE_UNSUPPORTED',
+          '$.fields',
+          `BusinessForm 尚未为 ${entityFieldType} 字段类型提供冻结控件与校验 ABI。`,
+        );
+      }
+      formFieldTypes.set(field.field_id, formFieldType);
     }
     const acceptedEditableFields = editableFormFields.filter((field) => acceptedInputFields.has(field.field_id));
     if (acceptedEditableFields.some((field) => !operationInputFieldTypes.has(field.field_id))) {
       return fail('ADAPTER_OPERATION_INPUT_SCHEMA_UNAVAILABLE', '$.form.submit_action_id', '已发布 Operation 快照缺少表单字段的 input schema 类型。');
     }
-    if (acceptedEditableFields.some((field) => operationInputFieldTypes.get(field.field_id) !== 'string')) {
-      return fail('ADAPTER_OPERATION_INPUT_TYPE_MISMATCH', '$.form.submit_action_id', 'BusinessForm 的 string 输入必须与精确 Operation input schema 的字段类型一致。');
+    if (acceptedEditableFields.some((field) =>
+      !isOperationInputTypeCompatible(
+        formFieldTypes.get(field.field_id)!,
+        operationInputFieldTypes.get(field.field_id)!,
+      ))) {
+      return fail('ADAPTER_OPERATION_INPUT_TYPE_MISMATCH', '$.form.submit_action_id', 'BusinessForm 字段类型必须与精确 Operation input schema 类型兼容。');
     }
     const unmappedOperationFields = readFields
       .filter((field) => field.readonly !== true)
@@ -402,6 +449,7 @@ export function toBusinessModuleUiDefinition(
       title: view.title ?? view.view_id,
       fields: readFields.map((field) => ({
         field_id: field.field_id,
+        type: formFieldTypes.get(field.field_id) ?? toBusinessFormFieldType(context.publishedEntityFieldTypes.get(field.field_id) ?? 'string') ?? 'string',
         label: field.label ?? field.field_id,
         visible: true,
         readonly: field.readonly ?? false,
