@@ -254,7 +254,7 @@ public sealed class DefinitionValidationCoordinator
                         $"Required filter condition references optional parameter '{parameterName}'."));
                 }
 
-                if (operation is "contains" or "starts_with" or "ends_with" && fieldType != "string")
+                if ((operation is "contains" or "starts_with" or "ends_with") && fieldType != "string")
                 {
                     diagnostics.Add(QueryDiagnostic(
                         DiagnosticCode.QueryParameterTypeMismatch,
@@ -263,7 +263,7 @@ public sealed class DefinitionValidationCoordinator
                         $"Operator '{operation}' is supported only for string fields."));
                 }
 
-                if (operation is "gt" or "gte" or "lt" or "lte"
+                if ((operation is "gt" or "gte" or "lt" or "lte")
                     && fieldType is not ("integer" or "decimal" or "money" or "quantity" or "date" or "datetime"))
                 {
                     diagnostics.Add(QueryDiagnostic(
