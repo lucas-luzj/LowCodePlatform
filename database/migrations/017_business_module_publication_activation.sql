@@ -2,7 +2,6 @@
 -- Purpose: R2-DEC-08 immutable publication snapshots and independent activation pointers.
 -- Idempotent: safe to re-run without changing existing publication data.
 
-BEGIN;
 
 DO $
 BEGIN
@@ -125,4 +124,3 @@ CREATE TRIGGER trg_business_module_activation_revision
     BEFORE UPDATE ON business_module.activation_pointer
     FOR EACH ROW EXECUTE FUNCTION business_module.enforce_activation_revision();
 
-COMMIT;
