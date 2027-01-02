@@ -79,7 +79,7 @@ BusinessModuleDefinition Schema 已升至 1.1.0，新增 x-content-hash amendmen
 ### R2-DEC-06
 - A3 Registry/Contract constants 新增 business_module 与八个动作；publish/activate 标记 high-risk。
 - resource-policy schema 1.1.0、正反向 vectors、migration 016、迁移执行器与测试数据库已更新。
-- BusinessModule 管理 API PDP 接线尚未完成，状态 IMPLEMENTED_NOT_VERIFIED。
+- Draft create/edit/validate/read API 已按 A3 create/edit_draft/validate/read_draft 接线；现有 publication read/activate 也有 A3 动作检查。新增 Draft API 集成测试源码未执行；publish API/发布编排与 read_history 等剩余管理入口未实现，整体状态 IMPLEMENTED_NOT_VERIFIED。
 
 ### R2-DEC-07
 - 新增 BusinessModuleContentHasher：对象 key ordinal 排序、数组顺序保留、根级服务元数据排除、重复属性拒绝、非有限数字拒绝、SHA-256。
