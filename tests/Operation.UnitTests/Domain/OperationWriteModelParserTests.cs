@@ -412,6 +412,77 @@ public sealed class OperationWriteModelParserTests
     }
 
     [Fact]
+    public void Parse_RejectsOperationSequenceAboveSixteenSteps()
+    {
+        var steps = new JsonArray();
+        for (var index = 0; index < OperationContractConstants.OperationSequenceMaxSteps + 1; index++)
+        {
+            steps.Add(new JsonObject
+            {
+                ["step_id"] = "step_" + index,
+                ["operation_id"] = "create_order",
+                ["version"] = 1,
+                ["input_mapping"] = new JsonArray(),
+                ["output_projection"] = new JsonArray()
+            });
+        }
+
+        var node = BaseDefinition(null);
+        node["operation_kind"] = OperationContractConstants.OperationKindBusinessAction;
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["capabilities"] = new JsonArray("business_action");
+        node["idempotency_policy"]!["required"] = true;
+        node["effects"] = new JsonArray();
+        node["business_action"] = new JsonObject
+        {
+            ["failure_policy"] = "fail",
+            ["action_binding"] = new JsonObject { ["type"] = "operation_sequence", ["steps"] = steps }
+        };
+
+        var exception = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(node.ToJsonString()));
+
+        Assert.Contains(exception.Diagnostics, diagnostic =>
+            diagnostic.Path == "$.business_action.action_binding.steps");
+    }
+
+    [Fact]
+    public void Parse_RequiresCompensationForEveryStepWhenCompensatePolicyIsSelected()
+    {
+        var node = BaseDefinition(null);
+        node["operation_kind"] = OperationContractConstants.OperationKindBusinessAction;
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["capabilities"] = new JsonArray("business_action");
+        node["idempotency_policy"]!["required"] = true;
+        node["effects"] = new JsonArray();
+        node["business_action"] = new JsonObject
+        {
+            ["failure_policy"] = "compensate",
+            ["action_binding"] = new JsonObject
+            {
+                ["type"] = "operation_sequence",
+                ["steps"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["step_id"] = "create_order",
+                        ["operation_id"] = "create_order",
+                        ["version"] = 1,
+                        ["input_mapping"] = new JsonArray(),
+                        ["output_projection"] = new JsonArray()
+                    }
+                }
+            }
+        };
+
+        var exception = Assert.Throws<OperationException>(
+            () => OperationDefinitionParser.Parse(node.ToJsonString()));
+
+        Assert.Contains(exception.Diagnostics, diagnostic =>
+            diagnostic.Path == "$.business_action.action_binding.steps[0].compensation");
+    }
+
+    [Fact]
     public void Parse_RejectsOperationSequenceForwardStepReference()
     {
         var node = BaseDefinition(null);
