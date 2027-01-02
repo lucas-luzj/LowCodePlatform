@@ -223,6 +223,6 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 
 ### 5.18 BusinessForm typed field projection expanded (SOURCE_UPDATED_NOT_VERIFIED)
 
-- BusinessModule View Adapter now supports the existing BusinessForm controls for entity field types string, integer, decimal, boolean, date, datetime and uuid; it emits the explicit field type into form.form props instead of silently defaulting every control to text.
+- BusinessModule View Adapter now supports the existing BusinessForm controls for entity field types string, integer, decimal, boolean, date, datetime and uuid; it emits the explicit field type into form.form props instead of silently defaulting every control to text. The form.form built-in manifest now declares the same optional type enum, so RenderPlan ABI validation accepts the typed projection.
 - Exact Operation input-schema compatibility is checked: integer→integer, decimal→number/decimal, boolean→boolean, and string/date/datetime/uuid→string. Missing field metadata, unsupported entity types (for example money/quantity/reference) and mismatched Operation types remain fail-closed.
 - Frontend adapter tests now cover the full supported type matrix and assert emitted field types; unsupported money remains rejected. The current CI verification run has not yet included this increment.
