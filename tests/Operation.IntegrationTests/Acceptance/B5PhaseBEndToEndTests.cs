@@ -169,6 +169,18 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         }
         Assert.Equal(executionCountBeforeStaleVersion, await Database.CountExecutionAsync());
 
+        var orphanExpectedVersion = new JsonObject
+        {
+            ["expected_version"] = 1,
+            ["idempotency_key"] = "workflow-start-operation-orphan-version",
+            ["input"] = new JsonObject { ["business_key"] = "SO-WF-OP-01" }
+        };
+        using (var orphan = await ExecuteOperationAsync(operationId, orphanExpectedVersion.ToJsonString(), RepApiKey))
+        {
+            await AssertErrorAsync(orphan, 409, "OPERATION_CONCURRENCY_CONFLICT");
+        }
+        Assert.Equal(executionCountBeforeStaleVersion, await Database.CountExecutionAsync());
+
         var request = new JsonObject
         {
             ["target_record_id"] = orderId.ToString("D"),
