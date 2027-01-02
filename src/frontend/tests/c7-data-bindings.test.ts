@@ -261,6 +261,76 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
     wrapper.unmount();
   });
 
+  it('RenderPlan business form applies read/write field permissions and omits write-only initial values', async () => {
+    const definition = buildRenderPlanBusinessFormPage();
+    const view = definition.views[0];
+    if (!view || view.layout.type === 'component') {
+      throw new Error('unexpected form view layout');
+    }
+    view.data_source = {
+      binding_id: 'edit_form_binding',
+      source: { type: 'bqm_query', query_id: 'sales_order_edit_query', query_version: 1 },
+      parameters: [{ name: 'entity_id', source: 'literal', value: 'sales_order' }],
+      pagination: { mode: 'offset', page_size: 1 },
+    };
+    const formNode = view.layout.children[0];
+    if (!formNode || formNode.type !== 'component') {
+      throw new Error('expected a form component');
+    }
+    formNode.component.props = {
+      ...(formNode.component.props ?? {}),
+      binding_id: 'edit_form_binding',
+    };
+
+    const backend = makeHostSetup(definition);
+    const listSource: ListDataSource = {
+      list: vi.fn(async (request: BqmQueryRequest) => ({
+        items: [{
+          id: 'r1',
+          version: 4,
+          data: { order_no: 'SO-001', unmapped_note: 'server-secret' },
+        }],
+        page: request.pagination?.page ?? 1,
+        page_size: 1,
+        total_count: 1,
+        has_more: false,
+        field_permissions: {
+          order_no: {
+            can_read: true, can_write: false, can_filter: true, can_sort: true,
+            can_aggregate: false, can_export: false, can_compute: false, masked: false,
+          },
+          unmapped_note: {
+            can_read: false, can_write: true, can_filter: false, can_sort: false,
+            can_aggregate: false, can_export: false, can_compute: false, masked: false,
+          },
+        },
+      })),
+    };
+    const wrapper = mount(RuntimePageHost, {
+      props: {
+        appCode: 'sales_demo',
+        pageId: 'business_order_create',
+        apiClient: backend.apiClient,
+        uiDefinitionApiClient: backend.uiClient,
+        dataSources: { list: listSource },
+      },
+    });
+
+    await flushPromises();
+    await nextTick();
+
+    const readonlyInput = wrapper.find('input[name="order_no"]');
+    const writeOnlyInput = wrapper.find('input[name="unmapped_note"]');
+    expect(readonlyInput.exists()).toBe(true);
+    expect(readonlyInput.attributes('readonly')).toBeDefined();
+    expect(readonlyInput.element.value).toBe('SO-001');
+    expect(writeOnlyInput.exists()).toBe(true);
+    expect(writeOnlyInput.attributes('readonly')).toBeUndefined();
+    expect(writeOnlyInput.element.value).toBe('');
+    expect(wrapper.text()).not.toContain('server-secret');
+    wrapper.unmount();
+  });
+
   it('RenderPlan business_list consumes its BQM binding without the legacy data-view renderer', async () => {
     const definition = buildListPage();
     const view = definition.views[0];
