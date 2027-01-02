@@ -121,7 +121,7 @@ public static class BusinessModuleContentHasher
             return "0";
 
         var raw = number.ToString("R", CultureInfo.InvariantCulture).ToLowerInvariant();
-        var negative = raw.StartsWith('-', StringComparison.Ordinal);
+        var negative = raw.Length > 0 && raw[0] == '-';
         if (negative) raw = raw[1..];
 
         var exponentIndex = raw.IndexOf('e');
