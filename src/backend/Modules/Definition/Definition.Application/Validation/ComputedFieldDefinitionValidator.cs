@@ -214,10 +214,15 @@ public sealed class ComputedFieldDefinitionValidator : IDefinitionValidator
 
         public DefinitionExpressionTypeEnvironment(IEnumerable<JsonElement> fields)
         {
-            _fieldTypes = fields
-                .Select(field => (Id: ReadString(field, "field_id"), Type: CreateTypeDescriptor(field)))
-                .Where(item => !string.IsNullOrWhiteSpace(item.Id))
-                .ToDictionary(item => item.Id!, item => item.Type, StringComparer.Ordinal);
+            var types = new Dictionary<string, ExpressionTypeDescriptor>(StringComparer.Ordinal);
+            foreach (var field in fields)
+            {
+                var id = ReadString(field, "field_id");
+                if (!string.IsNullOrWhiteSpace(id))
+                    types.TryAdd(id, CreateTypeDescriptor(field));
+            }
+
+            _fieldTypes = types;
         }
 
         public bool TryGetFieldType(string fieldId, out ExpressionTypeDescriptor? type) =>
