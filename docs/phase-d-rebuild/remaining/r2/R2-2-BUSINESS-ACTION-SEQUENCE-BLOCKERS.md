@@ -113,3 +113,13 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - **未完成/未验证：** 未验证 compensation InputSchema 与 mapping 的静态类型兼容；未实现逆序补偿执行、补偿幂等和恢复；未执行编译/测试。不得据此宣称 compensation 功能完成。
 
 - 2027-01-02 mapping evaluator hardening：输入 mapping target pointer 现在按 RFC 6901 解码后的 token 路径检测重叠；拒绝重复目标以及父/子路径重叠（例如 `/customer` 与 `/customer/id`），避免映射顺序改变结果或静默覆盖。新增单测覆盖该拒绝条件。Commits: `735ced45`（evaluator hardening）、`17497d63`（mapping evaluator tests）、`a1878524`（overlap regression test）。未执行编译/测试。
+
+## 11. Published schema compatibility validation (IMPLEMENTED_NOT_VERIFIED)
+
+- `OperationSequenceDefinitionResolver.ResolveAsync` 现在接收已解析的 parent `OperationDefinition`，解析完所有精确 Published child/compensation definitions 后，在返回 resolved steps 前调用 `OperationSequenceSchemaCompatibilityValidator`。
+- 验证内容：每个 input mapping 的 parent/previous-step/literal source schema 与 child InputSchema target pointer 路径及 JSON type；output projection 的 child OutputSchema source pointer；target_mapping.entity_id 与 child Operation target entity；expected_version mapping 必须为 integer；默认 target 继承仅允许 parent/child target entity 一致；最后一步 projection 必须能映射到 parent OutputSchema 的 object properties。
+- Compensation input/target/version mapping 也执行相同的静态结构和类型检查；step output schema 只暴露声明的 projection keys。
+- Sequence step 和 compensation 仅允许同步 Operation kinds（create/update/delete/child_update/child_delete/replace_child_collection）；Workflow、BEP Business Action、nested sequence 等异步或递归目标在 resolver 阶段拒绝，避免 child receipt 无法准确代表异步副作用。
+- 新增 resolver tests 源码覆盖精确版本、跨应用拒绝、缺失 pinned version、compensation 精确版本、parent recursion、重复引用、合法 schema mapping、source/target type mismatch、parent output mismatch、缺失 source pointer、target entity mismatch。
+- Commits: `8547b03f`（限制同步 child kinds）、`4833db12`（schema compatibility 接入 resolver）、`67f71ee7`/`2add3276`/`2f78ff30`/`d5fc269c`/`134ce863`（测试与修正）。
+- **仍未实现**：sequence consumer/receipt runtime 接线、step execution/recovery、partial failure finalization、逆序 compensation worker、10 分钟预算执行；所有新增测试未运行，生产入口继续 501 fail-closed。
