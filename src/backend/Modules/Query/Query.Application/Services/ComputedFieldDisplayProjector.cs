@@ -24,6 +24,8 @@ public sealed class ComputedFieldDisplayProjector
 {
     private static readonly ComputedFieldV2ExpressionParser Parser = new();
     private static readonly ComputedFieldV2Evaluator Evaluator = new();
+    private static readonly IExpressionFunctionRegistry PinnedFunctions =
+        JsonExpressionFunctionRegistryLoader.LoadEmbeddedDefault();
     private static readonly IReadOnlyDictionary<string, ExpressionValue> EmptyInputs =
         new Dictionary<string, ExpressionValue>(StringComparer.Ordinal);
     private static readonly ExpressionEvaluationBudget EvaluationBudget = new(
@@ -35,20 +37,17 @@ public sealed class ComputedFieldDisplayProjector
     private readonly IDefinitionRepository _definitions;
     private readonly IComputedFieldAuthorizationEvaluator _authorization;
     private readonly IAuthorizationPolicyStore _policyStore;
-    private readonly IExpressionFunctionRegistry _functions;
     private readonly ICanonicalJsonHasher _hasher;
 
     public ComputedFieldDisplayProjector(
         IDefinitionRepository definitions,
         IComputedFieldAuthorizationEvaluator authorization,
         IAuthorizationPolicyStore policyStore,
-        IExpressionFunctionRegistry functions,
         ICanonicalJsonHasher hasher)
     {
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _authorization = authorization ?? throw new ArgumentNullException(nameof(authorization));
         _policyStore = policyStore ?? throw new ArgumentNullException(nameof(policyStore));
-        _functions = functions ?? throw new ArgumentNullException(nameof(functions));
         _hasher = hasher ?? throw new ArgumentNullException(nameof(hasher));
     }
 
@@ -117,7 +116,7 @@ public sealed class ComputedFieldDisplayProjector
             || !string.Equals(registryId, "function-registry", StringComparison.Ordinal)
             || !registry.TryGetProperty("registry_version", out var registryVersionElement)
             || !registryVersionElement.TryGetInt32(out var registryVersion)
-            || registryVersion != _functions.RegistryVersion
+            || registryVersion != PinnedFunctions.RegistryVersion
             || !TryReadString(registry, "content_hash", out var registryHash)
             || !string.Equals(registryHash, JsonExpressionFunctionRegistryLoader.GetEmbeddedDefaultContentHash(), StringComparison.Ordinal)
             || !root.TryGetProperty("engine_semantic_version", out var engineElement)
@@ -311,7 +310,7 @@ public sealed class ComputedFieldDisplayProjector
             requested,
             computedFields,
             dependencyFields,
-            _functions,
+            PinnedFunctions,
             plan.ApplicationDbId,
             plan.AuthorizationPolicyRevision);
     }
