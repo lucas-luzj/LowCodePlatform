@@ -480,6 +480,77 @@
         "operation_kind": "update",
         "legacy_sql": "UPDATE business_record SET x = 1"
       }
+    },
+    {
+      "name": "reject_replace_child_collection_client_delete_mode_override",
+      "description": "负向：replace mutation 不允许客户端指定 delete_mode 覆盖已发布关系策略",
+      "expected": "invalid",
+      "instance": {
+        "schema_version": "1.0.0",
+        "operation_kind": "replace_child_collection",
+        "capabilities": [
+          "aggregate_mutations"
+        ],
+        "idempotency_policy": {
+          "required": true
+        },
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "lines"
+          ],
+          "properties": {
+            "lines": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "item_operation"
+                ],
+                "properties": {
+                  "item_operation": {
+                    "type": "string",
+                    "enum": [
+                      "create",
+                      "update"
+                    ]
+                  },
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "aggregate_mutations": [
+          {
+            "relationship_id": "order_lines",
+            "input_field": "lines",
+            "operation": "replace",
+            "item_operation_field": "item_operation",
+            "id_field": "id",
+            "expected_version_field": "version",
+            "delete_mode": "cascade"
+          }
+        ],
+        "parent_authorization": {
+          "action": "order.update"
+        },
+        "child_authorization": {
+          "create_action": "order_line.create",
+          "update_action": "order_line.update",
+          "delete_action": "order_line.delete"
+        }
+      }
     }
   ]
 }
