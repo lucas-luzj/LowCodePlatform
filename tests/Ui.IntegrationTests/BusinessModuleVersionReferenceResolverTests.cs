@@ -186,6 +186,27 @@ public sealed class BusinessModuleVersionReferenceResolverTests
     }
 
     [Fact]
+    public async Task ResolveExactAsync_PropagatesRepositoryFailuresInsteadOfReportingMissingBindings()
+    {
+        var resolver = CreateResolver(
+            new FakeRecordIdentityResolver(null!),
+            new FakeStorageMappingResolver(null!),
+            new FakeUiDefinitionSnapshotReader(null),
+            operations: new FakeOperationDefinitionRepository(
+                null,
+                new InvalidOperationException("operation repository unavailable")));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => resolver.ResolveExactAsync(
+            "sales_demo",
+            new BusinessModuleVersionReference(
+                "operation",
+                "submit_order",
+                1,
+                "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                1)));
+    }
+
+    [Fact]
     public async Task ResolveExactAsync_ResolvesExactPublishedRelationshipArtifactWithoutLatestFallback()
     {
         const string applicationCode = "sales_demo";
@@ -383,7 +404,9 @@ public sealed class BusinessModuleVersionReferenceResolverTests
         }
     }
 
-    private sealed class FakeOperationDefinitionRepository(OperationDefinitionRecord? record)
+    private sealed class FakeOperationDefinitionRepository(
+        OperationDefinitionRecord? record,
+        Exception? exception = null)
         : IOperationDefinitionRepository
     {
         public int? RequestedVersion { get; private set; }
@@ -394,7 +417,9 @@ public sealed class BusinessModuleVersionReferenceResolverTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             RequestedVersion = version;
-            return Task.FromResult(record);
+            return exception is null
+                ? Task.FromResult(record)
+                : Task.FromException<OperationDefinitionRecord?>(exception);
         }
 
         public Task<OperationDefinitionRecord?> GetCurrentAsync(
