@@ -30,7 +30,8 @@ public sealed record OperationAggregateMutationDefinition(
     string? IdField,
     string? ExpectedVersionField,
     OperationParentBindingDefinition? ParentBinding,
-    string? DeleteMode);
+    string? DeleteMode,
+    string? ItemOperationField);
 
 /// <summary>
 /// Validated domain model of an operation definition. Expressions are parsed into the restricted
