@@ -4,7 +4,7 @@ using Npgsql;
 namespace LowCodePlatform.Definition.Infrastructure.Persistence;
 
 /// <summary>
-/// Executes the idempotent definition schema migration (001_definition_schema.sql).
+/// Executes the idempotent Definition base schema (001) and computed snapshot (020) migrations.
 /// Used by integration tests and application startup initialization.
 /// </summary>
 public sealed class DatabaseMigrationRunner
