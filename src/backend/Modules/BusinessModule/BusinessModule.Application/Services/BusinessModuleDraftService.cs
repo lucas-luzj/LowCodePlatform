@@ -45,8 +45,8 @@ public sealed class BusinessModuleDraftService
             return Invalid("Draft content hash must use sha256:<64 lowercase hex> format.");
         }
 
-        // Reject identity/revision mismatches before resolving any upstream artifact references.
-        // This prevents a malformed save request from probing references in another application.
+        // Reject identity/revision mismatches before structural schema validation.
+        // Draft save deliberately does not resolve upstream references.
         BusinessModuleDefinition? definition;
         try
         {
