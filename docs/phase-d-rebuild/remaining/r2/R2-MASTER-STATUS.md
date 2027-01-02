@@ -15,7 +15,7 @@
 | 工作包 | 状态 | 已有生产能力 | 主要未完成项 | 是否可关闭 |
 |---|---|---|---|---|
 | R2-0 基线 | `IMPLEMENTED / NOT_VERIFIED` | 旧记录/关系写入口固定拒绝；Operation/BDM 事务端口；基线文档 | main 全量构建、测试、真实 PG 与 HTTP 基线尚未集中执行 | 否，等 R2-5 |
-| R2-1 表达式 | `PARTIAL` | 独立 Contracts/Engine；V1 迁移；V2 AST/Registry/类型/依赖算法部分实现 | A3 依赖闭包授权生产接线；Definition 发布快照；BQM display 消费；R2-DEC-01 | 否 |
+| R2-1 表达式 | `PARTIAL / DISPLAY_PATH_IMPLEMENTED_NOT_VERIFIED` | 独立 Contracts/Engine；V1 迁移；V2 AST/Registry/类型/依赖图；Definition 1.1 computed validator + immutable snapshot；BQM display 的 A3 → Engine → typed Result 生产链已接通 | 真实 PG/HTTP 集成验收；snapshot_id pin 核验；relationship/aggregate 跨实体依赖；完整类型/精度/历史兼容回归；Operation/BEP business mode 与 query/stored 继续 fail-closed | 否 |
 | R2-2 Operation | `PARTIAL / IMPLEMENTED_AND_VERIFIED_SLICES` | CRUD/主从创建；child_update/delete/replace 专用事务 Runtime；Workflow Task DEC-05 双阶段 A3 字段授权、审计脱敏、Outbox 加密与结果 read 投影；Business Action pinned-BEP 与 operation_sequence executor/receipt/compensation；BEP Succeeded/Rejected/Failed/OutcomeUnknown 回写父 Operation | 当前 CI 的 Operation unit/PG 测试已通过；关系 link 写入仍无获批 Operation 替代类型，其他 REM-OP-009/审计与 R2-5 集中验收仍未关闭 | 否 |
 | R2-3 BusinessModule | `PARTIAL / IMPLEMENTED_AND_VERIFIED_SLICES` | A3-protected Draft/save/validate/compile-preview/history/publication/activation reads; canonical hash; immutable publication/activation repositories; exact entity/storage_mapping/ui_definition/operation/bep/workflow reference adapters (newest increments NOT_VERIFIED) | relationship/computed_field/query_definition/permission_definition adapters remain fail-closed; publish API/job orchestration, executable compile artifact and runtime module loading remain incomplete | 否 |
 | R2-4 UI Runtime | `PARTIAL / IMPLEMENTED_AND_VERIFIED_SLICES` | 唯一 RenderPlan 生产渲染链；组件 Registry；list/create-form adapter；visible_when；display_rules target/effect/ABI projection and restrictive merge; latest UI/Playwright CI suites pass | Exact ConditionRef provider, Query versioned resolver, detail/form locator and complete server field-permission projection remain incomplete; no whole R2-4 sign-off | 否 |
@@ -53,17 +53,19 @@
 - `Platform.Expressions.Contracts` 与 `Platform.Expressions.Engine` 独立工程。
 - Operation V1 Parser/TypeChecker/Evaluator 已迁移到共享 Engine；Operation.Domain 保留兼容门面，Workflow 直接消费 Engine。
 - V2 AST、函数 Registry、类型检查、求值、Money/Quantity 内部强类型、依赖图与预算能力已有实现增量。
-- Function Registry 作为嵌入资源加载；min/max null-skip 修复及测试源码已加入。
-- Money/Quantity 强类型算术、null 三值语义、typed scalar equality、固定 Registry 15 个函数覆盖，以及除零/取模零/Int64 溢出边界等 Engine 测试源码存在；均未执行。
+- Definition entity schema 1.1.0 与 ComputedFieldDefinitionValidator 已接入发布校验；发布时构建并原子持久化 computed_definition_snapshot。
+- BQM QueryRuntime 已接通 ComputedFieldDisplayProjector：精确版本快照校验 → A3 本地依赖 read+compute 授权/record scope → Engine 求值 → ComputationProtocol 1.1 typed Result；display 不落库、不参与 filter/sort/aggregate。
+- Function Registry 作为固定嵌入资源加载；snapshot 固定 registry version/hash 与 engine semantic version，BQM 消费时再次校验。
+- Money/Quantity 强类型算术、null 三值语义、typed scalar equality、固定 Registry 函数覆盖及边界测试源码存在；测试尚待集中执行。新增 BQM 真实 PG + HTTP 集成测试源码，尚未执行。
 
 ### 未闭环项
-- R2-1.5：A3 的 read + compute 依赖闭包授权必须由实际 Definition/BQM/Operation 生产消费点调用；不得仅以单字段 Compute evaluator 存在作为完成。
-- R2-1.6：Definition 发布快照必须固定表达式、依赖图、函数版本及引擎语义版本；BQM display 必须在授权后的投影流程中消费。
-- R2-DEC-01：Computation Result typed union 已批准；在 Schema/Contracts/vectors/serializer 与 Runtime 兼容实现完成前，禁止对外发布 typed Result。
-- V1 历史兼容、V2 类型/精度/预算、真实 A3 权限测试未执行。
+- R2-1.5：本地依赖 display 路径已调用 A3；relationship_path/aggregate_ref 跨实体依赖解析与逐实体 record scope 尚未实现；Operation/BEP business-mode consumer 未接入。
+- R2-1.6：Definition/BQM display 源码链已接通；真实 PostgreSQL + HTTP 验收、snapshot_id 外部 pin 语义核验、历史纯读/Registry 漂移测试仍待完成。
+- R2-DEC-01：typed Result 1.1 已进入 BQM display 响应；Money/Quantity 的真实 PG 端到端用例、历史协议兼容和完整类型矩阵仍待验收。
+- V1 历史兼容、V2 类型/精度/预算、真实 A3 权限负向尚未集中执行。
 
 ### 下一步唯一任务方向
-先画清楚并接通“已发布 Definition snapshot → A3 dependency closure → Engine evaluation → BQM authorized projection”的生产链；按 R2-DEC-01 已批准语义升级 Result Schema/Contracts/vectors/serializer；历史 1.0.0 语义保留。
+先完成 BQM computed display 的真实 PostgreSQL + HTTP 纵向验收，覆盖发布快照、A3 依赖拒绝/record scope、typed Result、不落库及禁止 filter/sort/aggregate；随后补齐 relationship/aggregate 快照解析和 Operation business-mode 的授权/事务闭环，保持 query/stored fail-closed。
 
 **关闭条件：** V1 兼容回归、V2 vectors/类型矩阵/预算、真实 PG + HTTP A3 read/compute 负向、Definition 快照一致性及 BQM display 集成全部通过。
 
