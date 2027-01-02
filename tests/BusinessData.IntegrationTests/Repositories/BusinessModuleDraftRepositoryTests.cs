@@ -187,7 +187,7 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
 
         var publicationId = Guid.NewGuid();
         using var snapshot = JsonDocument.Parse(
-            $"""{"schema_version":"1.1.0","application_code":"{{applicationCode}}","module_code":"publish_test","module_version":1,"version_reference":[]}""");
+            $"""{"schema_version":"1.1.0","application_code":"{{applicationCode}}","module_code":"publish_test","module_version":1,"content_hash":"{{contentHash}}","version_reference":[]}""");
         const string artifactHash = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
         var published = await publicationRepository.PublishAsync(new BusinessModulePublicationWriteRequest(
             publicationId,
