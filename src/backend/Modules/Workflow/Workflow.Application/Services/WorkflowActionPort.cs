@@ -109,6 +109,6 @@ public sealed class WorkflowActionPort : IWorkflowActionPort
     {
         if (left is null || right is null)
             return left is null && right is null;
-        return string.Equals(left.Value.GetRawText(), right.Value.GetRawText(), StringComparison.Ordinal);
+        return JsonElement.DeepEquals(left.Value, right.Value);
     }
 }
