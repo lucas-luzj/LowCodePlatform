@@ -107,6 +107,13 @@ public static class OperationSequenceSchemaCompatibilityValidator
                 throw new OperationSequenceDefinitionException(
                     $"Step '{step.Binding.StepId}' compensation must explicitly map the target because the forward step overrides the parent target.");
 
+            if (step.Definition.IsCreate
+                && (compensation.TargetMapping is null
+                    || !string.Equals(compensation.TargetMapping.RecordId.Kind, "step_output_ref", StringComparison.Ordinal)
+                    || !string.Equals(compensation.TargetMapping.RecordId.StepId, step.Binding.StepId, StringComparison.Ordinal)))
+                throw new OperationSequenceDefinitionException(
+                    $"Compensation for create step '{step.Binding.StepId}' must map the created record id from that step's projected output.");
+
             if (compensation.TargetMapping is { } targetMapping)
             {
                 if (!string.Equals(targetMapping.EntityId, step.CompensationDefinition.Target.EntityId, StringComparison.Ordinal))
