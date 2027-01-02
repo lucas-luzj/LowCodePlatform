@@ -44,9 +44,13 @@ public sealed class DefaultFieldAccessEvaluator : IFieldAccessEvaluator
         var baseAllowed = rule.Level switch
         {
             FieldPermissionLevel.Hidden => false,
-            FieldPermissionLevel.WriteOnly => false,
+            FieldPermissionLevel.WriteOnly => purpose == FieldAccessPurpose.Write,
             FieldPermissionLevel.Masked => purpose == FieldAccessPurpose.Read,
-            FieldPermissionLevel.Read => true,
+            FieldPermissionLevel.Read => purpose is FieldAccessPurpose.Read
+                or FieldAccessPurpose.Filter
+                or FieldAccessPurpose.Sort
+                or FieldAccessPurpose.Aggregate
+                or FieldAccessPurpose.Export,
             FieldPermissionLevel.Edit => true,
             _ => false
         };
@@ -60,10 +64,19 @@ public sealed class DefaultFieldAccessEvaluator : IFieldAccessEvaluator
             return true;
         }
 
-        var requiredUsage = purpose == FieldAccessPurpose.Read
-            ? AuthorizationContractConstants.FieldUsageRead
-            : AuthorizationContractConstants.FieldUsageCompute;
-        return rule.Usages.Contains(requiredUsage, StringComparer.Ordinal);
+        var requiredUsage = purpose switch
+        {
+            FieldAccessPurpose.Read => AuthorizationContractConstants.FieldUsageRead,
+            FieldAccessPurpose.Write => AuthorizationContractConstants.FieldUsageWrite,
+            FieldAccessPurpose.Filter => AuthorizationContractConstants.FieldUsageFilter,
+            FieldAccessPurpose.Sort => AuthorizationContractConstants.FieldUsageSort,
+            FieldAccessPurpose.Aggregate => AuthorizationContractConstants.FieldUsageAggregate,
+            FieldAccessPurpose.Export => AuthorizationContractConstants.FieldUsageExport,
+            FieldAccessPurpose.Compute => AuthorizationContractConstants.FieldUsageCompute,
+            _ => string.Empty
+        };
+        return requiredUsage.Length > 0
+            && rule.Usages.Contains(requiredUsage, StringComparer.Ordinal);
     }
 
     public FieldAccessDecision Evaluate(
