@@ -258,8 +258,8 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
             return null;
 
         var bindingNames = bindings
-            .Where(binding => binding is not null)
-            .Select(binding => binding.PropertyName)
+            .Where(binding => binding is not null && !string.IsNullOrWhiteSpace(binding.PropertyName))
+            .Select(binding => binding.PropertyName!)
             .ToHashSet(StringComparer.Ordinal);
         foreach (var propertyName in output.Select(pair => pair.Key).ToArray())
         {
@@ -270,7 +270,10 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
         void RedactEntityProperties()
         {
             foreach (var binding in entityBindings)
-                output.Remove(binding.PropertyName);
+            {
+                if (!string.IsNullOrWhiteSpace(binding.PropertyName))
+                    output.Remove(binding.PropertyName);
+            }
         }
 
         if (string.IsNullOrWhiteSpace(applicationCode)
