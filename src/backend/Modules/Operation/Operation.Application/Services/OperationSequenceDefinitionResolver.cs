@@ -20,6 +20,7 @@ public sealed class OperationSequenceDefinitionResolver
 
     public async Task<IReadOnlyList<OperationSequenceResolvedStep>> ResolveAsync(
         string applicationCode,
+        Guid applicationId,
         string parentOperationId,
         int parentOperationVersion,
         OperationBusinessActionBinding binding,
@@ -27,6 +28,8 @@ public sealed class OperationSequenceDefinitionResolver
     {
         if (string.IsNullOrWhiteSpace(applicationCode))
             throw new ArgumentException("Application code is required.", nameof(applicationCode));
+        if (applicationId == Guid.Empty)
+            throw new ArgumentException("Application id is required.", nameof(applicationId));
         if (string.IsNullOrWhiteSpace(parentOperationId))
             throw new ArgumentException("Parent Operation id is required.", nameof(parentOperationId));
         if (parentOperationVersion < 1)
@@ -59,12 +62,19 @@ public sealed class OperationSequenceDefinitionResolver
                 step.OperationId,
                 step.Version,
                 cancellationToken).ConfigureAwait(false);
-            if (record is null || record.Document is null || record.Version != step.Version
+            if (record is null || record.Document is null
+                || record.ApplicationDbId != applicationId
+                || !string.Equals(record.Status, OperationContractConstants.LifecyclePublished, StringComparison.Ordinal)
+                || record.Version != step.Version
                 || !string.Equals(record.OperationId, step.OperationId, StringComparison.Ordinal))
                 throw new OperationSequenceDefinitionException(
                     $"Sequence step '{step.StepId}' does not resolve to its exact published Operation version.");
 
             var document = OperationDefinitionParser.Parse(record.Document);
+            if (!string.Equals(document.OperationId, step.OperationId, StringComparison.Ordinal)
+                || document.Version != step.Version)
+                throw new OperationSequenceDefinitionException(
+                    $"Sequence step '{step.StepId}' document identity does not match its pinned published record.");
             if (string.Equals(document.OperationKind, OperationContractConstants.OperationKindBusinessAction, StringComparison.Ordinal)
                 && string.Equals(document.BusinessAction?.ActionBinding.Type, "operation_sequence", StringComparison.Ordinal))
                 throw new OperationSequenceDefinitionException(
@@ -86,12 +96,18 @@ public sealed class OperationSequenceDefinitionResolver
                     compensation.Version,
                     cancellationToken).ConfigureAwait(false);
                 if (compensationRecord is null || compensationRecord.Document is null
+                    || compensationRecord.ApplicationDbId != applicationId
+                    || !string.Equals(compensationRecord.Status, OperationContractConstants.LifecyclePublished, StringComparison.Ordinal)
                     || compensationRecord.Version != compensation.Version
                     || !string.Equals(compensationRecord.OperationId, compensation.OperationId, StringComparison.Ordinal))
                     throw new OperationSequenceDefinitionException(
                         $"Sequence step '{step.StepId}' compensation does not resolve to its exact published Operation version.");
 
                 compensationDefinition = OperationDefinitionParser.Parse(compensationRecord.Document);
+                if (!string.Equals(compensationDefinition.OperationId, compensation.OperationId, StringComparison.Ordinal)
+                    || compensationDefinition.Version != compensation.Version)
+                    throw new OperationSequenceDefinitionException(
+                        $"Sequence step '{step.StepId}' compensation document identity does not match its pinned published record.");
                 if (string.Equals(compensationDefinition.OperationKind, OperationContractConstants.OperationKindBusinessAction, StringComparison.Ordinal)
                     && string.Equals(compensationDefinition.BusinessAction?.ActionBinding.Type, "operation_sequence", StringComparison.Ordinal))
                     throw new OperationSequenceDefinitionException(
