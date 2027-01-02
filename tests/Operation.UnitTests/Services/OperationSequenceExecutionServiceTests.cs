@@ -257,13 +257,34 @@ public sealed class OperationSequenceExecutionServiceTests
             CreateChildRecord("archive_customer", 2),
             CreateChildRecord("restore_customer", 4));
         var receipts = new FakeReceiptRepository();
-        var runtime = new FakeOperationRuntime();
-        var step = StepWithCompensation("archive", "archive_customer", 2, "restore_customer", 4) with
+        var runtime = new FakeOperationRuntime
+        {
+            ResultOutput = Parse("""{"id":"created-customer-1"}""")
+        };
+        var step = StepWithCompensation("archive", "archive_customer", 2, "restore_customer", 4);
+        step = step with
         {
             OutputProjection =
             [
+                new OperationSequenceOutputProjection { OutputKey = "id", SourcePointer = "/id" },
                 new OperationSequenceOutputProjection { OutputKey = "archived", SourcePointer = "/archived" }
-            ]
+            ],
+            Compensation = step.Compensation! with
+            {
+                InputMapping =
+                [
+                    new OperationSequenceInputMapping
+                    {
+                        TargetPointer = "/customer_id",
+                        Source = new OperationSequenceValueSource
+                        {
+                            Kind = "step_output_ref",
+                            StepId = "archive",
+                            Pointer = "/id"
+                        }
+                    }
+                ]
+            }
         };
         var service = CreateService(runtime, receipts, repository);
 
@@ -283,6 +304,10 @@ public sealed class OperationSequenceExecutionServiceTests
         Assert.Equal("Succeeded", receipt.Status);
         Assert.Equal("OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED", receipt.ErrorCode);
         Assert.Equal("Compensated", receipt.CompensationStatus);
+        Assert.Equal("created-customer-1", receipt.ProjectedOutput!.Value.GetProperty("id").GetString());
+        Assert.Equal(
+            "created-customer-1",
+            runtime.Commands[1].OperationRequest.Input.GetProperty("customer_id").GetString());
     }
 
     [Fact]
@@ -486,6 +511,7 @@ public sealed class OperationSequenceExecutionServiceTests
         public string ResultStatus { get; init; } = OperationContractConstants.ExecutionStatusSucceeded;
         public Func<OperationExecuteCommand, string>? StatusSelector { get; init; }
         public OperationExecutionError? ResultError { get; init; }
+        public JsonElement ResultOutput { get; init; } = Parse("""{}""");
 
         public Task<OperationExecutionResult> ExecuteAsync(
             OperationExecuteCommand command,
@@ -498,7 +524,7 @@ public sealed class OperationSequenceExecutionServiceTests
                 Status = StatusSelector?.Invoke(command) ?? ResultStatus,
                 OperationId = command.OperationRequest.OperationId,
                 OperationVersion = command.OperationRequest.OperationVersion ?? 0,
-                Output = Parse("""{}"""),
+                Output = ResultOutput,
                 Error = ResultError,
                 CorrelationId = command.CorrelationId
             });
