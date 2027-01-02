@@ -303,18 +303,83 @@ public static class OperationSequenceSchemaCompatibilityValidator
 
     private static JsonElement InferLiteralSchema(JsonElement literal)
     {
-        var type = literal.ValueKind switch
-        {
-            JsonValueKind.Object => "object",
-            JsonValueKind.Array => "array",
-            JsonValueKind.String => "string",
-            JsonValueKind.Number => literal.TryGetInt64(out _) ? "integer" : "number",
-            JsonValueKind.True or JsonValueKind.False => "boolean",
-            JsonValueKind.Null => "null",
-            _ => throw new OperationSequenceDefinitionException("A literal mapping value is invalid.")
-        };
-        using var document = JsonDocument.Parse(JsonSerializer.Serialize(new { type }));
+        var schema = InferLiteralSchemaNode(literal);
+        using var document = JsonDocument.Parse(schema.ToJsonString());
         return document.RootElement.Clone();
+    }
+
+    private static JsonNode InferLiteralSchemaNode(JsonElement literal)
+    {
+        switch (literal.ValueKind)
+        {
+            case JsonValueKind.Object:
+            {
+                var properties = new JsonObject();
+                var required = new JsonArray();
+                foreach (var property in literal.EnumerateObject())
+                {
+                    properties[property.Name] = InferLiteralSchemaNode(property.Value);
+                    required.Add(JsonValue.Create(property.Name));
+                }
+                return new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = properties,
+                    ["required"] = required,
+                    ["additionalProperties"] = false
+                };
+            }
+            case JsonValueKind.Array:
+            {
+                var items = literal.EnumerateArray().Select(InferLiteralSchemaNode).ToArray();
+                var schema = new JsonObject { ["type"] = "array" };
+                if (items.Length == 0)
+                {
+                    schema["maxItems"] = 0;
+                    return schema;
+                }
+
+                JsonNode itemSchema;
+                if (items.All(item => string.Equals(item.ToJsonString(), items[0].ToJsonString(), StringComparison.Ordinal)))
+                {
+                    itemSchema = items[0];
+                }
+                else if (items.All(item => item is JsonObject obj
+                    && obj.Count == 1
+                    && obj["type"] is JsonValue))
+                {
+                    var types = items
+                        .Select(item => ((JsonObject)item)["type"]!.GetValue<string>())
+                        .Distinct(StringComparer.Ordinal)
+                        .ToArray();
+                    itemSchema = new JsonObject
+                    {
+                        ["type"] = new JsonArray(types.Select(JsonValue.Create).ToArray())
+                    };
+                }
+                else
+                {
+                    throw new OperationSequenceDefinitionException(
+                        "A heterogeneous object/array literal cannot be proven compatible with the target schema.");
+                }
+
+                schema["items"] = itemSchema;
+                schema["minItems"] = items.Length;
+                schema["maxItems"] = items.Length;
+                return schema;
+            }
+            case JsonValueKind.String:
+                return new JsonObject { ["type"] = "string" };
+            case JsonValueKind.Number:
+                return new JsonObject { ["type"] = literal.TryGetInt64(out _) ? "integer" : "number" };
+            case JsonValueKind.True:
+            case JsonValueKind.False:
+                return new JsonObject { ["type"] = "boolean" };
+            case JsonValueKind.Null:
+                return new JsonObject { ["type"] = "null" };
+            default:
+                throw new OperationSequenceDefinitionException("A literal mapping value is invalid.");
+        }
     }
 
     private static void EnsureCompatible(JsonElement source, JsonElement target, string description)
@@ -402,6 +467,24 @@ public static class OperationSequenceSchemaCompatibilityValidator
 
     private static void EnsureArrayCompatible(JsonElement source, JsonElement target, string description)
     {
+        if (source.TryGetProperty("maxItems", out var sourceMax)
+            && sourceMax.TryGetInt32(out var sourceMaximum)
+            && target.TryGetProperty("minItems", out var targetMin)
+            && targetMin.TryGetInt32(out var targetMinimum)
+            && sourceMaximum < targetMinimum)
+            throw new OperationSequenceDefinitionException($"{description} may contain fewer items than the target schema requires.");
+
+        if (source.TryGetProperty("minItems", out var sourceMin)
+            && sourceMin.TryGetInt32(out var sourceMinimum)
+            && target.TryGetProperty("maxItems", out var targetMax)
+            && targetMax.TryGetInt32(out var targetMaximum)
+            && sourceMinimum > targetMaximum)
+            throw new OperationSequenceDefinitionException($"{description} may contain more items than the target schema allows.");
+
+        if (source.TryGetProperty("maxItems", out var emptyMaximum)
+            && emptyMaximum.TryGetInt32(out var maxItems)
+            && maxItems == 0)
+            return;
         if (!target.TryGetProperty("items", out var targetItems))
             return;
         if (!source.TryGetProperty("items", out var sourceItems))
