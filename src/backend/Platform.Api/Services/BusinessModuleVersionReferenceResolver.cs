@@ -156,7 +156,8 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
                     : null;
         }
 
-        if (!string.Equals(reference.TargetType, "entity", StringComparison.Ordinal))
+        var isStorageMapping = string.Equals(reference.TargetType, "storage_mapping", StringComparison.Ordinal);
+        if (!isStorageMapping && !string.Equals(reference.TargetType, "entity", StringComparison.Ordinal))
             return null;
 
         ResolvedEntityDefinition entity;
@@ -216,11 +217,15 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
             return null;
         }
 
+        var resolvedArtifactHash = isStorageMapping ? mapping.MappingHash : entity.EntityRecord.ContentHash;
+        if (!string.Equals(resolvedArtifactHash, reference.TargetArtifactHash, StringComparison.Ordinal))
+            return null;
+
         return new BusinessModuleResolvedReference(
             reference.TargetType,
             reference.TargetCode,
             reference.TargetVersion,
-            entity.EntityRecord.ContentHash,
+            resolvedArtifactHash,
             mapping.MappingVersion,
             IsPublished: true);
     }
