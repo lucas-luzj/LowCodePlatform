@@ -296,6 +296,29 @@ public sealed class OperationSequenceDefinitionResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_RejectsOptionalSourcePropertyThatMayBeMissingAtRuntime()
+    {
+        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"customer_id":{"type":"string"}},"additionalProperties":false}""")!;
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2, requireCustomerId: true));
+        var step = Step("archive", "archive_customer", 2) with
+        {
+            InputMapping =
+            [
+                new OperationSequenceInputMapping
+                {
+                    TargetPointer = "/customer_id",
+                    Source = new OperationSequenceValueSource { Kind = "input_ref", Pointer = "/customer_id" }
+                }
+            ]
+        };
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            new OperationSequenceDefinitionResolver(repository).ResolveAsync(
+                "crm", ApplicationId, ParentDefinition(inputSchemaOverride: parentInput), Binding(step)));
+    }
+
+    [Fact]
     public async Task ResolveAsync_RejectsTargetMappingForDifferentEntity()
     {
         var repository = new FakeDefinitionRepository();
@@ -479,7 +502,7 @@ public sealed class OperationSequenceDefinitionResolverTests
         if (requireCustomerId)
             inputSchema["required"] = new JsonArray { JsonValue.Create("customer_id") };
         node["input_schema"] = inputSchemaOverride ?? inputSchema;
-        node["output_schema"] = JsonNode.Parse("""{"type":"object","properties":{"archived":{"type":"boolean"}},"additionalProperties":false}""");
+        node["output_schema"] = JsonNode.Parse("""{"type":"object","properties":{"archived":{"type":"boolean"}},"required":["archived"],"additionalProperties":false}""");
         node["concurrency_policy"] = concurrencyMode == "none"
             ? new JsonObject { ["mode"] = "none" }
             : new JsonObject { ["mode"] = concurrencyMode, ["field_id"] = "version" };
