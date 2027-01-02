@@ -105,6 +105,7 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
                 reference.TargetVersion,
                 cancellationToken).ConfigureAwait(false);
             return relationship is not null
+                && relationship.ApplicationDbId != Guid.Empty
                 && string.Equals(relationship.ApplicationId, applicationCode, StringComparison.Ordinal)
                 && string.Equals(relationship.DefinitionType, "relationship", StringComparison.Ordinal)
                 && string.Equals(relationship.DefinitionId, reference.TargetCode, StringComparison.Ordinal)
@@ -127,6 +128,7 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
                 reference.TargetVersion,
                 cancellationToken).ConfigureAwait(false);
             return operation is not null
+                && operation.ApplicationDbId != Guid.Empty
                 && string.Equals(operation.OperationId, reference.TargetCode, StringComparison.Ordinal)
                 && operation.Version == reference.TargetVersion
                 && string.Equals(operation.Status, "published", StringComparison.Ordinal)
@@ -147,6 +149,7 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
                 reference.TargetVersion,
                 cancellationToken).ConfigureAwait(false);
             return bep is not null
+                && bep.ApplicationId != Guid.Empty
                 && string.Equals(bep.ApplicationCode, applicationCode, StringComparison.Ordinal)
                 && string.Equals(bep.BepId, reference.TargetCode, StringComparison.Ordinal)
                 && bep.Version == reference.TargetVersion
