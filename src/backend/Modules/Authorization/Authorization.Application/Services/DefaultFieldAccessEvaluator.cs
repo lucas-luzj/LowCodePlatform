@@ -45,7 +45,11 @@ public sealed class DefaultFieldAccessEvaluator : IFieldAccessEvaluator
         {
             FieldPermissionLevel.Hidden => false,
             FieldPermissionLevel.WriteOnly => purpose == FieldAccessPurpose.Write,
-            FieldPermissionLevel.Masked => purpose == FieldAccessPurpose.Read,
+            FieldPermissionLevel.Masked => purpose is FieldAccessPurpose.Read
+                or FieldAccessPurpose.Filter
+                or FieldAccessPurpose.Sort
+                or FieldAccessPurpose.Aggregate
+                or FieldAccessPurpose.Export,
             FieldPermissionLevel.Read => purpose is FieldAccessPurpose.Read
                 or FieldAccessPurpose.Compute
                 or FieldAccessPurpose.Filter
