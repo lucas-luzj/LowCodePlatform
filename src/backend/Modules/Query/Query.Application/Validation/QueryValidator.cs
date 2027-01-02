@@ -118,6 +118,15 @@ public sealed class QueryValidator : IQueryValidator
         var aggregates = request.Aggregates ?? [];
         var groupBy = request.GroupBy ?? [];
         var isAggregate = aggregates.Count > 0 || groupBy.Count > 0;
+        if (isAggregate && request.Projection?.Any(item =>
+                item is not null
+                && fields.TryGetValue(item.FieldId, out var metadata)
+                && metadata.IsDerived) == true)
+        {
+            throw QueryException.Unprocessable(
+                QueryErrorCodes.QueryDerivedFieldUnsupported,
+                "Computed display fields cannot be projected from aggregate queries.");
+        }
 
         var decision = await AuthorizeAsync(entity, principal, isAggregate, cache, cancellationToken)
             .ConfigureAwait(false);
@@ -434,7 +443,7 @@ public sealed class QueryValidator : IQueryValidator
 
             case FilterConditionNode condition:
                 EnsureIdentifier(condition.FieldId, $"{context}.field_id");
-                EnsureFieldExists(condition.FieldId, fields, context);
+                EnsureFieldNotDerived(condition.FieldId, fields, context);
                 EnsureFieldReadable(condition.FieldId, policies, context);
                 EnsureFieldUsage(condition.FieldId, policies, AuthorizationContractConstants.FieldUsageFilter, context);
                 break;
@@ -469,7 +478,7 @@ public sealed class QueryValidator : IQueryValidator
                     $"Duplicate group_by field '{fieldId}'.");
             }
 
-            EnsureFieldExists(fieldId, fields, "group_by");
+            EnsureFieldNotDerived(fieldId, fields, "group_by");
             EnsureFieldReadable(fieldId, policies, "group_by");
             EnsureFieldUsage(fieldId, policies, AuthorizationContractConstants.FieldUsageRead, "group_by");
         }
@@ -529,7 +538,7 @@ public sealed class QueryValidator : IQueryValidator
             }
 
             EnsureIdentifier(aggregate.FieldId, "aggregates.field_id");
-            var metadata = EnsureFieldExists(aggregate.FieldId, fields, "aggregates");
+            var metadata = EnsureFieldNotDerived(aggregate.FieldId, fields, "aggregates");
             EnsureFieldReadable(aggregate.FieldId, policies, "aggregates");
             EnsureFieldUsage(aggregate.FieldId, policies, AuthorizationContractConstants.FieldUsageAggregate, "aggregates");
 
@@ -832,7 +841,7 @@ public sealed class QueryValidator : IQueryValidator
                     $"Sort direction '{item.Direction}' is not supported; expected 'asc' or 'desc'.");
             }
 
-            EnsureFieldExists(item.FieldId, fields, "sort");
+            EnsureFieldNotDerived(item.FieldId, fields, "sort");
             EnsureFieldReadable(item.FieldId, policies, "sort");
             EnsureFieldUsage(item.FieldId, policies, AuthorizationContractConstants.FieldUsageSort, "sort");
         }
@@ -1041,13 +1050,20 @@ public sealed class QueryValidator : IQueryValidator
                 $"Field '{fieldId}' is not defined for the queried entity ({context}).");
         }
 
+        return metadata;
+    }
+
+    private static QueryFieldMetadata EnsureFieldNotDerived(
+        string fieldId,
+        IReadOnlyDictionary<string, QueryFieldMetadata> fields,
+        string context)
+    {
+        var metadata = EnsureFieldExists(fieldId, fields, context);
         if (metadata.IsDerived)
         {
-            // The baseline has no computed/derived field engine; a derived field declaration
-            // must be rejected explicitly instead of being read as an empty stored value.
             throw QueryException.Unprocessable(
                 QueryErrorCodes.QueryDerivedFieldUnsupported,
-                $"Derived field '{fieldId}' is not supported by the query engine ({context}).");
+                $"Computed/derived field '{fieldId}' cannot be used for filtering, sorting, grouping, aggregation or relationship projection ({context}).");
         }
 
         return metadata;
