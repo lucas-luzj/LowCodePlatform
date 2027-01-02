@@ -40,7 +40,7 @@ public static class BusinessModuleContentHasher
         var builder = new StringBuilder();
         WriteObject(builder, definition, excludeServiceMetadata: true);
         var digest = SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()));
-        return "sha256:" + Convert.ToHexStringLower(digest);
+        return "sha256:" + Convert.ToHexString(digest).ToLowerInvariant();
     }
 
     public static string Canonicalize(JsonElement value)
