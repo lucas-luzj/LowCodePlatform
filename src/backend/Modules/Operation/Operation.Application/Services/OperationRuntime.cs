@@ -3039,7 +3039,7 @@ public sealed class OperationRuntime : IOperationRuntime
                         ["version"] = created.Version,
                         ["data"] = JsonNode.Parse(created.Data.GetRawText())
                     });
-                    childFieldPolicies[mutation.RelationshipId] = createDecision.FieldPolicies;
+                    MergeChildFieldPolicies(childFieldPolicies, mutation.RelationshipId, createDecision.FieldPolicies);
                     AddReplaceChildEvents(definition, created.Id, created.Version, created.Data, childEntity.EntityCode,
                         createDecision.FieldPolicies, executionId, applicationId, correlationId, outboxRecords, projectedEvents);
                     continue;
@@ -3108,7 +3108,7 @@ public sealed class OperationRuntime : IOperationRuntime
                     ["version"] = updated.Version,
                     ["data"] = JsonNode.Parse(updated.Data.GetRawText())
                 });
-                childFieldPolicies[mutation.RelationshipId] = updateDecision.FieldPolicies;
+                MergeChildFieldPolicies(childFieldPolicies, mutation.RelationshipId, updateDecision.FieldPolicies);
                 AddReplaceChildEvents(definition, updated.Id, updated.Version, updated.Data, childEntity.EntityCode,
                     updateDecision.FieldPolicies, executionId, applicationId, correlationId, outboxRecords, projectedEvents);
             }
@@ -3138,7 +3138,7 @@ public sealed class OperationRuntime : IOperationRuntime
                         childEntity.EntityCode, deleteDecision.FieldPolicies, executionId, applicationId, correlationId,
                         outboxRecords, projectedEvents);
                 }
-                childFieldPolicies[mutation.RelationshipId] = deleteDecision.FieldPolicies;
+                MergeChildFieldPolicies(childFieldPolicies, mutation.RelationshipId, deleteDecision.FieldPolicies);
             }
 
             childrenOutput[mutation.RelationshipId] = relationshipOutput;
@@ -3185,6 +3185,52 @@ public sealed class OperationRuntime : IOperationRuntime
             Events = projectedEvents,
             CompletedAt = completedAt
         };
+    }
+
+    private static void MergeChildFieldPolicies(
+        Dictionary<string, IReadOnlyDictionary<string, FieldPolicyRule>> policiesByRelationship,
+        string relationshipId,
+        IReadOnlyDictionary<string, FieldPolicyRule> incoming)
+    {
+        if (!policiesByRelationship.TryGetValue(relationshipId, out var existing))
+        {
+            policiesByRelationship[relationshipId] = incoming;
+            return;
+        }
+
+        var merged = new Dictionary<string, FieldPolicyRule>(StringComparer.Ordinal);
+        foreach (var fieldId in existing.Keys.Union(incoming.Keys, StringComparer.Ordinal))
+        {
+            existing.TryGetValue(fieldId, out var left);
+            incoming.TryGetValue(fieldId, out var right);
+            if (left is null)
+            {
+                if (right is not null) merged[fieldId] = right;
+                continue;
+            }
+            if (right is null)
+            {
+                merged[fieldId] = left;
+                continue;
+            }
+
+            var stricter = (int)left.Level <= (int)right.Level ? left : right;
+            IReadOnlyList<string>? usages;
+            if (left.Usages is null)
+                usages = right.Usages;
+            else if (right.Usages is null)
+                usages = left.Usages;
+            else
+                usages = left.Usages.Intersect(right.Usages, StringComparer.Ordinal).ToArray();
+
+            merged[fieldId] = stricter with
+            {
+                Usages = usages,
+                MaskStrategy = stricter.MaskStrategy ?? (ReferenceEquals(stricter, left) ? right.MaskStrategy : left.MaskStrategy)
+            };
+        }
+
+        policiesByRelationship[relationshipId] = merged;
     }
 
     private void AddReplaceChildEvents(
