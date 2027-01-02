@@ -46,271 +46,771 @@
     "child_collection": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["relationship_id", "input_field"],
+      "required": [
+        "relationship_id",
+        "input_field"
+      ],
       "properties": {
-        "relationship_id": { "$ref": "#/$defs/relationship_id" },
-        "input_field": { "$ref": "#/$defs/field_id" }
+        "relationship_id": {
+          "$ref": "#/$defs/relationship_id"
+        },
+        "input_field": {
+          "$ref": "#/$defs/field_id"
+        }
       }
     },
     "parent_binding": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["relationship_id", "input_field"],
+      "required": [
+        "relationship_id",
+        "input_field"
+      ],
       "properties": {
-        "relationship_id": { "$ref": "#/$defs/relationship_id" },
-        "input_field": { "$ref": "#/$defs/field_id" }
+        "relationship_id": {
+          "$ref": "#/$defs/relationship_id"
+        },
+        "input_field": {
+          "$ref": "#/$defs/field_id"
+        }
       }
     },
     "authorization_action": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["action"],
+      "required": [
+        "action"
+      ],
       "properties": {
-        "action": { "type": "string", "minLength": 1, "maxLength": 150 }
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        }
       }
     },
     "child_authorization": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["create_action", "update_action", "delete_action"],
+      "required": [
+        "create_action",
+        "update_action",
+        "delete_action"
+      ],
       "properties": {
-        "create_action": { "type": "string", "minLength": 1, "maxLength": 150 },
-        "update_action": { "type": "string", "minLength": 1, "maxLength": 150 },
-        "delete_action": { "type": "string", "minLength": 1, "maxLength": 150 }
+        "create_action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "update_action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "delete_action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        }
       }
     },
     "aggregate_mutation": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["relationship_id", "input_field", "operation"],
+      "required": [
+        "relationship_id",
+        "input_field",
+        "operation"
+      ],
       "properties": {
-        "relationship_id": { "$ref": "#/$defs/relationship_id" },
-        "input_field": { "$ref": "#/$defs/field_id" },
-        "operation": { "type": "string", "enum": ["create", "update", "delete", "replace"] },
-        "id_field": { "$ref": "#/$defs/field_id" },
-        "expected_version_field": { "$ref": "#/$defs/field_id" },
-        "item_operation_field": { "$ref": "#/$defs/field_id" },
-        "parent_binding": { "$ref": "#/$defs/parent_binding" },
-        "delete_mode": { "type": "string", "enum": ["soft_delete", "restrict", "cascade"] }
+        "relationship_id": {
+          "$ref": "#/$defs/relationship_id"
+        },
+        "input_field": {
+          "$ref": "#/$defs/field_id"
+        },
+        "operation": {
+          "type": "string",
+          "enum": [
+            "create",
+            "update",
+            "delete",
+            "replace"
+          ]
+        },
+        "id_field": {
+          "$ref": "#/$defs/field_id"
+        },
+        "expected_version_field": {
+          "$ref": "#/$defs/field_id"
+        },
+        "item_operation_field": {
+          "$ref": "#/$defs/field_id"
+        },
+        "parent_binding": {
+          "$ref": "#/$defs/parent_binding"
+        },
+        "delete_mode": {
+          "type": "string",
+          "enum": [
+            "soft_delete",
+            "restrict",
+            "cascade"
+          ]
+        }
       },
       "allOf": [
         {
           "if": {
-            "properties": { "operation": { "enum": ["update", "delete"] } },
-            "required": ["operation"]
+            "properties": {
+              "operation": {
+                "enum": [
+                  "update",
+                  "delete"
+                ]
+              }
+            },
+            "required": [
+              "operation"
+            ]
           },
           "then": {
-            "required": ["id_field", "expected_version_field"]
+            "required": [
+              "id_field",
+              "expected_version_field"
+            ]
           }
         },
         {
           "if": {
-            "properties": { "operation": { "const": "create" } },
-            "required": ["operation"]
+            "properties": {
+              "operation": {
+                "const": "create"
+              }
+            },
+            "required": [
+              "operation"
+            ]
           },
           "then": {
             "not": {
               "anyOf": [
-                { "required": ["id_field"] },
-                { "required": ["expected_version_field"] }
+                {
+                  "required": [
+                    "id_field"
+                  ]
+                },
+                {
+                  "required": [
+                    "expected_version_field"
+                  ]
+                }
               ]
             }
           }
         },
         {
           "if": {
-            "properties": { "operation": { "const": "delete" } },
-            "required": ["operation"]
+            "properties": {
+              "operation": {
+                "const": "delete"
+              }
+            },
+            "required": [
+              "operation"
+            ]
           },
           "else": {
-            "not": { "required": ["delete_mode"] }
+            "not": {
+              "required": [
+                "delete_mode"
+              ]
+            }
           }
         },
         {
           "if": {
-            "properties": { "operation": { "const": "replace" } },
-            "required": ["operation"]
+            "properties": {
+              "operation": {
+                "const": "replace"
+              }
+            },
+            "required": [
+              "operation"
+            ]
           },
           "then": {
-            "required": ["item_operation_field", "id_field", "expected_version_field"],
-            "not": { "required": ["delete_mode"] }
+            "required": [
+              "item_operation_field",
+              "id_field",
+              "expected_version_field"
+            ],
+            "not": {
+              "required": [
+                "delete_mode"
+              ]
+            }
           },
-          "else": { "not": { "required": ["item_operation_field"] } }
+          "else": {
+            "not": {
+              "required": [
+                "item_operation_field"
+              ]
+            }
+          }
         }
       ]
     },
     "condition": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["precondition_id", "expression"],
+      "required": [
+        "precondition_id",
+        "expression"
+      ],
       "properties": {
-        "precondition_id": { "$ref": "#/$defs/operation_id" },
-        "expression": { "$ref": "#/$defs/expression" },
-        "message": { "type": "string", "maxLength": 500 }
+        "precondition_id": {
+          "$ref": "#/$defs/operation_id"
+        },
+        "expression": {
+          "$ref": "#/$defs/expression"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500
+        }
       }
     },
     "invariant": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["invariant_id", "expression"],
+      "required": [
+        "invariant_id",
+        "expression"
+      ],
       "properties": {
-        "invariant_id": { "$ref": "#/$defs/operation_id" },
-        "expression": { "$ref": "#/$defs/expression" },
-        "message": { "type": "string", "maxLength": 500 }
+        "invariant_id": {
+          "$ref": "#/$defs/operation_id"
+        },
+        "expression": {
+          "$ref": "#/$defs/expression"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500
+        }
       }
     },
     "rule": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["rule_id", "version", "phase", "expression"],
+      "required": [
+        "rule_id",
+        "version",
+        "phase",
+        "expression"
+      ],
       "properties": {
-        "rule_id": { "$ref": "#/$defs/operation_id" },
-        "version": { "type": "integer", "minimum": 1 },
+        "rule_id": {
+          "$ref": "#/$defs/operation_id"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
         "phase": {
           "type": "string",
-          "enum": ["pre_condition", "validation", "decision", "invariant", "post_condition"]
+          "enum": [
+            "pre_condition",
+            "validation",
+            "decision",
+            "invariant",
+            "post_condition"
+          ]
         },
-        "expression": { "$ref": "#/$defs/expression" }
+        "expression": {
+          "$ref": "#/$defs/expression"
+        }
       }
     },
     "state_transition": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["field_id", "from", "to"],
+      "required": [
+        "field_id",
+        "from",
+        "to"
+      ],
       "properties": {
-        "field_id": { "$ref": "#/$defs/field_id" },
-        "from": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "to": { "type": "string", "minLength": 1, "maxLength": 100 }
+        "field_id": {
+          "$ref": "#/$defs/field_id"
+        },
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
       }
     },
     "effect": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "field_id", "value"],
+      "required": [
+        "type",
+        "field_id",
+        "value"
+      ],
       "properties": {
-        "type": { "const": "set_field" },
-        "field_id": { "$ref": "#/$defs/field_id" },
-        "value": { "$ref": "#/$defs/expression" }
+        "type": {
+          "const": "set_field"
+        },
+        "field_id": {
+          "$ref": "#/$defs/field_id"
+        },
+        "value": {
+          "$ref": "#/$defs/expression"
+        }
       }
     },
     "domain_event": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["event_type"],
+      "required": [
+        "event_type"
+      ],
       "properties": {
         "event_type": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_.]{0,199}$"
         },
-        "payload_schema": { "type": "object" }
+        "payload_schema": {
+          "type": "object"
+        }
       }
     },
     "failure_policy": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["business_rejection", "technical_failure", "outcome_unknown", "retry_on_unknown"],
+      "required": [
+        "business_rejection",
+        "technical_failure",
+        "outcome_unknown",
+        "retry_on_unknown"
+      ],
       "properties": {
-        "business_rejection": { "const": "Rejected" },
-        "technical_failure": { "const": "Failed" },
-        "outcome_unknown": { "const": "OutcomeUnknown" },
-        "retry_on_unknown": { "const": false }
+        "business_rejection": {
+          "const": "Rejected"
+        },
+        "technical_failure": {
+          "const": "Failed"
+        },
+        "outcome_unknown": {
+          "const": "OutcomeUnknown"
+        },
+        "retry_on_unknown": {
+          "const": false
+        }
       }
     },
     "compensation_policy": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mode"],
+      "required": [
+        "mode"
+      ],
       "properties": {
         "mode": {
           "type": "string",
-          "enum": ["none", "reversible", "compensating_operation", "manual_recovery"]
+          "enum": [
+            "none",
+            "reversible",
+            "compensating_operation",
+            "manual_recovery"
+          ]
         },
-        "compensation_operation_id": { "$ref": "#/$defs/operation_id" }
+        "compensation_operation_id": {
+          "$ref": "#/$defs/operation_id"
+        }
       },
       "allOf": [
         {
           "if": {
-            "properties": { "mode": { "const": "compensating_operation" } },
-            "required": ["mode"]
+            "properties": {
+              "mode": {
+                "const": "compensating_operation"
+              }
+            },
+            "required": [
+              "mode"
+            ]
           },
           "then": {
-            "required": ["compensation_operation_id"]
+            "required": [
+              "compensation_operation_id"
+            ]
           }
         }
       ]
+    },
+    "json_pointer": {
+      "type": "string",
+      "pattern": "^(?:/(?:[^~/]|~[01])*)*$"
+    },
+    "sequence_value_source": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "pointer"
+          ],
+          "properties": {
+            "kind": {
+              "const": "input_ref"
+            },
+            "pointer": {
+              "$ref": "#/$defs/json_pointer"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "step_id",
+            "pointer"
+          ],
+          "properties": {
+            "kind": {
+              "const": "step_output_ref"
+            },
+            "step_id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            },
+            "pointer": {
+              "$ref": "#/$defs/json_pointer"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "value"
+          ],
+          "properties": {
+            "kind": {
+              "const": "literal"
+            },
+            "value": {}
+          }
+        }
+      ]
+    },
+    "sequence_input_mapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target_pointer",
+        "source"
+      ],
+      "properties": {
+        "target_pointer": {
+          "$ref": "#/$defs/json_pointer"
+        },
+        "source": {
+          "$ref": "#/$defs/sequence_value_source"
+        }
+      }
+    },
+    "sequence_target_mapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entity_id",
+        "record_id"
+      ],
+      "properties": {
+        "entity_id": {
+          "$ref": "#/$defs/operation_id"
+        },
+        "record_id": {
+          "$ref": "#/$defs/sequence_value_source"
+        }
+      }
+    },
+    "sequence_output_projection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "output_key",
+        "source_pointer"
+      ],
+      "properties": {
+        "output_key": {
+          "$ref": "#/$defs/field_id"
+        },
+        "source_pointer": {
+          "$ref": "#/$defs/json_pointer"
+        }
+      }
+    },
+    "sequence_compensation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_id",
+        "version",
+        "input_mapping"
+      ],
+      "properties": {
+        "operation_id": {
+          "$ref": "#/$defs/operation_id"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "input_mapping": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sequence_input_mapping"
+          }
+        },
+        "target_mapping": {
+          "$ref": "#/$defs/sequence_target_mapping"
+        },
+        "expected_version_mapping": {
+          "$ref": "#/$defs/sequence_value_source"
+        }
+      }
+    },
+    "sequence_step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step_id",
+        "operation_id",
+        "version",
+        "input_mapping",
+        "output_projection"
+      ],
+      "properties": {
+        "step_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/operation_id"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "input_mapping": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sequence_input_mapping"
+          }
+        },
+        "target_mapping": {
+          "$ref": "#/$defs/sequence_target_mapping"
+        },
+        "expected_version_mapping": {
+          "$ref": "#/$defs/sequence_value_source"
+        },
+        "output_projection": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sequence_output_projection"
+          }
+        },
+        "compensation": {
+          "$ref": "#/$defs/sequence_compensation"
+        }
+      }
     }
   },
   "properties": {
-    "operation_id": { "$ref": "#/$defs/operation_id" },
+    "operation_id": {
+      "$ref": "#/$defs/operation_id"
+    },
     "operation_kind": {
       "type": "string",
-      "enum": ["update", "create", "delete", "child_update", "child_delete", "replace_child_collection", "business_action", "workflow_start", "workflow_task_action"],
+      "enum": [
+        "update",
+        "create",
+        "delete",
+        "child_update",
+        "child_delete",
+        "replace_child_collection",
+        "business_action",
+        "workflow_start",
+        "workflow_task_action"
+      ],
       "default": "update",
       "description": "Operation write kind. Omitted means 'update' (legacy single-target update semantics)."
     },
-    "schema_version": { "const": "1.0.0" },
+    "schema_version": {
+      "const": "1.0.0"
+    },
     "capabilities": {
       "type": "array",
       "uniqueItems": true,
-      "items": { "type": "string", "enum": ["aggregate_mutations", "business_action", "workflow_actions", "relation_write"] }
+      "items": {
+        "type": "string",
+        "enum": [
+          "aggregate_mutations",
+          "business_action",
+          "workflow_actions",
+          "relation_write"
+        ]
+      }
     },
     "workflow_binding": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["workflow_id"],
+      "required": [
+        "workflow_id"
+      ],
       "properties": {
-        "workflow_id": { "$ref": "#/$defs/operation_id" },
-        "workflow_version": { "type": "integer", "minimum": 1 },
-        "action": { "type": "string", "enum": ["claim", "complete", "reject", "transfer"] }
+        "workflow_id": {
+          "$ref": "#/$defs/operation_id"
+        },
+        "workflow_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "claim",
+            "complete",
+            "reject",
+            "transfer"
+          ]
+        }
       }
     },
     "business_action": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["action_binding"],
+      "required": [
+        "action_binding"
+      ],
       "properties": {
         "action_binding": {
           "oneOf": [
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["type", "bep_id"],
+              "required": [
+                "type",
+                "bep_id"
+              ],
               "properties": {
-                "type": { "const": "bep" },
-                "bep_id": { "$ref": "#/$defs/operation_id" },
-                "bep_version": { "type": "integer", "minimum": 1 }
+                "type": {
+                  "const": "bep"
+                },
+                "bep_id": {
+                  "$ref": "#/$defs/operation_id"
+                },
+                "bep_version": {
+                  "type": "integer",
+                  "minimum": 1
+                }
               }
             },
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["type", "steps"],
+              "required": [
+                "type",
+                "steps"
+              ],
               "properties": {
-                "type": { "const": "operation_sequence" },
+                "type": {
+                  "const": "operation_sequence"
+                },
                 "steps": {
                   "type": "array",
                   "minItems": 1,
+                  "maxItems": 16,
                   "items": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": ["operation_id", "version"],
-                    "properties": {
-                      "operation_id": { "$ref": "#/$defs/operation_id" },
-                      "version": { "type": "integer", "minimum": 1 }
-                    }
+                    "$ref": "#/$defs/sequence_step"
                   }
                 }
               }
             }
           ]
         },
-        "failure_policy": { "type": "string", "enum": ["reject", "fail", "compensate"] }
-      }
+        "failure_policy": {
+          "type": "string",
+          "enum": [
+            "reject",
+            "fail",
+            "compensate"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "failure_policy": {
+                "const": "compensate"
+              }
+            },
+            "required": [
+              "failure_policy"
+            ]
+          },
+          "then": {
+            "properties": {
+              "action_binding": {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "operation_sequence"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "steps": {
+                      "items": {
+                        "required": [
+                          "compensation"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
     },
     "child_collections": {
       "type": "array",
       "description": "Optional create-time child collections bound to the newly created parent record.",
-      "items": { "$ref": "#/$defs/child_collection" }
+      "items": {
+        "$ref": "#/$defs/child_collection"
+      }
     },
     "parent_binding": {
       "$ref": "#/$defs/parent_binding",
@@ -319,83 +819,154 @@
     "aggregate_mutations": {
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/$defs/aggregate_mutation" }
+      "items": {
+        "$ref": "#/$defs/aggregate_mutation"
+      }
     },
-    "parent_authorization": { "$ref": "#/$defs/authorization_action" },
-    "child_authorization": { "$ref": "#/$defs/child_authorization" },
-    "version": { "type": "integer", "minimum": 1 },
-    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
-    "description": { "type": ["string", "null"], "maxLength": 2000 },
+    "parent_authorization": {
+      "$ref": "#/$defs/authorization_action"
+    },
+    "child_authorization": {
+      "$ref": "#/$defs/child_authorization"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 2000
+    },
     "target": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["entity_id"],
+      "required": [
+        "entity_id"
+      ],
       "properties": {
         "entity_id": {
           "type": "string",
           "pattern": "^[A-Za-z][A-Za-z0-9_]{0,149}$"
         },
-        "id_field": { "$ref": "#/$defs/field_id" }
+        "id_field": {
+          "$ref": "#/$defs/field_id"
+        }
       }
     },
-    "input_schema": { "type": "object" },
-    "output_schema": { "type": "object" },
+    "input_schema": {
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object"
+    },
     "preconditions": {
       "type": "array",
-      "items": { "$ref": "#/$defs/condition" }
+      "items": {
+        "$ref": "#/$defs/condition"
+      }
     },
     "authorization": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["action"],
+      "required": [
+        "action"
+      ],
       "properties": {
-        "action": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
         "roles": {
           "type": "array",
-          "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
         }
       }
     },
     "invariants": {
       "type": "array",
-      "items": { "$ref": "#/$defs/invariant" }
+      "items": {
+        "$ref": "#/$defs/invariant"
+      }
     },
     "rules": {
       "type": "array",
-      "items": { "$ref": "#/$defs/rule" }
+      "items": {
+        "$ref": "#/$defs/rule"
+      }
     },
     "state_transitions": {
       "type": "array",
-      "items": { "$ref": "#/$defs/state_transition" }
+      "items": {
+        "$ref": "#/$defs/state_transition"
+      }
     },
     "transaction_policy": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mode"],
+      "required": [
+        "mode"
+      ],
       "properties": {
-        "mode": { "const": "single_transaction" }
+        "mode": {
+          "const": "single_transaction"
+        }
       }
     },
     "concurrency_policy": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mode"],
+      "required": [
+        "mode"
+      ],
       "properties": {
-        "mode": { "type": "string", "enum": ["none", "version", "etag"] },
-        "field_id": { "$ref": "#/$defs/field_id" }
+        "mode": {
+          "type": "string",
+          "enum": [
+            "none",
+            "version",
+            "etag"
+          ]
+        },
+        "field_id": {
+          "$ref": "#/$defs/field_id"
+        }
       }
     },
     "idempotency_policy": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["required"],
+      "required": [
+        "required"
+      ],
       "properties": {
-        "required": { "type": "boolean" },
-        "key_field": { "$ref": "#/$defs/field_id" },
-        "retention_seconds": { "type": "integer", "minimum": 1 },
+        "required": {
+          "type": "boolean"
+        },
+        "key_field": {
+          "$ref": "#/$defs/field_id"
+        },
+        "retention_seconds": {
+          "type": "integer",
+          "minimum": 1
+        },
         "scope": {
           "type": "string",
-          "enum": ["principal"],
+          "enum": [
+            "principal"
+          ],
           "default": "principal",
           "description": "Idempotency key scope. 'principal' means the key is unique per (application, operation, version, principal); active department, target record, expected version and input are bound into the request fingerprint."
         }
@@ -403,50 +974,66 @@
     },
     "effects": {
       "type": "array",
-      "items": { "$ref": "#/$defs/effect" }
+      "items": {
+        "$ref": "#/$defs/effect"
+      }
     },
     "domain_events": {
       "type": "array",
-      "items": { "$ref": "#/$defs/domain_event" }
+      "items": {
+        "$ref": "#/$defs/domain_event"
+      }
     },
     "audit_policy": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["strong", "sensitive_fields"],
+      "required": [
+        "strong",
+        "sensitive_fields"
+      ],
       "properties": {
-        "strong": { "type": "boolean" },
+        "strong": {
+          "type": "boolean"
+        },
         "sensitive_fields": {
           "type": "array",
-          "items": { "$ref": "#/$defs/field_id" }
+          "items": {
+            "$ref": "#/$defs/field_id"
+          }
         }
       }
     },
-    "failure_policy": { "$ref": "#/$defs/failure_policy" },
-    "compensation_policy": { "$ref": "#/$defs/compensation_policy" }
+    "failure_policy": {
+      "$ref": "#/$defs/failure_policy"
+    },
+    "compensation_policy": {
+      "$ref": "#/$defs/compensation_policy"
+    }
   },
   "allOf": [
     {
       "if": {
-        "properties": { "operation_kind": { "const": "create" } },
-        "required": ["operation_kind"]
+        "properties": {
+          "operation_kind": {
+            "const": "create"
+          }
+        },
+        "required": [
+          "operation_kind"
+        ]
       },
       "then": {
         "properties": {
           "concurrency_policy": {
-            "properties": { "mode": { "const": "none" } }
+            "properties": {
+              "mode": {
+                "const": "none"
+              }
+            }
           },
-          "effects": { "minItems": 1 }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": { "operation_kind": { "const": "delete" } },
-        "required": ["operation_kind"]
-      },
-      "then": {
-        "properties": {
-          "effects": { "maxItems": 0 }
+          "effects": {
+            "minItems": 1
+          }
         }
       }
     },
@@ -454,54 +1041,133 @@
       "if": {
         "properties": {
           "operation_kind": {
-            "enum": ["child_update", "child_delete", "replace_child_collection"]
+            "const": "delete"
           }
         },
-        "required": ["operation_kind"]
-      },
-      "then": {
-        "required": ["schema_version", "capabilities", "aggregate_mutations", "parent_authorization", "child_authorization", "idempotency_policy", "input_schema"],
-        "properties": {
-          "capabilities": { "contains": { "const": "aggregate_mutations" } },
-          "idempotency_policy": { "properties": { "required": { "const": true } } }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": { "operation_kind": { "const": "child_update" } },
-        "required": ["operation_kind"]
+        "required": [
+          "operation_kind"
+        ]
       },
       "then": {
         "properties": {
-          "aggregate_mutations": {
-            "items": { "properties": { "operation": { "const": "update" } } }
+          "effects": {
+            "maxItems": 0
           }
         }
       }
     },
     {
       "if": {
-        "properties": { "operation_kind": { "const": "child_delete" } },
-        "required": ["operation_kind"]
+        "properties": {
+          "operation_kind": {
+            "enum": [
+              "child_update",
+              "child_delete",
+              "replace_child_collection"
+            ]
+          }
+        },
+        "required": [
+          "operation_kind"
+        ]
       },
       "then": {
+        "required": [
+          "schema_version",
+          "capabilities",
+          "aggregate_mutations",
+          "parent_authorization",
+          "child_authorization",
+          "idempotency_policy",
+          "input_schema"
+        ],
         "properties": {
-          "aggregate_mutations": {
-            "items": { "properties": { "operation": { "const": "delete" } } }
+          "capabilities": {
+            "contains": {
+              "const": "aggregate_mutations"
+            }
+          },
+          "idempotency_policy": {
+            "properties": {
+              "required": {
+                "const": true
+              }
+            }
           }
         }
       }
     },
     {
       "if": {
-        "properties": { "operation_kind": { "const": "replace_child_collection" } },
-        "required": ["operation_kind"]
+        "properties": {
+          "operation_kind": {
+            "const": "child_update"
+          }
+        },
+        "required": [
+          "operation_kind"
+        ]
       },
       "then": {
         "properties": {
           "aggregate_mutations": {
-            "items": { "properties": { "operation": { "const": "replace" } } }
+            "items": {
+              "properties": {
+                "operation": {
+                  "const": "update"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation_kind": {
+            "const": "child_delete"
+          }
+        },
+        "required": [
+          "operation_kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "aggregate_mutations": {
+            "items": {
+              "properties": {
+                "operation": {
+                  "const": "delete"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation_kind": {
+            "const": "replace_child_collection"
+          }
+        },
+        "required": [
+          "operation_kind"
+        ]
+      },
+      "then": {
+        "properties": {
+          "aggregate_mutations": {
+            "items": {
+              "properties": {
+                "operation": {
+                  "const": "replace"
+                }
+              }
+            }
           }
         }
       }
@@ -511,25 +1177,47 @@
         "not": {
           "properties": {
             "operation_kind": {
-              "enum": ["child_update", "child_delete", "replace_child_collection"]
+              "enum": [
+                "child_update",
+                "child_delete",
+                "replace_child_collection"
+              ]
             }
           },
-          "required": ["operation_kind"]
+          "required": [
+            "operation_kind"
+          ]
         }
       },
       "then": {
         "not": {
           "anyOf": [
-            { "required": ["aggregate_mutations"] },
-            { "required": ["parent_authorization"] },
-            { "required": ["child_authorization"] },
+            {
+              "required": [
+                "aggregate_mutations"
+              ]
+            },
+            {
+              "required": [
+                "parent_authorization"
+              ]
+            },
+            {
+              "required": [
+                "child_authorization"
+              ]
+            },
             {
               "properties": {
                 "capabilities": {
-                  "contains": { "const": "aggregate_mutations" }
+                  "contains": {
+                    "const": "aggregate_mutations"
+                  }
                 }
               },
-              "required": ["capabilities"]
+              "required": [
+                "capabilities"
+              ]
             }
           ]
         }
@@ -537,51 +1225,122 @@
     },
     {
       "if": {
-        "properties": { "operation_kind": { "const": "business_action" } },
-        "required": ["operation_kind"]
+        "properties": {
+          "operation_kind": {
+            "const": "business_action"
+          }
+        },
+        "required": [
+          "operation_kind"
+        ]
       },
       "then": {
-        "required": ["schema_version", "capabilities", "business_action", "idempotency_policy"],
+        "required": [
+          "schema_version",
+          "capabilities",
+          "business_action",
+          "idempotency_policy"
+        ],
         "properties": {
-          "capabilities": { "contains": { "const": "business_action" } },
-          "idempotency_policy": { "properties": { "required": { "const": true } } }
+          "capabilities": {
+            "contains": {
+              "const": "business_action"
+            }
+          },
+          "idempotency_policy": {
+            "properties": {
+              "required": {
+                "const": true
+              }
+            }
+          }
         }
       }
     },
     {
       "if": {
-        "properties": { "operation_kind": { "enum": ["workflow_start", "workflow_task_action"] } },
-        "required": ["operation_kind"]
+        "properties": {
+          "operation_kind": {
+            "enum": [
+              "workflow_start",
+              "workflow_task_action"
+            ]
+          }
+        },
+        "required": [
+          "operation_kind"
+        ]
       },
       "then": {
-        "required": ["schema_version", "capabilities", "workflow_binding", "idempotency_policy"],
+        "required": [
+          "schema_version",
+          "capabilities",
+          "workflow_binding",
+          "idempotency_policy"
+        ],
         "properties": {
-          "capabilities": { "contains": { "const": "workflow_actions" } },
-          "idempotency_policy": { "properties": { "required": { "const": true } } }
+          "capabilities": {
+            "contains": {
+              "const": "workflow_actions"
+            }
+          },
+          "idempotency_policy": {
+            "properties": {
+              "required": {
+                "const": true
+              }
+            }
+          }
         }
       }
     },
     {
       "if": {
-        "properties": { "operation_kind": { "const": "workflow_task_action" } },
-        "required": ["operation_kind"]
+        "properties": {
+          "operation_kind": {
+            "const": "workflow_task_action"
+          }
+        },
+        "required": [
+          "operation_kind"
+        ]
       },
       "then": {
-        "properties": { "workflow_binding": { "required": ["action"] } }
+        "properties": {
+          "workflow_binding": {
+            "required": [
+              "action"
+            ]
+          }
+        }
       }
     },
     {
       "if": {
         "not": {
-          "properties": { "operation_kind": { "const": "create" } },
-          "required": ["operation_kind"]
+          "properties": {
+            "operation_kind": {
+              "const": "create"
+            }
+          },
+          "required": [
+            "operation_kind"
+          ]
         }
       },
       "then": {
         "not": {
           "anyOf": [
-            { "required": ["child_collections"] },
-            { "required": ["parent_binding"] }
+            {
+              "required": [
+                "child_collections"
+              ]
+            },
+            {
+              "required": [
+                "parent_binding"
+              ]
+            }
           ]
         }
       }
