@@ -22,6 +22,8 @@ public static class OperationInfrastructureServiceCollectionExtensions
             new PostgresOperationDefinitionRepository(sp.GetRequiredService<PostgresConnectionFactory>()));
         services.TryAddScoped<IOperationTransactionRunner>(sp =>
             new PostgresOperationTransactionRunner(sp.GetRequiredService<PostgresConnectionFactory>()));
+        services.TryAddScoped<IOperationSequenceStepReceiptRepository>(sp =>
+            new PostgresOperationSequenceStepReceiptRepository(sp.GetRequiredService<PostgresConnectionFactory>()));
         services.TryAddScoped<IOperationAuditStore>(sp =>
             new PostgresOperationAuditStore(sp.GetRequiredService<PostgresConnectionFactory>()));
         services.TryAddScoped(sp => new PostgresOutboxDispatcher(
