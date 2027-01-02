@@ -292,6 +292,7 @@ public static class WorkflowEndpoints
         StartWorkflowRequest? request,
         HttpContext context,
         IWorkflowRuntime runtime,
+        IWorkflowTaskResultProjector resultProjector,
         CancellationToken cancellationToken)
     {
         var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
@@ -315,62 +316,67 @@ public static class WorkflowEndpoints
             principal,
             CorrelationId.GetOrCreate(context));
         var detail = await runtime.StartAsync(command, cancellationToken).ConfigureAwait(false);
-        return Results.Ok(detail);
+        return Results.Ok(await resultProjector.ProjectInstanceDetailAsync(detail, principal, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<IResult> ResumeWorkflowAsync(
         Guid instanceId,
         HttpContext context,
         IWorkflowRuntime runtime,
+        IWorkflowTaskResultProjector resultProjector,
         CancellationToken cancellationToken)
     {
         var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
         var detail = await runtime.ResumeAsync(instanceId, principal, cancellationToken).ConfigureAwait(false);
-        return Results.Ok(detail);
+        return Results.Ok(await resultProjector.ProjectInstanceDetailAsync(detail, principal, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<IResult> CancelWorkflowAsync(
         Guid instanceId,
         HttpContext context,
         IWorkflowRuntime runtime,
+        IWorkflowTaskResultProjector resultProjector,
         CancellationToken cancellationToken)
     {
         var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
         var detail = await runtime.CancelAsync(instanceId, principal, cancellationToken).ConfigureAwait(false);
-        return Results.Ok(detail);
+        return Results.Ok(await resultProjector.ProjectInstanceDetailAsync(detail, principal, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<IResult> GetWorkflowInstanceAsync(
         Guid instanceId,
         HttpContext context,
         IWorkflowRuntime runtime,
+        IWorkflowTaskResultProjector resultProjector,
         CancellationToken cancellationToken)
     {
         var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
         var detail = await runtime.GetInstanceAsync(instanceId, principal, cancellationToken).ConfigureAwait(false);
-        return Results.Ok(detail);
+        return Results.Ok(await resultProjector.ProjectInstanceDetailAsync(detail, principal, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<IResult> ListWorkflowTasksAsync(
         string? status,
         HttpContext context,
         IWorkflowRuntime runtime,
+        IWorkflowTaskResultProjector resultProjector,
         CancellationToken cancellationToken)
     {
         var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
         var tasks = await runtime.ListTasksAsync(principal, status, cancellationToken).ConfigureAwait(false);
-        return Results.Ok(tasks);
+        return Results.Ok(await resultProjector.ProjectTasksAsync(tasks, principal, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<IResult> ClaimWorkflowTaskAsync(
         Guid taskId,
         HttpContext context,
         IWorkflowRuntime runtime,
+        IWorkflowTaskResultProjector resultProjector,
         CancellationToken cancellationToken)
     {
         var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
         var task = await runtime.ClaimTaskAsync(taskId, principal, cancellationToken).ConfigureAwait(false);
-        return Results.Ok(task);
+        return Results.Ok(await resultProjector.ProjectTaskAsync(task, principal, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<IResult> CompleteWorkflowTaskAsync(
@@ -378,13 +384,14 @@ public static class WorkflowEndpoints
         CompleteWorkflowTaskRequest? request,
         HttpContext context,
         IWorkflowRuntime runtime,
+        IWorkflowTaskResultProjector resultProjector,
         CancellationToken cancellationToken)
     {
         var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
         var detail = await runtime
             .CompleteTaskAsync(taskId, principal, request?.Input, cancellationToken)
             .ConfigureAwait(false);
-        return Results.Ok(detail);
+        return Results.Ok(await resultProjector.ProjectInstanceDetailAsync(detail, principal, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<IResult> RejectWorkflowTaskAsync(
@@ -392,13 +399,14 @@ public static class WorkflowEndpoints
         RejectWorkflowTaskRequest? request,
         HttpContext context,
         IWorkflowRuntime runtime,
+        IWorkflowTaskResultProjector resultProjector,
         CancellationToken cancellationToken)
     {
         var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
         var detail = await runtime
             .RejectTaskAsync(taskId, principal, request?.Reason, cancellationToken)
             .ConfigureAwait(false);
-        return Results.Ok(detail);
+        return Results.Ok(await resultProjector.ProjectInstanceDetailAsync(detail, principal, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<IResult> TransferWorkflowTaskAsync(
@@ -406,6 +414,7 @@ public static class WorkflowEndpoints
         TransferWorkflowTaskRequest? request,
         HttpContext context,
         IWorkflowRuntime runtime,
+        IWorkflowTaskResultProjector resultProjector,
         CancellationToken cancellationToken)
     {
         var principal = AdminIdentity.RequireBusinessPrincipalContext(context);
@@ -420,7 +429,7 @@ public static class WorkflowEndpoints
         var task = await runtime
             .TransferTaskAsync(taskId, principal, request.ToPrincipalId, cancellationToken)
             .ConfigureAwait(false);
-        return Results.Ok(task);
+        return Results.Ok(await resultProjector.ProjectTaskAsync(task, principal, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<IResult> ProcessDueTimersAsync(
