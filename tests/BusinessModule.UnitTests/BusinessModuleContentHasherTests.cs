@@ -7,6 +7,25 @@ namespace LowCodePlatform.BusinessModule.UnitTests;
 public sealed class BusinessModuleContentHasherTests
 {
     [Fact]
+    public void Compute_MatchesFrozenCrossLanguageVectors()
+    {
+        var path = FindRepositoryFile(Path.Combine(
+            "definitions", "schemas", "remaining", "vectors", "business-module-content-hash.vectors.json"));
+        using var vectors = JsonDocument.Parse(File.ReadAllText(path));
+
+        foreach (var vector in vectors.RootElement.GetProperty("vectors").EnumerateArray())
+        {
+            var name = vector.GetProperty("name").GetString();
+            var input = vector.GetProperty("input");
+            var canonical = vector.GetProperty("canonical_json").GetString();
+            var expectedHash = vector.GetProperty("content_hash").GetString();
+
+            Assert.Equal(canonical, BusinessModuleContentHasher.Canonicalize(input));
+            Assert.Equal(expectedHash, BusinessModuleContentHasher.Compute(input));
+        }
+    }
+
+    [Fact]
     public void Compute_ObjectPropertyOrderDoesNotChangeDigest()
     {
         using var first = JsonDocument.Parse("""{"name":"Orders","module_code":"orders","application_code":"sales"}""");
@@ -69,4 +88,17 @@ public sealed class BusinessModuleContentHasherTests
 
         Assert.Throws<JsonException>(() => BusinessModuleContentHasher.Compute(document.RootElement));
     }
+    private static string FindRepositoryFile(string relativePath)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            var candidate = Path.Combine(directory.FullName, relativePath);
+            if (File.Exists(candidate)) return candidate;
+            directory = directory.Parent;
+        }
+
+        throw new FileNotFoundException($"Repository file '{relativePath}' was not found.");
+    }
+
 }
