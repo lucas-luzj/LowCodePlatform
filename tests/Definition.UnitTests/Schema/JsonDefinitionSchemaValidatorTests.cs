@@ -161,6 +161,59 @@ public sealed class JsonDefinitionSchemaValidatorTests
     }
 
     [Fact]
+    public void Validate_ComputedEntitySchemaVersion1_1_Passes()
+    {
+        var repositoryRoot = JsonDefinitionSchemaValidator.FindRepositoryRoot();
+        var samplePath = Path.Combine(
+            repositoryRoot,
+            "definitions",
+            "schemas",
+            "definition",
+            "samples",
+            "valid-computed-entity-1.1.0.json");
+        var result = Validator.Validate(
+            File.ReadAllText(samplePath),
+            DefinitionContractConstants.TypeEntity);
+
+        AssertValid(result);
+    }
+
+    [Fact]
+    public void Validate_ComputedFieldInFrozenEntitySchema1_0_IsRejected()
+    {
+        var json = Mutate(EntityDefinitionJson, root =>
+        {
+            root["content"]!["fields"]![0]!["computed"] = new JsonObject
+            {
+                ["schema_version"] = "1.0.0",
+                ["field_id"] = "name",
+                ["mode"] = "display",
+                ["result_type"] = "string",
+                ["expression"] = new JsonObject { ["kind"] = "literal", ["value"] = "x" },
+                ["dependencies"] = new JsonArray(),
+                ["expression_version"] = 2
+            };
+        });
+
+        var result = Validator.Validate(json, DefinitionContractConstants.TypeEntity);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Diagnostics, diagnostic =>
+            diagnostic.Code == DiagnosticCode.SchemaValidationFailed);
+    }
+
+    [Fact]
+    public void Validate_ApplicationCannotUseEntitySchemaVersion1_1()
+    {
+        var json = Mutate(ApplicationDefinitionJson, root => root["schema_version"] = "1.1.0");
+
+        var result = Validator.Validate(json, DefinitionContractConstants.TypeApplication);
+
+        var diagnostic = SingleDiagnostic(result);
+        Assert.Equal(DiagnosticCode.SchemaVersionUnsupported, diagnostic.Code);
+    }
+
+    [Fact]
     public void Validate_ValidRelationshipDefinition_OneToMany_Passes()
     {
         var result = Validator.Validate(OneToManyRelationshipJson, DefinitionContractConstants.TypeRelationship);
