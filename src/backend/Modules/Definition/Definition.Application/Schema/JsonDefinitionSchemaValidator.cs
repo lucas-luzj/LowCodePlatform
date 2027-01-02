@@ -30,7 +30,9 @@ public sealed class JsonDefinitionSchemaValidator : IDefinitionSchemaValidator
         "https://schemas.lowcode-platform.local/definition/relationship/1.0.0",
         "https://schemas.lowcode-platform.local/common/definition-envelope/1.1.0",
         "https://schemas.lowcode-platform.local/definition/field/1.1.0",
-        EntitySchemaV1_1Id
+        EntitySchemaV1_1Id,
+        "https://schemas.lowcode-platform.local/remaining/computed-field-definition/1.0.0-draft",
+        "https://schemas.lowcode-platform.local/remaining/computation-expression-v2/1.0.0-draft"
     ];
 
     private static readonly IReadOnlyDictionary<string, string> SchemaIdByDefinitionType =
