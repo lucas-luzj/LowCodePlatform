@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue';
 import type { CSSProperties } from 'vue';
-import type { ConditionRef, LayoutNode } from '../../shared/contracts';
+import type { ConditionRef, DisplayRule, LayoutNode } from '../../shared/contracts';
 import ComponentHost from './ComponentHost.vue';
 import type { ComponentEventPayload } from './types';
 import { createRuntimeDiagnostic, injectDiagnosticsReporter } from './diagnostics';
@@ -9,6 +9,7 @@ import { createRuntimeDiagnostic, injectDiagnosticsReporter } from './diagnostic
 const props = defineProps<{
   node: LayoutNode;
   conditionEvaluator?: (condition: ConditionRef) => boolean;
+  displayRules?: DisplayRule[];
 }>();
 const emit = defineEmits<{ 'component-event': [payload: ComponentEventPayload] }>();
 
@@ -65,7 +66,117 @@ watch(
   },
   { immediate: true },
 );
-const visible = computed(() => visibility.value.visible);
+const reportedDisplayRuleDiagnostics = new Set<string>();
+const displayState = computed(() => {
+  let showRequested = false;
+  let hideRequested = false;
+  let enableRequested = false;
+  let disableRequested = false;
+  let required = false;
+  let readonly = false;
+  const ruleDiagnostics = [] as ReturnType<typeof createRuntimeDiagnostic>[];
+
+  for (const rule of props.displayRules ?? []) {
+    const matches = rule.target === props.node.id
+      || (props.node.type === 'component' && rule.target === props.node.component.component_id);
+    if (!matches) {
+      continue;
+    }
+
+    let active = false;
+    let failed = false;
+    try {
+      if (!props.conditionEvaluator) {
+        throw Object.assign(new Error('条件解析器未注册'), { code: 'CONDITION_UNRESOLVED' });
+      }
+      active = props.conditionEvaluator(rule.condition);
+    } catch (error) {
+      failed = true;
+      const rawCode =
+        typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+          ? error.code
+          : '';
+      const code = /^[A-Z][A-Z0-9_]{0,99}$/.test(rawCode)
+        ? rawCode
+        : 'CONDITION_EVALUATION_FAILED';
+      ruleDiagnostics.push(createRuntimeDiagnostic(
+        code,
+        '显示规则条件求值失败，已按安全限制处理目标节点。',
+        `/presentation/display_rules/${rule.rule_id}`,
+      ));
+    }
+
+    if (!active && !failed) {
+      continue;
+    }
+
+    switch (rule.effect) {
+      case 'show':
+        if (failed) hideRequested = true;
+        else showRequested = true;
+        break;
+      case 'hide':
+        hideRequested = true;
+        break;
+      case 'enable':
+        if (failed) disableRequested = true;
+        else enableRequested = true;
+        break;
+      case 'disable':
+        disableRequested = true;
+        break;
+      case 'require':
+        required = true;
+        break;
+      case 'readonly':
+        readonly = true;
+        break;
+    }
+  }
+
+  return {
+    visible: hideRequested ? false : showRequested ? true : true,
+    disabled: disableRequested ? true : enableRequested ? false : undefined,
+    required: required ? true : undefined,
+    readonly: readonly ? true : undefined,
+    diagnostics: ruleDiagnostics,
+  };
+});
+
+watch(
+  displayState,
+  (result) => {
+    for (const diagnostic of result.diagnostics) {
+      const key = `${diagnostic.code}|${diagnostic.path ?? ''}|${diagnostic.message}`;
+      if (reportedDisplayRuleDiagnostics.has(key)) {
+        continue;
+      }
+      reportedDisplayRuleDiagnostics.add(key);
+      diagnostics?.report(diagnostic);
+    }
+  },
+  { immediate: true },
+);
+
+const visible = computed(() => visibility.value.visible && displayState.value.visible);
+const effectiveComponentRef = computed(() => {
+  if (props.node.type !== 'component') {
+    return null;
+  }
+  const state = displayState.value;
+  if (state.disabled === undefined && state.required === undefined && state.readonly === undefined) {
+    return props.node.component;
+  }
+  return {
+    ...props.node.component,
+    props: {
+      ...(props.node.component.props ?? {}),
+      ...(state.disabled !== undefined ? { disabled: state.disabled } : {}),
+      ...(state.required !== undefined ? { required: true } : {}),
+      ...(state.readonly !== undefined ? { readonly: true } : {}),
+    },
+  };
+});
 
 const ALIGN_MAP: Record<string, string> = {
   start: 'flex-start',
@@ -168,6 +279,7 @@ function childKey(child: LayoutNode, index: number): string {
       :key="childKey(child, index)"
       :node="child"
       :condition-evaluator="conditionEvaluator"
+      :display-rules="displayRules"
       @component-event="emit('component-event', $event)"
     />
   </div>
@@ -178,7 +290,7 @@ function childKey(child: LayoutNode, index: number): string {
       class="f9-layout-grid__cell"
       :style="cellStyle(child)"
     >
-      <LayoutNodeRenderer :node="child" :condition-evaluator="conditionEvaluator" @component-event="emit('component-event', $event)" />
+      <LayoutNodeRenderer :node="child" :condition-evaluator="conditionEvaluator" :display-rules="displayRules" @component-event="emit('component-event', $event)" />
     </div>
   </div>
   <div v-else-if="node.type === 'flex'" class="f9-layout-flex" :style="flexStyle">
@@ -193,7 +305,7 @@ function childKey(child: LayoutNode, index: number): string {
   <ComponentHost
     v-else-if="node.type === 'component'"
     :node_id="node.id"
-    :component-ref="node.component"
+    :component-ref="effectiveComponentRef ?? node.component"
     @component-event="emit('component-event', $event)"
   >
     <template v-if="node.component.children && node.component.children.length > 0" #children>
