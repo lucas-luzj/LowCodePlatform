@@ -93,7 +93,7 @@
 ### 4.4 R2-2 执行顺序
 
 1. child_update/child_delete Runtime 首切片均已存在；下一步只做静态调用链复核，确认 A3、parent/child record scope、expected_version、BusinessData 同事务、audit/outbox 和整批回滚，没有证据的地方不重复造代码。
-2. replace_child_collection 已有首轮 Runtime 实现；下一步补齐平台固定批量上限，复核静态调用链，再进入 R2-5 真实 PostgreSQL 集中验收。
+2. replace_child_collection 已接入平台固定 200 条受影响子记录上限；下一步复核静态调用链并在 R2-5 真实 PostgreSQL 集中验收。
 3. Workflow Start/Task Action acceptance、durable consumer receipt、Operation execution Succeeded/Failed 终态回写和审计源码已接通；只修静态复核发现的具体问题。
 4. Business Action pinned BEP binding acceptance/consumer、BEP instance execution-id 幂等和 Operation start execution finalization 已接通；operation_sequence 与 reject/compensate 按 R2-DEC-04 的已批准语义实现，完成前继续 fail-closed。
 5. A3 task input field-usage mapping 仍需协议核实；不得将 JSON Schema property 自动等同于实体 field id。决策项已单独登记在 [R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md](R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md)。
