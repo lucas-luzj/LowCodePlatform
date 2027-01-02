@@ -5,6 +5,8 @@ using LowCodePlatform.Api.Auth;
 using LowCodePlatform.Api.Middleware;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Operation.Application.Validation;
+using LowCodePlatform.Operation.Application.Services;
+using LowCodePlatform.Operation.Domain.Operations;
 using LowCodePlatform.Operation.Contracts;
 
 namespace LowCodePlatform.Api.Endpoints;
@@ -131,9 +133,45 @@ public static class OperationEndpoints
         string operationId,
         HttpContext context,
         IOperationDefinitionRepository definitions,
+        OperationSequenceDefinitionResolver sequenceResolver,
         CancellationToken cancellationToken)
     {
         var operatorId = AdminIdentity.RequireOperatorId(context);
+        var current = await definitions.GetCurrentAsync(applicationCode, operationId, cancellationToken)
+            .ConfigureAwait(false)
+            ?? throw new OperationException(
+                OperationErrorCodes.NotFound,
+                $"Operation draft '{operationId}' was not found in application '{applicationCode}'.",
+                404);
+
+        if (current.Document is null)
+            throw new OperationException(
+                OperationErrorCodes.DefinitionInvalid,
+                "The Operation draft document is missing.",
+                422);
+
+        var parsedDefinition = OperationDefinitionParser.Parse(current.Document);
+        var binding = parsedDefinition.BusinessAction?.ActionBinding;
+        if (string.Equals(binding?.Type, "operation_sequence", StringComparison.Ordinal))
+        {
+            try
+            {
+                await sequenceResolver.ResolveAsync(
+                    applicationCode,
+                    current.ApplicationDbId,
+                    parsedDefinition,
+                    binding!,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationSequenceDefinitionException exception)
+            {
+                throw new OperationException(
+                    OperationErrorCodes.DefinitionInvalid,
+                    $"The operation_sequence cannot be published: {exception.Message}",
+                    422);
+            }
+        }
+
         var record = await definitions
             .PublishAsync(applicationCode, operationId, operatorId, cancellationToken)
             .ConfigureAwait(false);
