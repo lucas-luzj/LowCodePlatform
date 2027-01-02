@@ -167,22 +167,34 @@ public sealed class BusinessModuleApiTests : UiApiTestBase
         {
             await connection.OpenAsync();
             await using var transaction = await connection.BeginTransactionAsync();
-            await using var command = new NpgsqlCommand(
+            await using (var moduleInsert = new NpgsqlCommand(
                 """
                 INSERT INTO business_module.module (id, application_code, module_code, current_version)
-                VALUES (@module_id, @application_code, @module_code, 1);
-                INSERT INTO business_module.module_version
-                    (id, module_id, module_version, status, draft_revision, content, content_hash)
-                VALUES (@version_id, @module_id, 1, 'Ready', 1, '{}'::jsonb, @content_hash);
+                VALUES (@module_id, @application_code, @module_code, 1)
                 """,
                 connection,
-                transaction);
-            command.Parameters.AddWithValue("module_id", moduleId);
-            command.Parameters.AddWithValue("application_code", ApplicationCode);
-            command.Parameters.AddWithValue("module_code", ModuleCode);
-            command.Parameters.AddWithValue("version_id", moduleVersionId);
-            command.Parameters.AddWithValue("content_hash", contentHash);
-            await command.ExecuteNonQueryAsync();
+                transaction))
+            {
+                moduleInsert.Parameters.AddWithValue("module_id", moduleId);
+                moduleInsert.Parameters.AddWithValue("application_code", ApplicationCode);
+                moduleInsert.Parameters.AddWithValue("module_code", ModuleCode);
+                await moduleInsert.ExecuteNonQueryAsync();
+            }
+
+            await using (var versionInsert = new NpgsqlCommand(
+                """
+                INSERT INTO business_module.module_version
+                    (id, module_id, module_version, status, draft_revision, content, content_hash)
+                VALUES (@version_id, @module_id, 1, 'Ready', 1, '{}'::jsonb, @content_hash)
+                """,
+                connection,
+                transaction))
+            {
+                versionInsert.Parameters.AddWithValue("version_id", moduleVersionId);
+                versionInsert.Parameters.AddWithValue("module_id", moduleId);
+                versionInsert.Parameters.AddWithValue("content_hash", contentHash);
+                await versionInsert.ExecuteNonQueryAsync();
+            }
             await transaction.CommitAsync();
         }
 
