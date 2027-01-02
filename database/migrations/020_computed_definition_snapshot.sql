@@ -49,15 +49,15 @@ BEGIN
      WHERE dv.id = NEW.definition_version_id;
 
     IF NOT FOUND
-       OR v_definition_type <> 'entity'
-       OR v_status <> 'published'
-       OR NEW.snapshot->>'schema_version' <> NEW.schema_version
-       OR NEW.snapshot->>'snapshot_id' <> NEW.snapshot_id::text
-       OR NEW.snapshot->>'application_id' <> v_application_code
-       OR NEW.snapshot->>'entity_id' <> v_definition_code
-       OR (NEW.snapshot->>'definition_version')::INTEGER <> v_version
-       OR NEW.snapshot->>'definition_schema_version' <> v_definition_schema_version
-       OR NEW.snapshot->>'definition_content_hash' <> v_content_hash THEN
+       OR v_definition_type IS DISTINCT FROM 'entity'
+       OR v_status IS DISTINCT FROM 'published'
+       OR NEW.snapshot->>'schema_version' IS DISTINCT FROM NEW.schema_version
+       OR NEW.snapshot->>'snapshot_id' IS DISTINCT FROM NEW.snapshot_id::text
+       OR NEW.snapshot->>'application_id' IS DISTINCT FROM v_application_code
+       OR NEW.snapshot->>'entity_id' IS DISTINCT FROM v_definition_code
+       OR (NEW.snapshot->>'definition_version')::INTEGER IS DISTINCT FROM v_version
+       OR NEW.snapshot->>'definition_schema_version' IS DISTINCT FROM v_definition_schema_version
+       OR NEW.snapshot->>'definition_content_hash' IS DISTINCT FROM v_content_hash THEN
         RAISE EXCEPTION 'Computed definition snapshot identity does not match its published entity version'
             USING ERRCODE = 'check_violation';
     END IF;
@@ -102,8 +102,8 @@ BEGIN
      WHERE d.id = NEW.definition_id;
 
     IF NEW.status <> 'published'
-       OR v_definition_type <> 'entity'
-       OR NEW.schema_version <> '1.1.0' THEN
+       OR v_definition_type IS DISTINCT FROM 'entity'
+       OR NEW.schema_version IS DISTINCT FROM '1.1.0' THEN
         RETURN NEW;
     END IF;
 
@@ -132,7 +132,7 @@ $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS trg_definition_version_requires_computed_snapshot
     ON definition.definition_version;
 CREATE CONSTRAINT TRIGGER trg_definition_version_requires_computed_snapshot
-    AFTER UPDATE OF status ON definition.definition_version
+    AFTER INSERT OR UPDATE ON definition.definition_version
     DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW
     WHEN (NEW.status = 'published')
