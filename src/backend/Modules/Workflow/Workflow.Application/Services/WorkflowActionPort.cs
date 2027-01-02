@@ -1,4 +1,6 @@
+using System.Text.Json;
 using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Operation.Application.Abstractions;
 using LowCodePlatform.Workflow.Application.Abstractions;
 
@@ -60,6 +62,36 @@ public sealed class WorkflowActionPort : IWorkflowActionPort
         if (instance is null || instance.ApplicationDbId != applicationId)
             return null;
 
+        var definitionRecord = await _definitions.GetPublishedAsync(
+            instance.ApplicationCode,
+            instance.WorkflowId,
+            instance.WorkflowVersion,
+            cancellationToken).ConfigureAwait(false);
+        if (definitionRecord?.Document is null)
+            return null;
+
+        var taskStep = definitionRecord.Document.Steps?
+            .SingleOrDefault(step => string.Equals(step.StepId, task.StepId, StringComparison.Ordinal));
+        if (taskStep is null
+            || !string.Equals(taskStep.Type, WorkflowContractConstants.StepTypeHumanTask, StringComparison.Ordinal)
+            || taskStep.Task is null
+            || !SchemasEqual(task.InputSchema, taskStep.Task.InputSchema))
+        {
+            return null;
+        }
+
+        var inputBindings = (taskStep.Task.InputPropertyBindings ?? [])
+            .Select(binding => new OperationWorkflowTaskInputPropertyBinding
+            {
+                PropertyName = binding.PropertyName,
+                Kind = binding.Kind,
+                EntityId = binding.EntityId,
+                FieldId = binding.FieldId,
+                EntityDefinitionVersion = binding.EntityDefinitionVersion,
+                Usage = binding.Usage
+            })
+            .ToArray();
+
         return new WorkflowTaskAuthorizationTarget(
             instance.ApplicationDbId,
             instance.Id,
@@ -69,6 +101,14 @@ public sealed class WorkflowActionPort : IWorkflowActionPort
             instance.TargetEntityId,
             instance.TargetRecordId,
             task.Version,
-            task.InputSchema);
+            task.InputSchema,
+            inputBindings);
+    }
+
+    private static bool SchemasEqual(JsonElement? left, JsonElement? right)
+    {
+        if (left is null || right is null)
+            return left is null && right is null;
+        return string.Equals(left.Value.GetRawText(), right.Value.GetRawText(), StringComparison.Ordinal);
     }
 }
