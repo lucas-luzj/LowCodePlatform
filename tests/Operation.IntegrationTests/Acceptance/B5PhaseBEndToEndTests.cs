@@ -2418,7 +2418,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     private static string BuildFailingBusinessActionBepDefinition(string bepId) =>
-        $"""
+        $$"""
         {
           "bep_id": "{{bepId}}",
           "version": 1,
