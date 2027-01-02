@@ -999,6 +999,74 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     }
 
     [PostgresFact]
+    public async Task ChildUpdate_EnforcesChildRecordScopeBeforeBusinessDataWrite()
+    {
+        await SeedWriteApplicationAsync();
+        await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.All());
+        await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.CurrentDepartment());
+        await GrantApplicationAccessAsync(WriteApplication, ViewerRole);
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_child_update_scope",
+            BuildCreateParentDefinition("create_w_parent_for_child_update_scope", withChildren: true));
+
+        using var created = await ExecuteForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_child_update_scope",
+            BuildCreateExecuteBody(
+                """{ "title": "P-CHILD-UPDATE-SCOPE", "items": [ { "label": "before-scope" } ] }""",
+                "child-update-scope-parent-create"));
+        Assert.Equal(200, (int)created.StatusCode);
+        var createdJson = await ReadJsonAsync(created);
+        var parentId = createdJson.GetProperty("output").GetProperty("record_id").GetGuid();
+        var childId = createdJson.GetProperty("output").GetProperty("children").GetProperty("w_parent_children")[0]
+            .GetProperty("record_id").GetGuid();
+
+        var otherDepartmentId = await Database.CreateDepartmentAsync("dept_child_update_other", "子记录更新测试部门");
+        await Database.SetRecordOwnerDepartmentAsync(childId, otherDepartmentId);
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "update_w_parent_children_scope",
+            BuildChildUpdateDefinition("update_w_parent_children_scope"));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = parentId.ToString("D"),
+            ["expected_version"] = 1,
+            ["idempotency_key"] = "child-update-record-scope",
+            ["input"] = new JsonObject
+            {
+                ["order_id"] = parentId.ToString("D"),
+                ["lines"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["id"] = childId.ToString("D"),
+                        ["version"] = 1,
+                        ["label"] = "must-not-update"
+                    }
+                }
+            }
+        };
+
+        using var response = await ExecuteForAppAsync(
+            WriteApplication,
+            "update_w_parent_children_scope",
+            request.ToJsonString());
+        await AssertErrorAsync(response, 403, "OPERATION_CHILD_FORBIDDEN");
+
+        var childState = await Database.GetRecordStateAsync(childId);
+        Assert.NotNull(childState);
+        Assert.Equal(1, childState!.Version);
+        using var childData = JsonDocument.Parse(childState.DataJson);
+        Assert.Equal("before-scope", childData.RootElement.GetProperty("label").GetString());
+        Assert.Equal(1, await Database.CountExecutionAsync());
+        Assert.Equal(1, await Database.CountIdempotencyAsync());
+        Assert.Equal(1, await Database.CountAuditAsync());
+        Assert.Equal(1, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
     public async Task ChildDelete_EnforcesParentRecordScopeBeforeSoftDelete()
     {
         await SeedWriteApplicationAsync();
