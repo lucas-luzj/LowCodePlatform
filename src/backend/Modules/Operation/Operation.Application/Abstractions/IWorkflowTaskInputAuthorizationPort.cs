@@ -12,6 +12,7 @@ public interface IWorkflowTaskInputAuthorizationPort
 {
     Task ValidateAsync(
         string applicationCode,
+        string authorizationAction,
         Guid applicationId,
         WorkflowTaskAuthorizationTarget taskTarget,
         JsonElement input,
