@@ -21,6 +21,7 @@ public static class WorkflowApplicationServiceCollectionExtensions
         services.TryAddSingleton<IWorkflowEventFaultInjector, NoopWorkflowEventFaultInjector>();
         services.TryAddScoped<IWorkflowRuntime, WorkflowRuntime>();
         services.TryAddScoped<IWorkflowActionPort, WorkflowActionPort>();
+        services.TryAddScoped<IWorkflowTaskResultProjector, WorkflowTaskResultProjector>();
         services.TryAddEnumerable(ServiceDescriptor.Scoped<IOutboxEventTypeHandler, WorkflowOutboxEventHandler>());
 
         return services;
