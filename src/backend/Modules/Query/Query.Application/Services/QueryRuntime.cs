@@ -253,42 +253,41 @@ public sealed class QueryRuntime : IQueryRuntime
         };
     }
 
-    private IReadOnlyDictionary<string, QueryFieldPermissionProjection>? ProjectFieldPermissions(
+    private IReadOnlyDictionary<string, QueryFieldPermissionProjection> ProjectFieldPermissions(
         ValidatedQueryPlan plan)
     {
-        if (_fieldAccessEvaluator is null)
-        {
-            return null;
-        }
-
         var result = new Dictionary<string, QueryFieldPermissionProjection>(StringComparer.Ordinal);
         foreach (var fieldId in plan.Fields.Keys.OrderBy(value => value, StringComparer.Ordinal))
         {
-            var canRead = _fieldAccessEvaluator.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Read);
-            var canWrite = _fieldAccessEvaluator.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Write);
-            var canFilter = _fieldAccessEvaluator.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Filter);
-            var canSort = _fieldAccessEvaluator.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Sort);
-            var canAggregate = _fieldAccessEvaluator.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Aggregate);
-            var canExport = _fieldAccessEvaluator.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Export);
-            var canCompute = _fieldAccessEvaluator.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Compute);
+            // The state enum is the A3-authoritative field permission vocabulary approved
+            // by R2-DEC-13. A missing A3 evaluator produces an empty projection, never visible.
+            var state = _fieldAccessEvaluator is null
+                ? "hidden"
+                : plan.FieldPolicies.TryGetValue(fieldId, out var policy)
+                    ? policy.Level switch
+                    {
+                        FieldPermissionLevel.Edit => "visible",
+                        FieldPermissionLevel.Masked => "masked",
+                        FieldPermissionLevel.Read => "readonly",
+                        FieldPermissionLevel.WriteOnly => "write_only",
+                        FieldPermissionLevel.Hidden => "hidden",
+                        _ => "hidden"
+                    }
+                    : "visible";
 
-            // Do not disclose field identifiers for fields with no permitted usage.
-            if (!canRead && !canWrite && !canFilter && !canSort && !canAggregate && !canExport && !canCompute)
-            {
-                continue;
-            }
+            var canFilter = _fieldAccessEvaluator?.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Filter) ?? false;
+            var canSort = _fieldAccessEvaluator?.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Sort) ?? false;
+            var canAggregate = _fieldAccessEvaluator?.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Aggregate) ?? false;
+            var canExport = _fieldAccessEvaluator?.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Export) ?? false;
+            var canCompute = _fieldAccessEvaluator?.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Compute) ?? false;
 
-            var masked = plan.FieldPolicies.TryGetValue(fieldId, out var policy)
-                && policy.Level == FieldPermissionLevel.Masked;
             result[fieldId] = new QueryFieldPermissionProjection(
-                canRead,
-                canWrite,
+                state,
                 canFilter,
                 canSort,
                 canAggregate,
                 canExport,
-                canCompute,
-                masked);
+                canCompute);
         }
 
         return result;
