@@ -132,6 +132,38 @@ BEGIN
                 USING ERRCODE = 'integrity_constraint_violation';
         END IF;
 
+        IF NOT (
+            OLD.status = NEW.status
+            OR (OLD.status = 'Pending' AND NEW.status = 'Running')
+            OR (OLD.status = 'Running' AND NEW.status IN ('Succeeded', 'Failed'))
+        ) THEN
+            RAISE EXCEPTION 'Invalid Operation sequence step status transition: % -> %', OLD.status, NEW.status
+                USING ERRCODE = 'integrity_constraint_violation';
+        END IF;
+
+        IF NOT (
+            OLD.compensation_status IS NOT DISTINCT FROM NEW.compensation_status
+            OR (OLD.compensation_status IS NULL AND NEW.compensation_status IN ('Pending', 'Running'))
+            OR (OLD.compensation_status = 'Pending' AND NEW.compensation_status = 'Running')
+            OR (OLD.compensation_status = 'Running' AND NEW.compensation_status IN ('Compensated', 'CompensationFailed'))
+        ) THEN
+            RAISE EXCEPTION 'Invalid Operation sequence compensation status transition: % -> %', OLD.compensation_status, NEW.compensation_status
+                USING ERRCODE = 'integrity_constraint_violation';
+        END IF;
+
+        IF OLD.status = 'Succeeded'
+            AND (NEW.child_execution_id IS DISTINCT FROM OLD.child_execution_id
+                OR NEW.projected_output IS DISTINCT FROM OLD.projected_output) THEN
+            RAISE EXCEPTION 'Successful sequence step execution result is immutable'
+                USING ERRCODE = 'integrity_constraint_violation';
+        END IF;
+
+        IF OLD.compensation_execution_id IS NOT NULL
+            AND NEW.compensation_execution_id IS DISTINCT FROM OLD.compensation_execution_id THEN
+            RAISE EXCEPTION 'Sequence compensation execution identity is immutable'
+                USING ERRCODE = 'integrity_constraint_violation';
+        END IF;
+
         IF NEW.revision <> OLD.revision + 1 THEN
             RAISE EXCEPTION 'Sequence receipt revision must advance exactly once'
                 USING ERRCODE = 'integrity_constraint_violation';
