@@ -71,6 +71,41 @@ public sealed class ComputedFieldDefinitionValidatorTests
     }
 
     [Fact]
+    public async Task Validate_ComputedFieldDependencyCycleIsRejected()
+    {
+        var json = Mutate(Sample, root =>
+        {
+            var fields = root["content"]!["fields"]!.AsArray();
+            fields[^1]!["computed"]!["expression"] =
+                new JsonObject { ["kind"] = "field_ref", ["field"] = "is_priority_2" };
+            fields[^1]!["computed"]!["dependencies"] = new JsonArray("is_priority_2");
+            fields.Add(new JsonObject
+            {
+                ["field_id"] = "is_priority_2",
+                ["name"] = "是否优先订单副本",
+                ["type"] = "boolean",
+                ["required"] = false,
+                ["readonly"] = true,
+                ["computed"] = new JsonObject
+                {
+                    ["schema_version"] = "1.0.0",
+                    ["field_id"] = "is_priority_2",
+                    ["mode"] = "display",
+                    ["result_type"] = "boolean",
+                    ["expression"] = new JsonObject { ["kind"] = "field_ref", ["field"] = "is_priority" },
+                    ["dependencies"] = new JsonArray("is_priority"),
+                    ["expression_version"] = 2
+                }
+            });
+        });
+
+        var diagnostics = await ValidateAsync(json);
+
+        Assert.Contains(diagnostics, diagnostic =>
+            diagnostic.Code == DiagnosticCode.ComputedFieldDependencyCycle);
+    }
+
+    [Fact]
     public async Task Validate_ExpressionResultTypeMustMatchFieldType()
     {
         var json = Mutate(Sample, root =>
