@@ -1102,8 +1102,23 @@ public sealed class QueryValidator : IQueryValidator
         string usage,
         string context)
     {
-        if (policies.TryGetValue(fieldId, out var rule)
-            && rule.Usages is not null
+        if (!policies.TryGetValue(fieldId, out var rule))
+        {
+            return;
+        }
+
+        // Masked values may be displayed only after masking. Filtering, sorting,
+        // grouping, aggregation or export against the raw value would create an inference
+        // channel even when the read projection itself is masked.
+        if (rule.Level == FieldPermissionLevel.Masked
+            && !string.Equals(usage, AuthorizationContractConstants.FieldUsageRead, StringComparison.Ordinal))
+        {
+            throw QueryException.Forbidden(
+                QueryErrorCodes.QueryFieldUsageForbidden,
+                $"Masked field '{fieldId}' is not permitted for usage '{usage}' in {context}.");
+        }
+
+        if (rule.Usages is not null
             && !rule.Usages.Contains(usage, StringComparer.Ordinal))
         {
             throw QueryException.Forbidden(
