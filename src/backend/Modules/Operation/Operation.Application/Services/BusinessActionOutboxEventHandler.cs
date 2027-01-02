@@ -125,12 +125,13 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
             int? bepVersion = null;
             if (isBepBinding)
             {
+                var bepBinding = binding!;
                 bepId = ReadRequiredString(payload, "bep_id");
                 var parsedBepVersion = ReadRequiredInt32(payload, "bep_version");
                 bepVersion = parsedBepVersion;
                 if (parsedBepVersion < 1
-                    || !string.Equals(binding!.BepId, bepId, StringComparison.Ordinal)
-                    || (binding.BepVersion is { } requestedVersion && requestedVersion != parsedBepVersion))
+                    || !string.Equals(bepBinding.BepId, bepId, StringComparison.Ordinal)
+                    || (bepBinding.BepVersion is { } requestedVersion && requestedVersion != parsedBepVersion))
                 {
                     return await RejectAndFinalizeAsync(
                         acceptedExecution,
