@@ -33,12 +33,13 @@ REM-BDM-015 冻结动作集合：
 - module:read_history
 - module:read_publication
 
-负责人已批准 R2-DEC-06；A3 Registry、Schema 1.1.0、migration 016 与测试源码已提交。当前仍需把 BusinessModule 管理入口接入 PDP 并验证。原先阻塞描述保留为历史背景。\n\n当前 A3 的 ResourceAuthorizationRegistry 已登记：
+负责人已批准 R2-DEC-06；A3 Registry、Schema 1.1.0、migration 016 与测试源码已提交。Draft create/edit/validate/read API 已按动作接入 PDP，仍需执行测试并补齐 publish/activate/history/publication 其余端点的逐动作审计。\n\n当前 A3 的 ResourceAuthorizationRegistry 已登记：
 
 - application：discover、access、admin
 - page：read、interact、design、publish
+- business_module：create、edit_draft、validate、publish、activate、read_draft、read_history、read_publication
 
-因此协议决策已批准并完成首个实现切片。所有动作必须按 business_module resource 精确匹配；不得粗略映射为 application.admin。尚未完成的 API PDP 接线仍保持 fail-closed。
+所有动作必须按 business_module resource 精确匹配；不得粗略映射为 application.admin。未实现的管理入口保持 fail-closed。
 
 **批准方案（R2-DEC-06）：** 新增 business_module resource type，resource identity 为 application_id + module_code，动作采用上列八项；publish/activate 为 high-risk actions。未自动授予任何角色权限；显式 deny 优先，未知 resource/action 拒绝。
 
@@ -48,7 +49,7 @@ REM-BDM-015 冻结动作集合：
 4. 每个动作的审计事件、缓存/高风险策略及错误码映射；
 5. 对现有 A3 application/page policy 的向后兼容要求。
 
-在完成每个管理端点的 PDP 调用与逐动作测试前，草稿服务仍不得作为普通业务主体 HTTP 管理端点开放。PlatformAdmin-only 临时接口不能替代逐动作 A3 授权。
+Draft create/edit/validate/read 已逐动作接入 PDP；尚未完成的 publish/activate/history/publication 入口仍不得开放。PlatformAdmin-only 临时接口不能替代逐动作 A3 授权。
 
 ## 3. 阻塞二：BusinessModule content_hash 的哈希输入尚未明确
 
