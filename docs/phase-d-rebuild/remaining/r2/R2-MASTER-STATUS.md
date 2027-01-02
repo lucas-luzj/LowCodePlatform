@@ -619,7 +619,7 @@
 
 - Current main RuntimePageHost compiles one RenderPlan, loads the plan's bindings through BqmQueryAdapter/HttpListDataSource, projects binding state with applyBindingDataToPlan, then renders only through RenderPlanRenderer. The old direct ListRenderer/FormRenderer/DetailView branch is absent.
 - Added a source-map revalidation note so earlier historical descriptions of a double-render path are not treated as current implementation.
-- R2-4 remains PARTIAL: QueryDefinition exact snapshots, server ConditionRef resolver, explicit Detail/Form locator, server field-permission projection and D5 published-module production binding are still open.
+- R2-4 remains PARTIAL: QueryDefinition now has a first-class Definition schema/type and exact published entity version/hash validation, but the QueryDefinition runtime resolver/binding_snapshot (query id/version + entity/field snapshot + module publication id), server ConditionRef resolver, create-form permission metadata binding, relationship field-permission projection, explicit Detail/Form locator and D5 published-module production binding are still open.
 
 ### 11.48 R2 integration CI findings and targeted fixes (2027-01-02)
 
@@ -641,3 +641,11 @@
 - BqmQueryAdapter rejects missing/malformed permission snapshots. RuntimePageHost applies the projection to bound RenderPlan components: list/detail fields require visible/readonly/masked; bound forms keep visible/readonly/masked/write_only, make readonly/masked fields readonly, and never hydrate write_only values. Missing/custom permission metadata hides fields, and bound fields stay hidden while loading/error.
 - FieldAccessPurpose now covers all usage categories; WriteOnly/Masked/Read/Edit semantics and usage whitelists are tested. Existing PCR-004 masked query-usage behavior is preserved.
 - Added Query PostgreSQL assertions and frontend C7 list/form tests. This is source-updated but not yet CI-verified.
+
+### 11.51 QueryDefinition becomes a first-class Definition snapshot
+
+- Added Definition type `query`, common envelope support, `definition/query/1.0.0` schema and migration `011_query_definition_type.sql`.
+- QueryDefinition pins `entity.definition_id`, `entity.definition_version` and `entity.content_hash`; its frozen projection/filter parameter schema/sort/pagination/compiler/runtime versions are schema-validated.
+- DefinitionValidationCoordinator now requires the exact referenced entity version to be published, verifies its content hash, validates projection/filter/sort field references, declared parameter names/types, filter operator/type compatibility, pagination bounds and supported BQM compiler/runtime version.
+- Added schema unit tests and PostgreSQL management API tests for valid publication, entity hash mismatch and unknown field rejection.
+- This closes only the Definition storage/schema/semantic-validation slice of R2-DEC-09/REM-003 GAP-03/GAP-04. QueryDefinition runtime resolver, query_id+query_version BQM binding, binding_snapshot, module publication id and exact runtime entity snapshot enforcement remain open; no R2-4 sign-off.
