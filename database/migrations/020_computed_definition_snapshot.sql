@@ -90,3 +90,44 @@ CREATE TRIGGER trg_computed_definition_snapshot_immutable
 
 CREATE INDEX IF NOT EXISTS ix_computed_definition_snapshot_version
     ON definition.computed_definition_snapshot (definition_version_id);
+CREATE OR REPLACE FUNCTION definition.require_computed_snapshot_for_published_entity()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_has_computed_fields BOOLEAN;
+BEGIN
+    IF NEW.status <> 'published'
+       OR NEW.definition_type <> 'entity'
+       OR NEW.schema_version <> '1.1.0' THEN
+        RETURN NEW;
+    END IF;
+
+    SELECT EXISTS (
+        SELECT 1
+          FROM jsonb_array_elements(
+              COALESCE(NEW.content #> '{content,fields}', '[]'::jsonb)
+          ) AS field
+         WHERE field ? 'computed'
+    ) INTO v_has_computed_fields;
+
+    IF v_has_computed_fields
+       AND NOT EXISTS (
+           SELECT 1
+             FROM definition.computed_definition_snapshot snapshot
+            WHERE snapshot.definition_version_id = NEW.id
+       ) THEN
+        RAISE EXCEPTION 'Published computed entity version requires an immutable computed-definition snapshot'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_definition_version_requires_computed_snapshot
+    ON definition.definition_version;
+CREATE CONSTRAINT TRIGGER trg_definition_version_requires_computed_snapshot
+    AFTER UPDATE OF status ON definition.definition_version
+    DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW
+    WHEN (NEW.status = 'published')
+    EXECUTE FUNCTION definition.require_computed_snapshot_for_published_entity();
