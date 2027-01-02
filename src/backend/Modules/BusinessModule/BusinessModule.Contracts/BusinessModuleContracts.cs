@@ -97,6 +97,82 @@ public sealed record BusinessModuleDraftSaveResult(
     BusinessModuleDraftRecord? Draft,
     IReadOnlyList<BusinessModuleDiagnostic> Diagnostics);
 
+public sealed record BusinessModulePublicationWriteRequest(
+    Guid PublicationId,
+    string ApplicationCode,
+    string ModuleCode,
+    int ModuleVersion,
+    long ExpectedDraftRevision,
+    string DefinitionSchemaVersion,
+    string CompilerVersion,
+    string ContentHash,
+    string ArtifactHash,
+    JsonElement Snapshot,
+    Guid? PublishedBy);
+
+public sealed record BusinessModulePublishedSnapshotRecord(
+    Guid PublicationId,
+    string ApplicationCode,
+    string ModuleCode,
+    int ModuleVersion,
+    string DefinitionSchemaVersion,
+    string CompilerVersion,
+    string ContentHash,
+    string ArtifactHash,
+    JsonElement Snapshot,
+    DateTimeOffset PublishedAt,
+    Guid? PublishedBy);
+
+public sealed record BusinessModuleActivationPointerRecord(
+    string ApplicationCode,
+    string ModuleCode,
+    Guid PublicationId,
+    long ActivationRevision,
+    DateTimeOffset ActivatedAt,
+    Guid? ActivatedBy);
+
+public sealed class BusinessModulePublicationConcurrencyException : Exception
+{
+    public BusinessModulePublicationConcurrencyException(string message) : base(message) { }
+}
+
+public sealed class BusinessModuleActivationConcurrencyException : Exception
+{
+    public BusinessModuleActivationConcurrencyException(long expectedRevision, long? actualRevision)
+        : base($"BusinessModule activation revision conflict. Expected {expectedRevision}; actual {actualRevision?.ToString() ?? "missing"}.")
+    {
+        ExpectedRevision = expectedRevision;
+        ActualRevision = actualRevision;
+    }
+
+    public long ExpectedRevision { get; }
+    public long? ActualRevision { get; }
+}
+
+public interface IBusinessModulePublicationRepository
+{
+    Task<BusinessModulePublishedSnapshotRecord> PublishAsync(
+        BusinessModulePublicationWriteRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<BusinessModuleActivationPointerRecord> ActivateAsync(
+        string applicationCode,
+        string moduleCode,
+        Guid publicationId,
+        long expectedActivationRevision,
+        Guid? activatedBy,
+        CancellationToken cancellationToken = default);
+
+    Task<BusinessModulePublishedSnapshotRecord?> GetPublicationAsync(
+        Guid publicationId,
+        CancellationToken cancellationToken = default);
+
+    Task<BusinessModuleActivationPointerRecord?> GetActivationAsync(
+        string applicationCode,
+        string moduleCode,
+        CancellationToken cancellationToken = default);
+}
+
 public sealed class BusinessModuleDraftConcurrencyException : Exception
 {
     public BusinessModuleDraftConcurrencyException(long expectedRevision, long? actualRevision)
