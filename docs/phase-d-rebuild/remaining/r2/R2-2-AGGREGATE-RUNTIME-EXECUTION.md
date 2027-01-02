@@ -99,19 +99,18 @@ No Operation code may write `business.business_record` directly. BusinessData re
 - Replay 重新评估 parent/child A3，检查删除行仍为 deleted 状态并按 owner scope 授权；子事件通过 deleted-row identity 匹配授权实体。
 - 已新增真实 PostgreSQL 集成测试源码覆盖多子删除、第二条子版本冲突整批回滚、软删除版本变化和幂等重放；显式 restrict/cascade override 另有 501 fail-closed 且无持久化副作用的负向测试；新增重复 child ID、跨父记录伪造 ID、父/子 record-scope 拒绝、权限收紧后的删除重放拒绝测试；未执行。
 
-## 5. replace_child_collection 第三切片：实施前必须解决的契约问题
+## 5. replace_child_collection 第三切片：已批准语义与实施要求
 
-REM-OP-002 已冻结“集合替换差异语义”。历史 `PROTOCOL-CHANGE-REQUEST.md` 曾提出在父锁内按输入执行保留/更新/新增/删除差异，但它是历史建议文本；当前冻结 Schema/DTO 只声明每个 relationship 一条 mutation 的 operation/id/version/parent_binding/delete_mode，且 Parser 禁止重复 relationship_id。当前向量也没有定义同一集合混合 create/update/delete 的 item-level 标记。因此，冻结登记册与当前可机读 Schema 之间存在表达能力缺口。以下内容必须先从已批准冻结材料确认：
+R2-DEC-03 已由项目负责人批准。Runtime 必须按以下确定语义实施，不再等待协议澄清。当前 DTO/Schema 的表达能力不足时，应按 DEC-03 增加最小 item-level mapping/operation 字段与版本化 Schema，不得继续以缺少字段为由停留在 501。
 
-1. 输入集合是否代表完整期望集合；省略的旧子记录是否删除。
-2. 同一 relationship 的单条 mutation 如何表达混合新增/更新/删除；当前 DTO 的 relationship_id 去重规则与该要求冲突。
-3. 空数组是否代表清空集合；字段缺失与空数组是否有不同含义。
-4. 历史建议中的 collection_version_field 是否属于最终冻结协议；当前 DTO 没有该字段。
-5. 新增项 ID 由服务端分配还是客户端提供；删除项如何声明 expected_version。
-6. 若无集合 revision，父 expected_version 是否需要在每次子变更后递增；当前 Operation/BusinessData 端口没有专用 aggregate-root touch/revision 命令。
-7. 子记录跨 relationship 的排序/稳定顺序和最大批量限制。
-
-以上语义不能由 Runtime 作者自行推断。实现前需从已批准的 REM-OP-002 原始冻结材料/DECISION-001 找到明确条款；若确实不存在，提交协议澄清请求，不修改现有 Schema 猜测语义。
+1. 请求中出现的 relationship collection 是本次操作完成后的完整期望集合；未包含的现存子项视为待删除。
+2. 字段缺失表示不修改集合；空数组表示清空该 relationship 下全部子项。
+3. 每个 item 必须显式标记 create/update，并对 update/delete 提供稳定 child record ID 与 expected_version；不得通过数组位置识别记录。
+4. 默认 target 继承 parent target；任何 target override 必须显式映射并在该 step/item 重新执行 A3 与 record-scope。
+5. 父记录先锁定；随后锁定该 relationship 下全部现存子记录并检查归属/版本；父、保留/新增/删除子项分别执行 A3 action 与 record-scope/field usage。
+6. 删除策略由 BusinessData 已发布 relationship policy 决定；客户端不得覆盖 restrict/cascade。任何策略拒绝则整体失败。
+7. 所有 create/update/delete 在同一 PostgreSQL transaction 中执行；任一失败全部回滚，audit/Outbox 与业务写入同事务。
+8. 不新增独立 collection revision；父 expected_version 是本次聚合操作的并发门禁，子项 expected_version 是逐子项并发门禁。最大批量 100 items；超限在受理阶段拒绝。
 
 ## 6. 实施任务与验收
 
@@ -128,12 +127,12 @@ REM-OP-002 已冻结“集合替换差异语义”。历史 `PROTOCOL-CHANGE-REQ
 
 ## 7. 当前决策
 
-- child_update 首切片已提交但未验证；先完成静态复核与测试覆盖，再扩展。
-- 不增加新的 aggregate DTO/Schema/Parser 字段，除非正式核实上述冻结表达能力冲突并获批准。
+- R2-DEC-03 已批准；replace_child_collection 必须按 §5 的全量替换语义实现。
+- 当前 DTO/Schema/Parser 若不能表达 item-level create/update/delete，允许按批准语义做最小版本化扩展，并补齐 vectors/Contracts。
 - 不实现关系 link/unlink（REM-OP-006 属 Batch B / PROPOSED）。
 - 不将父子写操作拆成多个独立 Operation。
 - 不直接 SQL 写业务记录。
-- 不在 child_update 完成前并行铺开 child_delete/replace，避免把同一处 Runtime 管线做成三套不一致实现。
+- 复用 child_update/child_delete 已有事务执行路径，不复制第二套 Runtime。
 
 ## 8. 2027-01-02 mainline status correction
 
