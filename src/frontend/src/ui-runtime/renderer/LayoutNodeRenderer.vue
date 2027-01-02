@@ -32,10 +32,13 @@ const visibility = computed(() => {
   try {
     return { visible: props.conditionEvaluator(condition) };
   } catch {
-    const code =
+    const rawCode =
       typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
         ? error.code
-        : 'CONDITION_EVALUATION_FAILED';
+        : '';
+    const code = /^[A-Z][A-Z0-9_]{0,99}$/.test(rawCode)
+      ? rawCode
+      : 'CONDITION_EVALUATION_FAILED';
     return {
       visible: false as const,
       diagnostic: createRuntimeDiagnostic(
