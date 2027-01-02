@@ -34,6 +34,21 @@ public static class JsonExpressionFunctionRegistryLoader
         return registry;
     }
 
+    /// <summary>
+    /// SHA-256 digest of the exact embedded registry artifact bytes. Published computation
+    /// snapshots pin this digest so a runtime cannot silently substitute a different registry
+    /// with the same numeric version.
+    /// </summary>
+    public static string GetEmbeddedDefaultContentHash()
+    {
+        using var stream = typeof(JsonExpressionFunctionRegistryLoader).Assembly
+            .GetManifestResourceStream(EmbeddedDefaultResource)
+            ?? throw new InvalidOperationException("The pinned expression function registry resource is missing.");
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        return "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(buffer.ToArray()));
+    }
+
     public static InMemoryExpressionFunctionRegistry Load(string json)
     {
         if (string.IsNullOrWhiteSpace(json))
