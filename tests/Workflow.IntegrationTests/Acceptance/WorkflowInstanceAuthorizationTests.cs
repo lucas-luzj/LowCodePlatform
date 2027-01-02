@@ -163,6 +163,7 @@ public sealed class WorkflowInstanceAuthorizationTests : WorkflowIntegrationTest
             1,
             await port.ResolvePublishedWorkflowVersionAsync(ApplicationId, SalesDemoApplication, workflowId, null));
         Assert.Null(await port.ResolvePublishedWorkflowVersionAsync(ApplicationId, SalesDemoApplication, workflowId, 2));
+        Assert.Null(await port.ResolvePublishedWorkflowVersionAsync(Guid.NewGuid(), SalesDemoApplication, workflowId, 1));
 
         var target = await port.ResolveTaskTargetAsync(
             started.Instance.ApplicationDbId,
