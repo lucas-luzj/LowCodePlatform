@@ -360,7 +360,25 @@ public sealed class OperationSequenceExecutionService
         OperationSequenceStepReceiptRecord receipt,
         string errorCode,
         string errorMessage,
-        CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken)
+    {
+        if (string.Equals(receipt.Status, "Pending", StringComparison.Ordinal))
+        {
+            receipt = await UpdateReceiptAsync(
+                receipt,
+                status: "Running",
+                childExecutionId: null,
+                projectedOutput: null,
+                errorCode: null,
+                errorMessage: null,
+                startedAt: _timeProvider.GetUtcNow(),
+                completedAt: null,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!string.Equals(receipt.Status, "Running", StringComparison.Ordinal))
+            throw new InvalidOperationException("Only a pending or running sequence receipt can be failed.");
+
         _ = await UpdateReceiptAsync(
             receipt,
             status: "Failed",
@@ -371,6 +389,7 @@ public sealed class OperationSequenceExecutionService
             startedAt: receipt.StartedAt ?? _timeProvider.GetUtcNow(),
             completedAt: _timeProvider.GetUtcNow(),
             cancellationToken).ConfigureAwait(false);
+    }
 
     private async Task<OperationSequenceStepReceiptRecord> UpdateReceiptAsync(
         OperationSequenceStepReceiptRecord receipt,
