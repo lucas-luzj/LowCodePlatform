@@ -614,3 +614,9 @@
 - Entity/storage_mapping remain read-only and are verified as an exact entity-definition + active mapping pair, including mapping hash/version. Relationship uses exact IDefinitionRepository.GetPublishedAsync and verifies application/type/code/version/published status/content hash; mapping_version=1 pins the resolver adapter contract and does not infer source/target entity versions. UI uses exact published revision; Operation/BEP/Workflow use their own exact published repositories. No latest fallback or storage provisioning.
 - Added resolver tests for exact identity/version/hash and cross-application rejection across the newly supported types. NOT_RUN pending a non-cancelled UI PostgreSQL integration job.
 - computed_field, query_definition and permission_definition remain fail-closed because their owner identity/versioned repositories are not yet available. Publish orchestration, executable artifact generation and runtime module loading remain open.
+
+### 11.47 R2-4 RuntimePageHost single RenderPlan production path revalidated
+
+- Current main RuntimePageHost compiles one RenderPlan, loads the plan's bindings through BqmQueryAdapter/HttpListDataSource, projects binding state with applyBindingDataToPlan, then renders only through RenderPlanRenderer. The old direct ListRenderer/FormRenderer/DetailView branch is absent.
+- Added a source-map revalidation note so earlier historical descriptions of a double-render path are not treated as current implementation.
+- R2-4 remains PARTIAL: QueryDefinition exact snapshots, server ConditionRef resolver, explicit Detail/Form locator, server field-permission projection and D5 published-module production binding are still open.
