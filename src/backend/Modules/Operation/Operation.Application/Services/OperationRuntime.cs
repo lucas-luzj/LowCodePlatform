@@ -2752,26 +2752,11 @@ public sealed class OperationRuntime : IOperationRuntime
             childrenOutput[mutation.RelationshipId] = relationshipOutput;
         }
 
-        // Touch the parent through the BusinessData port. This increments the parent version
-        // without changing business fields, making expected_version a real aggregate concurrency
-        // gate for subsequent replacements (the parent row lock serializes competing writers).
-        var updatedParent = await UpdateBusinessRecordInTransactionAsync(
-            parentEntity,
-            new UpdateRecordCommand(
-                applicationCode,
-                parentEntity.EntityCode,
-                parentRecordId,
-                parentSnapshot.Version,
-                EmptyObject(),
-                businessContext),
-            tx,
-            cancellationToken).ConfigureAwait(false);
-
         var output = JsonElementFromNode(new JsonObject
         {
             ["record_id"] = parentRecordId.ToString("D"),
-            ["version"] = updatedParent.Version,
-            ["data"] = JsonNode.Parse(updatedParent.Data.GetRawText()),
+            ["version"] = parentSnapshot.Version,
+            ["data"] = JsonNode.Parse(parentSnapshot.Data.GetRawText()),
             ["children"] = childrenOutput
         });
         _validator.ValidateOutput(definition.OutputSchema, output);
@@ -3214,11 +3199,26 @@ public sealed class OperationRuntime : IOperationRuntime
             childrenOutput[mutation.RelationshipId] = relationshipOutput;
         }
 
+        // Touch the parent through the BusinessData port. This increments the parent version
+        // without changing business fields, making expected_version a real aggregate concurrency
+        // gate for subsequent replacements (the parent row lock serializes competing writers).
+        var updatedParent = await UpdateBusinessRecordInTransactionAsync(
+            parentEntity,
+            new UpdateRecordCommand(
+                applicationCode,
+                parentEntity.EntityCode,
+                parentRecordId,
+                parentSnapshot.Version,
+                EmptyObject(),
+                businessContext),
+            tx,
+            cancellationToken).ConfigureAwait(false);
+
         var output = JsonElementFromNode(new JsonObject
         {
             ["record_id"] = parentRecordId.ToString("D"),
-            ["version"] = parentSnapshot.Version,
-            ["data"] = JsonNode.Parse(parentSnapshot.Data.GetRawText()),
+            ["version"] = updatedParent.Version,
+            ["data"] = JsonNode.Parse(updatedParent.Data.GetRawText()),
             ["children"] = childrenOutput
         });
         _validator.ValidateOutput(definition.OutputSchema, output);
