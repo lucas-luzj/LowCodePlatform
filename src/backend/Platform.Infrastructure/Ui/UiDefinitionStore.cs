@@ -351,6 +351,19 @@ public sealed class UiDefinitionStore : IUiDefinitionSnapshotReader
             throw new UiDefinitionValidationException(validation.Diagnostics);
         }
 
+        if (!definition.TryGetProperty("application_id", out var definitionApplication)
+            || definitionApplication.ValueKind != JsonValueKind.String
+            || !string.Equals(definitionApplication.GetString(), applicationCode, StringComparison.Ordinal)
+            || !definition.TryGetProperty("page_id", out var definitionPage)
+            || definitionPage.ValueKind != JsonValueKind.String
+            || !string.Equals(definitionPage.GetString(), pageId, StringComparison.Ordinal))
+        {
+            throw new UiDefinitionException(
+                UiErrorCodes.DefinitionInvalid,
+                "UI definition application_id and page_id must match the management route identity.",
+                400);
+        }
+
         var canonical = UiJsonCanonicalizer.Canonicalize(definition);
         var contentHash = "sha256:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)))
             .ToLowerInvariant();
