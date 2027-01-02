@@ -16,9 +16,9 @@
 |---|---|---|---|---|
 | R2-0 基线 | `IMPLEMENTED / NOT_VERIFIED` | 旧记录/关系写入口固定拒绝；Operation/BDM 事务端口；基线文档 | main 全量构建、测试、真实 PG 与 HTTP 基线尚未集中执行 | 否，等 R2-5 |
 | R2-1 表达式 | `PARTIAL` | 独立 Contracts/Engine；V1 迁移；V2 AST/Registry/类型/依赖算法部分实现 | A3 依赖闭包授权生产接线；Definition 发布快照；BQM display 消费；R2-DEC-01 | 否 |
-| R2-2 Operation | `PARTIAL / NOT_VERIFIED` | CRUD/主从创建；child_update/delete 专用事务 Runtime；Workflow Start/Task Action 受理与 consumer；Business Action pinned-BEP 与 operation_sequence acceptance/consumer/step receipt/compensation 源码已接通；Workflow event 绑定与 application identity 检查已加固 | sequence/Workflow 新增 unit、B5 PG E2E 与 consumer tests 未执行；BEP 后续终态投影未闭环；R2-5 集中回归未执行 | 否 |
-| R2-3 BusinessModule | `PARTIAL / NOT_VERIFIED` | A3-protected Draft save/validate/compile-preview API; canonical hash; immutable publication/activation repositories and read/activate/runtime endpoints | Draft save supports schema/hash before upstream refs publish; exact reference resolver remains fail-closed for all non-empty refs; publish endpoint/job orchestration and full lifecycle audit remain blocked; tests not run | 否 |
-| R2-4 UI Runtime | `PARTIAL / NOT_VERIFIED` | 唯一 RenderPlan 生产渲染链；组件 Registry；list/create-form adapter；visible_when；display_rules target/effect/ABI projection and restrictive merge source | Exact ConditionRef provider, Query versioned resolver, detail/form locator and field-permission projection remain incomplete; new C8 tests and real browser E2E not run | 否 |
+| R2-2 Operation | `PARTIAL / IMPLEMENTED_AND_VERIFIED_SLICES` | CRUD/主从创建；child_update/delete/replace 专用事务 Runtime；Workflow Task DEC-05 双阶段 A3 字段授权、审计脱敏、Outbox 加密与结果 read 投影；Business Action pinned-BEP 与 operation_sequence executor/receipt/compensation；BEP Succeeded/Rejected/Failed/OutcomeUnknown 回写父 Operation | 当前 CI 的 Operation unit/PG 测试已通过；关系 link 写入仍无获批 Operation 替代类型，其他 REM-OP-009/审计与 R2-5 集中验收仍未关闭 | 否 |
+| R2-3 BusinessModule | `PARTIAL / IMPLEMENTED_AND_VERIFIED_SLICES` | A3-protected Draft/save/validate/compile-preview/history/publication/activation reads; canonical hash; immutable publication/activation repositories; exact published entity + existing storage-mapping reference adapter | entity adapter only; relationship/computed_field/query_definition/ui_definition/permission_definition/storage_mapping/operation/bep/workflow adapters remain fail-closed; publish API/job orchestration and executable compile artifact remain incomplete | 否 |
+| R2-4 UI Runtime | `PARTIAL / IMPLEMENTED_AND_VERIFIED_SLICES` | 唯一 RenderPlan 生产渲染链；组件 Registry；list/create-form adapter；visible_when；display_rules target/effect/ABI projection and restrictive merge; latest UI/Playwright CI suites pass | Exact ConditionRef provider, Query versioned resolver, detail/form locator and complete server field-permission projection remain incomplete; no whole R2-4 sign-off | 否 |
 | R2-5 集中验收 | `NOT_STARTED` | 验收范围已定义 | 后端/PG/API/前端/Playwright/CI/安全复核均需集中执行 | 尚不可开始 |
 
 ## 1. 防止重复工作的执行规则
@@ -82,8 +82,8 @@
 | ID | 功能 | 当前断点 | 必须完成的生产闭环 |
 |---|---|---|---|
 | OP-AGG-01 | 子记录 update/delete/replace collection | 三种 Runtime 路径均已有源码；replace 已实现全量替换、published delete_policy、父版本 touch 与固定 200 条受影响子记录上限 | 真实 PostgreSQL 验收逐子记录授权/版本、BDM 同事务、整批回滚、审计/Outbox、安全重放与 parent version concurrency；DEC-03 未验证前不关闭 |
-| OP-WF-01 | Workflow Start/Task Action | 精确 Workflow/Task target、A3 entity/record scope、pinned task InputSchema、action rules、受理/幂等/审计/Outbox、consumer durable receipt 与 Operation execution 终态回写；DEC-05 显式 workflow_only/entity_field binding、acceptance/consumer 双阶段 A3 write 授权、当前策略重检、定义版本绑定、审计脱敏、Outbox 加密及 API 结果 read 投影均已有源码接线 | B5 真实 PostgreSQL 测试源码已增加；最新代码尚未完成全量 CI/PG 验证，需验证策略收紧、只读字段拒绝、WriteOnly 投影、审计/Outbox 无明文泄露与重放 |
-| OP-BA-01 | Business Action | pinned BEP binding 已有固定版本受理/Outbox consumer；operation_sequence 的 DTO/Schema/Parser mapping 首切片已提交 | sequence 已实现精确 Published 版本解析、同应用/文档身份校验、同步 child kind 限制及 input/output/target/version mapping 的 schema/type 静态兼容检查；durable step receipt 与 deterministic idempotency key 基础设施已有。已新增 durable forward executor、child Operation 调用、receipt 重放/恢复、fail/reject/逆序 compensation 源码与 10 分钟预算/idempotency outcome recovery；新增单测源码。Operation Publish API 已增加 pinned dependency/schema preflight；生产 runtime 入口已接通 Outbox consumer/executor/receipt/compensation；Resolver 现强制 parent 必须为 business_action，补偿 input/target/expected-version 只能引用本步骤或前序步骤的输出，禁止未来步骤依赖；部分 output projection 失败会保留可安全投影的字段供逆序补偿，并在恢复路径保留 child terminal failure code；create 的补偿 Operation 必须指向同一已创建实体；若恢复时缺少 transaction/idempotency 查询能力则保持 OutcomeUnknown，不把未知 child outcome 错误标记为失败；尚未完成编译/单测及真实 PostgreSQL consumer/compensation 验收；Publish preflight 通过 expected-content-hash 事务内比较关闭 TOCTOU |
+| OP-WF-01 | Workflow Start/Task Action | 精确 Workflow/Task target、A3 entity/record scope、pinned task InputSchema、action rules、受理/幂等/审计/Outbox、consumer durable receipt 与 Operation execution 终态回写；DEC-05 显式 workflow_only/entity_field binding、双阶段 A3 write 授权、当前策略重检、定义版本绑定、审计脱敏、Outbox 加密及 API 结果 read 投影均已接线 | 真实 PostgreSQL B5 acceptance/consumer、WriteOnly 投影、审计/Outbox 无明文泄露与幂等重放已在 CI run 53303344891 通过；仍待 R2-5 集中安全验收 |
+| OP-BA-01 | Business Action | pinned BEP binding、operation_sequence acceptance/consumer/executor/receipt/replay/compensation 与 Operation parent finalization 已接通；BEP terminal status Succeeded/Rejected/Failed/OutcomeUnknown 按稳定 result code 回写父 execution；Running 保持 retryable；终态重放只 ack 不重复执行 | Operation unit/真实 PostgreSQL 178/178 在 CI run 53303344891 通过，覆盖 BEP 失败父级终态与幂等重放、sequence receipt/compensation；仍需 R2-5 对异常恢复、Outbox/audit 原子性和所有失败分支集中验收 |
 | OP-AUTH-01 | REM-OP-009 目标授权 | Workflow Task Action 与 Business Action 已在 Operation acceptance 对目标实体/记录执行 A3；Workflow consumer 重新检查任务/实例访问；旧关系写入口固定拒绝 | 关系 link 写入尚无 Operation 替代类型；剩余目标类型/动作需按冻结 REM-OP-009 逐项验收，不得以 principal context 代替 PDP |
 | OP-AUDIT-01 | 子记录/动作事件完整性 | Workflow/Business Action 受理与 consumer 完成/失败已有 Operation audit；child update/delete 已有子事件输出路径 | 集中验收子记录逐对象审计、关系写入替代路径、consumer retry/dead-letter 及跨模块事件原子性；不得把源码存在标记为通过 |
 
@@ -97,7 +97,7 @@
 3. Workflow Start/Task Action acceptance、durable consumer receipt、Operation execution Succeeded/Failed 终态回写和审计源码已接通；DEC-05 task input field-usage binding 已有纵向实现，当前只修复静态/CI 暴露的具体问题并补齐验收证据，不再重复实现字段绑定。
 4. Business Action pinned BEP binding acceptance/consumer、BEP instance execution-id 幂等和 Operation start execution finalization 已接通；operation_sequence acceptance/consumer、step receipt、forward execution、reverse compensation 与 parent finalization 源码已接通；待集中验证通过前不得将该能力视为可发布。
 5. A3 task input field-usage mapping 已按已批准 R2-DEC-05 接入：Workflow Task 每个输入属性显式绑定 workflow_only/entity_field；entity_field 固定 entity/version/field/write，acceptance 与 consumer 均执行当前 A3 记录范围/字段写授权；只读/计算/system_column/relation_table 字段拒绝；consumer 使用父 Operation 的授权 action 重检；审计脱敏、Outbox 加密及 API 结果按当前 A3 read 投影已接入，并新增 PostgreSQL 验收测试源码。当前 IMPLEMENTED_NOT_VERIFIED，详见 [R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md](R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md)。
-6. 所有上述测试源码尚未执行；R2-5 统一验证父子原子性、授权、幂等、并发、故障恢复、审计/Outbox。
+6. 当前 CI run 53303344891 已通过后端构建、Operation unit/PG、Workflow/BusinessData/Definition/Query/UI PG、前端和 Playwright；R2-5 仍需按完整矩阵集中验证父子原子性、授权、幂等、并发、故障恢复、审计/Outbox。
 7. 不再新增聚合 Parser/Schema/vectors，除非纵向实现暴露出具体、可证明的冻结协议缺陷。
 
 ### 4.5 2027-01-02 child_update 首切片进度（未验证）
@@ -145,7 +145,7 @@
 - `operation.bep_instance.operation_execution_id` 新增唯一部分索引；BepRuntime 在重投时读取/恢复同一实例，存储层 `ON CONFLICT` 防止并发重复创建。BEP 的 API/manual start 使用 NULL，不改变原行为。
 - 新增 migration `015_bep_operation_execution_idempotency.sql`，Operation integration database 已纳入该迁移；新增 BepRuntime 重复 start、B5 Business Action outbox delivery 测试源码；新增断言受理后、Outbox consumer 执行前不存在 BEP instance 的异步边界测试；新增篡改持久 Outbox 的 pinned BEP version 后 consumer 必须拒绝启动、将 Operation execution 终结为 Failed、追加审计并幂等重放失败结果的负向测试；`failure_policy=reject` 与 `compensate`/manual_recovery 仍在受理前 501 fail-closed 且无持久化副作用；**均未执行**。
 - BEP action 的 preconditions/rules/invariants 已在 A3-filtered compute view 上执行，拒绝结果与 idempotency/audit 同事务落地并可重放。
-- 当前明确未闭环：`operation_sequence` binding 仍 fail-closed；现有 steps 只有 Operation id/version，没有冻结每步 input mapping、output→next-step dataflow、失败后的部分成功处理和补偿顺序，不能擅自假设所有步骤复用同一 input；`reject`/`compensate` failure policy 未实现（当前只允许 `fail`/未指定）；Operation execution 在 BEP instance 成功创建/启动后已终结为 Succeeded 并记录 instance id/status，BEP 后续运行中的最终终态仍由 BEP instance 自身记录，尚未回写 Operation execution/audit。
+- operation_sequence binding、逐步 input/output mapping、durable receipt、fail/reject/逆序 compensation 已实现并通过当前 Operation unit/PG 测试；BEP 已将 Succeeded/Rejected/Failed/OutcomeUnknown 分别回写父 Operation execution/audit，Running 保持 retryable，终态重放不会再次启动 BEP。仍未闭环的是 R2-5 全矩阵验收及 relation link 写入替代协议；OutcomeUnknown 后的人工恢复/后续 reconciliation 仍需单独验证。
 
 ## 5. R2-3 BusinessModule
 
@@ -538,11 +538,11 @@
 
 ### 11.40 R2-3 BusinessModule draft management API slice (IMPLEMENTED_NOT_VERIFIED)
 
-- Platform.Api now references BusinessModule.Application and registers the existing offline BusinessModule schema validator, draft compiler/service, PostgreSQL draft repository and a fail-closed exact-reference resolver.
+- Platform.Api now references BusinessModule.Application and registers the BusinessModule schema validator, draft compiler/service, PostgreSQL draft repository and an exact-version entity/storage-mapping resolver. Only entity references are enabled; unsupported reference types remain fail-closed.
 - Added `POST .../versions/{moduleVersion}/draft` with A3 `create` for initial module/version and `edit_draft` for subsequent revisions; it validates the route/application identity, Draft status, expected next revision and canonical content hash, then persists schema-valid draft content without requiring upstream references to be published.
 - Added A3 `validate`-protected `POST .../validate` and `POST .../compile-preview` endpoints. Validation/preview still resolve exact references and reject unresolved references. The current default resolver returns null for all reference kinds; no reference type is yet enabled until its exact adapter is implemented.
 - This does not add publication orchestration or a publish endpoint. Existing immutable publication/activation repositories and exact active snapshot runtime lookup remain separate; activation cannot create or infer a publication.
-- Added Ui.IntegrationTests source for A3 denial-before-write, save with unpublished references, validation/preview fail-closed behavior, and successful no-reference preview. Not run.
+- Ui.IntegrationTests now cover A3 denial-before-write, save with unpublished references, validation/preview fail-closed behavior, no-reference preview and the exact entity/hash/storage-mapping resolver; run 53303344891 passed the UI PostgreSQL integration suite 56/56.
 
 ### 11.41 DEC-04 sequence schema compatibility soundness hardening (IMPLEMENTED_NOT_VERIFIED)
 
@@ -589,11 +589,11 @@
 
 ## 11. 2027-01-02 latest CI verification evidence
 
-- Verified commit: `6b057cea6651842b5dfc75723012e39ecd020a60`
-- GitHub Actions run: [53300858111](https://github.com/lucas-luzj/LowCodePlatform/actions/runs/53300858111)
+- Verified commit: `84d08e3d483cc2b874e64157dee5bf9444f804a3`
+- GitHub Actions run: [53303344891](https://github.com/lucas-luzj/LowCodePlatform/actions/runs/53303344891)
 - Result: all jobs successful, including backend build, frontend, backend unit tests, six PostgreSQL integration suites, Playwright E2E and merge gate.
 - Backend unit/contract suites: **2,062 passed, 0 failed** (BusinessData 197; Authorization 332; BusinessModule 27; Definition Contract 19; Definition 574; Operation 561; Protocol Contract 21; Query 243; Workflow 88).
-- PostgreSQL integration suites: **539 passed, 0 failed** (BusinessData 93; Definition 85; Query 84; Operation 177; Workflow 45; UI 55).
+- PostgreSQL integration suites: **541 passed, 0 failed** (BusinessData 93; Definition 85; Query 84; Operation 178; Workflow 45; UI 56).
 - Playwright E2E: **5 passed, 0 failed**.
-- This run verifies the source and tests present at the stated commit. In particular, it executes the Operation Sequence unit/integration coverage and Workflow Task DEC-05 acceptance/consumer, result projection, audit redaction and encrypted Outbox regression coverage.
-- **Scope limitation:** this is not the R2-5 comprehensive acceptance sign-off. R2 remains `IN_PROGRESS / NOT_READY`; unresolved R2-1 dependency-closure/published-snapshot work, R2-2 BEP terminal projection and other remaining Operation acceptance, R2-3 exact reference adapters/publish orchestration, and R2-4 ConditionRef/Query snapshot/BusinessModule production loading remain open. Do not promote any whole work package to complete based solely on this green CI run.
+- This run includes the BEP terminal-outcome parent execution regression and exact published entity/storage-mapping BusinessModule reference adapter tests, in addition to the Operation Sequence and Workflow Task DEC-05 regression suites.
+- **Scope limitation:** this is not the R2-5 comprehensive acceptance sign-off. R2 remains `IN_PROGRESS / NOT_READY`; R2-1 cross-entity dependency closure/complete published computed snapshots, R2-2 relation link write replacement and other remaining Operation acceptance, R2-3 non-entity exact reference adapters/publish orchestration/executable artifact, and R2-4 ConditionRef/Query snapshot/Detail/Form production bindings remain open. Do not promote any whole work package to complete based solely on this green CI run.
