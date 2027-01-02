@@ -87,7 +87,7 @@ public sealed class OperationSequenceExecutionService
         // step can be resolved from the parent input/literals before the first child executes.
         if (string.Equals(failurePolicy, "reject", StringComparison.Ordinal))
         {
-            var preflight = TryPreflight(parentInput, steps);
+            var preflight = TryPreflight(parentInput, parentExecution.TargetRecordId, steps);
             if (preflight is not null)
                 return new OperationSequenceExecutionResult(false, null, preflight.Value.Code, preflight.Value.Message);
         }
@@ -419,6 +419,7 @@ public sealed class OperationSequenceExecutionService
 
     private (string Code, string Message)? TryPreflight(
         JsonElement parentInput,
+        Guid? parentTargetRecordId,
         IReadOnlyList<OperationSequenceResolvedStep> steps)
     {
         var outputs = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
@@ -431,7 +432,17 @@ public sealed class OperationSequenceExecutionService
             {
                 var mappedInput = OperationSequenceMappingEvaluator.BuildInput(parentInput, outputs, step.Binding.InputMapping);
                 _validator.ValidateInput(step.Definition.InputSchema, mappedInput);
-                _ = ResolveTargetRecordId(step.Binding.TargetMapping, parentInput, outputs, null);
+                var targetRecordId = ResolveTargetRecordId(
+                    step.Binding.TargetMapping,
+                    parentInput,
+                    outputs,
+                    parentTargetRecordId);
+                var requiresTargetRecord = !string.Equals(
+                    step.Definition.OperationKind,
+                    OperationContractConstants.OperationKindCreate,
+                    StringComparison.Ordinal);
+                if (requiresTargetRecord != targetRecordId.HasValue)
+                    return ("OPERATION_SEQUENCE_PREFLIGHT_REJECTED", "A mapped child target record does not match the pinned Operation kind.");
                 _ = ResolveExpectedVersion(step.Binding.ExpectedVersionMapping, parentInput, outputs);
             }
             catch (OperationSequenceMappingException)
