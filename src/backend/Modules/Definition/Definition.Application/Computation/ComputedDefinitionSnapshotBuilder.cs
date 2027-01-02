@@ -21,6 +21,10 @@ public sealed class ComputedDefinitionSnapshotBuilder
     public const string SnapshotSchemaVersion = "1.0.0";
     public const string EngineSemanticVersion = "2.0.0";
     public const string RegistryId = "function-registry";
+    private readonly ICanonicalJsonHasher _hasher;
+
+    public ComputedDefinitionSnapshotBuilder(ICanonicalJsonHasher hasher) =>
+        _hasher = hasher ?? throw new ArgumentNullException(nameof(hasher));
     private const string RegistryResource =
         "LowCodePlatform.Expressions.Engine.function-registry.1.0.0.json";
 
@@ -158,16 +162,15 @@ public sealed class ComputedDefinitionSnapshotBuilder
         snapshot["computed_fields"] = computedArtifacts;
         snapshot["dependency_fields"] = new JsonArray(dependencyFieldIds
             .OrderBy(static id => id, StringComparer.Ordinal)
-            .Select(id => (JsonNode?)JsonObject.Create(new Dictionary<string, JsonNode?>
+            .Select(id => (JsonNode?)new JsonObject
             {
-                ["field_id"] = JsonValue.Create(id),
+                ["field_id"] = id,
                 ["field"] = JsonNode.Parse(fieldById[id].GetRawText())
-            }))
+            })
             .ToArray());
 
         var snapshotJson = JsonDocument.Parse(snapshot.ToJsonString()).RootElement.Clone();
-        var canonical = Canonicalize(snapshotJson);
-        var snapshotHash = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(canonical)));
+        var snapshotHash = _hasher.ComputeSha256(snapshotJson);
         return new ComputedDefinitionSnapshotBuildResult(snapshotId, snapshotJson, snapshotHash);
     }
 
@@ -209,53 +212,6 @@ public sealed class ComputedDefinitionSnapshotBuilder
             System.Text.Encoding.UTF8.GetString(bytes));
         return (registry.RegistryVersion,
             "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes)));
-    }
-
-    private static string Canonicalize(JsonElement element)
-    {
-        using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream))
-            WriteCanonical(writer, element);
-        return System.Text.Encoding.UTF8.GetString(stream.ToArray());
-    }
-
-    private static void WriteCanonical(Utf8JsonWriter writer, JsonElement element)
-    {
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.Object:
-                writer.WriteStartObject();
-                foreach (var property in element.EnumerateObject().OrderBy(static p => p.Name, StringComparer.Ordinal))
-                {
-                    writer.WritePropertyName(property.Name);
-                    WriteCanonical(writer, property.Value);
-                }
-                writer.WriteEndObject();
-                break;
-            case JsonValueKind.Array:
-                writer.WriteStartArray();
-                foreach (var item in element.EnumerateArray())
-                    WriteCanonical(writer, item);
-                writer.WriteEndArray();
-                break;
-            case JsonValueKind.String:
-                writer.WriteStringValue(element.GetString());
-                break;
-            case JsonValueKind.Number:
-                writer.WriteRawValue(element.GetRawText(), skipInputValidation: false);
-                break;
-            case JsonValueKind.True:
-                writer.WriteBooleanValue(true);
-                break;
-            case JsonValueKind.False:
-                writer.WriteBooleanValue(false);
-                break;
-            case JsonValueKind.Null:
-                writer.WriteNullValue();
-                break;
-            default:
-                throw Invalid("Computed definition snapshot contains an unsupported JSON value.");
-        }
     }
 
     private static string? ReadString(JsonElement element, string name) =>
