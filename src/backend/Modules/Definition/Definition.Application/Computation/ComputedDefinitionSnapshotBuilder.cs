@@ -69,6 +69,10 @@ public sealed class ComputedDefinitionSnapshotBuilder
             };
             if (fieldId is null
                 || !string.Equals(computedSchemaVersion, "1.0.0", StringComparison.Ordinal)
+                || !string.Equals(ReadString(computed, "field_id"), fieldId, StringComparison.Ordinal)
+                || !string.Equals(ReadString(computed, "result_type"), ReadString(field, "type"), StringComparison.Ordinal)
+                || !computed.TryGetProperty("dependencies", out var declaredDependencies)
+                || declaredDependencies.ValueKind != JsonValueKind.Array
                 || !computed.TryGetProperty("expression", out var expression)
                 || !computed.TryGetProperty("expression_version", out var versionElement)
                 || !versionElement.TryGetInt32(out var expressionVersion)
@@ -95,6 +99,8 @@ public sealed class ComputedDefinitionSnapshotBuilder
 
         if (computedFields.Count == 0)
             return ComputedDefinitionSnapshotBuildResult.Empty;
+        if (!string.Equals(definition.SchemaVersion, DefinitionContractConstants.ComputedEntitySchemaVersion, StringComparison.Ordinal))
+            throw Invalid("Computed fields require the pinned entity definition schema version.");
 
         var (registryVersion, registryHash) = ReadPinnedRegistry();
         var snapshotId = Guid.NewGuid();
@@ -135,6 +141,24 @@ public sealed class ComputedDefinitionSnapshotBuilder
             catch (ExpressionDependencyGraphException exception)
             {
                 throw Invalid("Computed field dependency graph is invalid (" + exception.Code + ").");
+            }
+
+            var graphRoot = graph.Nodes.SingleOrDefault(node =>
+                string.Equals(node.FieldId, computed.FieldId, StringComparison.Ordinal));
+            var declaredDependencies = fieldById[computed.FieldId]
+                .GetProperty("computed")
+                .GetProperty("dependencies")
+                .EnumerateArray()
+                .Select(item => item.ValueKind == JsonValueKind.String
+                    ? item.GetString()
+                    : throw Invalid("Computed field dependency declarations must be strings."))
+                .ToArray();
+            if (graphRoot is null
+                || declaredDependencies.Distinct(StringComparer.Ordinal).Count() != declaredDependencies.Length
+                || !graphRoot.Dependencies.ToHashSet(StringComparer.Ordinal)
+                    .SetEquals(declaredDependencies))
+            {
+                throw Invalid("Computed field declared dependencies do not match the parsed expression graph.");
             }
 
             foreach (var dependency in graph.TopologicalOrder)
