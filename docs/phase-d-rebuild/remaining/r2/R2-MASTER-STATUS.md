@@ -620,3 +620,11 @@
 - Current main RuntimePageHost compiles one RenderPlan, loads the plan's bindings through BqmQueryAdapter/HttpListDataSource, projects binding state with applyBindingDataToPlan, then renders only through RenderPlanRenderer. The old direct ListRenderer/FormRenderer/DetailView branch is absent.
 - Added a source-map revalidation note so earlier historical descriptions of a double-render path are not treated as current implementation.
 - R2-4 remains PARTIAL: QueryDefinition exact snapshots, server ConditionRef resolver, explicit Detail/Form locator, server field-permission projection and D5 published-module production binding are still open.
+
+### 11.48 R2 integration CI findings and targeted fixes (2027-01-02)
+
+- CI run 53310180708: backend build, backend unit tests, frontend tests, Workflow/Definition/BusinessData/Operation PostgreSQL suites and Playwright E2E passed.
+- Query.IntegrationTests: 84/85 passed. The new computed-display test reached the aggregate guard but was denied earlier (403) because the test role lacked aggregate usage; the fixture now grants only the aggregate usage needed to exercise the derived-field rejection (expected 422).
+- Ui.IntegrationTests: 60/61 passed. Compile-preview returned 404 for an intentionally unpublished exact entity reference because RecordIdentityResolver represents expected absence as DefinitionDomainException(404); the BusinessModule resolver now converts only that expected not-found case to unresolved-binding while preserving infrastructure/other domain failures.
+- A BEP application identity property mismatch was fixed before this run. Latest main includes the corrected ApplicationDbId check.
+- PR #8 is a CI-only verification head based on the latest main snapshot after these fixes; full rerun is queued. Do not mark R2-1/R2-3 verified until Query and UI PostgreSQL suites pass and the merge gate is green.
