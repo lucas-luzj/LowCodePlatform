@@ -32,12 +32,12 @@
 | BA-SEQ-02 | 输出依赖 | 没有 output reference 语法 | 通过稳定 step_id 引用前序 step 的已投影 output；禁止引用未完成/失败步骤 |
 | BA-SEQ-03 | 目标定位 | parent Action 有 target entity/record，step 没有 override | 默认继承 parent target；若允许 override，必须显式定义并在每步重新做 A3 + record-scope 授权 |
 | BA-SEQ-04 | 并发版本 | 一个 expected_version 无法安全用于多个写步骤 | 每步显式 version mapping；不隐式复用父请求 expected_version；无版本映射时由 Operation 自身 concurrency policy 决定是否允许 |
-| BA-SEQ-05 | 失败语义 | reject/fail/compensate 没有说明部分成功后如何处理 | 定义 fail-fast、已完成步骤保留/回滚边界、补偿顺序与补偿失败状态；不得声称跨 Operation 事务原子性 |
-| BA-SEQ-06 | 补偿 | 只有 failure_policy=compensate，缺少补偿定义 | 每步可选固定版本 compensation Operation + 输入映射；补偿本身也需独立授权、幂等、审计与 Outbox |
+| BA-SEQ-05 | 失败语义 | reject/fail/compensate 没有说明部分成功后如何处理 | fail 表示 fail-fast：停止后续步骤，已成功步骤保持已提交，receipt 标记 partial success；compensate 按成功步骤逆序执行；reject 仅用于 sequence 启动前拒绝 |
+| BA-SEQ-06 | 补偿 | 只有 failure_policy=compensate，缺少补偿定义 | 每个可补偿 step 显式绑定精确版本 compensation Operation 与 input mapping；补偿重新授权、幂等、审计、Outbox；补偿失败状态 compensation_failed，不伪装回滚 |
 | BA-SEQ-07 | 幂等恢复 | parent action 有 execution id，但无 step identity | step id 稳定；子 Operation 幂等键由 parent execution id + step id 确定性派生；持久 receipt 记录每步状态/输出/错误 |
-| BA-SEQ-08 | 递归与循环 | Operation 可以再绑定 Business Action | 发布期构建 Operation/Business Action 依赖图；拒绝递归、环与超深序列；明确是否允许嵌套 BEP |
-| BA-SEQ-09 | 预算 | 无 sequence 级步数/时间/输出大小限制 | 冻结 max_steps、total_duration、per_step_output_bytes 和重试预算 |
-| BA-SEQ-10 | 结果 | 无 sequence output schema | 冻结最终 output shape、step receipt 可见范围与失败时的部分结果是否对调用方可见 |
+| BA-SEQ-08 | 递归与循环 | Operation 可以再绑定 Business Action | 发布期构建依赖图，拒绝递归/环；sequence 不允许嵌套，最大嵌套深度 1 |
+| BA-SEQ-09 | 预算 | 无 sequence 级步数/时间/输出大小限制 | max_steps=16；sequence 最大运行时长 10 分钟；step output projection 最大 64 KiB；平台可收紧，不允许请求放宽 |
+| BA-SEQ-10 | 结果 | 无 sequence output schema | 最终 output 仅暴露显式 output projection；step receipt 持久记录状态/错误与输出摘要，未投影敏感值不返回调用方 |
 
 ## 3. 当前代码边界
 
