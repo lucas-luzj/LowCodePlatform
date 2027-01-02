@@ -50,6 +50,8 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
             return OutboxDeliveryResult.NonRetryable("Business Action consumer received an unsupported event type.");
         if (evt.ExecutionId is not { } executionId || evt.Payload.ValueKind != JsonValueKind.Object)
             return OutboxDeliveryResult.NonRetryable("Business Action event envelope is invalid.");
+        if (HasDuplicateProperties(evt.Payload))
+            return OutboxDeliveryResult.NonRetryable("Business Action event payload contains duplicate JSON properties.");
 
         OperationExecutionRecord? acceptedExecution = null;
         try
@@ -584,6 +586,29 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
         && property.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
             ? property.Clone()
             : null;
+
+    private static bool HasDuplicateProperties(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in element.EnumerateObject())
+            {
+                if (!names.Add(property.Name) || HasDuplicateProperties(property.Value))
+                    return true;
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in element.EnumerateArray())
+            {
+                if (HasDuplicateProperties(item))
+                    return true;
+            }
+        }
+
+        return false;
+    }
 
     private static JsonElement EmptyObject()
     {
