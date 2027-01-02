@@ -106,9 +106,9 @@
 - 已新增 child update 执行方法：锁父记录并按显式 parent action 调 A3；锁子记录、核验 relationship FK 归属和子版本；按显式 child update action 调 A3；按实际 patch 字段执行记录/字段写授权；调用 BusinessData write port 更新。
 - 子结果通过现有 ReplayOutputProjector 按 relationship 的 child FieldPolicy 投影；每个子记录/定义事件生成 child aggregate Outbox envelope；audit/execution/idempotency/outbox 在 Operation 事务内提交。
 - 已补 aggregate idempotency replay 的父/子 A3 重授权、children 输出投影及子事件目标识别；若事件不能唯一匹配已授权子实体则 fail-closed。
-- 已新增真实 PostgreSQL 集成测试源码：正向双子更新、幂等重放、第二条子记录 stale version 导致首条更新和所有 Operation 事务记录整体回滚。
+- 已新增真实 PostgreSQL 集成测试源码：正向双子更新、幂等重放、第二条子记录 stale version 导致首条更新和所有 Operation 事务记录整体回滚；新增 child record-scope 不可见时返回 403 且 BusinessData 不发生写入的负向测试。
 - 目前仍是**未验证代码**：未执行 backend build、单测、PostgreSQL integration 或 CI。首切片对包含父侧 effects/state_transitions/preconditions/invariants/rules 的 child_update 定义明确返回 501，不静默忽略；后续必须基于冻结语义补齐或记录协议解释缺口。
-- 代码提交：`8b9aff57`（错误码）、`afede737`/`82bf2e32`（Runtime）、`0e814573`/`0d56fe35`/`d379955a`/`6ec8f861`（重放授权与投影）、`d97f98fb`/`35bb438e`/`9431939d`/`000bfa60`/`804aa9a1`/`2cbf9b3d`、`929e7ed7`、`f92147d9`、`2540d43c`、`b392f3f5`、`58b0090b`（集成测试）。
+- 代码提交：`8b9aff57`（错误码）、`afede737`/`82bf2e32`（Runtime）、`0e814573`/`0d56fe35`/`d379955a`/`6ec8f861`（重放授权与投影）、`d97f98fb`/`35bb438e`/`9431939d`/`000bfa60`/`804aa9a1`/`2cbf9b3d`、`4474c0a1`、`929e7ed7`、`f92147d9`、`2540d43c`、`b392f3f5`、`58b0090b`（集成测试）。
 
 ### 4.6 2027-01-02 child_delete 首切片进度（未验证）
 
