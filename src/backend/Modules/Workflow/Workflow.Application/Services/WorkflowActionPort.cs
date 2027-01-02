@@ -2,6 +2,7 @@ using System.Text.Json;
 using LowCodePlatform.Authorization.Contracts;
 using LowCodePlatform.Operation.Contracts;
 using LowCodePlatform.Operation.Application.Abstractions;
+using LowCodePlatform.Definition.Application.Abstractions;
 using LowCodePlatform.Workflow.Application.Abstractions;
 
 namespace LowCodePlatform.Workflow.Application.Services;
@@ -17,13 +18,16 @@ public sealed class WorkflowActionPort : IWorkflowActionPort
 {
     private readonly IWorkflowDefinitionRepository _definitions;
     private readonly IWorkflowStore _store;
+    private readonly IApplicationRepository _applications;
 
     public WorkflowActionPort(
         IWorkflowDefinitionRepository definitions,
-        IWorkflowStore store)
+        IWorkflowStore store,
+        IApplicationRepository applications)
     {
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _store = store ?? throw new ArgumentNullException(nameof(store));
+        _applications = applications ?? throw new ArgumentNullException(nameof(applications));
     }
 
     public async Task<int?> ResolvePublishedWorkflowVersionAsync(
@@ -40,15 +44,19 @@ public sealed class WorkflowActionPort : IWorkflowActionPort
             return null;
         }
 
+        var application = await _applications.GetByIdAsync(applicationId, cancellationToken).ConfigureAwait(false);
+        if (application is null
+            || !string.Equals(application.ApplicationCode, applicationCode, StringComparison.Ordinal))
+            return null;
+
         var record = await _definitions.GetPublishedByApplicationIdAsync(
             applicationId,
             workflowId,
             requestedVersion,
             cancellationToken).ConfigureAwait(false);
-        return record?.Document is null
-            || !string.Equals(record.ApplicationCode, applicationCode, StringComparison.Ordinal)
-                ? null
-                : record.Version;
+        return record?.Document is null || record.ApplicationDbId != applicationId
+            ? null
+            : record.Version;
     }
 
     public async Task<WorkflowTaskAuthorizationTarget?> ResolveTaskTargetAsync(
