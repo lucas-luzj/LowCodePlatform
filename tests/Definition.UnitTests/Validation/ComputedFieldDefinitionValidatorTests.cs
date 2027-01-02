@@ -27,6 +27,23 @@ public sealed class ComputedFieldDefinitionValidatorTests
     }
 
     [Fact]
+    public async Task Validate_LocalFieldReferenceIsTypeCheckedAgainstTargetField()
+    {
+        var json = Mutate(Sample, root =>
+        {
+            root["content"]!["fields"]![^1]!["type"] = "string";
+            root["content"]!["fields"]![^1]!["computed"]!["result_type"] = "string";
+            root["content"]!["fields"]![^1]!["computed"]!["expression"] =
+                new JsonObject { ["kind"] = "field_ref", ["field"] = "order_no" };
+            root["content"]!["fields"]![^1]!["computed"]!["dependencies"] = new JsonArray("order_no");
+        });
+
+        var diagnostics = await ValidateAsync(json);
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
     public async Task Validate_ComputedFieldIdentityMustMatchContainingField()
     {
         var json = Mutate(Sample, root =>
