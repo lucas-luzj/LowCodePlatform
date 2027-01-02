@@ -86,6 +86,7 @@ public sealed class ComputationProtocolContractsTests
 
         var json = JsonSerializer.Serialize(result);
         using var document = JsonDocument.Parse(json);
+        Assert.Equal("1.1.0", document.RootElement.GetProperty("protocol_version").GetString());
         Assert.Equal("money", document.RootElement.GetProperty("value").GetProperty("value_type").GetString());
         Assert.Equal("128.50", document.RootElement.GetProperty("value").GetProperty("amount").GetString());
     }
