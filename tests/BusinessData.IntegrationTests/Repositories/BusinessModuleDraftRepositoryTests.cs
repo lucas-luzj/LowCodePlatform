@@ -172,13 +172,14 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
         var draft = await draftRepository.SaveDraftAsync(new BusinessModuleDraftWriteRequest(
             applicationCode, "publish_test", 1, 0, content.RootElement, contentHash));
 
+        await using (var readyConnection = await _database.OpenConnectionAsync())
         await using (var ready = new Npgsql.NpgsqlCommand(
             """
             UPDATE business_module.module_version
             SET status = 'Ready'
             WHERE id = @id AND status = 'Draft'
             """,
-            await _database.OpenConnectionAsync()))
+            readyConnection))
         {
             ready.Parameters.AddWithValue("id", draft.Id);
             Assert.Equal(1, await ready.ExecuteNonQueryAsync());
