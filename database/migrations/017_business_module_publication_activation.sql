@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS business_module.publication_snapshot (
     artifact_hash VARCHAR(71) NOT NULL,
     snapshot JSONB NOT NULL,
     published_at TIMESTAMPTZ NOT NULL,
-    published_by UUID NULL,
+    published_by UUID NULL REFERENCES auth.principal(id) ON DELETE RESTRICT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT uq_business_module_publication_module UNIQUE (module_id, publication_id),
     CONSTRAINT fk_business_module_publication_version
@@ -97,7 +97,7 @@ CREATE TABLE IF NOT EXISTS business_module.activation_pointer (
     publication_id UUID NOT NULL,
     activation_revision BIGINT NOT NULL,
     activated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    activated_by UUID NULL,
+    activated_by UUID NULL REFERENCES auth.principal(id) ON DELETE RESTRICT,
     CONSTRAINT fk_business_module_activation_publication
         FOREIGN KEY (module_id, publication_id)
         REFERENCES business_module.publication_snapshot(module_id, publication_id)
@@ -108,19 +108,23 @@ CREATE TABLE IF NOT EXISTS business_module.activation_pointer (
 CREATE OR REPLACE FUNCTION business_module.enforce_activation_revision()
 RETURNS TRIGGER AS $$
 BEGIN
-    IF TG_OP = 'UPDATE' THEN
-        IF NEW.module_id IS DISTINCT FROM OLD.module_id
-           OR NEW.activation_revision <> OLD.activation_revision + 1 THEN
-            RAISE EXCEPTION 'BusinessModule activation revision must increase exactly by one and module identity is immutable'
-                USING ERRCODE = 'integrity_constraint_violation';
-        END IF;
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'BusinessModule activation pointer cannot be deleted; update it to another publication instead'
+            USING ERRCODE = 'integrity_constraint_violation';
     END IF;
+
+    IF NEW.module_id IS DISTINCT FROM OLD.module_id
+       OR NEW.activation_revision <> OLD.activation_revision + 1 THEN
+        RAISE EXCEPTION 'BusinessModule activation revision must increase exactly by one and module identity is immutable'
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
 
 DROP TRIGGER IF EXISTS trg_business_module_activation_revision ON business_module.activation_pointer;
 CREATE TRIGGER trg_business_module_activation_revision
-    BEFORE UPDATE ON business_module.activation_pointer
+    BEFORE UPDATE OR DELETE ON business_module.activation_pointer
     FOR EACH ROW EXECUTE FUNCTION business_module.enforce_activation_revision();
 
