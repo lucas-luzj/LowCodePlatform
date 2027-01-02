@@ -79,7 +79,8 @@ public sealed class OperationTestDatabase : IAsyncLifetime
         "010_bc_fix_workflow_event_inbox.sql",
         "011_a3_resource_authorization.sql",
         "015_bep_operation_execution_idempotency.sql",
-        "016_a3_business_module_resource_authorization.sql"
+        "016_a3_business_module_resource_authorization.sql",
+        "018_operation_sequence_step_receipt.sql"
     ];
 
     private readonly string _adminConnectionString;
