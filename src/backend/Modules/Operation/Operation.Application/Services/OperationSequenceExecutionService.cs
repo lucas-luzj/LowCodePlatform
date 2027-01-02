@@ -664,6 +664,8 @@ public sealed class OperationSequenceExecutionService
                 return new CompensationResult(false);
             }
 
+            var compensationWasAlreadyRunning =
+                string.Equals(receipt.CompensationStatus, "Running", StringComparison.Ordinal);
             try
             {
                 var compensationInput = OperationSequenceMappingEvaluator.BuildInput(
@@ -775,6 +777,14 @@ public sealed class OperationSequenceExecutionService
             catch (OperationException exception) when (exception.HttpStatusCode is >= 400 and < 500
                 || string.Equals(exception.Code, OperationErrorCodes.OutputInvalid, StringComparison.Ordinal))
             {
+                if (compensationWasAlreadyRunning)
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.OutcomeUnknown,
+                        "A running compensation could not be safely remapped; retry will reconcile its idempotency record.",
+                        503);
+                }
+
                 await SetCompensationFailedAsync(
                     receipt,
                     exception.Code,
@@ -784,6 +794,14 @@ public sealed class OperationSequenceExecutionService
             }
             catch (OperationSequenceMappingException)
             {
+                if (compensationWasAlreadyRunning)
+                {
+                    throw new OperationException(
+                        OperationErrorCodes.OutcomeUnknown,
+                        "A running compensation mapping could not be safely reconstructed; retry will reconcile its idempotency record.",
+                        503);
+                }
+
                 await SetCompensationFailedAsync(
                     receipt,
                     "OPERATION_SEQUENCE_COMPENSATION_MAPPING_INVALID",
