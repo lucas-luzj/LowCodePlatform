@@ -18,6 +18,7 @@ public sealed class ManagementApiQueryDefinitionTests : ManagementApiTestBase
             DefinitionContractConstants.TypeEntity,
             ApiTestPayloads.CustomerDefinition(applicationId: applicationId));
         var entityHash = entity.GetProperty("content_hash").GetString();
+        Assert.NotNull(entityHash);
         Assert.StartsWith("sha256:", entityHash);
 
         var entityValidation = await SendAsync(
@@ -47,7 +48,7 @@ public sealed class ManagementApiQueryDefinitionTests : ManagementApiTestBase
         Assert.Equal(HttpStatusCode.OK, queryPublish.StatusCode);
         var published = await ReadJsonAsync(queryPublish);
         Assert.Equal("published", published.GetProperty("status").GetString());
-        Assert.Equal(1, published.GetProperty("version").GetInt32());
+        Assert.Equal(1, published.GetProperty("definition_version").GetInt32());
     }
 
     [PostgresFact]
