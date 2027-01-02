@@ -4,8 +4,6 @@ using LowCodePlatform.Query.Application.Compilation;
 using LowCodePlatform.Query.Application.Schema;
 using LowCodePlatform.Query.Application.Services;
 using LowCodePlatform.Query.Application.Validation;
-using LowCodePlatform.Expressions.Contracts;
-using LowCodePlatform.Expressions.Engine.Functions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -33,8 +31,6 @@ public static class QueryApplicationServiceCollectionExtensions
             new AggregateSqlCompiler(sp.GetRequiredService<IRecordScopeSqlCompiler>()));
         services.TryAddScoped<IQueryValidator, QueryValidator>();
         services.TryAddScoped<IQueryRuntime, QueryRuntime>();
-        services.TryAddSingleton<IExpressionFunctionRegistry>(_ =>
-            JsonExpressionFunctionRegistryLoader.LoadEmbeddedDefault());
 
         return services;
     }
