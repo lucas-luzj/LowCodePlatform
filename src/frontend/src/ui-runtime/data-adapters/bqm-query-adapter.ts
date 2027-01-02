@@ -11,7 +11,7 @@ import {
   normalizeBqmPagination,
   validateBqmQueryRequest,
 } from './bqm-types';
-import { isPlainRecord } from './entity-types';
+import { FIELD_ID_PATTERN, isPlainRecord } from './entity-types';
 import {
   createClientValidationError,
   createInvalidResponseError,
