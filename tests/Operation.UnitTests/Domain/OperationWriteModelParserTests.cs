@@ -297,6 +297,62 @@ public sealed class OperationWriteModelParserTests
     }
 
     [Fact]
+    public void Parse_AcceptsCompensationMappingFromItsOwnStepOutput()
+    {
+        var node = BaseDefinition(null);
+        node["operation_kind"] = OperationContractConstants.OperationKindBusinessAction;
+        node["schema_version"] = OperationContractConstants.SchemaVersion;
+        node["capabilities"] = new JsonArray("business_action");
+        node["idempotency_policy"]!["required"] = true;
+        node["effects"] = new JsonArray();
+        node["business_action"] = new JsonObject
+        {
+            ["failure_policy"] = "compensate",
+            ["action_binding"] = new JsonObject
+            {
+                ["type"] = "operation_sequence",
+                ["steps"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["step_id"] = "create_order",
+                        ["operation_id"] = "create_order",
+                        ["version"] = 1,
+                        ["input_mapping"] = new JsonArray(),
+                        ["output_projection"] = new JsonArray
+                        {
+                            new JsonObject { ["output_key"] = "record_id", ["source_pointer"] = "/record_id" }
+                        },
+                        ["compensation"] = new JsonObject
+                        {
+                            ["operation_id"] = "cancel_order",
+                            ["version"] = 1,
+                            ["input_mapping"] = new JsonArray
+                            {
+                                new JsonObject
+                                {
+                                    ["target_pointer"] = "/order_id",
+                                    ["source"] = new JsonObject
+                                    {
+                                        ["kind"] = "step_output_ref",
+                                        ["step_id"] = "create_order",
+                                        ["pointer"] = "/record_id"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+
+        var parsed = OperationDefinitionParser.Parse(node.ToJsonString());
+
+        Assert.NotNull(parsed.BusinessAction!.ActionBinding.Steps![0].Compensation);
+        Assert.Equal("cancel_order", parsed.BusinessAction.ActionBinding.Steps[0].Compensation!.OperationId);
+    }
+
+    [Fact]
     public void Parse_RejectsOperationSequenceForwardStepReference()
     {
         var node = BaseDefinition(null);
