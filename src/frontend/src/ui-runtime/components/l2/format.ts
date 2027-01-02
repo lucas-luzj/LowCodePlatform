@@ -28,6 +28,39 @@ export function formatFieldValue(
   if (value === null || value === undefined || value === '') {
     return emptyText;
   }
+  if (typeof value === 'object' && !Array.isArray(value)) {
+    const result = value as Record<string, unknown>;
+    if (result['kind'] === 'result' && result['protocol_version'] === '1.1.0') {
+      if (result['masked'] === true) {
+        return emptyText;
+      }
+      const typed = result['value'];
+      if (typed === null || typeof typed !== 'object' || Array.isArray(typed)) {
+        return emptyText;
+      }
+      const typedValue = typed as Record<string, unknown>;
+      if (typedValue['value_type'] === 'null') {
+        return emptyText;
+      }
+      const inner = typedValue['value'];
+      if (typedValue['value_type'] === 'money' && inner !== null && typeof inner === 'object') {
+        const money = inner as Record<string, unknown>;
+        const numeric = formatNumber(money['amount']);
+        const amount = numeric === null ? String(money['amount'] ?? emptyText) : numeric.toFixed(2);
+        const currency = typeof money['currency'] === 'string' ? money['currency'] : '';
+        return currency ? `${currency} ${amount}` : `¥${amount}`;
+      }
+      if (typedValue['value_type'] === 'quantity' && inner !== null && typeof inner === 'object') {
+        const quantity = inner as Record<string, unknown>;
+        const amount = quantity['value'];
+        const unit = quantity['unit'];
+        return typeof unit === 'string' && unit.length > 0
+          ? `${String(amount ?? emptyText)} ${unit}`.trim()
+          : String(amount ?? emptyText);
+      }
+      return formatFieldValue(inner, format, emptyText);
+    }
+  }
   if (typeof value === 'boolean') {
     return value ? '是' : '否';
   }
