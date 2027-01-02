@@ -23,6 +23,7 @@ using LowCodePlatform.Operation.Infrastructure.DependencyInjection;
 using LowCodePlatform.Query.Application.Abstractions;
 using LowCodePlatform.Query.Application.Compilation;
 using LowCodePlatform.Query.Application.DependencyInjection;
+using LowCodePlatform.Query.Application.Services;
 using LowCodePlatform.Query.Infrastructure.DependencyInjection;
 using LowCodePlatform.Workflow.Application.DependencyInjection;
 using LowCodePlatform.Workflow.Infrastructure.DependencyInjection;
@@ -53,6 +54,7 @@ builder.Services.AddSingleton<IQueryCursorProtector>(sp =>
             sp.GetRequiredService<IConfiguration>(),
             sp.GetRequiredService<IHostEnvironment>())));
 builder.Services.AddQueryApplication();
+builder.Services.AddScoped<ComputedFieldDisplayProjector>();
 builder.Services.AddQueryInfrastructure();
 builder.Services.AddOperationApplication();
 builder.Services.AddOperationInfrastructure();
