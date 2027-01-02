@@ -23,17 +23,20 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
     private readonly IOperationTransactionRunner _operationTransactions;
     private readonly IOperationDefinitionRepository _operationDefinitions;
     private readonly IPrincipalDirectory _principalDirectory;
+    private readonly OperationSequenceExecutionService _sequenceExecutor;
 
     public BusinessActionOutboxEventHandler(
         IBepRuntime bepRuntime,
         IOperationTransactionRunner operationTransactions,
         IOperationDefinitionRepository operationDefinitions,
-        IPrincipalDirectory principalDirectory)
+        IPrincipalDirectory principalDirectory,
+        OperationSequenceExecutionService sequenceExecutor)
     {
         _bepRuntime = bepRuntime ?? throw new ArgumentNullException(nameof(bepRuntime));
         _operationTransactions = operationTransactions ?? throw new ArgumentNullException(nameof(operationTransactions));
         _operationDefinitions = operationDefinitions ?? throw new ArgumentNullException(nameof(operationDefinitions));
         _principalDirectory = principalDirectory ?? throw new ArgumentNullException(nameof(principalDirectory));
+        _sequenceExecutor = sequenceExecutor ?? throw new ArgumentNullException(nameof(sequenceExecutor));
     }
 
     public IReadOnlySet<string> EventTypes => RegisteredEventTypes;
@@ -69,7 +72,8 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
             }
 
             if (string.Equals(execution.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal)
-                && string.Equals(execution.ResultCode, OperationContractConstants.BusinessActionStartedResultCode, StringComparison.Ordinal))
+                && (string.Equals(execution.ResultCode, OperationContractConstants.BusinessActionStartedResultCode, StringComparison.Ordinal)
+                    || string.Equals(execution.ResultCode, OperationContractConstants.BusinessActionSequenceCompletedResultCode, StringComparison.Ordinal)))
             {
                 return OutboxDeliveryResult.Success();
             }
@@ -88,15 +92,6 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
 
             acceptedExecution = execution;
             var applicationCode = ReadRequiredString(payload, "application_code");
-            var bepId = ReadRequiredString(payload, "bep_id");
-            var bepVersion = ReadRequiredInt32(payload, "bep_version");
-            if (bepVersion < 1)
-                return await RejectAndFinalizeAsync(
-                    acceptedExecution,
-                    evt,
-                    "Business Action requires a pinned positive BEP version.",
-                    cancellationToken).ConfigureAwait(false);
-
             var operationDefinitionRecord = await _operationDefinitions.GetPublishedAsync(
                 applicationCode,
                 execution.OperationId,
@@ -115,15 +110,40 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
 
             var operationDefinition = OperationDefinitionParser.Parse(operationDefinitionRecord.Document);
             var binding = operationDefinition.BusinessAction?.ActionBinding;
-            if (binding is null
-                || !string.Equals(binding.Type, "bep", StringComparison.Ordinal)
-                || !string.Equals(binding.BepId, bepId, StringComparison.Ordinal)
-                || (binding.BepVersion is { } requestedVersion && requestedVersion != bepVersion))
+            var isBepBinding = string.Equals(binding?.Type, "bep", StringComparison.Ordinal);
+            var isSequenceBinding = string.Equals(binding?.Type, "operation_sequence", StringComparison.Ordinal);
+            if (!isBepBinding && !isSequenceBinding)
             {
                 return await RejectAndFinalizeAsync(
                     acceptedExecution,
                     evt,
-                    "Business Action BEP binding does not match its immutable Operation definition.",
+                    "Business Action binding type is unsupported.",
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            string? bepId = null;
+            int? bepVersion = null;
+            if (isBepBinding)
+            {
+                bepId = ReadRequiredString(payload, "bep_id");
+                bepVersion = ReadRequiredInt32(payload, "bep_version");
+                if (bepVersion < 1
+                    || !string.Equals(binding!.BepId, bepId, StringComparison.Ordinal)
+                    || (binding.BepVersion is { } requestedVersion && requestedVersion != bepVersion))
+                {
+                    return await RejectAndFinalizeAsync(
+                        acceptedExecution,
+                        evt,
+                        "Business Action BEP binding does not match its immutable Operation definition.",
+                        cancellationToken).ConfigureAwait(false);
+                }
+            }
+            else if (payload.TryGetProperty("bep_id", out _) || payload.TryGetProperty("bep_version", out _))
+            {
+                return await RejectAndFinalizeAsync(
+                    acceptedExecution,
+                    evt,
+                    "An operation_sequence event must not contain BEP binding fields.",
                     cancellationToken).ConfigureAwait(false);
             }
 
@@ -207,15 +227,58 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                     cancellationToken).ConfigureAwait(false);
             }
 
+            var effectiveCorrelationId = evt.CorrelationId
+                ?? ReadOptionalString(payload, "correlation_id")
+                ?? execution.CorrelationId;
+
+            if (isSequenceBinding)
+            {
+                var sequenceResult = await _sequenceExecutor.ExecuteAsync(
+                    applicationCode,
+                    operationDefinition,
+                    execution,
+                    input,
+                    principal,
+                    effectiveCorrelationId,
+                    cancellationToken).ConfigureAwait(false);
+
+                if (!sequenceResult.Succeeded)
+                {
+                    var failure = OutboxDeliveryResult.NonRetryable("Business Action sequence failed.");
+                    await FinalizeActionExecutionAsync(
+                        acceptedExecution,
+                        evt,
+                        failure,
+                        null,
+                        OperationContractConstants.BusinessActionFailedResultCode,
+                        "Business Action sequence failed and will not be retried.",
+                        "business_action.sequence.failed",
+                        cancellationToken).ConfigureAwait(false);
+                    return failure;
+                }
+
+                var sequenceSuccess = OutboxDeliveryResult.Success();
+                await FinalizeActionExecutionAsync(
+                    acceptedExecution,
+                    evt,
+                    sequenceSuccess,
+                    sequenceResult.Output,
+                    OperationContractConstants.BusinessActionSequenceCompletedResultCode,
+                    "Business Action sequence completed.",
+                    "business_action.sequence.completed",
+                    cancellationToken).ConfigureAwait(false);
+                return sequenceSuccess;
+            }
+
             var bepInstance = await _bepRuntime.StartAsync(
                 new BepStartCommand(
                     applicationCode,
-                    bepId,
-                    bepVersion,
+                    bepId!,
+                    bepVersion!.Value,
                     input,
                     context,
                     principal,
-                    evt.CorrelationId ?? ReadOptionalString(payload, "correlation_id") ?? execution.CorrelationId,
+                    effectiveCorrelationId,
                     ReadOptionalString(payload, "business_key"),
                     OperationExecutionId: executionId),
                 cancellationToken).ConfigureAwait(false);
@@ -291,24 +354,13 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
         return delivery;
     }
 
-    private async Task FinalizeOperationExecutionAsync(
+    private Task FinalizeOperationExecutionAsync(
         OperationExecutionRecord acceptedExecution,
         OutboxEvent evt,
         OutboxDeliveryResult delivery,
         BepInstanceResult? bepInstance,
         CancellationToken cancellationToken)
     {
-        var succeeded = delivery.IsSuccess;
-        var completedAt = DateTimeOffset.UtcNow;
-        var status = succeeded
-            ? OperationContractConstants.ExecutionStatusSucceeded
-            : OperationContractConstants.ExecutionStatusFailed;
-        var resultCode = succeeded
-            ? OperationContractConstants.BusinessActionStartedResultCode
-            : OperationContractConstants.BusinessActionFailedResultCode;
-        var resultMessage = succeeded
-            ? "Business Action BEP instance started."
-            : "Business Action failed and will not be retried.";
         JsonElement? output = bepInstance is null
             ? null
             : JsonSerializer.SerializeToElement(new
@@ -318,14 +370,38 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                 bep_version = bepInstance.BepVersion,
                 bep_status = bepInstance.Status
             });
+        return FinalizeActionExecutionAsync(
+            acceptedExecution,
+            evt,
+            delivery,
+            output,
+            delivery.IsSuccess
+                ? OperationContractConstants.BusinessActionStartedResultCode
+                : OperationContractConstants.BusinessActionFailedResultCode,
+            delivery.IsSuccess ? "Business Action BEP instance started." : "Business Action failed and will not be retried.",
+            delivery.IsSuccess ? "business_action.bep.started" : "business_action.failed",
+            cancellationToken);
+    }
+
+    private async Task FinalizeActionExecutionAsync(
+        OperationExecutionRecord acceptedExecution,
+        OutboxEvent evt,
+        OutboxDeliveryResult delivery,
+        JsonElement? output,
+        string resultCode,
+        string resultMessage,
+        string auditAction,
+        CancellationToken cancellationToken)
+    {
+        var succeeded = delivery.IsSuccess;
+        var completedAt = DateTimeOffset.UtcNow;
+        var status = succeeded
+            ? OperationContractConstants.ExecutionStatusSucceeded
+            : OperationContractConstants.ExecutionStatusFailed;
         var auditPayload = JsonSerializer.SerializeToElement(new
         {
             event_type = evt.EventType,
             result_code = resultCode,
-            bep_instance_id = bepInstance?.InstanceId,
-            bep_id = bepInstance?.BepId,
-            bep_version = bepInstance?.BepVersion,
-            bep_status = bepInstance?.Status,
             delivery_status = succeeded ? "succeeded" : "non_retryable_failure"
         });
 
@@ -372,7 +448,7 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                         current.ActiveDepartmentId,
                         current.TargetEntityId,
                         current.TargetRecordId,
-                        succeeded ? "business_action.bep.started" : "business_action.bep.failed",
+                        auditAction,
                         status,
                         current.CorrelationId,
                         current.InputHash,
