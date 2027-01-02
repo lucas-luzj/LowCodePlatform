@@ -362,7 +362,10 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                     if (_taskInputProtector is null)
                         throw AuthorizationException.ServiceUnavailable(
                             "Workflow task input decryption is not configured.");
-                    taskInput = _taskInputProtector.Unprotect(ReadRequiredString(payload, "input_protected"));
+                    taskInput = _taskInputProtector.Unprotect(
+                        ReadRequiredString(payload, "input_protected"),
+                        evt.ApplicationId,
+                        executionId);
                     if (_taskInputAuthorizationPort is not null)
                     {
                         await _taskInputAuthorizationPort.ValidateAsync(
