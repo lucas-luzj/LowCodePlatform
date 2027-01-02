@@ -68,3 +68,86 @@ CREATE INDEX IF NOT EXISTS ix_operation_sequence_receipt_recovery
 
 COMMENT ON TABLE operation.sequence_step_receipt IS
     'R2 DEC-04 durable step checkpoints. Each child Operation commits independently; this receipt enables deterministic retry and reverse-order compensation without claiming a shared transaction.';
+
+
+CREATE OR REPLACE FUNCTION operation.validate_sequence_step_receipt()
+RETURNS TRIGGER AS $$
+DECLARE
+    parent_application_id UUID;
+    child_application_id UUID;
+    compensation_application_id UUID;
+BEGIN
+    SELECT application_id INTO parent_application_id
+    FROM operation.execution
+    WHERE id = NEW.parent_execution_id;
+
+    IF parent_application_id IS DISTINCT FROM NEW.application_id THEN
+        RAISE EXCEPTION 'Sequence receipt application must match parent execution application'
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+
+    IF NEW.child_execution_id IS NOT NULL THEN
+        SELECT application_id INTO child_application_id
+        FROM operation.execution
+        WHERE id = NEW.child_execution_id;
+        IF child_application_id IS DISTINCT FROM NEW.application_id THEN
+            RAISE EXCEPTION 'Sequence child execution application mismatch'
+                USING ERRCODE = 'integrity_constraint_violation';
+        END IF;
+    END IF;
+
+    IF NEW.compensation_execution_id IS NOT NULL THEN
+        SELECT application_id INTO compensation_application_id
+        FROM operation.execution
+        WHERE id = NEW.compensation_execution_id;
+        IF compensation_application_id IS DISTINCT FROM NEW.application_id THEN
+            RAISE EXCEPTION 'Sequence compensation execution application mismatch'
+                USING ERRCODE = 'integrity_constraint_violation';
+        END IF;
+    END IF;
+
+    IF TG_OP = 'UPDATE' THEN
+        IF ROW(
+            NEW.id, NEW.application_id, NEW.parent_execution_id, NEW.step_id, NEW.step_order,
+            NEW.operation_id, NEW.operation_version, NEW.child_idempotency_key, NEW.input_hash,
+            NEW.compensation_operation_id, NEW.compensation_operation_version,
+            NEW.compensation_idempotency_key, NEW.created_at
+        ) IS DISTINCT FROM ROW(
+            OLD.id, OLD.application_id, OLD.parent_execution_id, OLD.step_id, OLD.step_order,
+            OLD.operation_id, OLD.operation_version, OLD.child_idempotency_key, OLD.input_hash,
+            OLD.compensation_operation_id, OLD.compensation_operation_version,
+            OLD.compensation_idempotency_key, OLD.created_at
+        ) THEN
+            RAISE EXCEPTION 'Sequence receipt identity and pinned bindings are immutable'
+                USING ERRCODE = 'integrity_constraint_violation';
+        END IF;
+
+        IF NEW.revision <> OLD.revision + 1 THEN
+            RAISE EXCEPTION 'Sequence receipt revision must advance exactly once'
+                USING ERRCODE = 'integrity_constraint_violation';
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_operation_sequence_receipt_validate ON operation.sequence_step_receipt;
+CREATE TRIGGER trg_operation_sequence_receipt_validate
+    BEFORE INSERT OR UPDATE ON operation.sequence_step_receipt
+    FOR EACH ROW
+    EXECUTE FUNCTION operation.validate_sequence_step_receipt();
+
+CREATE OR REPLACE FUNCTION operation.prevent_sequence_step_receipt_delete()
+RETURNS TRIGGER AS $$
+BEGIN
+    RAISE EXCEPTION 'Operation sequence step receipts cannot be deleted'
+        USING ERRCODE = 'integrity_constraint_violation';
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_operation_sequence_receipt_no_delete ON operation.sequence_step_receipt;
+CREATE TRIGGER trg_operation_sequence_receipt_no_delete
+    BEFORE DELETE ON operation.sequence_step_receipt
+    FOR EACH ROW
+    EXECUTE FUNCTION operation.prevent_sequence_step_receipt_delete();
