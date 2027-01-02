@@ -83,7 +83,7 @@
 |---|---|---|---|
 | OP-AGG-01 | 子记录 update/delete/replace collection | 三种 Runtime 路径均已有源码；replace 已实现全量替换与 published delete_policy，但平台固定最大批量上限仍未接入 | 真实 PostgreSQL 验收逐子记录授权/版本、BDM 同事务、整批回滚、审计/Outbox、安全重放与 parent version concurrency；batch cap 未闭环前 DEC-03 不完成 |
 | OP-WF-01 | Workflow Start/Task Action | 精确 Workflow/Task target、A3 entity/record scope、pinned task InputSchema、action rules、受理/幂等/审计/Outbox、consumer durable receipt 与 Operation execution 终态回写均有源码实现 | A3 field-usage policy 到 task input 字段映射已由 DEC-05 批准，Runtime 接线尚未完成；真实 PG + outbox consumer E2E 验收未执行 |
-| OP-BA-01 | Business Action | pinned BEP binding 已有固定版本受理/Outbox consumer；operation_sequence 的 DTO/Schema/Parser mapping 首切片已提交 | sequence 已实现精确 Published 版本解析、同应用/文档身份校验、同步 child kind 限制及 input/output/target/version mapping 的 schema/type 静态兼容检查；durable step receipt 与 deterministic idempotency key 基础设施已有。已新增 durable forward executor、child Operation 调用、receipt 重放/恢复、fail/reject/逆序 compensation 源码与 10 分钟预算/idempotency outcome recovery；新增单测源码。Operation Publish API 已增加 pinned dependency/schema preflight；生产 runtime 入口仍 501 fail-closed，Publish preflight 已通过 expected-content-hash 事务内比较关闭 TOCTOU，尚未执行编译/单测或真实 PostgreSQL consumer/compensation 验收 |
+| OP-BA-01 | Business Action | pinned BEP binding 已有固定版本受理/Outbox consumer；operation_sequence 的 DTO/Schema/Parser mapping 首切片已提交 | sequence 已实现精确 Published 版本解析、同应用/文档身份校验、同步 child kind 限制及 input/output/target/version mapping 的 schema/type 静态兼容检查；durable step receipt 与 deterministic idempotency key 基础设施已有。已新增 durable forward executor、child Operation 调用、receipt 重放/恢复、fail/reject/逆序 compensation 源码与 10 分钟预算/idempotency outcome recovery；新增单测源码。Operation Publish API 已增加 pinned dependency/schema preflight；生产 runtime 入口已接通 Outbox consumer/executor/receipt/compensation，但尚未执行编译/单测或真实 PostgreSQL consumer/compensation 验收；Publish preflight 通过 expected-content-hash 事务内比较关闭 TOCTOU |
 | OP-AUTH-01 | REM-OP-009 目标授权 | Workflow Task Action 与 Business Action 已在 Operation acceptance 对目标实体/记录执行 A3；Workflow consumer 重新检查任务/实例访问；旧关系写入口固定拒绝 | 关系 link 写入尚无 Operation 替代类型；剩余目标类型/动作需按冻结 REM-OP-009 逐项验收，不得以 principal context 代替 PDP |
 | OP-AUDIT-01 | 子记录/动作事件完整性 | Workflow/Business Action 受理与 consumer 完成/失败已有 Operation audit；child update/delete 已有子事件输出路径 | 集中验收子记录逐对象审计、关系写入替代路径、consumer retry/dead-letter 及跨模块事件原子性；不得把源码存在标记为通过 |
 
@@ -486,7 +486,7 @@
 - Operation Definition Schema 增加 RFC 6901 JSON Pointer mapping source union（input_ref/step_output_ref/literal）、16-step schema cap、failure_policy 必填和 compensate 时逐 step compensation required。
 - Parser 校验 step_id 唯一、映射 pointer、目标字段重复、只引用已完成前序 step 的已投影 output key；补偿映射允许引用本 step 的已投影 output；拒绝 null/未知 source 结构。
 - 新增 schema vectors 与 Parser 测试源码。JSON 语法静态检查成功；Schema vectors/Parser 单测未执行。
-- 尚未接入 sequence Runtime/consumer/receipt；Operation sequence 仍由 Business Action handler fail-closed 501。DEC-04 不完成。
+- Sequence Runtime/consumer/receipt/compensation 源码已接通；未执行 unit/PG/B5/CI，DEC-04 仍为 IMPLEMENTED_NOT_VERIFIED，不得标记验收完成。
 
 
 ### 11.34 DEC-04 projected-output reference hardening and parser coverage (SOURCE_UPDATED_NOT_RUN)
