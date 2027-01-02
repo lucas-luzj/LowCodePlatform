@@ -1,0 +1,422 @@
+using System.Text.Json;
+using LowCodePlatform.Authorization.Contracts;
+using LowCodePlatform.Operation.Application.Abstractions;
+using LowCodePlatform.Operation.Application.Validation;
+using LowCodePlatform.Operation.Contracts;
+using LowCodePlatform.Operation.Domain.Operations;
+
+namespace LowCodePlatform.Operation.Application.Services;
+
+public sealed record OperationSequenceExecutionResult(
+    bool Succeeded,
+    JsonElement? Output,
+    string? ErrorCode,
+    string? ErrorMessage);
+
+/// <summary>
+/// Durable forward executor for fail-fast operation_sequence actions. Every child Operation is
+/// invoked through the ordinary Operation runtime, so A3, record scope, field policy, audit,
+/// idempotency and the child's own transaction remain authoritative.
+/// </summary>
+public sealed class OperationSequenceExecutionService
+{
+    private static readonly TimeSpan MaximumDuration = TimeSpan.FromMinutes(10);
+
+    private readonly IOperationRuntime _runtime;
+    private readonly IOperationSequenceStepReceiptRepository _receipts;
+    private readonly OperationSequenceDefinitionResolver _resolver;
+    private readonly OperationDefinitionValidator _validator;
+    private readonly TimeProvider _timeProvider;
+
+    public OperationSequenceExecutionService(
+        IOperationRuntime runtime,
+        IOperationSequenceStepReceiptRepository receipts,
+        OperationSequenceDefinitionResolver resolver,
+        OperationDefinitionValidator validator,
+        TimeProvider timeProvider)
+    {
+        _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
+        _receipts = receipts ?? throw new ArgumentNullException(nameof(receipts));
+        _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
+        _validator = validator ?? throw new ArgumentNullException(nameof(validator));
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+    }
+
+    public async Task<OperationSequenceExecutionResult> ExecuteAsync(
+        string applicationCode,
+        OperationDefinition parentDefinition,
+        OperationExecutionRecord parentExecution,
+        JsonElement parentInput,
+        PrincipalContext principal,
+        string correlationId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(parentDefinition);
+        ArgumentNullException.ThrowIfNull(parentExecution);
+        ArgumentNullException.ThrowIfNull(principal);
+
+        var binding = parentDefinition.BusinessAction?.ActionBinding;
+        if (binding is null || !string.Equals(binding.Type, "operation_sequence", StringComparison.Ordinal))
+            throw new OperationSequenceDefinitionException("The parent Operation does not contain an operation_sequence binding.");
+
+        var failurePolicy = parentDefinition.BusinessAction?.FailurePolicy;
+        if (string.Equals(failurePolicy, "compensate", StringComparison.Ordinal))
+            throw new OperationException(
+                OperationErrorCodes.Unsupported,
+                "operation_sequence compensate policy is not enabled until the reverse compensation executor is available.",
+                501);
+        if (!string.Equals(failurePolicy, "fail", StringComparison.Ordinal)
+            && !string.Equals(failurePolicy, "reject", StringComparison.Ordinal))
+            throw new OperationException(
+                OperationErrorCodes.Unsupported,
+                "The operation_sequence failure policy is not supported by the current executor.",
+                501);
+
+        var steps = await _resolver.ResolveAsync(
+            applicationCode,
+            parentExecution.ApplicationId,
+            parentDefinition,
+            binding,
+            cancellationToken).ConfigureAwait(false);
+
+        // reject is a pre-start policy only. It is safe only when every value needed by every
+        // step can be resolved from the parent input/literals before the first child executes.
+        if (string.Equals(failurePolicy, "reject", StringComparison.Ordinal))
+        {
+            var preflight = TryPreflight(parentInput, steps);
+            if (preflight is not null)
+                return new OperationSequenceExecutionResult(false, null, preflight.Value.Code, preflight.Value.Message);
+        }
+
+        var outputs = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        JsonElement? finalOutput = null;
+
+        foreach (var step in steps)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var receipt = await _receipts.GetAsync(parentExecution.Id, step.Binding.StepId, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (receipt is { Status: "Succeeded" })
+            {
+                if (receipt.ProjectedOutput is not { } savedOutput)
+                    return Failed("OPERATION_SEQUENCE_RECEIPT_INVALID", "A succeeded sequence step has no projected output.");
+                outputs[step.Binding.StepId] = savedOutput;
+                finalOutput = savedOutput;
+                continue;
+            }
+
+            if (receipt is { Status: "Failed" })
+                return Failed(
+                    receipt.ErrorCode ?? "OPERATION_SEQUENCE_STEP_FAILED",
+                    receipt.ErrorMessage ?? "A sequence step previously failed.");
+
+            if (_timeProvider.GetUtcNow() - parentExecution.StartedAt >= MaximumDuration)
+            {
+                if (receipt is not null)
+                    await MarkFailedAsync(receipt, "OPERATION_SEQUENCE_TIMEOUT", "The sequence exceeded its maximum execution duration.", cancellationToken)
+                        .ConfigureAwait(false);
+                return Failed("OPERATION_SEQUENCE_TIMEOUT", "The sequence exceeded its maximum execution duration.");
+            }
+
+            JsonElement mappedInput;
+            Guid? targetRecordId;
+            int? expectedVersion;
+            try
+            {
+                mappedInput = OperationSequenceMappingEvaluator.BuildInput(
+                    parentInput,
+                    outputs,
+                    step.Binding.InputMapping);
+                _validator.ValidateInput(step.Definition.InputSchema, mappedInput);
+                targetRecordId = ResolveTargetRecordId(
+                    step.Binding.TargetMapping,
+                    parentInput,
+                    outputs,
+                    parentExecution.TargetRecordId);
+                expectedVersion = ResolveExpectedVersion(
+                    step.Binding.ExpectedVersionMapping,
+                    parentInput,
+                    outputs);
+            }
+            catch (OperationException exception) when (exception.HttpStatusCode is >= 400 and < 500)
+            {
+                await RecordPreExecutionFailureAsync(
+                    parentExecution,
+                    step,
+                    "OPERATION_SEQUENCE_STEP_INPUT_INVALID",
+                    "A sequence step input or target mapping is invalid.",
+                    cancellationToken).ConfigureAwait(false);
+                return Failed("OPERATION_SEQUENCE_STEP_INPUT_INVALID", "A sequence step input or target mapping is invalid.");
+            }
+            catch (OperationSequenceMappingException)
+            {
+                await RecordPreExecutionFailureAsync(
+                    parentExecution,
+                    step,
+                    "OPERATION_SEQUENCE_MAPPING_INVALID",
+                    "A sequence step mapping could not be resolved.",
+                    cancellationToken).ConfigureAwait(false);
+                return Failed("OPERATION_SEQUENCE_MAPPING_INVALID", "A sequence step mapping could not be resolved.");
+            }
+
+            var inputHash = OperationInputHasher.ComputeSha256Hex(mappedInput);
+            receipt ??= await _receipts.EnsurePendingAsync(
+                CreateReceiptRequest(parentExecution, step, inputHash),
+                cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(receipt.InputHash, inputHash, StringComparison.Ordinal))
+                throw new InvalidOperationException("A sequence step receipt input hash does not match the mapped input.");
+
+            if (string.Equals(receipt.Status, "Pending", StringComparison.Ordinal))
+            {
+                receipt = await UpdateReceiptAsync(
+                    receipt,
+                    status: "Running",
+                    childExecutionId: null,
+                    projectedOutput: null,
+                    errorCode: null,
+                    errorMessage: null,
+                    startedAt: _timeProvider.GetUtcNow(),
+                    completedAt: null,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            else if (!string.Equals(receipt.Status, "Running", StringComparison.Ordinal))
+            {
+                return Failed("OPERATION_SEQUENCE_RECEIPT_STATE_INVALID", "A sequence step receipt has an unsupported state.");
+            }
+
+            OperationExecutionResult childResult;
+            try
+            {
+                childResult = await _runtime.ExecuteAsync(
+                    new OperationExecuteCommand(
+                        applicationCode,
+                        new OperationRequest
+                        {
+                            OperationId = step.Definition.OperationId,
+                            OperationVersion = step.Definition.Version,
+                            Input = mappedInput,
+                            TargetRecordId = targetRecordId,
+                            ExpectedVersion = expectedVersion,
+                            IdempotencyKey = receipt.ChildIdempotencyKey
+                        },
+                        principal,
+                        correlationId),
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationException exception) when (exception.HttpStatusCode is >= 400 and < 500)
+            {
+                await MarkFailedAsync(
+                    receipt,
+                    exception.Code,
+                    "A child Operation rejected the sequence step.",
+                    cancellationToken).ConfigureAwait(false);
+                return Failed(exception.Code, "A child Operation rejected the sequence step.");
+            }
+
+            if (!string.Equals(childResult.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal))
+            {
+                var errorCode = childResult.Error?.Code ?? "OPERATION_SEQUENCE_STEP_FAILED";
+                await MarkFailedAsync(
+                    receipt,
+                    errorCode,
+                    "A child Operation did not complete successfully.",
+                    cancellationToken).ConfigureAwait(false);
+                return Failed(errorCode, "A child Operation did not complete successfully.");
+            }
+
+            var childOutput = childResult.Output is { } output
+                && output.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
+                    ? output
+                    : EmptyObject();
+            var projectedOutput = OperationSequenceMappingEvaluator.ProjectOutput(
+                childOutput,
+                step.Binding.OutputProjection);
+
+            receipt = await UpdateReceiptAsync(
+                receipt,
+                status: "Succeeded",
+                childExecutionId: childResult.ExecutionId,
+                projectedOutput: projectedOutput,
+                errorCode: null,
+                errorMessage: null,
+                startedAt: receipt.StartedAt ?? _timeProvider.GetUtcNow(),
+                completedAt: _timeProvider.GetUtcNow(),
+                cancellationToken).ConfigureAwait(false);
+
+            outputs[step.Binding.StepId] = projectedOutput;
+            finalOutput = projectedOutput;
+        }
+
+        var resultOutput = finalOutput ?? EmptyObject();
+        _validator.ValidateOutput(parentDefinition.OutputSchema, resultOutput);
+        return new OperationSequenceExecutionResult(true, resultOutput, null, null);
+    }
+
+    private static (string Code, string Message)? TryPreflight(
+        JsonElement parentInput,
+        IReadOnlyList<OperationSequenceResolvedStep> steps)
+    {
+        var outputs = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var step in steps)
+        {
+            if (ContainsStepOutputReference(step.Binding.InputMapping, step.Binding.TargetMapping, step.Binding.ExpectedVersionMapping))
+                return ("OPERATION_SEQUENCE_REJECT_REQUIRES_PARENT_ONLY_MAPPINGS",
+                    "failure_policy=reject requires all step mappings to be resolvable before sequence execution.");
+            try
+            {
+                _ = OperationSequenceMappingEvaluator.BuildInput(parentInput, outputs, step.Binding.InputMapping);
+                _ = ResolveTargetRecordId(step.Binding.TargetMapping, parentInput, outputs, null);
+                _ = ResolveExpectedVersion(step.Binding.ExpectedVersionMapping, parentInput, outputs);
+            }
+            catch (OperationSequenceMappingException)
+            {
+                return ("OPERATION_SEQUENCE_PREFLIGHT_REJECTED", "The sequence could not be validated before execution.");
+            }
+        }
+
+        return null;
+    }
+
+    private static bool ContainsStepOutputReference(
+        IReadOnlyList<OperationSequenceInputMapping> inputMappings,
+        OperationSequenceTargetMapping? targetMapping,
+        OperationSequenceValueSource? expectedVersionMapping) =>
+        inputMappings.Any(mapping => string.Equals(mapping.Source.Kind, "step_output_ref", StringComparison.Ordinal))
+        || (targetMapping is not null && string.Equals(targetMapping.RecordId.Kind, "step_output_ref", StringComparison.Ordinal))
+        || (expectedVersionMapping is not null && string.Equals(expectedVersionMapping.Kind, "step_output_ref", StringComparison.Ordinal));
+
+    private static Guid? ResolveTargetRecordId(
+        OperationSequenceTargetMapping? targetMapping,
+        JsonElement parentInput,
+        IReadOnlyDictionary<string, JsonElement> outputs,
+        Guid? inheritedTargetRecordId)
+    {
+        if (targetMapping is null)
+            return inheritedTargetRecordId;
+
+        var value = OperationSequenceMappingEvaluator.ResolveValueSource(parentInput, outputs, targetMapping.RecordId);
+        if (value.ValueKind == JsonValueKind.Null)
+            return null;
+        if (value.ValueKind != JsonValueKind.String
+            || !Guid.TryParse(value.GetString(), out var recordId)
+            || recordId == Guid.Empty)
+            throw new OperationSequenceMappingException("The mapped target record id must be a UUID string or null.");
+        return recordId;
+    }
+
+    private static int? ResolveExpectedVersion(
+        OperationSequenceValueSource? source,
+        JsonElement parentInput,
+        IReadOnlyDictionary<string, JsonElement> outputs)
+    {
+        if (source is null)
+            return null;
+        var value = OperationSequenceMappingEvaluator.ResolveValueSource(parentInput, outputs, source);
+        if (value.ValueKind == JsonValueKind.Null)
+            return null;
+        if (value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt32(out var version)
+            || version < 1)
+            throw new OperationSequenceMappingException("The mapped expected_version must be a positive integer or null.");
+        return version;
+    }
+
+    private async Task RecordPreExecutionFailureAsync(
+        OperationExecutionRecord parentExecution,
+        OperationSequenceResolvedStep step,
+        string errorCode,
+        string errorMessage,
+        CancellationToken cancellationToken)
+    {
+        var receipt = await _receipts.EnsurePendingAsync(
+            CreateReceiptRequest(parentExecution, step, OperationInputHasher.ComputeSha256Hex(EmptyObject())),
+            cancellationToken).ConfigureAwait(false);
+        await MarkFailedAsync(receipt, errorCode, errorMessage, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static OperationSequenceStepReceiptCreateRequest CreateReceiptRequest(
+        OperationExecutionRecord parentExecution,
+        OperationSequenceResolvedStep step,
+        string inputHash) =>
+        new(
+            Guid.NewGuid(),
+            parentExecution.ApplicationId,
+            parentExecution.Id,
+            step.Binding.StepId,
+            step.Order,
+            step.Definition.OperationId,
+            step.Definition.Version,
+            OperationSequenceIdempotencyKey.ForStep(parentExecution.Id, step.Binding.StepId),
+            inputHash,
+            step.Binding.Compensation?.OperationId,
+            step.Binding.Compensation?.Version,
+            step.Binding.Compensation is null
+                ? null
+                : OperationSequenceIdempotencyKey.ForCompensation(parentExecution.Id, step.Binding.StepId));
+
+    private async Task MarkFailedAsync(
+        OperationSequenceStepReceiptRecord receipt,
+        string errorCode,
+        string errorMessage,
+        CancellationToken cancellationToken) =>
+        _ = await UpdateReceiptAsync(
+            receipt,
+            status: "Failed",
+            childExecutionId: receipt.ChildExecutionId,
+            projectedOutput: receipt.ProjectedOutput,
+            errorCode: errorCode,
+            errorMessage: errorMessage,
+            startedAt: receipt.StartedAt ?? _timeProvider.GetUtcNow(),
+            completedAt: _timeProvider.GetUtcNow(),
+            cancellationToken).ConfigureAwait(false);
+
+    private async Task<OperationSequenceStepReceiptRecord> UpdateReceiptAsync(
+        OperationSequenceStepReceiptRecord receipt,
+        string status,
+        Guid? childExecutionId,
+        JsonElement? projectedOutput,
+        string? errorCode,
+        string? errorMessage,
+        DateTimeOffset? startedAt,
+        DateTimeOffset? completedAt,
+        CancellationToken cancellationToken)
+    {
+        var update = new OperationSequenceStepReceiptUpdate(
+            status,
+            childExecutionId,
+            projectedOutput,
+            errorCode,
+            errorMessage,
+            receipt.CompensationStatus,
+            receipt.CompensationExecutionId,
+            receipt.CompensationErrorCode,
+            receipt.CompensationErrorMessage,
+            startedAt,
+            completedAt,
+            receipt.CompensationStartedAt,
+            receipt.CompensationCompletedAt);
+
+        if (await _receipts.TryUpdateAsync(receipt.Id, receipt.Revision, update, cancellationToken).ConfigureAwait(false))
+            return (await _receipts.GetAsync(receipt.ParentExecutionId, receipt.StepId, cancellationToken).ConfigureAwait(false))
+                ?? throw new InvalidOperationException("Updated sequence step receipt could not be reloaded.");
+
+        var current = await _receipts.GetAsync(receipt.ParentExecutionId, receipt.StepId, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("Sequence step receipt disappeared during a compare-and-swap update.");
+        if (string.Equals(current.Status, status, StringComparison.Ordinal)
+            && current.ChildExecutionId == childExecutionId
+            && string.Equals(current.ErrorCode, errorCode, StringComparison.Ordinal))
+            return current;
+
+        throw new InvalidOperationException("Sequence step receipt changed concurrently; retry delivery to resume from durable state.");
+    }
+
+    private static OperationSequenceExecutionResult Failed(string code, string message) =>
+        new(false, null, code, message);
+
+    private static JsonElement EmptyObject()
+    {
+        using var document = JsonDocument.Parse("{}");
+        return document.RootElement.Clone();
+    }
+}
