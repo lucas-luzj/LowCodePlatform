@@ -196,6 +196,7 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
         }
 
         var entityScopes = new List<ComputedFieldEntityRecordScope>(targets.Count);
+        var maskResult = false;
         foreach (var target in targets.Values.OrderBy(static target => target.EntityCode, StringComparer.Ordinal))
         {
             AuthorizationDecision entityDecision;
@@ -225,13 +226,21 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
                 return ComputedFieldAuthorizationDecision.Deny(DependencyForbidden, initialRevision);
             }
 
-            if (string.Equals(target.EntityCode, request.EntityCode, StringComparison.Ordinal)
-                && !_fieldAccessEvaluator.IsFieldAllowed(
-                    entityDecision.FieldPolicies,
-                    request.ComputedFieldId,
-                    FieldAccessPurpose.Read))
+            if (string.Equals(target.EntityCode, request.EntityCode, StringComparison.Ordinal))
             {
-                return ComputedFieldAuthorizationDecision.Deny(UsageForbidden, initialRevision);
+                if (!_fieldAccessEvaluator.IsFieldAllowed(
+                        entityDecision.FieldPolicies,
+                        request.ComputedFieldId,
+                        FieldAccessPurpose.Read))
+                {
+                    return ComputedFieldAuthorizationDecision.Deny(UsageForbidden, initialRevision);
+                }
+
+                if (entityDecision.FieldPolicies.TryGetValue(request.ComputedFieldId, out var rootPolicy)
+                    && rootPolicy?.Level == FieldPermissionLevel.Masked)
+                {
+                    maskResult = true;
+                }
             }
 
             // The target entity may differ for field_path_ref or aggregate_ref. Its own PDP and
@@ -283,7 +292,8 @@ public sealed class ComputedFieldAuthorizationEvaluator : IComputedFieldAuthoriz
 
         var allowed = ComputedFieldAuthorizationDecision.Permit(
             finalRevision,
-            Array.AsReadOnly(entityScopes.ToArray()));
+            Array.AsReadOnly(entityScopes.ToArray()),
+            maskResult);
         _cache.Set(key, allowed);
         return allowed;
     }
