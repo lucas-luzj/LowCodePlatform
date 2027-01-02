@@ -322,4 +322,5 @@ public sealed record ComputationResult(
     [property: JsonPropertyName("masked")] bool Masked,
     [property: JsonPropertyName("value")] ComputationResultValue Value,
     [property: JsonPropertyName("definition_version")] int? DefinitionVersion = null,
-    [property: JsonPropertyName("engine_semantic_version")] string? EngineSemanticVersion = null);
+    [property: JsonPropertyName("engine_semantic_version")] string? EngineSemanticVersion = null,
+    [property: JsonPropertyName("protocol_version")] string ProtocolVersion = "1.1.0");
