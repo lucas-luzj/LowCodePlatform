@@ -74,26 +74,26 @@
 - BusinessData write port 与 Operation 事务 scope 共用事务；mapping、reference、validation、delete policy 和业务记录写入由 BusinessData 执行。
 - 主记录 + 子记录创建的既有 `child_collections` 路径存在；父记录锁定、父实体 PDP/记录范围授权和外键注入已有实现。
 - Operation 幂等、并发、审计、Outbox 基础设施已存在；Outbox event-type router 与 Workflow consumer 已接入。
-- `child_update` 与 `child_delete` Runtime 首切片均已提交但未验证：父/子锁与 A3 action、关系归属、版本/字段授权、BusinessData 同事务更新/删除、子输出与事件投影、execution/idempotency/audit/outbox；已添加成功/重放/整批回滚 PostgreSQL 测试源码。
+- `child_update` 与 `child_delete` Runtime 首切片均已提交但未验证；`replace_child_collection` 已新增独立 handler，包含完整集合差异、逐项 A3/record scope/field policy、BDM 同事务写入、关系 delete_policy、父版本 touch 与测试源码。replace 仍缺平台固定批量上限，所有 PostgreSQL 测试未执行。
 - Workflow store 的实例锁回调已使用同一连接/事务；此能力只保证 Workflow 自身事务，不代表 Workflow 动作已经由 Operation 受理。
 - BEP read 的 A3 entity PDP、record scope、field projection/compute 用途限制已有接线；Resume 会重新授权并重读成功 read 节点。
 
 ### 4.2 关键未闭环项
 | ID | 功能 | 当前断点 | 必须完成的生产闭环 |
 |---|---|---|---|
-| OP-AGG-01 | 子记录 update/delete/replace collection | `child_update` 与 `child_delete` 已有独立 Runtime 执行路径；`replace_child_collection` 仍因集合替换协议语义缺口 fail-closed | 集中验收逐子记录授权/版本、BDM 同事务、整批回滚、审计/Outbox 与安全重放；replace 等待 DEC-03 Runtime 实现，不得偏离已批准差异/删除语义 |
+| OP-AGG-01 | 子记录 update/delete/replace collection | 三种 Runtime 路径均已有源码；replace 已实现全量替换与 published delete_policy，但平台固定最大批量上限仍未接入 | 真实 PostgreSQL 验收逐子记录授权/版本、BDM 同事务、整批回滚、审计/Outbox、安全重放与 parent version concurrency；batch cap 未闭环前 DEC-03 不完成 |
 | OP-WF-01 | Workflow Start/Task Action | 精确 Workflow/Task target、A3 entity/record scope、pinned task InputSchema、action rules、受理/幂等/审计/Outbox、consumer durable receipt 与 Operation execution 终态回写均有源码实现 | A3 field-usage policy 到 task input 字段映射已由 DEC-05 批准，Runtime 接线尚未完成；真实 PG + outbox consumer E2E 验收未执行 |
 | OP-BA-01 | Business Action | pinned BEP binding 已有固定版本受理/Outbox consumer；BEP instance 以 Operation execution id 唯一去重；成功启动后 Operation execution 终结并记录 BEP instance id/status | operation_sequence 的 input/output/target/version mapping 与 step receipt 已由 DEC-04 批准，Runtime 未实现；reject/compensate 语义未闭环；BEP 后续运行终态仍独立于 Operation execution；真实 PG 验收未执行 |
 | OP-AUTH-01 | REM-OP-009 目标授权 | Workflow Task Action 与 Business Action 已在 Operation acceptance 对目标实体/记录执行 A3；Workflow consumer 重新检查任务/实例访问；旧关系写入口固定拒绝 | 关系 link 写入尚无 Operation 替代类型；剩余目标类型/动作需按冻结 REM-OP-009 逐项验收，不得以 principal context 代替 PDP |
 | OP-AUDIT-01 | 子记录/动作事件完整性 | Workflow/Business Action 受理与 consumer 完成/失败已有 Operation audit；child update/delete 已有子事件输出路径 | 集中验收子记录逐对象审计、关系写入替代路径、consumer retry/dead-letter 及跨模块事件原子性；不得把源码存在标记为通过 |
 
 ### 4.3 特别澄清：主从创建与聚合变更不能混为一谈
-历史 REM-002 `CURRENT-STATE.md` 明确记录：主记录 + 子记录创建已实现；子记录 update/delete/replace collection 未实现。2027-01-02 R2 实施计划记录新增 aggregate_mutations DTO/Domain/Parser/Schema；随后已提交 `child_update` 首切片，但尚未验证。**create child collection 是已有窄能力，child_update 与 child_delete 已有未验证 Runtime 初版，replace 仍未实现。** 后续不得再次为已存在的主从创建重复造模型。
+历史 REM-002 `CURRENT-STATE.md` 明确记录：主记录 + 子记录创建已实现；子记录 update/delete/replace collection 当时未实现。R2 已提交 child_update/child_delete 首切片，并于 2027-01-02 新增 replace Runtime first slice；三者均未验证。**create child collection 是已有窄能力，replace 目前还缺平台固定批量上限与真实 PostgreSQL 验收。** 后续不得再次为已存在的主从创建重复造模型。
 
 ### 4.4 R2-2 执行顺序
 
 1. child_update/child_delete Runtime 首切片均已存在；下一步只做静态调用链复核，确认 A3、parent/child record scope、expected_version、BusinessData 同事务、audit/outbox 和整批回滚，没有证据的地方不重复造代码。
-2. replace_child_collection 继续 fail-closed；按 R2-DEC-03 实现已批准的集合全量替换、逐子项授权/版本及单事务语义。
+2. replace_child_collection 已有首轮 Runtime 实现；下一步补齐平台固定批量上限，复核静态调用链，再进入 R2-5 真实 PostgreSQL 集中验收。
 3. Workflow Start/Task Action acceptance、durable consumer receipt、Operation execution Succeeded/Failed 终态回写和审计源码已接通；只修静态复核发现的具体问题。
 4. Business Action pinned BEP binding acceptance/consumer、BEP instance execution-id 幂等和 Operation start execution finalization 已接通；operation_sequence 与 reject/compensate 按 R2-DEC-04 的已批准语义实现，完成前继续 fail-closed。
 5. A3 task input field-usage mapping 仍需协议核实；不得将 JSON Schema property 自动等同于实体 field id。决策项已单独登记在 [R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md](R2-2-WORKFLOW-TASK-FIELD-AUTH-BLOCKERS.md)。
@@ -102,7 +102,7 @@
 
 ### 4.5 2027-01-02 child_update 首切片进度（未验证）
 
-- 已提交 Runtime 入口放行 `child_update` 和 `child_delete`；`replace_child_collection` 仍固定 501。
+- 当时已提交 Runtime 入口放行 `child_update` 和 `child_delete`；replace 的入口与专用 handler 后续在 §11.22、§11.31 完成接线。
 - 已新增 child update 执行方法：锁父记录并按显式 parent action 调 A3；锁子记录、核验 relationship FK 归属和子版本；按显式 child update action 调 A3；按实际 patch 字段执行记录/字段写授权；调用 BusinessData write port 更新。
 - 子结果通过现有 ReplayOutputProjector 按 relationship 的 child FieldPolicy 投影；每个子记录/定义事件生成 child aggregate Outbox envelope；audit/execution/idempotency/outbox 在 Operation 事务内提交。
 - 已补 aggregate idempotency replay 的父/子 A3 重授权、children 输出投影及子事件目标识别；若事件不能唯一匹配已授权子实体则 fail-closed。
@@ -350,8 +350,8 @@
 
 - 在 Operation Application 增加可选事务能力接口 `IOperationAggregateCollectionReader`，避免改变既有 `IOperationTransaction` 的全部实现者/测试替身契约。
 - PostgreSQL Operation transaction 实现 `LockRelatedRecordsAsync`：按 application/entity/relationship field/parent id 精确筛选活动子记录，按 UUID 稳定排序并在调用方同一事务内执行 `FOR UPDATE`，返回完整锁定快照；字段和值均使用参数绑定，不拼接 SQL。
-- 该能力为 DEC-03 的“父锁后锁定现存子集合”提供基础设施，但尚未接入 `replace_child_collection` Runtime，也未实现 item-level create/update 映射、差异计算、逐项 A3/record-scope/field policy、批量上限与原子审计/Outbox。
-- 当前 Runtime 对 `replace_child_collection` 仍在入口返回 501。新增接口/SQL 尚未编译或经真实 PostgreSQL 测试；不能标记 DEC-03 完成。
+- 该能力最初为 DEC-03 的“父锁后锁定现存子集合”提供基础设施；后续已接入 replace handler，并补齐 item-level create/update、差异计算、逐项 A3/record-scope/field policy、published delete policy 与同事务 audit/Outbox。
+- 该阶段提交时 Runtime 尚未接入；当前状态已由 §11.22–§11.32 更新。仍缺平台固定批量上限，代码未编译/测试。
 
 
 ### 11.17 Operation write extension schema syntax correction (STATIC_JSON_VALIDATED)
