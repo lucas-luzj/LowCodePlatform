@@ -687,6 +687,79 @@ public sealed class ResourcePolicyApiTests : UiApiTestBase
         }
     }
 
+    [Fact]
+    public async Task BusinessModuleResourcePolicy_CreatePublishAndActivateDeny_AreAccepted()
+    {
+        using (var publish = await SendAsync(
+                   HttpMethod.Post,
+                   PoliciesPath(),
+                   """
+                   {
+                     "resource_type": "business_module",
+                     "resource_id": "sales_order",
+                     "action": "publish",
+                     "effect": "permit",
+                     "subject_type": "role",
+                     "subject_id": "sales_manager",
+                     "department_scope": "global",
+                     "department_id": null,
+                     "expected_revision": 0
+                   }
+                   """))
+        {
+            Assert.Equal(201, (int)publish.StatusCode);
+            var body = await ReadJsonAsync(publish);
+            var policy = body.GetProperty("policy");
+            Assert.Equal("business_module", policy.GetProperty("resource_type").GetString());
+            Assert.Equal("sales_order", policy.GetProperty("resource_id").GetString());
+            Assert.Equal("publish", policy.GetProperty("action").GetString());
+        }
+
+        using (var denyActivate = await SendAsync(
+                   HttpMethod.Post,
+                   PoliciesPath(),
+                   """
+                   {
+                     "resource_type": "business_module",
+                     "resource_id": "sales_order",
+                     "action": "activate",
+                     "effect": "deny",
+                     "subject_type": "role",
+                     "subject_id": "sales_manager",
+                     "department_scope": "global",
+                     "department_id": null,
+                     "expected_revision": 1
+                   }
+                   """))
+        {
+            Assert.Equal(201, (int)denyActivate.StatusCode);
+            var body = await ReadJsonAsync(denyActivate);
+            Assert.Equal("deny", body.GetProperty("policy").GetProperty("effect").GetString());
+            Assert.Equal(2L, body.GetProperty("revision").GetInt64());
+        }
+
+        using (var unknown = await SendAsync(
+                   HttpMethod.Post,
+                   PoliciesPath(),
+                   """
+                   {
+                     "resource_type": "business_module",
+                     "resource_id": "sales_order",
+                     "action": "delete",
+                     "effect": "permit",
+                     "subject_type": "role",
+                     "subject_id": "sales_manager",
+                     "department_scope": "global",
+                     "department_id": null,
+                     "expected_revision": 2
+                   }
+                   """))
+        {
+            var status = (int)unknown.StatusCode;
+            Assert.True(status is 400 or 422, $"Unknown BusinessModule action unexpectedly returned {status}.");
+        }
+    }
+
     private static void AssertPolicySnakeCaseSchema(JsonElement policy)
     {
         var requiredProperties = new[]
