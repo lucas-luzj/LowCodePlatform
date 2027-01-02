@@ -37,6 +37,15 @@ public static class BusinessModuleEndpoints
         var group = endpoints.MapGroup(BasePath)
             .WithTags("Management - Business Modules");
 
+        group.MapGet("/{moduleCode}/history", GetHistoryAsync)
+            .WithName("GetBusinessModulePublicationHistory")
+            .Produces<IReadOnlyList<BusinessModulePublishedSnapshotRecord>>(StatusCodes.Status200OK)
+            .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
+            .Produces<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)
+            .RequireAuthorization();
+
         group.MapGet("/{moduleCode}/versions/{moduleVersion:int}/draft", GetDraftAsync)
             .WithName("GetBusinessModuleDraft")
             .Produces<BusinessModuleDraftRecord>(StatusCodes.Status200OK)
@@ -105,6 +114,64 @@ public static class BusinessModuleEndpoints
             .RequireAuthorization();
 
         return endpoints;
+    }
+
+    private static async Task<IResult> GetHistoryAsync(
+        string applicationCode,
+        string moduleCode,
+        int? limit,
+        HttpContext context,
+        IApplicationRepository applications,
+        IBusinessModulePublicationRepository publications,
+        IAuthorizationService authorizationService,
+        CancellationToken cancellationToken)
+    {
+        var principal = AdminIdentity.RequirePrincipalContext(context);
+        if (!IsValidIdentifier(applicationCode) || !IsValidIdentifier(moduleCode))
+        {
+            throw new DefinitionDomainException(
+                "INVALID_REQUEST",
+                "applicationCode and moduleCode are required.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        var requestedLimit = limit ?? BusinessModuleContractConstants.MaxPublicationHistoryItems;
+        if (requestedLimit is < 1 or > BusinessModuleContractConstants.MaxPublicationHistoryItems)
+        {
+            throw new DefinitionDomainException(
+                "INVALID_REQUEST",
+                $"limit must be between 1 and {BusinessModuleContractConstants.MaxPublicationHistoryItems}.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken)
+            .ConfigureAwait(false);
+        if (application is null)
+        {
+            throw DefinitionDomainException.NotFound(
+                DiagnosticCode.ApplicationNotFound,
+                $"Application '{applicationCode}' was not found.");
+        }
+
+        var decision = await authorizationService.EvaluateResourceAsync(
+                new ResourceAuthorizationRequest(
+                    principal,
+                    new AuthorizationResource(
+                        application.Id,
+                        AuthorizationContractConstants.ResourceTypeBusinessModule,
+                        moduleCode),
+                    AuthorizationContractConstants.ActionReadHistory,
+                    CorrelationId.GetOrCreate(context)),
+                cancellationToken)
+            .ConfigureAwait(false);
+        ThrowIfNotPermitted(decision, AuthorizationContractConstants.ActionReadHistory);
+
+        var history = await publications.ListPublicationsAsync(
+            application.ApplicationCode,
+            moduleCode,
+            requestedLimit,
+            cancellationToken).ConfigureAwait(false);
+        return Results.Ok(history);
     }
 
     private static async Task<IResult> GetDraftAsync(
