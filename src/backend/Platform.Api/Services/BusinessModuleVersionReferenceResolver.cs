@@ -183,7 +183,8 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
             || !string.Equals(entity.EntityCode, reference.TargetCode, StringComparison.Ordinal)
             || entity.DefinitionVersion != reference.TargetVersion
             || !string.Equals(entity.Status, "published", StringComparison.Ordinal)
-            || !string.Equals(entity.EntityRecord.ContentHash, reference.TargetArtifactHash, StringComparison.Ordinal)
+            || (!isStorageMapping
+                && !string.Equals(entity.EntityRecord.ContentHash, reference.TargetArtifactHash, StringComparison.Ordinal))
             || entity.EntityRecord.Version != reference.TargetVersion
             || !string.Equals(entity.EntityRecord.Status, "published", StringComparison.Ordinal))
         {
