@@ -231,6 +231,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                     payload,
                     executionId,
                     execution.TargetRecordId,
+                    operationDocument.Authorization.Action,
                     principal,
                     cancellationToken).ConfigureAwait(false);
 
@@ -435,6 +436,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
         JsonElement payload,
         Guid executionId,
         Guid? acceptedTargetRecordId,
+        string authorizationAction,
         PrincipalContext principal,
         CancellationToken cancellationToken)
     {
@@ -532,7 +534,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                     {
                         await _taskInputAuthorizationPort.ValidateAsync(
                             ReadRequiredString(payload, "application_code"),
-                            operationDocument.Authorization.Action,
+                            authorizationAction,
                             evt.ApplicationId,
                             target,
                             taskInput.Value,
