@@ -88,7 +88,7 @@ function isSafeRoutePath(value: unknown): value is string {
     && value.startsWith('/')
     && !value.startsWith('//')
     && !value.includes('..')
-    && !/[\u0000-\u0020\u007f]/.test(value)
+    && !containsControlCharacter(value)
     && !value.includes('\\')
     && !value.includes('%')
     && !value.includes('?')
@@ -103,7 +103,7 @@ function isValidOpaqueId(value: unknown): value is string {
   return typeof value === 'string'
     && value.length > 0
     && value.length <= 128
-    && !/[\u0000-\u0020\u007f]/.test(value);
+    && !containsControlCharacter(value);
 }
 
 function operationKey(operationId: string, version: number): string {
