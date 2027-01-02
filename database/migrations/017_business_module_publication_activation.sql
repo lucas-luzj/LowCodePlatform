@@ -3,7 +3,7 @@
 -- Idempotent: safe to re-run without changing existing publication data.
 
 
-DO $
+DO $$
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM pg_constraint
@@ -14,7 +14,7 @@ BEGIN
             ADD CONSTRAINT uq_business_module_version_publication_id UNIQUE (publication_id);
     END IF;
 END;
-$;
+$$;
 
 CREATE TABLE IF NOT EXISTS business_module.publication_snapshot (
     publication_id UUID PRIMARY KEY
