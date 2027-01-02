@@ -515,6 +515,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         const string operationId = "start_business_action_compensation_blocked";
         var definition = BuildBusinessActionOperationDefinition(operationId, bepId);
         ((JsonObject)definition["business_action"]!)["failure_policy"] = "compensate";
+        ((JsonObject)definition["compensation_policy"]!)["mode"] = "manual_recovery";
         await RegisterAndPublishOperationAsync(operationId, definition);
 
         var executionCount = await Database.CountExecutionAsync();
