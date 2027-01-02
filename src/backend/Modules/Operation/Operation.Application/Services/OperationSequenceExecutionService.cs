@@ -334,7 +334,8 @@ public sealed class OperationSequenceExecutionService
                     receipt,
                     errorCode,
                     "A child Operation did not complete successfully.",
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken,
+                    childResult.ExecutionId).ConfigureAwait(false);
                 return await HandleFailureAsync(errorCode, "A child Operation did not complete successfully.").ConfigureAwait(false);
             }
 
@@ -819,7 +820,8 @@ public sealed class OperationSequenceExecutionService
         OperationSequenceStepReceiptRecord receipt,
         string errorCode,
         string errorMessage,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? childExecutionId = null)
     {
         if (string.Equals(receipt.Status, "Pending", StringComparison.Ordinal))
         {
@@ -841,7 +843,7 @@ public sealed class OperationSequenceExecutionService
         _ = await UpdateReceiptAsync(
             receipt,
             status: "Failed",
-            childExecutionId: receipt.ChildExecutionId,
+            childExecutionId: childExecutionId ?? receipt.ChildExecutionId,
             projectedOutput: receipt.ProjectedOutput,
             errorCode: errorCode,
             errorMessage: errorMessage,
