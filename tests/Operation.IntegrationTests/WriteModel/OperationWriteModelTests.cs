@@ -819,6 +819,19 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
         Assert.Equal(2, await Database.CountIdempotencyAsync());
         Assert.Equal(2, await Database.CountAuditAsync());
         Assert.Equal(3, await Database.CountOutboxAsync());
+
+        // A replay must re-evaluate current A3 record scope, even though the child is already
+        // soft-deleted and the original execution succeeded.
+        await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.None());
+        using var deniedReplay = await ExecuteForAppAsync(
+            WriteApplication,
+            "delete_w_parent_children",
+            request.ToJsonString());
+        await AssertErrorAsync(deniedReplay, 403, "OPERATION_CHILD_FORBIDDEN");
+        Assert.Equal(2, await Database.CountExecutionAsync());
+        Assert.Equal(2, await Database.CountIdempotencyAsync());
+        Assert.Equal(2, await Database.CountAuditAsync());
+        Assert.Equal(3, await Database.CountOutboxAsync());
     }
 
     [PostgresFact]
