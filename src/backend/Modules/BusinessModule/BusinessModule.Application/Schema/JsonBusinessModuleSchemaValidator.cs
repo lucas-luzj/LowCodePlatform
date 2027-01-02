@@ -24,6 +24,29 @@ public sealed class JsonBusinessModuleSchemaValidator : IBusinessModuleSchemaVal
         _schema = JsonSchema.FromText(File.ReadAllText(fullPath));
     }
 
+    public static JsonBusinessModuleSchemaValidator CreateDefault()
+    {
+        foreach (var start in new[] { AppContext.BaseDirectory, Environment.CurrentDirectory })
+        {
+            var directory = new DirectoryInfo(start);
+            while (directory is not null)
+            {
+                var candidate = Path.Combine(
+                    directory.FullName,
+                    "definitions",
+                    "schemas",
+                    "remaining",
+                    "business-module-definition.schema.json");
+                if (File.Exists(candidate))
+                    return new JsonBusinessModuleSchemaValidator(candidate);
+                directory = directory.Parent;
+            }
+        }
+
+        throw new FileNotFoundException(
+            "Could not locate definitions/schemas/remaining/business-module-definition.schema.json.");
+    }
+
     public IReadOnlyList<BusinessModuleDiagnostic> Validate(JsonElement document)
     {
         if (document.ValueKind != JsonValueKind.Object)
