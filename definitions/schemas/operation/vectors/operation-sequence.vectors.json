@@ -1,5 +1,5 @@
 {
-  "schema_id": "operation-definition/1.0.0",
+  "schema_id": "https://schemas.lowcode-platform.local/operation/definition/1.0.0",
   "description": "R2 DEC-04 operation_sequence mapping and compensation schema vectors.",
   "vectors": [
     {
@@ -326,5 +326,7 @@
         }
       }
     }
-  ]
+  ],
+  "schema": "operation-definition",
+  "protocol": "R2-DEC-04"
 }
