@@ -117,9 +117,9 @@ REM-OP-002 已冻结“集合替换差异语义”。历史 `PROTOCOL-CHANGE-REQ
 
 | ID | 任务 | 最低测试证据 |
 |---|---|---|
-| AGG-U-01 | child_update 父锁/父 A3/父版本/关系方向 | 父 PDP deny、跨范围父记录、父版本冲突、错误 relationship |
+| AGG-U-01 | child_update 父锁/父 A3/父版本/关系方向 | 父 PDP deny、父 record-scope 拒绝、跨范围父记录、父版本冲突、错误 relationship |
 | AGG-U-02 | child update 子逐条锁/归属/版本 | 子不存在、子属于其他父、重复 child ID、子 record-scope 拒绝、子版本冲突 |
-| AGG-U-03 | 子 A3 + FieldPolicy + BDM write port | 子 PDP deny、Hidden/WriteOnly/no write usage、合法 patch 正向 |
+| AGG-U-03 | 子 A3 + FieldPolicy + BDM write port | 子 PDP deny、子 record-scope 拒绝、Hidden/WriteOnly/no write usage、合法 patch 正向 |
 | AGG-U-04 | 整批事务/幂等/audit/outbox/output projection | 第二条子失败时父子数据与 execution/idempotency/audit/outbox 全回滚；重放不重复写；Masked/Hidden 输出正确 |
 | AGG-D-01 | child_delete | restrict/soft_delete/cascade 的 BusinessData 语义、父/子 record-scope、跨父归属、重复 ID、版本、回滚、权限收紧后重放重授权 |
 | AGG-R-01 | replace collection 语义核实与实现 | 完整集合替换、空集合、混合新增/更新/删除、集合并发、任一失败整体回滚 |
