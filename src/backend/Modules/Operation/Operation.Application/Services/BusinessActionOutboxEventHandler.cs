@@ -99,7 +99,10 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                 cancellationToken).ConfigureAwait(false);
             if (operationDefinitionRecord is null
                 || operationDefinitionRecord.Document is null
-                || operationDefinitionRecord.ApplicationDbId != evt.ApplicationId)
+                || operationDefinitionRecord.ApplicationDbId != evt.ApplicationId
+                || !string.Equals(operationDefinitionRecord.Status, OperationContractConstants.LifecyclePublished, StringComparison.Ordinal)
+                || !string.Equals(operationDefinitionRecord.OperationId, execution.OperationId, StringComparison.Ordinal)
+                || operationDefinitionRecord.Version != execution.OperationVersion)
             {
                 return await RejectAndFinalizeAsync(
                     acceptedExecution,
@@ -109,6 +112,16 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
             }
 
             var operationDefinition = OperationDefinitionParser.Parse(operationDefinitionRecord.Document);
+            if (!string.Equals(operationDefinition.OperationId, execution.OperationId, StringComparison.Ordinal)
+                || operationDefinition.Version != execution.OperationVersion)
+            {
+                return await RejectAndFinalizeAsync(
+                    acceptedExecution,
+                    evt,
+                    "Published Business Action document identity does not match its accepted execution.",
+                    cancellationToken).ConfigureAwait(false);
+            }
+
             var binding = operationDefinition.BusinessAction?.ActionBinding;
             var isBepBinding = string.Equals(binding?.Type, "bep", StringComparison.Ordinal);
             var isSequenceBinding = string.Equals(binding?.Type, "operation_sequence", StringComparison.Ordinal);
