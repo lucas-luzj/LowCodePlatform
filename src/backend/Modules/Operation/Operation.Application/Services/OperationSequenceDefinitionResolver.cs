@@ -82,7 +82,7 @@ public sealed class OperationSequenceDefinitionResolver
 public sealed record OperationSequenceResolvedStep(
     OperationBusinessActionStep Binding,
     OperationDefinitionRecord PublishedRecord,
-    OperationDefinitionDocument Definition,
+    OperationDefinition Definition,
     int Order);
 
 public sealed class OperationSequenceDefinitionException : Exception
