@@ -93,7 +93,7 @@ public sealed class BusinessModuleContentHasherTests
     {
         Assert.ThrowsAny<JsonException>(() =>
         {
-            using var document = JsonDocument.Parse("""{"name":"\\uD800"}""");
+            using var document = JsonDocument.Parse("""{"name":"\uD800"}""");
             BusinessModuleContentHasher.Compute(document.RootElement);
         });
     }
