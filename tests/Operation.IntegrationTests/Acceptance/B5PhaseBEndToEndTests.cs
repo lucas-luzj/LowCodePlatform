@@ -591,6 +591,23 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         await RegisterAndPublishOperationAsync(
             operationId,
             BuildWorkflowTaskActionOperationDefinition(operationId, "transfer"));
+        var executionCountBeforeInvalidTransfer = await Database.CountExecutionAsync();
+        var invalidTransfer = new JsonObject
+        {
+            ["idempotency_key"] = "workflow-task-transfer-empty-target",
+            ["input"] = new JsonObject
+            {
+                ["task_id"] = taskId.ToString("D"),
+                ["expected_version"] = 1,
+                ["to_principal_id"] = Guid.Empty.ToString("D")
+            }
+        };
+        using (var invalid = await ExecuteOperationAsync(operationId, invalidTransfer.ToJsonString(), ManagerApiKey))
+        {
+            await AssertErrorAsync(invalid, 400, "OPERATION_INPUT_INVALID");
+        }
+        Assert.Equal(executionCountBeforeInvalidTransfer, await Database.CountExecutionAsync());
+
         var request = new JsonObject
         {
             ["idempotency_key"] = "workflow-task-transfer-operation",
