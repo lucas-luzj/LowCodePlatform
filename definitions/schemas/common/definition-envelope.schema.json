@@ -22,7 +22,7 @@
     },
     "definition_type": {
       "type": "string",
-      "enum": ["application", "entity", "relationship", "query"]
+      "enum": ["application", "entity", "relationship", "query_definition"]
     },
     "schema_version": {
       "type": "string",
