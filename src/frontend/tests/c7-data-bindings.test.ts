@@ -17,6 +17,21 @@ import type {
 } from '../src/ui-runtime/data-adapters';
 import RuntimePageHost from '../src/ui-runtime/page-host/RuntimePageHost.vue';
 
+const allVisibleFieldPermissions = {
+  order_no: {
+    state: 'visible' as const, can_filter: true, can_sort: true,
+    can_aggregate: true, can_export: true, can_compute: true,
+  },
+  amount: {
+    state: 'visible' as const, can_filter: true, can_sort: true,
+    can_aggregate: true, can_export: true, can_compute: true,
+  },
+  unmapped_note: {
+    state: 'visible' as const, can_filter: true, can_sort: true,
+    can_aggregate: true, can_export: true, can_compute: true,
+  },
+};
+
 interface MockResponseInit {
   status?: number;
   body?: unknown;
@@ -210,6 +225,7 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
           page_size: 10,
           total_count: 2,
           has_more: false,
+         field_permissions: allVisibleFieldPermissions,
           field_permissions: {
             order_no: {
               can_read: true, can_write: false, can_filter: true, can_sort: true,
@@ -294,6 +310,7 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
         page_size: 1,
         total_count: 1,
         has_more: false,
+       field_permissions: allVisibleFieldPermissions,
         field_permissions: {
           order_no: {
             can_read: true, can_write: false, can_filter: true, can_sort: true,
@@ -465,6 +482,7 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
           page_size: 10,
           total_count: 1,
           has_more: false,
+        field_permissions: allVisibleFieldPermissions,
         };
       }),
     };
@@ -490,6 +508,7 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
       page_size: 10,
       total_count: 1,
       has_more: false,
+    field_permissions: allVisibleFieldPermissions,
     });
     await flushPromises();
     await nextTick();
@@ -649,6 +668,7 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
         page_size: 10,
         total_count: 1,
         has_more: false,
+      field_permissions: allVisibleFieldPermissions,
       })),
     };
     const wrapper = mount(RuntimePageHost, {
@@ -703,6 +723,7 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
         page_size: 10,
         total_count: 1,
         has_more: false,
+      field_permissions: allVisibleFieldPermissions,
       })),
     };
     const wrapper = mount(RuntimePageHost, {
@@ -800,6 +821,7 @@ describe('C7 RuntimePageHost 数据绑定真实挂载（List/Form/Detail）', ()
         page_size: 10,
         total_count: 1,
         has_more: false,
+      field_permissions: allVisibleFieldPermissions,
       })),
     };
     await noSourceWrapper.setProps({ dataSources: { list: retrySource } });
