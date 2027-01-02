@@ -125,6 +125,54 @@ public sealed class OperationSequenceDefinitionResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_RejectsArraySourceWithoutGuaranteedTargetMinimumItems()
+    {
+        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}""")!;
+        var childInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"string"},"minItems":1}},"additionalProperties":false}""")!;
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2, inputSchemaOverride: childInput));
+        var step = Step("archive", "archive_customer", 2) with
+        {
+            InputMapping =
+            [
+                new OperationSequenceInputMapping
+                {
+                    TargetPointer = "/items",
+                    Source = new OperationSequenceValueSource { Kind = "input_ref", Pointer = "/items" }
+                }
+            ]
+        };
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            new OperationSequenceDefinitionResolver(repository).ResolveAsync(
+                "crm", ApplicationId, ParentDefinition(inputSchemaOverride: parentInput), Binding(step)));
+    }
+
+    [Fact]
+    public async Task ResolveAsync_RejectsArraySourceWithoutGuaranteedTargetMaximumItems()
+    {
+        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"string"},"maxItems":5}},"additionalProperties":false}""")!;
+        var childInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"string"},"maxItems":3}},"additionalProperties":false}""")!;
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2, inputSchemaOverride: childInput));
+        var step = Step("archive", "archive_customer", 2) with
+        {
+            InputMapping =
+            [
+                new OperationSequenceInputMapping
+                {
+                    TargetPointer = "/items",
+                    Source = new OperationSequenceValueSource { Kind = "input_ref", Pointer = "/items" }
+                }
+            ]
+        };
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            new OperationSequenceDefinitionResolver(repository).ResolveAsync(
+                "crm", ApplicationId, ParentDefinition(inputSchemaOverride: parentInput), Binding(step)));
+    }
+
+    [Fact]
     public async Task ResolveAsync_RejectsVersionedStepWithoutExpectedVersionMapping()
     {
         var repository = new FakeDefinitionRepository();
