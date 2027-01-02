@@ -367,3 +367,10 @@
 - Parser 校验 item operation 是 required string enum 且恰好为 `create|update`；id/version 在 item schema 中必须是可选字段（create item 不携带旧记录身份），字段名互不重叠；replace 不允许声明客户端 delete_mode，删除策略继续由 BusinessData 已发布关系策略决定。
 - `operation-write-extension.schema.json` 已同步 replace 条件，并新增正向/负向 vectors；Operation parser unit test source 新增 replace item operation 正向及缺失 selector 负向测试。
 - 这些是定义契约/静态校验切片，不代表 Runtime 已实现。Runtime 入口仍对 replace 返回 501；尚未编译、运行单测或执行 Schema vectors。
+
+
+### 11.19 Core Operation schema synchronization (STATIC_JSON_VALIDATED)
+
+- 继续核对后发现生产主 Schema `definitions/schemas/operation/operation-definition.schema.json` 也保留旧的 aggregate mutation operation enum，且存在同类尾随逗号；仅更新 extension Schema 不足以保证生产定义校验接受 replace。
+- 已同步主 Schema：增加 `replace` operation 与 `item_operation_field`，并加入 replace 条件字段约束；修复尾随逗号。
+- 对主 Schema、write extension Schema、vectors 文件分别严格 JSON.parse，三份文件均通过 JSON 语法解析。JSON Schema 语义校验与 C# 测试仍未执行。
