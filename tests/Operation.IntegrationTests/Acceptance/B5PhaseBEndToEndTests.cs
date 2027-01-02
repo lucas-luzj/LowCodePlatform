@@ -528,9 +528,10 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             Assert.Equal("OPERATION_WORKFLOW_ACTION_SUCCEEDED", execution.ResultCode);
         }
 
-        var audit = Assert.Single((await Database.ListAuditsAsync())
-            .Where(entry => entry.ExecutionId == executionId
-                && entry.PayloadJson.Contains("\"input\"", StringComparison.Ordinal)));
+        var audit = Assert.Single(
+            await Database.ListAuditsAsync(),
+            entry => entry.ExecutionId == executionId
+                && entry.PayloadJson.Contains("\"input\"", StringComparison.Ordinal));
         using (var auditPayload = JsonDocument.Parse(audit.PayloadJson))
         {
             var recordedTaskInput = auditPayload.RootElement
@@ -540,8 +541,9 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             Assert.Equal("***", recordedTaskInput.GetProperty("comment").GetString());
         }
 
-        var taskOutbox = Assert.Single((await Database.ListOutboxAsync())
-            .Where(entry => entry.ExecutionId == executionId));
+        var taskOutbox = Assert.Single(
+            await Database.ListOutboxAsync(),
+            entry => entry.ExecutionId == executionId);
         Assert.Contains("input_protected", taskOutbox.PayloadJson, StringComparison.Ordinal);
         Assert.DoesNotContain("approved", taskOutbox.PayloadJson, StringComparison.Ordinal);
         Assert.DoesNotContain("Reviewed by the assigned manager.", taskOutbox.PayloadJson, StringComparison.Ordinal);
@@ -772,14 +774,16 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             Assert.Equal("Succeeded", execution!.Status);
         }
 
-        var audit = Assert.Single((await Database.ListAuditsAsync())
-            .Where(item => item.ExecutionId == executionId));
+        var audit = Assert.Single(
+            await Database.ListAuditsAsync(),
+            item => item.ExecutionId == executionId);
         Assert.DoesNotContain("approved", audit.PayloadJson);
         Assert.DoesNotContain("Workflow-only comment remains visible.", audit.PayloadJson);
 
-        var outbox = Assert.Single((await Database.ListOutboxAsync())
-            .Where(item => item.ExecutionId == executionId
-                && item.EventType == OperationContractConstants.WorkflowTaskActionRequestedEvent));
+        var outbox = Assert.Single(
+            await Database.ListOutboxAsync(),
+            item => item.ExecutionId == executionId
+                && item.EventType == OperationContractConstants.WorkflowTaskActionRequestedEvent);
         Assert.Contains("input_protected", outbox.PayloadJson);
         Assert.DoesNotContain("approved", outbox.PayloadJson);
         Assert.DoesNotContain("Workflow-only comment remains visible.", outbox.PayloadJson);
