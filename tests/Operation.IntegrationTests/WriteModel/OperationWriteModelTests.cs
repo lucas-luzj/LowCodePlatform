@@ -43,11 +43,13 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                     {
                         ["type"] = "object",
                         ["additionalProperties"] = false,
-                        ["required"] = new JsonArray("item_id", "item_version"),
+                        ["required"] = new JsonArray("item_operation"),
                         ["properties"] = new JsonObject
                         {
+                            ["item_operation"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray("create", "update") },
                             ["item_id"] = new JsonObject { ["type"] = "string", ["minLength"] = 1 },
-                            ["item_version"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 }
+                            ["item_version"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 },
+                            ["name"] = new JsonObject { ["type"] = "string" }
                         }
                     }
                 };
@@ -66,7 +68,8 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
                     {
                         ["relationship_id"] = "order_items",
                         ["input_field"] = "items",
-                        ["operation"] = kind == "child_delete" ? "delete" : "update",
+                        ["operation"] = "replace",
+                        ["item_operation_field"] = "item_operation",
                         ["id_field"] = "item_id",
                         ["expected_version_field"] = "item_version"
                     }
