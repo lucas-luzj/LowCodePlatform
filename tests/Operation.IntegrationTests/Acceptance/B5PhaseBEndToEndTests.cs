@@ -1067,6 +1067,65 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task BusinessActionSequence_PersistsCompensationFailureWithoutPretendingRollback()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-BA-SEQ-03", "name": "Sequence Compensation Failure", "contact_phone": "13800138033", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-BA-SEQ-03", customerId, RepId);
+
+        await RegisterAndPublishOperationAsync(SubmitOperationId, BuildSubmitSalesOrderDefinition());
+        const string restoreOperationId = "restore_sales_order_sequence_failure";
+        await RegisterAndPublishOperationAsync(restoreOperationId, BuildFailingRestoreSalesOrderDefinition(restoreOperationId));
+        var steps = new JsonArray
+        {
+            BuildSequenceStep("submit_first", SubmitOperationId, 1, 1, restoreOperationId, 2),
+            BuildSequenceStep("submit_again", SubmitOperationId, 1, 2, restoreOperationId, 3)
+        };
+        const string operationId = "submit_sales_order_sequence_compensation_failure";
+        await RegisterAndPublishOperationAsync(
+            operationId,
+            BuildSequenceBusinessActionOperationDefinition(operationId, steps, "compensate"));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = orderId.ToString("D"),
+            ["idempotency_key"] = "business-action-sequence-compensation-failure",
+            ["input"] = new JsonObject()
+        };
+        Guid parentExecutionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), RepApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var accepted = await ReadJsonAsync(response);
+            parentExecutionId = accepted.GetProperty("execution_id").GetGuid();
+        }
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
+            var dispatch = await dispatcher.DispatchAsync(10, "b5-business-action-sequence-compensation-failure");
+            Assert.Equal(1, dispatch.Succeeded);
+
+            var receipts = scope.ServiceProvider.GetRequiredService<IOperationSequenceStepReceiptRepository>();
+            var first = await receipts.GetAsync(parentExecutionId, "submit_first");
+            Assert.NotNull(first);
+            Assert.Equal("Succeeded", first!.Status);
+            Assert.Equal("CompensationFailed", first.CompensationStatus);
+            Assert.NotNull(first.CompensationErrorCode);
+            Assert.Null(first.CompensationCompletedAt);
+        }
+
+        await AssertBusinessRecordStateAsync(orderId, 2, "submitted");
+        var parent = (await Database.ListExecutionsAsync()).Single(item => item.Id == parentExecutionId);
+        Assert.Equal("Failed", parent.Status);
+        Assert.Equal("OPERATION_BUSINESS_ACTION_FAILED", parent.ResultCode);
+    }
+
+    [PostgresFact]
     public async Task BusinessActionUnsupportedFailurePolicies_RemainFailClosedBeforeAcceptance()
     {
         await ImportAndPublishSalesDemoAsync();
@@ -2138,6 +2197,13 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
                 ["expected_version_mapping"] = new JsonObject { ["kind"] = "literal", ["value"] = compensationExpectedVersion }
             }
         };
+
+    private static JsonObject BuildFailingRestoreSalesOrderDefinition(string operationId)
+    {
+        var definition = BuildRestoreSalesOrderDefinition(operationId);
+        definition["state_transitions"]![0]!["from"] = "cancelled";
+        return definition;
+    }
 
     private static JsonObject BuildRestoreSalesOrderDefinition(string operationId)
     {
