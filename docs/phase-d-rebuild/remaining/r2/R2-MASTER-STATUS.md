@@ -151,7 +151,7 @@
 
 ### 协议阻塞（不可由实现者自行决定）
 1. REM-BDM-015 module:create/edit_draft/validate/publish/activate/read_draft/read_history/read_publication 逐动作授权不在当前 A3 ResourceAuthorizationRegistry 中；不能粗暴映射为 application.admin。
-2. content_hash canonical JSON/preimage/排除字段/跨语言向量未冻结；当前 hash 只能作为不可信元数据，不能证明内容完整性。
+2. R2-DEC-07 已批准并已实现 canonical content hash、服务端复算、schema 1.1.0 与跨语言 vectors；编译/测试尚未执行，不能标记完整性验证通过。
 3. Published module snapshot、activation pointer、精确版本读取和 Runtime resolution 的协议依赖尚未闭合。
 4. Compile Preview 仅生成确定性草稿绑定/引用元数据，不是可执行应用或正式发布产物。
 
