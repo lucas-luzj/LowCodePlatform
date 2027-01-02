@@ -124,6 +124,7 @@ public static class BusinessModuleEndpoints
         IApplicationRepository applications,
         IBusinessModulePublicationRepository publications,
         IAuthorizationService authorizationService,
+        IAuditTrail auditTrail,
         CancellationToken cancellationToken)
     {
         var principal = AdminIdentity.RequirePrincipalContext(context);
@@ -170,6 +171,21 @@ public static class BusinessModuleEndpoints
             application.ApplicationCode,
             moduleCode,
             requestedLimit,
+            cancellationToken).ConfigureAwait(false);
+        await auditTrail.RecordAsync(
+            new AuditEventRecord(
+                principal.PrincipalId,
+                principal.ActiveDepartmentId,
+                "business_module.read_history",
+                AuthorizationContractConstants.ResourceTypeBusinessModule,
+                $"{application.ApplicationCode}/{moduleCode}",
+                "Succeeded",
+                CorrelationId.GetOrCreate(context),
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["publication_count"] = history.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["limit"] = requestedLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                }),
             cancellationToken).ConfigureAwait(false);
         return Results.Ok(history);
     }
@@ -454,6 +470,7 @@ public static class BusinessModuleEndpoints
         IApplicationRepository applications,
         IBusinessModulePublicationRepository publications,
         IAuthorizationService authorizationService,
+        IAuditTrail auditTrail,
         CancellationToken cancellationToken)
     {
         var principal = AdminIdentity.RequirePrincipalContext(context);
@@ -519,6 +536,21 @@ public static class BusinessModuleEndpoints
                     principal.PrincipalId,
                     cancellationToken)
                 .ConfigureAwait(false);
+            await auditTrail.RecordAsync(
+                new AuditEventRecord(
+                    principal.PrincipalId,
+                    principal.ActiveDepartmentId,
+                    "business_module.activate",
+                    AuthorizationContractConstants.ResourceTypeBusinessModule,
+                    $"{application.ApplicationCode}/{moduleCode}",
+                    "Succeeded",
+                    CorrelationId.GetOrCreate(context),
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["publication_id"] = publicationId.ToString("D"),
+                        ["activation_revision"] = activation.ActivationRevision.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    }),
+                cancellationToken).ConfigureAwait(false);
             return Results.Ok(activation);
         }
         catch (BusinessModuleActivationConcurrencyException exception)
