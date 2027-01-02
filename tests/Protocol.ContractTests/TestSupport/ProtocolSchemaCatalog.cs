@@ -49,7 +49,10 @@ internal static class ProtocolSchemaCatalog
     public static IReadOnlyDictionary<string, JsonSchema> LoadRemainingSchemasById()
     {
         var map = new Dictionary<string, JsonSchema>(StringComparer.Ordinal);
-        foreach (var file in EnumerateRemainingSchemaFiles())
+        var schemasRoot = RepoPath("definitions/schemas");
+        var schemaFiles = Directory.GetFiles(schemasRoot, "*.schema.json", SearchOption.AllDirectories)
+            .OrderBy(path => path, StringComparer.Ordinal);
+        foreach (var file in schemaFiles)
         {
             var text = File.ReadAllText(file);
             var id = JsonNode.Parse(text)!["$id"]?.GetValue<string>()
