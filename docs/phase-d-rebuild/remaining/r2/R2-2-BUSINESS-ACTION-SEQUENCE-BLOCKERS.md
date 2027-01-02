@@ -170,3 +170,8 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - Child output projection 不完整时，durable receipt 保存已成功 child execution 和可安全投影的部分输出；compensation 可以使用其中已存在的 key。若所需补偿来源仍缺失，补偿 mapping fail-closed，并记录 `CompensationFailed`，不伪装回滚。
 - Timeout recovery 会从 child execution 记录恢复真实 terminal error code/message；已提交 child 的部分输出仍进入补偿输入上下文。Running forward/compensation receipt 在映射无法安全重建时保留为可重试的 `OutcomeUnknown`，不错误终结。
 - 当前源码/测试增量提交包括 `64ed237d`、`3fb6f9df`、`b5a4ca2a`、`aa99f4ee`、`1fa3454b`、`32021edc` 及本轮相关提交。上述新增与既有 Sequence 单元测试、真实 PostgreSQL、B5 E2E 均尚未取得通过证据；统一标记 `IMPLEMENTED_NOT_VERIFIED`，必须由 R2-5 验收。
+## 16. 2027-01-02 Execution recovery hardening（IMPLEMENTED_NOT_VERIFIED）
+
+- 当 step receipt 为 Running 且超过 10 分钟预算时，必须查询 Operation idempotency record / child execution 才能判定已提交结果。若 transaction lookup capability 不可用，executor 返回 retryable `OutcomeUnknown` 并保留 Running receipt；禁止把“无法查询”当作“child 不存在”，从而误报 timeout/失败。
+- Create step 的 compensation 必须将本步骤 projected output 中创建的记录 ID 映射到同一 entity 的 compensation Operation；跨实体 compensation 会在发布/解析期拒绝，避免把创建记录的 UUID 错当成另一实体记录 ID。
+- 新增单测源码覆盖 transaction lookup 缺失时 Running receipt 不被终结，以及 create compensation 跨实体拒绝。测试尚未执行。
