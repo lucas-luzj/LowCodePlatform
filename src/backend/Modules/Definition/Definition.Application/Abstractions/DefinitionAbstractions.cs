@@ -126,6 +126,36 @@ public interface IDefinitionRepository
         string targetStatus,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Publishes an entity version and persists its computed-definition snapshot atomically.
+    /// Implementations that do not support snapshot persistence may only delegate when no
+    /// snapshot is supplied; a computed snapshot must never be silently discarded.
+    /// </summary>
+    Task<StoredDefinitionRecord> PublishWithComputedSnapshotAsync(
+        string applicationId,
+        string definitionId,
+        int version,
+        ComputedDefinitionSnapshotWriteRequest? snapshot,
+        CancellationToken cancellationToken = default)
+    {
+        if (snapshot is not null)
+            throw new NotSupportedException("This definition repository does not support atomic computed snapshot publication.");
+        return UpdateStatusAsync(
+            applicationId,
+            DefinitionContractConstants.TypeEntity,
+            definitionId,
+            version,
+            DefinitionLifecycleStatus.Published,
+            cancellationToken);
+    }
+
+    Task<ComputedDefinitionSnapshotRecord?> GetComputedDefinitionSnapshotAsync(
+        string applicationId,
+        string entityId,
+        int version,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<ComputedDefinitionSnapshotRecord?>(null);
+
     Task<IReadOnlyList<StoredDefinitionRecord>> ImportPackageAtomicAsync(
         ApplicationRecord application,
         IReadOnlyList<(DefinitionDocument Document, string ContentHash)> definitions,
