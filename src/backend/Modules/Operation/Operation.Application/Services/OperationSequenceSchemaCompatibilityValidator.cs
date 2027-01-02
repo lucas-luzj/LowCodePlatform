@@ -49,7 +49,7 @@ public static class OperationSequenceSchemaCompatibilityValidator
                 if (!string.Equals(targetMapping.EntityId, step.Definition.Target.EntityId, StringComparison.Ordinal))
                     throw new OperationSequenceDefinitionException(
                         $"Step '{step.Binding.StepId}' target_mapping.entity_id must match its pinned Operation target entity.");
-                var recordIdSchema = ResolveSourceSchema(targetMapping.RecordId, parent.InputSchema, projectedSchemas);
+                var recordIdSchema = ResolveSourceSchema(targetMapping.RecordId, parent.InputSchema, compensationAvailableSchemas);
                 EnsureAllowedTypes(
                     recordIdSchema,
                     $"Step '{step.Binding.StepId}' target record mapping",
@@ -72,7 +72,7 @@ public static class OperationSequenceSchemaCompatibilityValidator
 
             if (step.Binding.ExpectedVersionMapping is { } expectedVersion)
             {
-                var expectedVersionSchema = ResolveSourceSchema(expectedVersion, parent.InputSchema, projectedSchemas);
+                var expectedVersionSchema = ResolveSourceSchema(expectedVersion, parent.InputSchema, compensationAvailableSchemas);
                 if (RequiresExpectedVersion(step.Definition))
                     EnsureAllowedTypes(
                         expectedVersionSchema,
@@ -90,14 +90,21 @@ public static class OperationSequenceSchemaCompatibilityValidator
             projectedSchemas.Add(step.Binding.StepId, projected);
         }
 
+        // A step's compensation is only guaranteed to run after that step and its
+        // predecessors have completed. Future step outputs are not guaranteed to exist
+        // when an earlier step must be compensated.
+        var compensationAvailableSchemas = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (var step in steps)
         {
+            compensationAvailableSchemas.Add(
+                step.Binding.StepId,
+                projectedSchemas[step.Binding.StepId]);
             if (step.Binding.Compensation is not { } compensation || step.CompensationDefinition is null)
                 continue;
 
             foreach (var mapping in compensation.InputMapping)
             {
-                var sourceSchema = ResolveSourceSchema(mapping.Source, parent.InputSchema, projectedSchemas);
+                var sourceSchema = ResolveSourceSchema(mapping.Source, parent.InputSchema, compensationAvailableSchemas);
                 ValidateObjectConstructibleTarget(
                     step.CompensationDefinition.InputSchema,
                     mapping.TargetPointer,
