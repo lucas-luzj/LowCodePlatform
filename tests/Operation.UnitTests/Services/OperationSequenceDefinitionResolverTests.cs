@@ -432,7 +432,7 @@ public sealed class OperationSequenceDefinitionResolverTests
 
     private static OperationDefinition ParentDefinition(string outputType = "boolean", JsonNode? inputSchemaOverride = null)
     {
-        using var input = JsonDocument.Parse((inputSchemaOverride ?? JsonNode.Parse("""{"type":"object","properties":{"customer_id":{"type":"string"}},"additionalProperties":false}"""))!.ToJsonString());
+        using var input = JsonDocument.Parse((inputSchemaOverride ?? JsonNode.Parse("""{"type":"object","properties":{"customer_id":{"type":"string"}},"required":["customer_id"],"additionalProperties":false}"""))!.ToJsonString());
         var outputSchema = new JsonObject
         {
             ["type"] = "object",
