@@ -309,3 +309,14 @@
 - 新增 `BusinessModuleApiTests`：覆盖没有 `business_module.read_draft` permit 时返回 403，以及精确 role/resource/action permit 后返回对应 Draft 内容。
 - 测试通过真实 PostgreSQL repository 写入 Draft，并通过 HTTP + 真实认证/PDP 读取；目前只增加测试源码，尚未执行。
 - 需在 R2-5 确认迁移顺序、测试数据库 fixture、HTTP 认证、PDP 审计及响应序列化均通过。R2-3 仍为 `PARTIAL`。
+
+### 11.12 DEC-06 publication read + migration integrity corrections (NOT_VERIFIED)
+
+- BusinessModule API 新增 publication snapshot 读取路由：`GET /api/v1/management/applications/{applicationCode}/business-modules/{moduleCode}/publications/{publicationId}`。读取前对精确 `application_id + module_code + read_publication` 执行 A3 PDP；授权后再读取 snapshot，并二次核对 publication 所属 application/module，避免跨模块 publication ID 被取回。
+- Publication Repository 新增 `PostgresConnectionFactory` 构造函数并注册到 Platform.Api DI。
+- 新增 API 集成测试源码：无 `read_publication` permit 返回 403；授权后返回精确 immutable publication snapshot。
+- 修复 017 migration 的 PostgreSQL dollar-quote：原 `DO $` / `$;` 无效，现为 `DO $$` / `$$;`。
+- 修复 016 migration 的事务所有权：移除脚本内 BEGIN/COMMIT，避免与 AuthorizationMigrationRunner 外层事务冲突；事务由 migration runner 统一管理。
+- UiIntegrationTests 数据库迁移列表补齐 012/013，并按 014 → 016 → 017 顺序执行。
+- 测试源码中的 publication snapshot JSON 插值已修正；API JSON assertion 使用 ASP.NET 默认 camelCase 属性名。
+- 上述改动均为源码级修复/测试新增；未执行 PostgreSQL migration、dotnet build 或 tests。状态保持 `NOT_VERIFIED`，不能据此将 DEC-06/08 判为完成。
