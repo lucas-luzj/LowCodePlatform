@@ -32,7 +32,7 @@ public sealed class BusinessModuleDraftCompiler
     public Task<BusinessModuleValidationResult> ValidateDraftAsync(
         JsonElement document,
         CancellationToken cancellationToken = default) =>
-        ValidateDraftCoreAsync(document, resolveReferences: true, cancellationToken);
+        ValidateDraftCoreAsync(document, resolveReferences: true, cancellationToken: cancellationToken);
 
     /// <summary>
     /// Validates the immutable draft document and its canonical hash without requiring
@@ -42,7 +42,7 @@ public sealed class BusinessModuleDraftCompiler
     public Task<BusinessModuleValidationResult> ValidateDraftStructureAsync(
         JsonElement document,
         CancellationToken cancellationToken = default) =>
-        ValidateDraftCoreAsync(document, resolveReferences: false, cancellationToken);
+        ValidateDraftCoreAsync(document, resolveReferences: false, cancellationToken: cancellationToken);
 
     private async Task<BusinessModuleValidationResult> ValidateDraftCoreAsync(
         JsonElement document,
