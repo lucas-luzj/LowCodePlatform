@@ -287,3 +287,10 @@
 - 本轮修改的 11 份 JSON Schema/vector 文件均通过 JSON 语法解析检查。
 - BusinessModule schema/compiler 语义版本同步为 1.1.0；canonical hash 与 canonical Compile Preview artifact hash 绑定该版本。
 - 这只是 JSON 语法检查，不代表 JSON Schema vectors、C# 编译、单元测试或 PostgreSQL 集成测试已通过。
+
+### 11.9 BusinessModule migration runner source-audit fix (NOT_VERIFIED)
+
+- 对 R2-3 现有生产代码做调用前静态复核时，发现 `BusinessModuleMigrationRunner(PostgresConnectionFactory, ...)` 构造函数仍调用已不存在的 `ResolveMigrationPath`，而类内实际定义的是 `ResolveMigrationPaths`；同时目标字段为 `_migrationPaths`。该处会造成编译失败。
+- 已修正为 `_migrationPaths = ResolveMigrationPaths(migrationPath)`，并从 GitHub 回读确认两个构造函数均初始化同一字段。
+- 该修复只解决明确的源码编译缺陷，不代表 BusinessModule 已接入 Platform API，也不代表迁移、发布或激活链路完成。
+- backend build、BusinessModule 单测及 PostgreSQL migration/integration tests 均未执行，状态仍为 `NOT_VERIFIED`。
