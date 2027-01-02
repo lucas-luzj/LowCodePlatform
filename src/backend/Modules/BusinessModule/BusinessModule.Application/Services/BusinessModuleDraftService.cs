@@ -56,7 +56,20 @@ public sealed class BusinessModuleDraftService
             definition = null;
         }
 
+        string canonicalContentHash;
+        try
+        {
+            canonicalContentHash = definition is null
+                ? string.Empty
+                : BusinessModuleContentHasher.Compute(request.Content);
+        }
+        catch (JsonException)
+        {
+            return Invalid("BusinessModule content is not valid canonical JSON.");
+        }
+
         if (definition is null
+            || !string.Equals(canonicalContentHash, request.ContentHash, StringComparison.Ordinal)
             || !string.Equals(definition.ApplicationCode, request.ApplicationCode, StringComparison.Ordinal)
             || !string.Equals(definition.ModuleCode, request.ModuleCode, StringComparison.Ordinal)
             || definition.ModuleVersion != request.ModuleVersion
