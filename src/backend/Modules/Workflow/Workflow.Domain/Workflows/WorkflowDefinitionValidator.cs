@@ -246,6 +246,7 @@ public static class WorkflowDefinitionValidator
                 {
                     Add(diagnostics, WorkflowErrorCodes.StepConfigInvalid, path + ".task.input_schema", "task.input_schema must be a JSON Schema object.");
                 }
+                ValidateTaskInputPropertyBindings(step.Task, path + ".task", diagnostics);
 
                 break;
 
@@ -287,6 +288,93 @@ public static class WorkflowDefinitionValidator
                 }
 
                 break;
+        }
+    }
+
+    private static void ValidateTaskInputPropertyBindings(
+        WorkflowTaskDefinition task,
+        string path,
+        List<WorkflowDiagnostic> diagnostics)
+    {
+        var bindings = task.InputPropertyBindings ?? [];
+        var schemaProperties = new HashSet<string>(StringComparer.Ordinal);
+
+        if (task.InputSchema is { } schema)
+        {
+            if (schema.ValueKind != JsonValueKind.Object)
+                return;
+            if (schema.TryGetProperty("properties", out var properties))
+            {
+                if (properties.ValueKind != JsonValueKind.Object)
+                {
+                    Add(diagnostics, WorkflowErrorCodes.StepConfigInvalid, path + ".input_schema.properties", "input_schema.properties must be an object.");
+                    return;
+                }
+                foreach (var property in properties.EnumerateObject())
+                    schemaProperties.Add(property.Name);
+            }
+
+            if (bindings.Count > 0
+                && (!schema.TryGetProperty("additionalProperties", out var additionalProperties)
+                    || additionalProperties.ValueKind != JsonValueKind.False))
+            {
+                Add(diagnostics, WorkflowErrorCodes.StepConfigInvalid, path + ".input_schema.additionalProperties", "task input schemas with property bindings must set additionalProperties=false.");
+            }
+        }
+        else if (bindings.Count > 0)
+        {
+            Add(diagnostics, WorkflowErrorCodes.StepConfigInvalid, path + ".input_property_bindings", "input_property_bindings requires input_schema.");
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var index = 0;
+        foreach (var binding in bindings)
+        {
+            var bindingPath = $"{path}.input_property_bindings[{index}]";
+            if (binding is null || !Matches(binding.PropertyName, "^[a-z][a-z0-9_]{0,149}$"))
+            {
+                Add(diagnostics, WorkflowErrorCodes.StepConfigInvalid, bindingPath + ".property_name", "property_name must be a valid input property identifier.");
+                index++;
+                continue;
+            }
+
+            if (!seen.Add(binding.PropertyName))
+                Add(diagnostics, WorkflowErrorCodes.StepConfigInvalid, bindingPath + ".property_name", $"Duplicate input property binding '{binding.PropertyName}'.");
+            if (!schemaProperties.Contains(binding.PropertyName))
+                Add(diagnostics, WorkflowErrorCodes.StepConfigInvalid, bindingPath + ".property_name", $"Binding '{binding.PropertyName}' does not exist in task.input_schema.properties.");
+
+            if (string.Equals(binding.Kind, "workflow_only", StringComparison.Ordinal))
+            {
+                if (binding.EntityId is not null
+                    || binding.FieldId is not null
+                    || binding.EntityDefinitionVersion is not null
+                    || binding.Usage is not null)
+                {
+                    Add(diagnostics, WorkflowErrorCodes.StepConfigInvalid, bindingPath, "workflow_only bindings must not declare entity field metadata.");
+                }
+            }
+            else if (string.Equals(binding.Kind, "entity_field", StringComparison.Ordinal))
+            {
+                if (!Matches(binding.EntityId, OperationIdPattern)
+                    || !Matches(binding.FieldId, "^[a-z][a-z0-9_]{0,149}$")
+                    || binding.EntityDefinitionVersion is not > 0
+                    || !string.Equals(binding.Usage, "write", StringComparison.Ordinal))
+                {
+                    Add(diagnostics, WorkflowErrorCodes.StepConfigInvalid, bindingPath, "entity_field bindings require entity_id, field_id, positive entity_definition_version, and usage='write'.");
+                }
+            }
+            else
+            {
+                Add(diagnostics, WorkflowErrorCodes.StepConfigInvalid, bindingPath + ".kind", "Binding kind must be workflow_only or entity_field.");
+            }
+
+            index++;
+        }
+
+        foreach (var propertyName in schemaProperties)
+        {
+            if (!seen.Contains(propertyName))
+                Add(diagnostics, WorkflowErrorCodes.StepConfigInvalid, path + ".input_property_bindings", $"Task input property '{propertyName}' has no explicit binding.");
         }
     }
 
