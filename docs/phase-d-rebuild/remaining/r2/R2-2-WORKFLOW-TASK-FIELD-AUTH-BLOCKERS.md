@@ -58,3 +58,13 @@ JSON property name 不等于 Definition field_id。不能仅因名称相同就�
 - Start events additionally verify the exact parent input hash, idempotency key, correlation id, target entity and target record against the accepted execution; task-action events carry and verify the accepted input hash and correlation id. Task-action consumer also re-resolves the task and requires its target business record to equal the accepted Operation execution target.
 - Malformed/mismatched accepted envelopes now terminally finalize the parent Operation execution rather than leaving it Accepted indefinitely. Retryable runtime/authorization failures remain unfinalized and retryable.
 - Added PostgreSQL acceptance test source that tampers workflow_id in the persisted Outbox payload and asserts parent failure + idempotent replay; added cross-application port lookup assertion. Tests not yet run.
+
+## 6. 2027-01-02 已批准 DEC-05 的纵向实现增量（IMPLEMENTED_NOT_VERIFIED）
+
+- Task input authorization port 现要求父 Operation 的 `authorization.action`，acceptance 与 Outbox consumer 使用同一个 pinned action；consumer 不再硬编码 `update`。
+- `entity_field` 绑定按 exact application/entity/version/field 解析；target record 的 `definition_version` 必须与绑定版本一致；字段必须存在且可写，`readonly=true`、computed、`system_column`、`relation_table` 拒绝；同一 entity field 不允许由多个 task input property 重复绑定。
+- Acceptance 与 consumer 对实际提交的 entity_field 属性执行 A3 PDP、record scope、field `write` usage 检查；workflow_only 属性不进入 entity field 授权集合。consumer 重新使用当前 A3 policy，策略收紧后会终态拒绝，不完成任务。
+- `OperationRecordSnapshot` 增加 `DefinitionVersion`，PostgreSQL record snapshot 查询同步读取；用来阻止 Workflow Task 对旧/不同定义版本的记录应用新版本字段绑定。
+- Workflow Task action 的所有 Operation audit payload 自动脱敏 task `input` 下所有属性值；Outbox 只保存 `input_protected`，不保存明文输入。
+- 新增 `WorkflowTaskResultProjector`：Workflow API 的 instance/task/list/claim/complete/reject/transfer 返回路径，对 entity_field 结果按当前 A3 read + record scope + FieldPolicy 投影；Hidden/WriteOnly 不回显，Masked 走既有 masker，workflow_only 仍保留 workflow 语义值。
+- 新增 B5 PostgreSQL 集成测试源码：只读字段绑定拒绝、acceptance 后策略收紧由 consumer 重检拒绝、WriteOnly 字段结果 API 不回显、审计/Outbox 不泄露明文 task input。所有新增测试仍需 CI 全绿验证。
