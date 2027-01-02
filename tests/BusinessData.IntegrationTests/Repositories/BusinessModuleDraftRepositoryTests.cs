@@ -225,6 +225,20 @@ public sealed class BusinessModuleDraftRepositoryTests : IAsyncLifetime
             publicationRepository.ActivateAsync(applicationCode, "publish_test", publicationId, 1, null));
 
         await using var connection = await _database.OpenConnectionAsync();
+        await using (var deletePointer = new Npgsql.NpgsqlCommand(
+            """
+            DELETE FROM business_module.activation_pointer
+            WHERE module_id = (
+                SELECT id FROM business_module.module
+                WHERE application_code = @application_code AND module_code = 'publish_test'
+            )
+            """,
+            connection))
+        {
+            deletePointer.Parameters.AddWithValue("application_code", applicationCode);
+            var pointerException = await Assert.ThrowsAsync<Npgsql.PostgresException>(() => deletePointer.ExecuteNonQueryAsync());
+            Assert.Equal("23000", pointerException.SqlState);
+        }
         await using var mutateSnapshot = new Npgsql.NpgsqlCommand(
             "UPDATE business_module.publication_snapshot SET compiler_version = 'tampered' WHERE publication_id = @id",
             connection);
