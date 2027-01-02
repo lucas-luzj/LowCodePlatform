@@ -112,9 +112,9 @@
 ### 4.6 2027-01-02 child_delete 首切片进度（未验证）
 
 - 已接入 `child_delete` 专用 Runtime handler：父/子显式 A3 action、父版本和子版本检查、子记录归属校验、BusinessData 删除端口同事务执行。
-- `delete_mode` 若声明，当前要求与已发布 relationship 的 DeletePolicy 完全一致；实际删除策略仍由 BusinessData 执行，不在 Operation 复制策略。
+- `delete_mode` 的 restrict/cascade override 当前 fail-closed；仅接受默认 BusinessData soft-delete 路径。BusinessData 对被删子实体自身的已发布 outgoing relationships 执行权威删除策略，Operation 不复制删除策略。
 - 输出使用最小 `{record_id, deleted:true}` 子记录回执；ReplayOutputProjector 已支持该封闭回执形状。重放时区分 active/deleted child，重新检查子记录范围和事件投影策略。
-- 已新增真实 PostgreSQL 集成测试源码覆盖多子删除、软删除版本变化、Outbox 事件和幂等重放；尚未执行。
+- 已新增真实 PostgreSQL 集成测试源码覆盖多子删除、第二条子版本冲突整批回滚、软删除版本变化、Outbox 事件和幂等重放；另覆盖显式 restrict/cascade override 返回 501 且不产生业务/Operation 持久化副作用；尚未执行。
 
 
 
