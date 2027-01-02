@@ -70,8 +70,9 @@ BusinessModuleDefinition Schema 已升至 1.1.0，新增 x-content-hash amendmen
 
 1. 按项目负责人 2027-01-01 的开发优先、验证后置指令，继续完成 R2 中不依赖未批准协议的实现；开发期间不等待 CI。
 2. 集中测试阶段再执行 backend build/test、真实 PostgreSQL 集成测试、frontend、Playwright 与 GitHub Actions；失败修复根因，不弱化断言、不用 Mock 替代 PostgreSQL。
-3. 按已批准的 DEC-06/07 继续完成管理 API PDP 接线、发布生命周期与审计；所有未闭环生产入口继续 fail-closed。
-4. 继续完善允许范围内的 Draft persistence、Schema vectors、并发/不可变性和精确引用检查；生产 Published、Activation、Runtime resolution 保持 fail-closed。
+3. 为 entity/relationship/computed_field/query_definition/ui_definition/permission_definition/storage_mapping/operation/bep/workflow 实现逐类型 exact-version reference adapters，返回精确 artifact_hash/mapping_version；缺少 adapter 继续 fail-closed。
+4. 在 reference adapters 和真实 compile artifact 完成后，再实现 publish API/发布编排/完整审计；Activation 只允许指向已存在 immutable publication，未验证前不得标记生产可用。
+5. 执行 Draft API、hash、并发/不可变性与真实 PostgreSQL tests；失败修复根因，不弱化门禁。
 
 ## 5. 2027-01-02 批准后实施进度
 
