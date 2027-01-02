@@ -58,6 +58,7 @@ builder.Services.AddSingleton<IQueryCursorProtector>(sp =>
 builder.Services.AddQueryApplication();
 builder.Services.AddScoped<ComputedFieldDisplayProjector>();
 builder.Services.AddQueryInfrastructure();
+builder.Services.AddScoped<QueryBindingRuntime>();
 builder.Services.AddOperationApplication();
 builder.Services.AddOperationInfrastructure();
 builder.Services.AddWorkflowApplication();
