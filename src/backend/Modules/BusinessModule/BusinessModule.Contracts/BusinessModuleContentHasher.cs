@@ -78,7 +78,7 @@ public static class BusinessModuleContentHasher
                 builder.Append(']');
                 break;
             case JsonValueKind.String:
-                builder.Append(JsonSerializer.Serialize(value.GetString(), StringOptions));
+                AppendString(builder, value.GetString() ?? string.Empty);
                 break;
             case JsonValueKind.Number:
                 builder.Append(CanonicalizeNumber(value));
@@ -113,7 +113,7 @@ public static class BusinessModuleContentHasher
         foreach (var property in properties)
         {
             if (!first) builder.Append(',');
-            builder.Append(JsonSerializer.Serialize(property.Key, StringOptions));
+            AppendString(builder, property.Key);
             builder.Append(':');
             WriteValue(builder, property.Value);
             first = false;
@@ -121,9 +121,37 @@ public static class BusinessModuleContentHasher
         builder.Append('}');
     }
 
+    private static void AppendString(StringBuilder builder, string value)
+    {
+        for (var index = 0; index < value.Length; index++)
+        {
+            var current = value[index];
+            if (char.IsHighSurrogate(current))
+            {
+                if (index + 1 >= value.Length || !char.IsLowSurrogate(value[index + 1]))
+                    throw new JsonException("Unpaired UTF-16 surrogate is not permitted in canonical JSON.");
+                index++;
+            }
+            else if (char.IsLowSurrogate(current))
+            {
+                throw new JsonException("Unpaired UTF-16 surrogate is not permitted in canonical JSON.");
+            }
+        }
+
+        builder.Append(JsonSerializer.Serialize(value, StringOptions));
+    }
+
     private static string CanonicalizeNumber(JsonElement value)
     {
-        var number = value.GetDouble();
+        double number;
+        try
+        {
+            number = value.GetDouble();
+        }
+        catch (FormatException exception)
+        {
+            throw new JsonException("JSON number is outside the supported IEEE-754 range.", exception);
+        }
         if (!double.IsFinite(number))
             throw new JsonException("Non-finite JSON numbers are not permitted in canonical content.");
         if (number == 0d)
