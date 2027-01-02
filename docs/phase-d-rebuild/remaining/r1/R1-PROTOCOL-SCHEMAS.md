@@ -176,3 +176,13 @@
 - `SchemaFilesSmokeTests`：扫描 `definitions/schemas/**/*.schema.json` 断言全部为 draft 2020-12 且 `$id` 全局唯一；断言每个 remaining Schema 有对应向量文件且每文件至少 1 正 + 2 负；检查向量 `schema_id` 存在。
 - `SchemaVectorTests`：使用 `JsonSchema.Net 7.4.0` 加载全部 remaining Schema 注册到 `SchemaRegistry`（支持跨 Schema `$ref`），逐条校验 `expected` 与 `IsValid` 一致。
 - 无 Mock、无跳过；真实运行结果见 [R1-CONTRACT-TEST-REPORT.md](R1-CONTRACT-TEST-REPORT.md)。
+
+## R2-DEC-07 Schema Amendment（2027-01-02）
+
+项目负责人已批准 BusinessModule canonical content hash 语义。为避免旧客户端把“任意格式正确的 SHA-256 字符串”误认为符合新语义，BusinessModuleDefinition Schema 从 1.0.0-draft 修订为 1.1.0：
+- $id：business-module-definition/1.1.0；
+- schema_version：1.1.0；
+- content_hash：服务端复算的 RFC 8785 JCS canonical JSON SHA-256；
+- 根级服务元数据排除字段、对象 key 排序、数组顺序、重复属性/非有限数值拒绝规则记录在 Schema 的 x-content-hash 扩展；
+- 新增跨语言固定向量：business-module-content-hash.vectors.json。
+旧 1.0.0-draft 作为历史协议版本保留；新版本不静默改变旧协议语义。
