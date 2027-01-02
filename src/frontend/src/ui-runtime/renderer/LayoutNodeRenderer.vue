@@ -32,7 +32,6 @@ const visibility = computed(() => {
   try {
     return { visible: props.conditionEvaluator(condition) };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
     const code =
       typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
         ? error.code
@@ -41,7 +40,7 @@ const visibility = computed(() => {
       visible: false as const,
       diagnostic: createRuntimeDiagnostic(
         code,
-        `节点可见性条件求值失败，节点已隐藏：${message}`,
+        '节点可见性条件求值失败，节点已隐藏。',
         props.node.id ? `/root_layout/${props.node.id}/visible_when` : '/root_layout/visible_when',
       ),
     };
