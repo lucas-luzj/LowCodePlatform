@@ -82,6 +82,12 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
             publishedHash = published.GetProperty("content_hash").GetString()!;
         }
 
+        var uiStore = Services.GetRequiredService<UiDefinitionStore>();
+        var immutableRevision1 = await uiStore.GetPublishedVersionAsync(ApplicationCode, "sales_order_list", 1);
+        Assert.NotNull(immutableRevision1);
+        Assert.Equal(publishedHash, immutableRevision1!.ContentHash);
+        Assert.Equal("销售订单", immutableRevision1.Content.GetProperty("title").GetString());
+
         using (var runtimeResponse = await SendAsync(
                    HttpMethod.Get,
                    RuntimePagePath("sales_order_list"),
@@ -115,6 +121,12 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
             Assert.Equal("draft", updated.GetProperty("status").GetString());
         }
 
+        var retainedRevision1 = await uiStore.GetPublishedVersionAsync(ApplicationCode, "sales_order_list", 1);
+        Assert.NotNull(retainedRevision1);
+        Assert.Equal(publishedHash, retainedRevision1!.ContentHash);
+        Assert.Equal("销售订单", retainedRevision1.Content.GetProperty("title").GetString());
+        Assert.Null(await uiStore.GetPublishedVersionAsync(ApplicationCode, "sales_order_list", 2));
+
         using (var invalidatedResponse = await SendAsync(
                    HttpMethod.Get,
                    RuntimePagePath("sales_order_list"),
@@ -132,6 +144,12 @@ public sealed class UiDefinitionApiTests : UiApiTestBase
             Assert.Equal(200, (int)republishResponse.StatusCode);
             Assert.Equal("published", (await ReadJsonAsync(republishResponse)).GetProperty("status").GetString());
         }
+
+        var immutableRevision2 = await uiStore.GetPublishedVersionAsync(ApplicationCode, "sales_order_list", 2);
+        Assert.NotNull(immutableRevision2);
+        Assert.Equal("published", immutableRevision2!.Status);
+        Assert.Equal("销售订单（修订）", immutableRevision2.Content.GetProperty("title").GetString());
+        Assert.NotEqual(immutableRevision1.ContentHash, immutableRevision2.ContentHash);
 
         using (var runtimeAgain = await SendAsync(
                    HttpMethod.Get,
