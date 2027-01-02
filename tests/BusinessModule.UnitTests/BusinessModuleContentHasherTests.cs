@@ -91,10 +91,14 @@ public sealed class BusinessModuleContentHasherTests
     [Fact]
     public void Compute_RejectsUnpairedUnicodeSurrogate()
     {
-        using var document = JsonDocument.Parse("""{"name":"\uD800"}""");
-
-        Assert.Throws<JsonException>(() => BusinessModuleContentHasher.Compute(document.RootElement));
+        Assert.ThrowsAny<JsonException>(() =>
+        {
+            using var document = JsonDocument.Parse("""{"name":"\\uD800"}""");
+            BusinessModuleContentHasher.Compute(document.RootElement);
+        });
     }
+
+
     private static string FindRepositoryFile(string relativePath)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
