@@ -86,6 +86,11 @@ public sealed class ComputedFieldDisplayProjector
             || !string.Equals(snapshot.ApplicationId, plan.ApplicationCode, StringComparison.Ordinal)
             || !string.Equals(snapshot.EntityId, plan.EntityCode, StringComparison.Ordinal)
             || !string.Equals(snapshot.SchemaVersion, ComputedDefinitionSnapshotBuilder.SnapshotSchemaVersion, StringComparison.Ordinal)
+            || !TryReadString(snapshot.Snapshot, "snapshot_id", out var snapshotIdText)
+            || !Guid.TryParse(snapshotIdText, out var snapshotId)
+            || snapshotId != snapshot.SnapshotId
+            || !TryReadString(snapshot.Snapshot, "definition_content_hash", out var definitionContentHash)
+            || !System.Text.RegularExpressions.Regex.IsMatch(definitionContentHash, "^sha256:[a-f0-9]{64}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant)
             || !string.Equals(_hasher.ComputeSha256(snapshot.Snapshot), snapshot.SnapshotHash, StringComparison.Ordinal))
         {
             throw SnapshotUnavailable();
@@ -181,6 +186,7 @@ public sealed class ComputedFieldDisplayProjector
             var topologicalOrder = ReadStringArray(orderElement);
             var dependencyClosure = ReadStringArray(closureElement);
             if (topologicalOrder.Count == 0
+                || dependencyClosure.Distinct(StringComparer.Ordinal).Count() != dependencyClosure.Count
                 || !topologicalOrder.ToHashSet(StringComparer.Ordinal).SetEquals(dependencyClosure)
                 || !string.Equals(topologicalOrder[^1], fieldId, StringComparison.Ordinal)
                 || topologicalOrder.Distinct(StringComparer.Ordinal).Count() != topologicalOrder.Count
@@ -424,7 +430,7 @@ public sealed class ComputedFieldDisplayProjector
                         : new ExpressionValue.UnknownValue();
             case "datetime":
                 return value.ValueKind == JsonValueKind.String
-                    && DateTimeOffset.TryParse(value.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dateTime)
+                    && DateTimeOffset.TryParse(value.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var dateTime)
                         ? new ExpressionValue.DateTimeValue(dateTime)
                         : new ExpressionValue.UnknownValue();
             case "uuid":
@@ -464,7 +470,7 @@ public sealed class ComputedFieldDisplayProjector
         if (value.ValueKind == JsonValueKind.Number)
             return value.TryGetDecimal(out result);
         if (value.ValueKind == JsonValueKind.String)
-            return decimal.TryParse(value.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out result);
+            return decimal.TryParse(value.GetString(), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out result);
         result = default;
         return false;
     }
