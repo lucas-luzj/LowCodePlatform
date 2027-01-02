@@ -384,8 +384,8 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                     success,
                     bepOutput,
                     OperationContractConstants.BusinessActionStartedResultCode,
-                    "Business Action BEP execution completed successfully.",
-                    "business_action.bep.completed",
+                    "Business Action BEP instance started.",
+                    "business_action.bep.started",
                     cancellationToken).ConfigureAwait(false);
                 return success;
             }
