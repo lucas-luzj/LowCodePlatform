@@ -223,6 +223,18 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                     cancellationToken).ConfigureAwait(false);
             }
 
+            if (contextElement.EnumerateObject().Any(property =>
+                    !string.Equals(property.Name, "target_entity_id", StringComparison.Ordinal)
+                    && !string.Equals(property.Name, "target_record_id", StringComparison.Ordinal)
+                    && !string.Equals(property.Name, "operation_execution_id", StringComparison.Ordinal)))
+            {
+                return await RejectAndFinalizeAsync(
+                    acceptedExecution,
+                    evt,
+                    "Business Action runtime context contains an unsupported field.",
+                    cancellationToken).ConfigureAwait(false);
+            }
+
             if (!contextElement.TryGetProperty("target_entity_id", out var contextEntity)
                 || contextEntity.ValueKind != JsonValueKind.String
                 || !string.Equals(contextEntity.GetString(), execution.TargetEntityId, StringComparison.Ordinal))
