@@ -77,14 +77,12 @@ public sealed record QueryResultRow(
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, JsonElement?>?>? Relations = null);
 
 public sealed record QueryFieldPermissionProjection(
-    [property: JsonPropertyName("can_read")] bool CanRead,
-    [property: JsonPropertyName("can_write")] bool CanWrite,
+    [property: JsonPropertyName("state")] string State,
     [property: JsonPropertyName("can_filter")] bool CanFilter,
     [property: JsonPropertyName("can_sort")] bool CanSort,
     [property: JsonPropertyName("can_aggregate")] bool CanAggregate,
     [property: JsonPropertyName("can_export")] bool CanExport,
-    [property: JsonPropertyName("can_compute")] bool CanCompute,
-    [property: JsonPropertyName("masked")] bool Masked);
+    [property: JsonPropertyName("can_compute")] bool CanCompute);
 
 public sealed record QueryResultPage(
     [property: JsonPropertyName("items")] IReadOnlyList<QueryResultRow> Items,
