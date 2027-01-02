@@ -29,6 +29,10 @@ public static class OperationSequenceSchemaCompatibilityValidator
                 var targetSchema = ResolveSchemaPointer(step.Definition.InputSchema, mapping.TargetPointer);
                 EnsureCompatible(sourceSchema, targetSchema, $"Step '{step.Binding.StepId}' input mapping '{mapping.TargetPointer}'");
             }
+            ValidateRequiredInputFields(
+                step.Definition.InputSchema,
+                step.Binding.InputMapping,
+                $"Step '{step.Binding.StepId}'");
 
             if (step.Binding.TargetMapping is { } targetMapping)
             {
@@ -47,7 +51,7 @@ public static class OperationSequenceSchemaCompatibilityValidator
             if (step.Binding.ExpectedVersionMapping is { } expectedVersion)
             {
                 var expectedVersionSchema = ResolveSourceSchema(expectedVersion, parent.InputSchema, projectedSchemas);
-                EnsureAllowedTypes(expectedVersionSchema, ["integer"], $"Step '{step.Binding.StepId}' expected_version mapping");
+                EnsureAllowedTypes(expectedVersionSchema, ["integer", "null"], $"Step '{step.Binding.StepId}' expected_version mapping");
             }
 
             var projected = BuildProjectedSchema(step);
@@ -65,6 +69,10 @@ public static class OperationSequenceSchemaCompatibilityValidator
                 var targetSchema = ResolveSchemaPointer(step.CompensationDefinition.InputSchema, mapping.TargetPointer);
                 EnsureCompatible(sourceSchema, targetSchema, $"Step '{step.Binding.StepId}' compensation input mapping '{mapping.TargetPointer}'");
             }
+            ValidateRequiredInputFields(
+                step.CompensationDefinition.InputSchema,
+                compensation.InputMapping,
+                $"Step '{step.Binding.StepId}' compensation");
 
             if (compensation.TargetMapping is { } targetMapping)
             {
@@ -88,6 +96,33 @@ public static class OperationSequenceSchemaCompatibilityValidator
         }
 
         ValidateFinalOutput(parent.OutputSchema, steps[^1]);
+    }
+
+    private static void ValidateRequiredInputFields(
+        JsonElement inputSchema,
+        IReadOnlyList<OperationSequenceInputMapping> mappings,
+        string description)
+    {
+        if (!inputSchema.TryGetProperty("required", out var required)
+            || required.ValueKind != JsonValueKind.Array)
+            return;
+
+        var suppliedTopLevelProperties = mappings
+            .Select(mapping => ParsePointer(mapping.TargetPointer))
+            .Where(tokens => tokens.Count > 0)
+            .Select(tokens => tokens[0])
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var item in required.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String
+                && item.GetString() is { } property
+                && !suppliedTopLevelProperties.Contains(property))
+            {
+                throw new OperationSequenceDefinitionException(
+                    $"{description} does not map required input property '{property}'.");
+            }
+        }
     }
 
     private static JsonElement BuildProjectedSchema(OperationSequenceResolvedStep step)
@@ -172,6 +207,8 @@ public static class OperationSequenceSchemaCompatibilityValidator
         var current = rootSchema;
         foreach (var token in ParsePointer(pointer))
         {
+            if (current.ValueKind != JsonValueKind.Object)
+                throw new OperationSequenceDefinitionException($"JSON Pointer '{pointer}' traverses a non-object schema.");
             if (current.TryGetProperty("$ref", out _))
                 throw new OperationSequenceDefinitionException("Schema references are not supported in sequence mapping paths.");
 
