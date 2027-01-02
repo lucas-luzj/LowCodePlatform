@@ -144,6 +144,55 @@ public sealed class WorkflowDefinitionValidatorTests
     }
 
     [Fact]
+    public void Validate_ShouldRejectTaskInputPropertyWithoutBinding()
+    {
+        var workflow = LoadSampleObject();
+        FindStep(workflow, "manager_approval")["task"]!["input_property_bindings"] =
+            new JsonArray(new JsonObject { ["property_name"] = "decision", ["kind"] = "workflow_only" });
+
+        var result = WorkflowDefinitionValidator.Validate(Parse(workflow));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("has no explicit binding", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Validate_ShouldRejectEntityFieldBindingWithoutPinnedWriteMetadata()
+    {
+        var workflow = LoadSampleObject();
+        FindStep(workflow, "manager_approval")["task"]!["input_property_bindings"] = new JsonArray(
+            new JsonObject
+            {
+                ["property_name"] = "decision",
+                ["kind"] = "entity_field",
+                ["entity_id"] = "customer",
+                ["field_id"] = "credit_status",
+                ["entity_definition_version"] = 1
+            },
+            new JsonObject { ["property_name"] = "comment", ["kind"] = "workflow_only" });
+
+        var result = WorkflowDefinitionValidator.Validate(Parse(workflow));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("usage='write'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Validate_ShouldRejectDuplicateTaskInputBindings()
+    {
+        var workflow = LoadSampleObject();
+        FindStep(workflow, "manager_approval")["task"]!["input_property_bindings"] = new JsonArray(
+            new JsonObject { ["property_name"] = "decision", ["kind"] = "workflow_only" },
+            new JsonObject { ["property_name"] = "decision", ["kind"] = "workflow_only" },
+            new JsonObject { ["property_name"] = "comment", ["kind"] = "workflow_only" });
+
+        var result = WorkflowDefinitionValidator.Validate(Parse(workflow));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("Duplicate input property binding", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Validate_ShouldRejectIllegalWhenExpression()
     {
         var workflow = LoadSampleObject();
