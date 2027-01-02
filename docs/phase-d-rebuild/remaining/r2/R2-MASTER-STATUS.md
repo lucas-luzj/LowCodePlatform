@@ -221,3 +221,11 @@
 - 本轮补齐 Business Action consumer 的关键负向证据：持久 Outbox binding 被篡改时拒绝启动、终结失败并审计；受理阶段不创建 BEP instance，只有 consumer 才启动。下一纵向工作继续核对 Workflow consumer 的 retryable/non-retryable 终态与审计一致性；不再增加聚合定义层字段。对 R2-PROTOCOL-GATE.md 中受阻语义继续保持 fail-closed，需要决策时提交清晰 PCR/DEC 草案，不自行批准或实现私有语义。
 - R2-5 仍全部 NOT_RUN。按负责人指令，当前不启动 CI、不等待 CI；待可实施代码完成且协议阻塞清楚隔离后，再统一进行构建、真实 PostgreSQL、HTTP、Frontend、Playwright、CI 与安全复核。
 
+
+## 10. 2027-01-02 协议提案与后续实现增量
+
+- 已新增 `R2-PROTOCOL-DECISION-PROPOSALS.md`，将 R2-PROTOCOL-GATE 中的阻塞拆为 R2-DEC-01 至 R2-DEC-13，逐项给出推荐语义、协议变更范围和验收条件。
+- 提案目前均为 `PENDING`，没有擅自修改 R1 FROZEN 协议。未获负责人批准的功能继续 fail-closed；协议文档本身不等于生产实现完成。
+- Workflow Outbox consumer 静态复核发现：Task Action 的 `workflow_id` / `workflow_version` 在消费端按可选字段读取，字段缺失或类型错误会被当作“未提供”，从而跳过对 pinned workflow identity 的核验。生产 acceptance envelope 本来就必须携带这两个字段，因此已收紧为必填、正版本并与锁内解析的 Task target 精确比较。代码提交：`eecd2e4f1402884326a40f8f5a3715d83dd954d6`。
+- 该修复尚未编译或执行测试；必须新增/补齐 Outbox consumer 负向集成测试，覆盖缺失、错误类型、非正版本和 workflow identity mismatch。不能把本提交标记为已验证。
+- 下一步继续做不依赖协议批准的生产链静态审计与具体修复；优先检查 Workflow consumer 是否对 Operation acceptance definition/binding 做完整的服务端一致性核验，以及 Workflow/BEP consumer retryable/non-retryable 终态是否与 durable receipt 原子一致。禁止重复扩展 DTO/Parser/Schema。
