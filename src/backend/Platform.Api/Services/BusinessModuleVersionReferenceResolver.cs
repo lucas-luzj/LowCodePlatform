@@ -1,6 +1,7 @@
 using LowCodePlatform.BusinessData.Application.Abstractions;
 using LowCodePlatform.BusinessData.Contracts;
 using LowCodePlatform.BusinessModule.Contracts;
+using LowCodePlatform.Infrastructure.Ui;
 
 namespace LowCodePlatform.Api.Services;
 
@@ -14,13 +15,16 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
 {
     private readonly IRecordIdentityResolver _entities;
     private readonly IStorageMappingResolver _mappings;
+    private readonly IUiDefinitionSnapshotReader _uiDefinitions;
 
     public BusinessModuleVersionReferenceResolver(
         IRecordIdentityResolver entities,
-        IStorageMappingResolver mappings)
+        IStorageMappingResolver mappings,
+        IUiDefinitionSnapshotReader uiDefinitions)
     {
         _entities = entities ?? throw new ArgumentNullException(nameof(entities));
         _mappings = mappings ?? throw new ArgumentNullException(nameof(mappings));
+        _uiDefinitions = uiDefinitions ?? throw new ArgumentNullException(nameof(uiDefinitions));
     }
 
     public async Task<BusinessModuleResolvedReference?> ResolveExactAsync(
@@ -32,14 +36,57 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
         ArgumentNullException.ThrowIfNull(reference);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (!string.Equals(reference.TargetType, "entity", StringComparison.Ordinal)
-            || reference.TargetVersion < 1
+        if (reference.TargetVersion < 1
             || reference.MappingVersion < 1
             || string.IsNullOrWhiteSpace(reference.TargetCode)
             || string.IsNullOrWhiteSpace(reference.TargetArtifactHash))
         {
             return null;
         }
+
+        if (string.Equals(reference.TargetType, "ui_definition", StringComparison.Ordinal))
+        {
+            // UI Definition references use the versioned publication adapter ABI v1.
+            if (reference.MappingVersion != 1)
+                return null;
+
+            UiDefinitionRecord? uiDefinition;
+            try
+            {
+                uiDefinition = await _uiDefinitions.GetPublishedVersionAsync(
+                    applicationCode,
+                    reference.TargetCode,
+                    reference.TargetVersion,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+
+            if (uiDefinition is null
+                || !string.Equals(uiDefinition.Status, "published", StringComparison.Ordinal)
+                || uiDefinition.Revision != reference.TargetVersion
+                || !string.Equals(uiDefinition.ContentHash, reference.TargetArtifactHash, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            return new BusinessModuleResolvedReference(
+                reference.TargetType,
+                reference.TargetCode,
+                reference.TargetVersion,
+                uiDefinition.ContentHash,
+                1,
+                IsPublished: true);
+        }
+
+        if (!string.Equals(reference.TargetType, "entity", StringComparison.Ordinal))
+            return null;
 
         ResolvedEntityDefinition entity;
         try
