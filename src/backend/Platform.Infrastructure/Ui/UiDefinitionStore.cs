@@ -10,7 +10,7 @@ namespace LowCodePlatform.Infrastructure.Ui;
 /// PostgreSQL-backed store for <c>ui.ui_definition</c> with revision-based optimistic concurrency.
 /// All SQL is parameterized; content is persisted as JSONB with a canonical SHA-256 content hash.
 /// </summary>
-public sealed class UiDefinitionStore
+public sealed class UiDefinitionStore : IUiDefinitionSnapshotReader
 {
     private const string RecordColumns =
         "page_id, revision, status, schema_version, content::text, content_hash, created_at, updated_at";
@@ -87,6 +87,53 @@ public sealed class UiDefinitionStore
     }
 
     /// <summary>
+    /// Returns one exact immutable published revision. This never falls back to the current row,
+    /// a newer revision, or the latest published revision.
+    /// </summary>
+    public async Task<UiDefinitionRecord?> GetPublishedVersionAsync(
+        string applicationCode,
+        string pageId,
+        long revision,
+        CancellationToken cancellationToken = default)
+    {
+        if (revision < 1)
+            return null;
+
+        await using var connection = await _connections.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT page_id, revision, schema_version, content::text, content_hash, published_at
+            FROM ui.ui_definition_publication
+            WHERE application_id = (
+                SELECT id FROM definition.application WHERE application_code = @application_code
+            )
+              AND page_id = @page_id
+              AND revision = @revision
+            """,
+            connection);
+        command.Parameters.AddWithValue("application_code", applicationCode);
+        command.Parameters.AddWithValue("page_id", pageId);
+        command.Parameters.AddWithValue("revision", revision);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            return null;
+
+        var contentText = reader.GetString(3);
+        using var document = JsonDocument.Parse(contentText);
+        var publishedAt = reader.GetFieldValue<DateTimeOffset>(5);
+        return new UiDefinitionRecord(
+            reader.GetString(0),
+            reader.GetInt64(1),
+            "published",
+            reader.GetString(2),
+            document.RootElement.Clone(),
+            reader.GetString(4),
+            publishedAt,
+            publishedAt);
+    }
+
+    /// <summary>
     /// Runtime read strictly scoped by resolved <paramref name="applicationId"/>: returns only an
     /// explicitly published definition and cannot return a row from another application.
     /// </summary>
@@ -138,10 +185,12 @@ public sealed class UiDefinitionStore
 
         Guid existingId;
         long currentRevision;
+        string schemaVersion;
         string contentText;
+        string contentHash;
         await using (var lockCommand = new NpgsqlCommand(
                          """
-                         SELECT id, revision, content::text
+                         SELECT id, revision, schema_version, content::text, content_hash
                          FROM ui.ui_definition
                          WHERE application_id = @application_id AND page_id = @page_id
                          FOR UPDATE
@@ -162,7 +211,9 @@ public sealed class UiDefinitionStore
 
             existingId = reader.GetGuid(0);
             currentRevision = reader.GetInt64(1);
-            contentText = reader.GetString(2);
+            schemaVersion = reader.GetString(2);
+            contentText = reader.GetString(3);
+            contentHash = reader.GetString(4);
         }
 
         if (expectedRevision != currentRevision)
@@ -178,6 +229,57 @@ public sealed class UiDefinitionStore
             if (!validation.Valid)
             {
                 throw new UiDefinitionValidationException(validation.Diagnostics);
+            }
+        }
+
+        await using (var snapshotInsert = new NpgsqlCommand(
+                         """
+                         INSERT INTO ui.ui_definition_publication (
+                             id, application_id, page_id, revision, schema_version,
+                             content, content_hash, published_by)
+                         VALUES (
+                             @id, @application_id, @page_id, @revision, @schema_version,
+                             @content::jsonb, @content_hash, @published_by)
+                         ON CONFLICT (application_id, page_id, revision) DO NOTHING
+                         """,
+                         connection,
+                         transaction))
+        {
+            snapshotInsert.Parameters.AddWithValue("id", Guid.NewGuid());
+            snapshotInsert.Parameters.AddWithValue("application_id", applicationId);
+            snapshotInsert.Parameters.AddWithValue("page_id", pageId);
+            snapshotInsert.Parameters.AddWithValue("revision", currentRevision);
+            snapshotInsert.Parameters.AddWithValue("schema_version", schemaVersion);
+            snapshotInsert.Parameters.AddWithValue("content", contentText);
+            snapshotInsert.Parameters.AddWithValue("content_hash", contentHash);
+            snapshotInsert.Parameters.AddWithValue("published_by", operatorId);
+            await snapshotInsert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await using (var verifySnapshot = new NpgsqlCommand(
+                         """
+                         SELECT schema_version, content_hash, content::text
+                         FROM ui.ui_definition_publication
+                         WHERE application_id = @application_id
+                           AND page_id = @page_id
+                           AND revision = @revision
+                         """,
+                         connection,
+                         transaction))
+        {
+            verifySnapshot.Parameters.AddWithValue("application_id", applicationId);
+            verifySnapshot.Parameters.AddWithValue("page_id", pageId);
+            verifySnapshot.Parameters.AddWithValue("revision", currentRevision);
+            await using var reader = await verifySnapshot.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
+                || !string.Equals(reader.GetString(0), schemaVersion, StringComparison.Ordinal)
+                || !string.Equals(reader.GetString(1), contentHash, StringComparison.Ordinal)
+                || !string.Equals(reader.GetString(2), contentText, StringComparison.Ordinal))
+            {
+                throw new UiDefinitionException(
+                    UiErrorCodes.DefinitionInvalid,
+                    "An immutable UI publication snapshot already exists for this revision with different content.",
+                    409);
             }
         }
 
