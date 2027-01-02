@@ -185,12 +185,13 @@ public sealed class ComputedFieldDefinitionValidator : IDefinitionValidator
 
         if (!typeEnvironment.TryGetFieldType(fieldId ?? string.Empty, out var expectedType)
             || expectedType is null
+            || expectedType.Kind == ExpressionValueKind.Unknown
             || !IsResultTypeCompatible(typeCheck.ResultType, expectedType))
         {
             diagnostics.Add(Error(
                 entity,
                 path + ".result_type",
-                "Computed expression result type does not match the containing field type and type configuration."));
+                "Computed expression result type is unsupported or does not match the containing field type and type configuration."));
         }
     }
 
