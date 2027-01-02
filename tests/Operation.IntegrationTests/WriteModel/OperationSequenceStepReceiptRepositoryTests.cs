@@ -77,11 +77,31 @@ public sealed class OperationSequenceStepReceiptRepositoryTests : OperationApiTe
                 null, null, null, null));
         Assert.False(invalidTransition);
 
+        var compensationExecutionId = Guid.NewGuid();
+        await InsertExecutionAsync(compensationExecutionId, "cancel_order", 1);
+        var compensationStarted = await repository.TryUpdateAsync(
+            pending.Id,
+            expectedRevision: 2,
+            new OperationSequenceStepReceiptUpdate(
+                "Succeeded", childExecutionId, outputDocument.RootElement.Clone(), null, null, "Running", null, null, null,
+                null, null, DateTimeOffset.UtcNow, null));
+        Assert.True(compensationStarted);
+
+        var compensationCompleted = await repository.TryUpdateAsync(
+            pending.Id,
+            expectedRevision: 3,
+            new OperationSequenceStepReceiptUpdate(
+                "Succeeded", childExecutionId, outputDocument.RootElement.Clone(), null, null, "Compensated", compensationExecutionId, null, null,
+                null, null, null, DateTimeOffset.UtcNow));
+        Assert.True(compensationCompleted);
+
         var receipt = await repository.GetAsync(parentExecutionId, "create_order");
         Assert.NotNull(receipt);
         Assert.Equal("Succeeded", receipt!.Status);
         Assert.Equal(childExecutionId, receipt.ChildExecutionId);
-        Assert.Equal(2L, receipt.Revision);
+        Assert.Equal(4L, receipt.Revision);
+        Assert.Equal("Compensated", receipt.CompensationStatus);
+        Assert.Equal(compensationExecutionId, receipt.CompensationExecutionId);
         Assert.Equal("cancel_order", receipt.CompensationOperationId);
         Assert.Equal(1, receipt.CompensationOperationVersion);
 
