@@ -160,3 +160,13 @@ Parser 已校验 JSON Pointer、step identity、前序 step 输出引用与补�
 - 新增 resolver tests 覆盖 optional source property、source/target 嵌套 required（包括 optional parent object 下的 nested required）、additionalProperties、array cardinality、array index existence、create null target 与 update non-null target；mapping target overlap 在 resolve 阶段提前拒绝。
 - 输出 projection 上限与 sequence deadline 改为复用 Contracts 中的固定常量，避免实现层重复定义数值。
 - 所有新增测试源码尚未执行；不改变生产验收状态。
+
+## 15. 2027-01-02 Resolver 与恢复/补偿链静态复核增量（IMPLEMENTED_NOT_VERIFIED）
+
+- Resolver 明确拒绝非 `business_action` parent；防止被其他 Operation kind 误用 sequence resolver。新增负向单测源码。
+- Published child 与 compensation 均按精确 application / operation_id / version / Published status / document identity 解析；child 与 compensation 只允许同步 Operation kinds，nested sequence 与 Business Action child 被拒绝。
+- Schema compatibility validator 对 compensation 建立独立的“当前步骤及此前步骤可用输出”闭包。补偿只能依赖触发该补偿时已确定存在的输出；不得依赖未来步骤输出。Parser 已有同类前序引用约束，resolver 再次 fail-closed，覆盖历史已发布定义。
+- 修复 compensation target_mapping / expected_version_mapping 的 schema lookup 边界：forward mapping 只读取当前步骤之前的投影；compensation mapping 只读取当前及之前步骤投影。
+- Child output projection 不完整时，durable receipt 保存已成功 child execution 和可安全投影的部分输出；compensation 可以使用其中已存在的 key。若所需补偿来源仍缺失，补偿 mapping fail-closed，并记录 `CompensationFailed`，不伪装回滚。
+- Timeout recovery 会从 child execution 记录恢复真实 terminal error code/message；已提交 child 的部分输出仍进入补偿输入上下文。Running forward/compensation receipt 在映射无法安全重建时保留为可重试的 `OutcomeUnknown`，不错误终结。
+- 当前源码/测试增量提交包括 `64ed237d`、`3fb6f9df`、`b5a4ca2a`、`aa99f4ee`、`1fa3454b`、`32021edc` 及本轮相关提交。上述新增与既有 Sequence 单元测试、真实 PostgreSQL、B5 E2E 均尚未取得通过证据；统一标记 `IMPLEMENTED_NOT_VERIFIED`，必须由 R2-5 验收。
