@@ -51,6 +51,7 @@ public sealed class ComputationProtocolContractsTests
     [InlineData("""{"value_type":"quantity","value":"12.5","unit":"KG"}""")]
     [InlineData("""{"value_type":"decimal","value":12.5}""")]
     [InlineData("""{"value_type":"decimal","value":"01.25"}""")]
+    [InlineData("""{"value_type":"decimal","value":"-0"}""")]
     [InlineData("""{"value_type":"binary","value":"101"}""")]
     [InlineData("""{"value_type":"null","value":null}""")]
     [InlineData("""{"value_type":"string","value":"ok","extra":true}""")]
