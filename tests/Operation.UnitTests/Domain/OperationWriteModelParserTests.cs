@@ -557,7 +557,12 @@ public sealed class OperationWriteModelParserTests
             ["delete_action"] = "line.delete"
         };
         ConfigureAggregateInputSchema(node);
-        ((JsonArray)node["input_schema"]!["required"]!).Remove("items");
+        var requiredInputFields = (JsonArray)node["input_schema"]!["required"]!;
+        for (var requiredIndex = requiredInputFields.Count - 1; requiredIndex >= 0; requiredIndex--)
+        {
+            if (string.Equals(requiredInputFields[requiredIndex]?.GetValue<string>(), "items", StringComparison.Ordinal))
+                requiredInputFields.RemoveAt(requiredIndex);
+        }
         var itemSchema = (JsonObject)((JsonObject)node["input_schema"]!["properties"]!)["items"]!["items"]!;
         var itemProperties = (JsonObject)itemSchema["properties"]!;
         itemSchema["required"] = new JsonArray("item_operation");
