@@ -459,13 +459,39 @@ public sealed class PostgresDefinitionRepository : IDefinitionRepository
         return record;
     }
 
-    public async Task<StoredDefinitionRecord> UpdateStatusAsync(
+    public Task<StoredDefinitionRecord> UpdateStatusAsync(
         string applicationId,
         string definitionType,
         string definitionId,
         int version,
         string targetStatus,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        UpdateStatusCoreAsync(
+            applicationId, definitionType, definitionId, version, targetStatus, null, cancellationToken);
+
+    public Task<StoredDefinitionRecord> PublishWithComputedSnapshotAsync(
+        string applicationId,
+        string definitionId,
+        int version,
+        ComputedDefinitionSnapshotWriteRequest? snapshot,
+        CancellationToken cancellationToken = default) =>
+        UpdateStatusCoreAsync(
+            applicationId,
+            DefinitionContractConstants.TypeEntity,
+            definitionId,
+            version,
+            DefinitionLifecycleStatus.Published,
+            snapshot,
+            cancellationToken);
+
+    private async Task<StoredDefinitionRecord> UpdateStatusCoreAsync(
+        string applicationId,
+        string definitionType,
+        string definitionId,
+        int version,
+        string targetStatus,
+        ComputedDefinitionSnapshotWriteRequest? snapshot,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(applicationId);
         ArgumentException.ThrowIfNullOrWhiteSpace(definitionType);
@@ -598,6 +624,50 @@ public sealed class PostgresDefinitionRepository : IDefinitionRepository
             throw DefinitionDomainException.Conflict(
                 DiagnosticCode.DefinitionVersionImmutable,
                 $"Definition '{definitionId}' version {version} is immutable and cannot transition to '{targetStatus}'.");
+        }
+
+        if (snapshot is not null)
+        {
+            if (!string.Equals(targetStatus, DefinitionLifecycleStatus.Published, StringComparison.Ordinal)
+                || snapshot.SnapshotId == Guid.Empty
+                || string.IsNullOrWhiteSpace(snapshot.SchemaVersion)
+                || !System.Text.RegularExpressions.Regex.IsMatch(
+                    snapshot.SnapshotHash,
+                    "^sha256:[a-f0-9]{64}$",
+                    System.Text.RegularExpressions.RegexOptions.CultureInvariant)
+                || snapshot.Snapshot.ValueKind != JsonValueKind.Object)
+            {
+                throw new ArgumentException("Computed definition snapshot publication payload is invalid.", nameof(snapshot));
+            }
+
+            const string insertSnapshotSql = """
+                INSERT INTO definition.computed_definition_snapshot
+                    (snapshot_id, definition_version_id, schema_version, snapshot_hash, snapshot)
+                VALUES
+                    (@snapshot_id, @definition_version_id, @schema_version, @snapshot_hash, @snapshot)
+                """;
+            await using var insertSnapshot = new NpgsqlCommand(insertSnapshotSql, connection, transaction);
+            insertSnapshot.Parameters.Add(new NpgsqlParameter("snapshot_id", NpgsqlDbType.Uuid)
+            {
+                Value = snapshot.SnapshotId
+            });
+            insertSnapshot.Parameters.Add(new NpgsqlParameter("definition_version_id", NpgsqlDbType.Uuid)
+            {
+                Value = versionId
+            });
+            insertSnapshot.Parameters.Add(new NpgsqlParameter("schema_version", NpgsqlDbType.Varchar)
+            {
+                Value = snapshot.SchemaVersion
+            });
+            insertSnapshot.Parameters.Add(new NpgsqlParameter("snapshot_hash", NpgsqlDbType.Varchar)
+            {
+                Value = snapshot.SnapshotHash
+            });
+            insertSnapshot.Parameters.Add(new NpgsqlParameter("snapshot", NpgsqlDbType.Jsonb)
+            {
+                Value = snapshot.Snapshot.GetRawText()
+            });
+            await insertSnapshot.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
         const string touchDefinitionSql = """
