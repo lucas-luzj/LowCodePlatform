@@ -1,14 +1,14 @@
 {
   "schema": "business-module-publication",
-  "schema_id": "https://schemas.lowcode-platform.local/remaining/business-module-publication/1.0.0-draft",
-  "protocol": "REM-BDM-003/REM-BDM-004/REM-BDM-006",
+  "schema_id": "https://schemas.lowcode-platform.local/remaining/business-module-publication/1.1.0",
+  "protocol": "REM-BDM-003/REM-BDM-004/REM-BDM-006 + R2-DEC-08",
   "vectors": [
     {
       "name": "valid_published",
       "description": "正向：发布完成且已激活，收据齐全",
       "expected": "valid",
       "instance": {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "publication_id": "44444444-4444-4444-4444-444444444444",
         "module_code": "order_center",
         "module_version": 2,
@@ -19,8 +19,6 @@
         "attempt_count": 1,
         "max_attempts": 3,
         "generation": 2,
-        "activated": true,
-        "activated_at": "2026-12-31T10:30:00Z",
         "created_at": "2026-12-31T10:29:00Z",
         "receipts": [
           {
@@ -38,7 +36,7 @@
       "description": "正向：准备阶段未激活",
       "expected": "valid",
       "instance": {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "publication_id": "55555555-5555-5555-5555-555555555555",
         "module_code": "order_center",
         "module_version": 2,
@@ -48,17 +46,16 @@
         "attempt_count": 1,
         "max_attempts": 3,
         "generation": 1,
-        "activated": false,
         "created_at": "2026-12-31T10:29:00Z",
         "receipts": []
       }
     },
     {
-      "name": "reject_published_not_activated",
-      "description": "负向：非法状态转换——Published 但 activated=false",
-      "expected": "invalid",
+      "name": "valid_published_not_yet_activated",
+      "description": "正向：发布完成但尚未由独立 Activation Pointer 激活",
+      "expected": "valid",
       "instance": {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "publication_id": "44444444-4444-4444-4444-444444444444",
         "module_code": "order_center",
         "module_version": 2,
@@ -70,7 +67,6 @@
         "max_attempts": 3,
         "generation": 2,
         "activated": false,
-        "activated_at": "2026-12-31T10:30:00Z",
         "created_at": "2026-12-31T10:29:00Z",
         "receipts": [
           {
@@ -88,7 +84,7 @@
       "description": "负向：ProvisioningFailed 缺少诊断信息",
       "expected": "invalid",
       "instance": {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "publication_id": "66666666-6666-6666-6666-666666666666",
         "module_code": "order_center",
         "module_version": 2,
@@ -108,7 +104,7 @@
       "description": "负向：非法状态枚举（不存在 RollingBack 状态）",
       "expected": "invalid",
       "instance": {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "publication_id": "77777777-7777-7777-7777-777777777777",
         "module_code": "order_center",
         "module_version": 2,
@@ -128,7 +124,7 @@
       "description": "负向：失败收据缺少 error_code",
       "expected": "invalid",
       "instance": {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "publication_id": "88888888-8888-8888-8888-888888888888",
         "module_code": "order_center",
         "module_version": 2,
