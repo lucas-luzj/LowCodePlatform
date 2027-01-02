@@ -1264,6 +1264,13 @@ public sealed class OperationRuntime : IOperationRuntime
 
         var isBepBinding = string.Equals(binding.Type, "bep", StringComparison.Ordinal);
         var isSequenceBinding = string.Equals(binding.Type, "operation_sequence", StringComparison.Ordinal);
+        if (isSequenceBinding)
+        {
+            throw new OperationException(
+                OperationErrorCodes.Unsupported,
+                "operation_sequence remains fail-closed until compensation recovery and PostgreSQL acceptance/consumer tests are complete.",
+                501);
+        }
         if (!isBepBinding && !isSequenceBinding)
         {
             throw new OperationException(
