@@ -196,34 +196,45 @@ public static class OperationSequenceSchemaCompatibilityValidator
         IReadOnlyList<IReadOnlyList<string>> targetPaths,
         string description)
     {
-        if (schema.ValueKind != JsonValueKind.Object
-            || !schema.TryGetProperty("required", out var required)
-            || required.ValueKind != JsonValueKind.Array)
+        if (schema.ValueKind != JsonValueKind.Object)
             return;
 
-        foreach (var item in required.EnumerateArray())
+        var requiredProperties = schema.TryGetProperty("required", out var required)
+            && required.ValueKind == JsonValueKind.Array
+                ? required.EnumerateArray()
+                    .Where(item => item.ValueKind == JsonValueKind.String)
+                    .Select(item => item.GetString()!)
+                    .ToHashSet(StringComparer.Ordinal)
+                : new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var property in requiredProperties)
         {
-            if (item.ValueKind != JsonValueKind.String || item.GetString() is not { } property)
-                continue;
-
             var requiredPath = currentPath.Append(property).ToArray();
-            var exactMappingExists = targetPaths.Any(path => PathsEqual(path, requiredPath));
-            if (exactMappingExists)
-                continue;
-
-            var descendantMappings = targetPaths
-                .Where(path => IsPathPrefix(requiredPath, path))
-                .ToArray();
-            if (descendantMappings.Length == 0)
+            if (!targetPaths.Any(path => PathsEqual(path, requiredPath))
+                && !targetPaths.Any(path => IsPathPrefix(requiredPath, path)))
+            {
                 throw new OperationSequenceDefinitionException(
                     $"{description} does not map required input property '{string.Join("/", requiredPath)}'.");
+            }
+        }
+
+        var nestedProperties = targetPaths
+            .Where(path => path.Count > currentPath.Count
+                && path.Take(currentPath.Count).SequenceEqual(currentPath, StringComparer.Ordinal))
+            .Select(path => path[currentPath.Count])
+            .Distinct(StringComparer.Ordinal);
+        foreach (var property in nestedProperties)
+        {
+            var childPath = currentPath.Append(property).ToArray();
+            if (targetPaths.Any(path => PathsEqual(path, childPath)))
+                continue;
 
             var childSchema = ResolveSchemaProperty(schema, property);
             if (GetTypes(childSchema)?.Contains("object") != true)
                 throw new OperationSequenceDefinitionException(
-                    $"{description} maps a nested path beneath non-object required input property '{string.Join("/", requiredPath)}'.");
+                    $"{description} maps a nested path beneath non-object input property '{string.Join("/", childPath)}'.");
 
-            ValidateRequiredObjectProperties(childSchema, requiredPath, targetPaths, description);
+            ValidateRequiredObjectProperties(childSchema, childPath, targetPaths, description);
         }
     }
 
