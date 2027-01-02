@@ -582,6 +582,12 @@ public sealed class OperationSequenceDefinitionResolverTests
         Assert.Equal(2, repository.Lookups.Count);
     }
 
+    private static JsonElement Parse(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
     private static OperationDefinition ParentDefinition(string outputType = "boolean", JsonNode? inputSchemaOverride = null)
     {
         using var input = JsonDocument.Parse((inputSchemaOverride ?? JsonNode.Parse("""{"type":"object","properties":{"customer_id":{"type":"string"}},"required":["customer_id"],"additionalProperties":false}"""))!.ToJsonString());
