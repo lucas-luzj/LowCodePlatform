@@ -220,3 +220,9 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - `data-view-adapters.ts` remains exported as a legacy migration/test utility, but is not a production render path. The current frontend regression test `src/frontend/tests/c7-data-bindings.test.ts` explicitly asserts RuntimePageHost does not import the legacy renderers or adapter.
 - Therefore older statements in §§5.1/5.3/5.4/5.9/5.10/5.11 describing an active double-render path are historical and superseded by §5.12 plus this revalidation. Do not reintroduce the legacy branch.
 - Remaining R2-4 blockers are not the render path: exact QueryDefinition Published Snapshot provider (DEC-09), server-backed ConditionRef exact-version resolver with true/false/error (DEC-11), explicit Detail/Form locator and parameter mapping (DEC-12), server A3/BQM field-permission projection (DEC-13), and D5 production loading from the R2-3 Published module snapshot. These remain fail-closed until their full contracts are connected.
+
+### 5.18 BusinessForm typed field projection expanded (SOURCE_UPDATED_NOT_VERIFIED)
+
+- BusinessModule View Adapter now supports the existing BusinessForm controls for entity field types string, integer, decimal, boolean, date, datetime and uuid; it emits the explicit field type into form.form props instead of silently defaulting every control to text.
+- Exact Operation input-schema compatibility is checked: integer→integer, decimal→number/decimal, boolean→boolean, and string/date/datetime/uuid→string. Missing field metadata, unsupported entity types (for example money/quantity/reference) and mismatched Operation types remain fail-closed.
+- Frontend adapter tests now cover the full supported type matrix and assert emitted field types; unsupported money remains rejected. The current CI verification run has not yet included this increment.
