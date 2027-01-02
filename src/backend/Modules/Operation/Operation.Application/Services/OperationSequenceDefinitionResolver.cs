@@ -70,7 +70,36 @@ public sealed class OperationSequenceDefinitionResolver
                 throw new OperationSequenceDefinitionException(
                     $"Sequence step '{step.StepId}' resolves to a nested operation_sequence; nesting is prohibited.");
 
-            resolved.Add(new OperationSequenceResolvedStep(step, record, document, index));
+            OperationDefinitionRecord? compensationRecord = null;
+            OperationDefinition? compensationDefinition = null;
+            if (step.Compensation is { } compensation)
+            {
+                if (string.IsNullOrWhiteSpace(compensation.OperationId) || compensation.Version < 1
+                    || string.Equals(compensation.OperationId, parentOperationId, StringComparison.Ordinal)
+                    || string.Equals(compensation.OperationId, step.OperationId, StringComparison.Ordinal))
+                    throw new OperationSequenceDefinitionException(
+                        $"Sequence step '{step.StepId}' has an invalid compensation binding.");
+
+                compensationRecord = await _definitions.GetPublishedAsync(
+                    applicationCode,
+                    compensation.OperationId,
+                    compensation.Version,
+                    cancellationToken).ConfigureAwait(false);
+                if (compensationRecord is null || compensationRecord.Document is null
+                    || compensationRecord.Version != compensation.Version
+                    || !string.Equals(compensationRecord.OperationId, compensation.OperationId, StringComparison.Ordinal))
+                    throw new OperationSequenceDefinitionException(
+                        $"Sequence step '{step.StepId}' compensation does not resolve to its exact published Operation version.");
+
+                compensationDefinition = OperationDefinitionParser.Parse(compensationRecord.Document);
+                if (string.Equals(compensationDefinition.OperationKind, OperationContractConstants.OperationKindBusinessAction, StringComparison.Ordinal)
+                    && string.Equals(compensationDefinition.BusinessAction?.ActionBinding.Type, "operation_sequence", StringComparison.Ordinal))
+                    throw new OperationSequenceDefinitionException(
+                        $"Sequence step '{step.StepId}' compensation resolves to a nested operation_sequence; nesting is prohibited.");
+            }
+
+            resolved.Add(new OperationSequenceResolvedStep(
+                step, record, document, index, compensationRecord, compensationDefinition));
         }
 
         return resolved;
@@ -81,7 +110,9 @@ public sealed record OperationSequenceResolvedStep(
     OperationBusinessActionStep Binding,
     OperationDefinitionRecord PublishedRecord,
     OperationDefinition Definition,
-    int Order);
+    int Order,
+    OperationDefinitionRecord? CompensationRecord,
+    OperationDefinition? CompensationDefinition);
 
 public sealed class OperationSequenceDefinitionException : Exception
 {
