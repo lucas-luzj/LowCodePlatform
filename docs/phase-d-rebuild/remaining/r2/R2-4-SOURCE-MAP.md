@@ -204,3 +204,11 @@ View actions 包含 operation_id/operation_version。适配器或其受审依赖
 - DEC-12：Detail/Form locator 必须显式来自 route parameter、parent binding 或 selection context 之一；映射为 Query/Operation 显式参数，不透传任意 URL 参数。
 - DEC-13：Binding 固定 query/entity/field/module publication snapshots；字段权限投影由服务端 A3/BQM 生成，缺状态或快照不匹配拒绝。
 - 以上均已批准，但本文件列出的对应 Runtime/Query/ConditionRef/Detail/Form 生产调用链尚未全部实现，不能因协议获批而标记完成。
+
+### 5.9 Display Rules Runtime (IMPLEMENTED_NOT_VERIFIED)
+
+- `compileRuntimePlan` now resolves each `display_rules.target` against the active page's complete View set. A target must identify exactly one stable `LayoutNode.id` or one unique `component.component_id`; missing/ambiguous targets fail compilation. Rules targeting another valid View are omitted from the current View's RenderPlan.
+- The compiled RenderPlan carries `display_rules` and the shared `RenderPlanRenderer → LayoutNodeRenderer` path evaluates them with the same injected ConditionRef evaluator used by `visible_when`.
+- `show/hide` apply to any layout node. `enable/disable/require/readonly` apply only to component nodes whose pinned component Manifest declares the corresponding boolean ABI prop (`disabled`, `required`, `readonly`); unsupported effects fail compile.
+- Conflict merge is restrictive: hide dominates show; disable dominates enable; required/readonly are additive. `show` cannot override `visible_when` or responsive hiding, and `enable` cannot override a statically disabled component. Condition resolver failure is fail-closed: hide, disable, require or readonly according to the requested effect, with a safe runtime diagnostic.
+- C8 tests now cover Preview/Production plan equality, hide/disable runtime projection, required/readonly ABI projection, static-disabled non-relaxation, missing/ambiguous targets and missing resolver fail-closed behavior. Tests/typecheck/build not yet run.
