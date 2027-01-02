@@ -63,7 +63,18 @@ public sealed class B4AcceptanceTests : WorkflowIntegrationTestBase
             CandidateDepartments = candidateDepartments ?? [],
             DueSeconds = dueSeconds,
             Priority = 100,
-            InputSchema = inputSchema
+            InputSchema = inputSchema,
+            InputPropertyBindings = inputSchema is { ValueKind: JsonValueKind.Object } schema
+                && schema.TryGetProperty("properties", out var properties)
+                && properties.ValueKind == JsonValueKind.Object
+                    ? properties.EnumerateObject()
+                        .Select(property => new WorkflowTaskInputPropertyBinding
+                        {
+                            PropertyName = property.Name,
+                            Kind = "workflow_only"
+                        })
+                        .ToArray()
+                    : []
         },
         Transitions = transitions
     };
