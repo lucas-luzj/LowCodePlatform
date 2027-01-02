@@ -206,7 +206,7 @@ public sealed class OperationSequenceExecutionService
                     }
 
                     throw new OperationException(
-                        OperationErrorCodes.RuntimeUnavailable,
+                        OperationErrorCodes.OutcomeUnknown,
                         "A timed-out sequence step has a non-terminal child execution and cannot be safely finalized.",
                         503);
                 }
