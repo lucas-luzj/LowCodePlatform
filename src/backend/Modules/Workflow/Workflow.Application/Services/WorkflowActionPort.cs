@@ -7,7 +7,9 @@ namespace LowCodePlatform.Workflow.Application.Services;
 /// <summary>
 /// Workflow-side implementation of the Operation-owned action port. It resolves published
 /// workflow versions and resolves task authorization targets from the Workflow store without
-/// depending on IWorkflowRuntime (which itself depends on OperationRuntime).
+/// depending on IWorkflowRuntime (which itself depends on OperationRuntime). Task actions use
+/// the same task-candidate visibility rule as WorkflowRuntime; instance-owner/manager access is
+/// not an additional prerequisite for a candidate authorized to act on the task.
 /// </summary>
 public sealed class WorkflowActionPort : IWorkflowActionPort
 {
@@ -55,9 +57,7 @@ public sealed class WorkflowActionPort : IWorkflowActionPort
             return null;
 
         var instance = await _store.GetInstanceAsync(task.InstanceId, cancellationToken).ConfigureAwait(false);
-        if (instance is null
-            || instance.ApplicationDbId != applicationId
-            || !WorkflowRuntime.HasInstanceAccess(principal, instance))
+        if (instance is null || instance.ApplicationDbId != applicationId)
             return null;
 
         return new WorkflowTaskAuthorizationTarget(
