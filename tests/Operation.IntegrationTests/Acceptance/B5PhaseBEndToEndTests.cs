@@ -2278,6 +2278,7 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
         definition["state_transitions"]![0]!["to"] = "draft";
         definition["effects"]![0]!["value"]!["value"] = "draft";
         definition["invariants"]![0]!["expression"]!["right"]!["value"] = "draft";
+        definition["domain_events"]![0]!["event_type"] = "sales_order.restored_to_draft";
         return definition;
     }
 
