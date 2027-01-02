@@ -1381,7 +1381,15 @@ public sealed class OperationRuntime : IOperationRuntime
                 definition.ConcurrencyPolicy.Mode,
                 OperationContractConstants.ConcurrencyModeEtag,
                 StringComparison.Ordinal);
-        if (requiresRecordVersion && (request.ExpectedVersion is null || targetRecordId is null))
+        if (request.ExpectedVersion is not null && targetRecordId is null)
+        {
+            throw new OperationException(
+                OperationErrorCodes.ConcurrencyConflict,
+                "expected_version requires an associated business record.",
+                409);
+        }
+
+        if (requiresRecordVersion && request.ExpectedVersion is null)
         {
             throw new OperationException(
                 OperationErrorCodes.ConcurrencyConflict,
