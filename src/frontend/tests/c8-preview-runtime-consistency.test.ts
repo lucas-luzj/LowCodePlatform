@@ -305,6 +305,36 @@ describe('C8 预览与生产统一编译链一致性', () => {
     }
   });
 
+  it('未实现 display_rules 的 target/effect 语义时，预览与生产编译均 fail-closed', () => {
+    const doc = createBlankDocument({ page_id: 'display_rules_blocked', title: '未支持展示规则' });
+    doc.presentation = {
+      display_rules: [
+        {
+          rule_id: 'disable_submit',
+          condition: { expression_id: 'expr_can_submit', expression_version: 1 },
+          target: 'submit_button',
+          effect: 'disable',
+        },
+      ],
+    };
+
+    const production = compileRuntimePlan(doc);
+    const preview = createPreviewPlan(doc);
+
+    expect(production.ok).toBe(false);
+    expect(preview.ok).toBe(false);
+    if (!production.ok && !preview.ok) {
+      expect(production.diagnostics).toContainEqual(
+        expect.objectContaining({
+          severity: 'error',
+          code: 'DISPLAY_RULES_UNSUPPORTED',
+          path: '/presentation/display_rules',
+        }),
+      );
+      expect(preview.diagnostics.some((diagnostic) => diagnostic.code === 'DISPLAY_RULES_UNSUPPORTED')).toBe(true);
+    }
+  });
+
   it('未知组件、未知 ABI 与非法 props 仍由权威编译器统一拒绝', () => {
     const unknownDoc = createBlankDocument({ page_id: 'unknown_page', title: '未知组件' });
     const unknownView = unknownDoc.views[0];
