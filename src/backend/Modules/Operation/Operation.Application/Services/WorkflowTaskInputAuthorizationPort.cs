@@ -117,15 +117,33 @@ public sealed class WorkflowTaskInputAuthorizationPort : IWorkflowTaskInputAutho
                     "Entity-field input binding does not match the workflow task target or pinned write contract.");
             }
 
-            var entity = await _identityResolver.ResolvePublishedEntityAsync(
-                applicationCode,
-                binding.EntityId,
-                binding.EntityDefinitionVersion,
-                cancellationToken).ConfigureAwait(false);
+            ResolvedEntityDefinition entity;
+            try
+            {
+                entity = await _identityResolver.ResolvePublishedEntityAsync(
+                    applicationCode,
+                    binding.EntityId,
+                    binding.EntityDefinitionVersion,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (BusinessDataException exception) when (exception.HttpStatusCode is >= 400 and < 500)
+            {
+                throw AuthorizationException.PolicyInvalid(
+                    "The entity-field input binding references an unavailable pinned entity definition.");
+            }
+            catch (BusinessDataException exception)
+            {
+                throw AuthorizationException.ServiceUnavailable(
+                    "The pinned entity definition service is temporarily unavailable.",
+                    exception);
+            }
+
             if (entity.ApplicationDbId != applicationId
                 || !string.Equals(entity.EntityCode, binding.EntityId, StringComparison.Ordinal)
                 || entity.DefinitionVersion != binding.EntityDefinitionVersion
-                || (resolvedEntity is not null && resolvedEntity.EntityDbId != entity.EntityDbId)
+                || (resolvedEntity is not null
+                    && (resolvedEntity.EntityDbId != entity.EntityDbId
+                        || resolvedEntity.DefinitionVersion != entity.DefinitionVersion))
                 || !EntityContainsField(entity, binding.FieldId))
             {
                 throw AuthorizationException.Forbidden(
