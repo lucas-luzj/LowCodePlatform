@@ -58,3 +58,7 @@
 - R2-DEC-06 已完成第一切片：A3 resource/action registry、schema 1.1.0、vectors、migration 016 与测试源码已提交。
 - 状态：IMPLEMENTED_NOT_VERIFIED；尚未完成 BusinessModule 管理 API 的 PDP 接线，不能标记 DEC-06 完成。
 - 其余 DEC-01..05、DEC-07..13 已获批准但尚待协议/Runtime 实现；各自按提案顺序推进。
+
+### DEC-08 progress
+- Publication snapshot and independent activation pointer schemas, migration 017 and PostgreSQL repository slice have been added.
+- Runtime resolver, A3 management endpoint integration and tests remain incomplete; status IMPLEMENTED_NOT_VERIFIED.
