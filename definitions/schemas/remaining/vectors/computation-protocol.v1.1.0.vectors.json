@@ -307,6 +307,23 @@
           "value": null
         }
       }
+    },
+    {
+      "name": "reject_decimal_negative_zero",
+      "description": "负向：decimal 不接受负零的非规范表示",
+      "expected": "invalid",
+      "instance": {
+        "kind": "result",
+        "field_id": "order_total",
+        "computed": true,
+        "masked": false,
+        "value": {
+          "value_type": "decimal",
+          "value": "-0"
+        },
+        "definition_version": 3,
+        "engine_semantic_version": "2.0.0"
+      }
     }
   ]
 }
