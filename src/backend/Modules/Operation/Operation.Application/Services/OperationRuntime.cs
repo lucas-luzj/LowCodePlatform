@@ -50,6 +50,7 @@ public sealed class OperationRuntime : IOperationRuntime
     private readonly IRecordIdentityResolver _identityResolver;
     private readonly IBusinessDataWritePort _businessDataWritePort;
     private readonly IWorkflowActionPort _workflowActionPort;
+    private readonly IWorkflowTaskInputAuthorizationPort? _workflowTaskInputAuthorizationPort;
     private readonly IBepDefinitionRepository _bepDefinitions;
     private readonly OperationDefinitionValidator _validator;
     private readonly OperationReplayOutputProjector _replayOutputProjector;
@@ -71,7 +72,8 @@ public sealed class OperationRuntime : IOperationRuntime
         OperationDefinitionValidator validator,
         OperationReplayOutputProjector replayOutputProjector,
         IOperationFaultInjector faultInjector,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IWorkflowTaskInputAuthorizationPort? workflowTaskInputAuthorizationPort = null)
     {
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _applications = applications ?? throw new ArgumentNullException(nameof(applications));
@@ -87,6 +89,7 @@ public sealed class OperationRuntime : IOperationRuntime
         _businessDataWritePort = businessDataWritePort
             ?? throw new ArgumentNullException(nameof(businessDataWritePort));
         _workflowActionPort = workflowActionPort ?? throw new ArgumentNullException(nameof(workflowActionPort));
+        _workflowTaskInputAuthorizationPort = workflowTaskInputAuthorizationPort;
         _bepDefinitions = bepDefinitions ?? throw new ArgumentNullException(nameof(bepDefinitions));
         _validator = validator ?? throw new ArgumentNullException(nameof(validator));
         _replayOutputProjector = replayOutputProjector
@@ -1849,6 +1852,25 @@ public sealed class OperationRuntime : IOperationRuntime
                         OperationErrorCodes.InputInvalid,
                         "The pinned Workflow task has no input schema for non-empty completion input.",
                         422);
+                }
+
+                if (_workflowTaskInputAuthorizationPort is not null)
+                {
+                    await _workflowTaskInputAuthorizationPort.ValidateAsync(
+                        applicationCode,
+                        applicationId,
+                        taskTarget,
+                        taskInput,
+                        principal,
+                        authorizationDecision,
+                        cancellationToken).ConfigureAwait(false);
+                }
+                else if ((taskTarget.InputPropertyBindings ?? []).Any(binding =>
+                    string.Equals(binding.Kind, "entity_field", StringComparison.Ordinal)))
+                {
+                    throw AuthorizationException.Forbidden(
+                        AuthorizationErrorCodes.Forbidden,
+                        "Workflow task entity-field authorization is unavailable.");
                 }
             }
             else if (input.TryGetProperty("input", out _))
