@@ -433,3 +433,10 @@
 
 - 混合 create/update/delete 的输出字段策略合并已进一步处理未定义 `FieldPermissionLevel`：任一 action policy 出现未知枚举值时，合并结果按 Hidden 处理，不允许因数值比较把未知值提升为 Edit/Read。
 - Usages 继续采用交集，策略等级取最严格；测试尚未运行。
+
+
+### 11.27 Replace policy override protocol negative coverage (SOURCE_UPDATED_NOT_RUN)
+
+- 新增 vector：replace definition 携带 `delete_mode` 必须 invalid。
+- 新增 Parser 单测：拒绝客户端 delete policy override，并修正该测试输入 schema，避免被 id/version 必填错误干扰目标断言。
+- vectors / Parser 测试尚未执行。
