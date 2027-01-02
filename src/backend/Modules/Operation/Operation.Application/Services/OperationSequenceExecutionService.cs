@@ -27,19 +27,22 @@ public sealed class OperationSequenceExecutionService
     private readonly OperationSequenceDefinitionResolver _resolver;
     private readonly OperationDefinitionValidator _validator;
     private readonly TimeProvider _timeProvider;
+    private readonly IOperationTransactionRunner? _transactions;
 
     public OperationSequenceExecutionService(
         IOperationRuntime runtime,
         IOperationSequenceStepReceiptRepository receipts,
         OperationSequenceDefinitionResolver resolver,
         OperationDefinitionValidator validator,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IOperationTransactionRunner? transactions = null)
     {
         _runtime = runtime ?? throw new ArgumentNullException(nameof(runtime));
         _receipts = receipts ?? throw new ArgumentNullException(nameof(receipts));
         _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
         _validator = validator ?? throw new ArgumentNullException(nameof(validator));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        _transactions = transactions;
     }
 
     public async Task<OperationSequenceExecutionResult> ExecuteAsync(
@@ -133,6 +136,81 @@ public sealed class OperationSequenceExecutionService
 
             if (_timeProvider.GetUtcNow() - parentExecution.StartedAt >= MaximumDuration)
             {
+                if (receipt is { Status: "Running" })
+                {
+                    var recoveredExecution = await FindChildExecutionAsync(
+                        parentExecution,
+                        step.Definition.OperationId,
+                        step.Definition.Version,
+                        receipt.ChildIdempotencyKey,
+                        principal.PrincipalId,
+                        cancellationToken).ConfigureAwait(false);
+                    if (recoveredExecution is { Status: var recoveredStatus }
+                        && string.Equals(recoveredStatus, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal))
+                    {
+                        var recoveredOutput = recoveredExecution.Output is { } saved
+                            && saved.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
+                                ? saved
+                                : EmptyObject();
+                        JsonElement recoveredProjection;
+                        try
+                        {
+                            recoveredProjection = OperationSequenceMappingEvaluator.ProjectOutput(
+                                recoveredOutput,
+                                step.Binding.OutputProjection);
+                        }
+                        catch (OperationSequenceMappingException)
+                        {
+                            _ = await UpdateReceiptAsync(
+                                receipt,
+                                status: "Succeeded",
+                                childExecutionId: recoveredExecution.Id,
+                                projectedOutput: null,
+                                errorCode: null,
+                                errorMessage: null,
+                                startedAt: receipt.StartedAt ?? _timeProvider.GetUtcNow(),
+                                completedAt: _timeProvider.GetUtcNow(),
+                                cancellationToken).ConfigureAwait(false);
+                            return await HandleFailureAsync(
+                                "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
+                                "A recovered child output could not satisfy its declared projection.").ConfigureAwait(false);
+                        }
+
+                        _ = await UpdateReceiptAsync(
+                            receipt,
+                            status: "Succeeded",
+                            childExecutionId: recoveredExecution.Id,
+                            projectedOutput: recoveredProjection,
+                            errorCode: null,
+                            errorMessage: null,
+                            startedAt: receipt.StartedAt ?? _timeProvider.GetUtcNow(),
+                            completedAt: _timeProvider.GetUtcNow(),
+                            cancellationToken).ConfigureAwait(false);
+                        outputs[step.Binding.StepId] = recoveredProjection;
+                        finalOutput = recoveredProjection;
+                        continue;
+                    }
+
+                    if (recoveredExecution is null
+                        || string.Equals(recoveredExecution.Status, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal)
+                        || string.Equals(recoveredExecution.Status, OperationContractConstants.ExecutionStatusRejected, StringComparison.Ordinal))
+                    {
+                        await MarkFailedAsync(
+                            receipt,
+                            "OPERATION_SEQUENCE_TIMEOUT",
+                            "The sequence exceeded its maximum execution duration.",
+                            cancellationToken).ConfigureAwait(false);
+                        return await HandleFailureAsync(
+                            "OPERATION_SEQUENCE_TIMEOUT",
+                            "The sequence exceeded its maximum execution duration.").ConfigureAwait(false);
+                    }
+
+                    throw new OperationException(
+                        OperationErrorCodes.RuntimeUnavailable,
+                        "A timed-out sequence step has a non-terminal child execution and cannot be safely finalized.",
+                        503);
+                }
+
                 if (receipt is not null)
                     await MarkFailedAsync(receipt, "OPERATION_SEQUENCE_TIMEOUT", "The sequence exceeded its maximum execution duration.", cancellationToken)
                         .ConfigureAwait(false);
@@ -338,6 +416,34 @@ public sealed class OperationSequenceExecutionService
         inputMappings.Any(mapping => string.Equals(mapping.Source.Kind, "step_output_ref", StringComparison.Ordinal))
         || (targetMapping is not null && string.Equals(targetMapping.RecordId.Kind, "step_output_ref", StringComparison.Ordinal))
         || (expectedVersionMapping is not null && string.Equals(expectedVersionMapping.Kind, "step_output_ref", StringComparison.Ordinal));
+
+    private Task<OperationExecutionRecord?> FindChildExecutionAsync(
+        OperationExecutionRecord parentExecution,
+        string operationId,
+        int operationVersion,
+        string idempotencyKey,
+        Guid principalId,
+        CancellationToken cancellationToken)
+    {
+        if (_transactions is null)
+            return Task.FromResult<OperationExecutionRecord?>(null);
+
+        return _transactions.ExecuteAsync(
+            async (transaction, token) =>
+            {
+                var idempotency = await transaction.FindIdempotencyByKeyAsync(
+                    parentExecution.ApplicationId,
+                    operationId,
+                    operationVersion,
+                    principalId,
+                    idempotencyKey,
+                    token).ConfigureAwait(false);
+                return idempotency is null
+                    ? null
+                    : await transaction.GetExecutionAsync(idempotency.ExecutionId, token).ConfigureAwait(false);
+            },
+            cancellationToken);
+    }
 
     private static Guid? ResolveTargetRecordId(
         OperationSequenceTargetMapping? targetMapping,
