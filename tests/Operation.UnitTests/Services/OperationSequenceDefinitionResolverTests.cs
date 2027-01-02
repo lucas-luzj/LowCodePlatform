@@ -173,6 +173,53 @@ public sealed class OperationSequenceDefinitionResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_RejectsSourceArrayIndexNotGuaranteedByMinimumItems()
+    {
+        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}}},"additionalProperties":false}""")!;
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2));
+        var step = Step("archive", "archive_customer", 2) with
+        {
+            InputMapping =
+            [
+                new OperationSequenceInputMapping
+                {
+                    TargetPointer = "/customer_id",
+                    Source = new OperationSequenceValueSource { Kind = "input_ref", Pointer = "/items/0/id" }
+                }
+            ]
+        };
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            new OperationSequenceDefinitionResolver(repository).ResolveAsync(
+                "crm", ApplicationId, ParentDefinition(inputSchemaOverride: parentInput), Binding(step)));
+    }
+
+    [Fact]
+    public async Task ResolveAsync_AcceptsSourceArrayIndexGuaranteedByMinimumItems()
+    {
+        var parentInput = JsonNode.Parse("""{"type":"object","properties":{"items":{"type":"array","minItems":1,"items":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}}},"additionalProperties":false}""")!;
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2));
+        var step = Step("archive", "archive_customer", 2) with
+        {
+            InputMapping =
+            [
+                new OperationSequenceInputMapping
+                {
+                    TargetPointer = "/customer_id",
+                    Source = new OperationSequenceValueSource { Kind = "input_ref", Pointer = "/items/0/id" }
+                }
+            ]
+        };
+
+        var resolved = await new OperationSequenceDefinitionResolver(repository).ResolveAsync(
+            "crm", ApplicationId, ParentDefinition(inputSchemaOverride: parentInput), Binding(step));
+
+        Assert.Single(resolved);
+    }
+
+    [Fact]
     public async Task ResolveAsync_RejectsVersionedStepWithoutExpectedVersionMapping()
     {
         var repository = new FakeDefinitionRepository();
