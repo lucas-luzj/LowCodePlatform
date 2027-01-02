@@ -262,18 +262,18 @@ public sealed class QueryRuntime : IQueryRuntime
             // The state enum is the A3-authoritative field permission vocabulary approved
             // by R2-DEC-13. A missing A3 evaluator produces an empty projection, never visible.
             var state = _fieldAccessEvaluator is null
-                ? "hidden"
+                ? QueryFieldPermissionStates.Hidden
                 : plan.FieldPolicies.TryGetValue(fieldId, out var policy)
                     ? policy.Level switch
                     {
-                        FieldPermissionLevel.Edit => "visible",
-                        FieldPermissionLevel.Masked => "masked",
-                        FieldPermissionLevel.Read => "readonly",
-                        FieldPermissionLevel.WriteOnly => "write_only",
-                        FieldPermissionLevel.Hidden => "hidden",
-                        _ => "hidden"
+                        FieldPermissionLevel.Edit => QueryFieldPermissionStates.Visible,
+                        FieldPermissionLevel.Masked => QueryFieldPermissionStates.Masked,
+                        FieldPermissionLevel.Read => QueryFieldPermissionStates.ReadOnly,
+                        FieldPermissionLevel.WriteOnly => QueryFieldPermissionStates.WriteOnly,
+                        FieldPermissionLevel.Hidden => QueryFieldPermissionStates.Hidden,
+                        _ => QueryFieldPermissionStates.Hidden
                     }
-                    : "visible";
+                    : QueryFieldPermissionStates.Visible;
 
             var canFilter = _fieldAccessEvaluator?.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Filter) ?? false;
             var canSort = _fieldAccessEvaluator?.IsFieldAllowed(plan.FieldPolicies, fieldId, FieldAccessPurpose.Sort) ?? false;
