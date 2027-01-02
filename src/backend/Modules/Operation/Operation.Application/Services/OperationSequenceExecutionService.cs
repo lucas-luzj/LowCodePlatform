@@ -229,9 +229,24 @@ public sealed class OperationSequenceExecutionService
                 && output.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
                     ? output
                     : EmptyObject();
-            var projectedOutput = OperationSequenceMappingEvaluator.ProjectOutput(
-                childOutput,
-                step.Binding.OutputProjection);
+            JsonElement projectedOutput;
+            try
+            {
+                projectedOutput = OperationSequenceMappingEvaluator.ProjectOutput(
+                    childOutput,
+                    step.Binding.OutputProjection);
+            }
+            catch (OperationSequenceMappingException)
+            {
+                await MarkFailedAsync(
+                    receipt,
+                    "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
+                    "A child Operation output could not satisfy its declared projection.",
+                    cancellationToken).ConfigureAwait(false);
+                return Failed(
+                    "OPERATION_SEQUENCE_OUTPUT_PROJECTION_FAILED",
+                    "A child Operation output could not satisfy its declared projection.");
+            }
 
             receipt = await UpdateReceiptAsync(
                 receipt,
