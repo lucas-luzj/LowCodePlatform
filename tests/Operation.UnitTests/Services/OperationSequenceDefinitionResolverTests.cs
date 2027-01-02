@@ -80,6 +80,47 @@ public sealed class OperationSequenceDefinitionResolverTests
     }
 
     [Fact]
+    public async Task ResolveAsync_RejectsSourcePointerMissingFromParentInputSchema()
+    {
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2));
+        var resolver = new OperationSequenceDefinitionResolver(repository);
+        var step = Step("archive", "archive_customer", 2) with
+        {
+            InputMapping =
+            [
+                new OperationSequenceInputMapping
+                {
+                    TargetPointer = "/customer_id",
+                    Source = new OperationSequenceValueSource { Kind = "input_ref", Pointer = "/missing" }
+                }
+            ]
+        };
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            resolver.ResolveAsync("crm", ApplicationId, ParentDefinition(), Binding(step)));
+    }
+
+    [Fact]
+    public async Task ResolveAsync_RejectsTargetMappingForDifferentEntity()
+    {
+        var repository = new FakeDefinitionRepository();
+        repository.Add(CreateRecord("archive_customer", 2));
+        var resolver = new OperationSequenceDefinitionResolver(repository);
+        var step = Step("archive", "archive_customer", 2) with
+        {
+            TargetMapping = new OperationSequenceTargetMapping
+            {
+                EntityId = "other_entity",
+                RecordId = new OperationSequenceValueSource { Kind = "input_ref", Pointer = "/customer_id" }
+            }
+        };
+
+        await Assert.ThrowsAsync<OperationSequenceDefinitionException>(() =>
+            resolver.ResolveAsync("crm", ApplicationId, ParentDefinition(), Binding(step)));
+    }
+
+    [Fact]
     public async Task ResolveAsync_RequestsExactPublishedVersionForEachStep()
     {
         var repository = new FakeDefinitionRepository();
