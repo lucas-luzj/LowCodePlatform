@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LowCodePlatform.Definition.Application.Abstractions;
+using LowCodePlatform.Definition.Application.Schema;
 using LowCodePlatform.Definition.Application.Validation;
 using LowCodePlatform.Definition.Contracts;
 using LowCodePlatform.Definition.Domain.FieldTypes;
