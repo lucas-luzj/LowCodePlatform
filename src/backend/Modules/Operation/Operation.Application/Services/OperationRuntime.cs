@@ -175,8 +175,8 @@ public sealed class OperationRuntime : IOperationRuntime
         var definition = OperationDefinitionParser.Parse(document);
 
         // Workflow actions and the pinned BEP Business Action binding use dedicated durable
-        // asynchronous acceptance paths; they must never fall through synchronous CRUD. The
-        // operation_sequence Business Action binding and collection replacement remain fail-closed.
+        // asynchronous acceptance paths; they must never fall through synchronous CRUD.
+        // operation_sequence remains fail-closed until its durable step-receipt consumer is implemented.
         if (definition.OperationKind is not (
             OperationContractConstants.OperationKindUpdate
             or OperationContractConstants.OperationKindCreate
