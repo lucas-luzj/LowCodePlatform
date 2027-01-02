@@ -149,7 +149,7 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
                 reference.TargetVersion,
                 cancellationToken).ConfigureAwait(false);
             return bep is not null
-                && bep.ApplicationId != Guid.Empty
+                && bep.ApplicationDbId != Guid.Empty
                 && string.Equals(bep.ApplicationCode, applicationCode, StringComparison.Ordinal)
                 && string.Equals(bep.BepId, reference.TargetCode, StringComparison.Ordinal)
                 && bep.Version == reference.TargetVersion
