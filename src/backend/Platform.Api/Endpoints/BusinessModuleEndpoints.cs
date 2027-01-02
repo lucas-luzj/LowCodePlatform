@@ -37,6 +37,16 @@ public static class BusinessModuleEndpoints
         var group = endpoints.MapGroup(BasePath)
             .WithTags("Management - Business Modules");
 
+        group.MapGet("/{moduleCode}/publications/{publicationId:guid}", GetPublicationAsync)
+            .WithName("GetBusinessModulePublication")
+            .Produces<BusinessModulePublishedSnapshotRecord>(StatusCodes.Status200OK)
+            .Produces<ApiErrorResponse>(StatusCodes.Status400BadRequest)
+            .Produces<ApiErrorResponse>(StatusCodes.Status401Unauthorized)
+            .Produces<ApiErrorResponse>(StatusCodes.Status403Forbidden)
+            .Produces<ApiErrorResponse>(StatusCodes.Status404NotFound)
+            .Produces<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)
+            .RequireAuthorization();
+
         group.MapGet("/{moduleCode}/history", GetHistoryAsync)
             .WithName("GetBusinessModulePublicationHistory")
             .Produces<IReadOnlyList<BusinessModulePublishedSnapshotRecord>>(StatusCodes.Status200OK)
@@ -114,6 +124,81 @@ public static class BusinessModuleEndpoints
             .RequireAuthorization();
 
         return endpoints;
+    }
+
+    private static async Task<IResult> GetPublicationAsync(
+        string applicationCode,
+        string moduleCode,
+        Guid publicationId,
+        HttpContext context,
+        IApplicationRepository applications,
+        IBusinessModulePublicationRepository publications,
+        IAuthorizationService authorizationService,
+        IAuditTrail auditTrail,
+        CancellationToken cancellationToken)
+    {
+        var principal = AdminIdentity.RequirePrincipalContext(context);
+        if (!IsValidIdentifier(applicationCode)
+            || !IsValidIdentifier(moduleCode)
+            || publicationId == Guid.Empty)
+        {
+            throw new DefinitionDomainException(
+                "INVALID_REQUEST",
+                "applicationCode, moduleCode and publicationId are required.",
+                StatusCodes.Status400BadRequest);
+        }
+
+        var application = await applications.GetByCodeAsync(applicationCode, cancellationToken)
+            .ConfigureAwait(false);
+        if (application is null)
+        {
+            throw DefinitionDomainException.NotFound(
+                DiagnosticCode.ApplicationNotFound,
+                $"Application '{applicationCode}' was not found.");
+        }
+
+        var decision = await authorizationService.EvaluateResourceAsync(
+                new ResourceAuthorizationRequest(
+                    principal,
+                    new AuthorizationResource(
+                        application.Id,
+                        AuthorizationContractConstants.ResourceTypeBusinessModule,
+                        moduleCode),
+                    AuthorizationContractConstants.ActionReadPublication,
+                    CorrelationId.GetOrCreate(context)),
+                cancellationToken)
+            .ConfigureAwait(false);
+        ThrowIfNotPermitted(decision, AuthorizationContractConstants.ActionReadPublication);
+
+        var publication = await publications.GetPublicationAsync(
+            publicationId,
+            cancellationToken).ConfigureAwait(false);
+        if (publication is null
+            || !string.Equals(publication.ApplicationCode, application.ApplicationCode, StringComparison.Ordinal)
+            || !string.Equals(publication.ModuleCode, moduleCode, StringComparison.Ordinal))
+        {
+            throw DefinitionDomainException.NotFound(
+                "BUSINESS_MODULE_PUBLICATION_NOT_FOUND",
+                "BusinessModule publication was not found.");
+        }
+
+        await auditTrail.RecordAsync(
+            new AuditEventRecord(
+                principal.PrincipalId,
+                principal.ActiveDepartmentId,
+                "business_module.read_publication",
+                AuthorizationContractConstants.ResourceTypeBusinessModule,
+                $"{application.ApplicationCode}/{moduleCode}",
+                "Succeeded",
+                CorrelationId.GetOrCreate(context),
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["publication_id"] = publicationId.ToString("D"),
+                    ["module_version"] = publication.ModuleVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                }),
+            cancellationToken).ConfigureAwait(false);
+
+        return Results.Ok(publication);
     }
 
     private static async Task<IResult> GetHistoryAsync(
