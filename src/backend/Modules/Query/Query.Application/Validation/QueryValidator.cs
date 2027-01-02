@@ -140,17 +140,6 @@ public sealed class QueryValidator : IQueryValidator
                 "Relationship queries are not supported in aggregate queries.");
         }
 
-        var fields = QueryFieldCatalog.Build(entity);
-        if (isAggregate && request.Projection?.Any(item =>
-                item is not null
-                && fields.TryGetValue(item.FieldId, out var metadata)
-                && metadata.IsDerived) == true)
-        {
-            throw QueryException.Unprocessable(
-                QueryErrorCodes.QueryDerivedFieldUnsupported,
-                "Computed display fields cannot be projected from aggregate queries.");
-        }
-
         var projection = ValidateProjection(request.Projection, fields, decision.FieldPolicies, "projection");
         var filter = ParseAndValidateFilter(request.Filter, fields, decision.FieldPolicies, "filter");
         ValidateGroupBy(groupBy, fields, decision.FieldPolicies);
