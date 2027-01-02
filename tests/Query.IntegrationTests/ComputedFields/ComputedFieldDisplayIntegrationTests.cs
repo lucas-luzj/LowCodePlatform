@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Npgsql;
 using LowCodePlatform.Query.IntegrationTests.Api;
+using LowCodePlatform.Query.IntegrationTests.Support;
 using Xunit;
 
 namespace LowCodePlatform.Query.IntegrationTests.ComputedFields;
