@@ -592,6 +592,93 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
     }
 
     [PostgresFact]
+    public async Task ReplaceChildCollection_CreatesUpdatesAndDeletesOmittedChildrenAtomically()
+    {
+        await SeedWriteApplicationAsync();
+        await SavePolicyAsync(WriteApplication, "w_parent", SalesOperatorRole, RecordScopeAst.All());
+        await SavePolicyAsync(WriteApplication, "w_child", SalesOperatorRole, RecordScopeAst.All());
+        await GrantApplicationAccessAsync(WriteApplication, ViewerRole);
+
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_replace",
+            BuildCreateParentDefinition("create_w_parent_for_replace", withChildren: true));
+
+        using var created = await ExecuteForAppAsync(
+            WriteApplication,
+            "create_w_parent_for_replace",
+            BuildCreateExecuteBody(
+                """{ "title": "P-REPLACE", "items": [ { "label": "before-keep" }, { "label": "before-remove" } ] }""",
+                "replace-parent-create"));
+        Assert.Equal(200, (int)created.StatusCode);
+        var createdJson = await ReadJsonAsync(created);
+        var parentId = createdJson.GetProperty("output").GetProperty("record_id").GetGuid();
+        var existing = createdJson.GetProperty("output").GetProperty("children").GetProperty("w_parent_children");
+        var keepId = existing[0].GetProperty("record_id").GetGuid();
+        var removeId = existing[1].GetProperty("record_id").GetGuid();
+
+        await RegisterAndPublishForAppAsync(
+            WriteApplication,
+            "replace_w_parent_children",
+            BuildReplaceChildCollectionDefinition("replace_w_parent_children"));
+
+        var request = new JsonObject
+        {
+            ["target_record_id"] = parentId.ToString("D"),
+            ["expected_version"] = 1,
+            ["idempotency_key"] = "replace-child-collection-success",
+            ["input"] = new JsonObject
+            {
+                ["order_id"] = parentId.ToString("D"),
+                ["lines"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["item_operation"] = "update",
+                        ["id"] = keepId.ToString("D"),
+                        ["version"] = 1,
+                        ["label"] = "after-keep"
+                    },
+                    new JsonObject
+                    {
+                        ["item_operation"] = "create",
+                        ["label"] = "new-child"
+                    }
+                }
+            }
+        };
+
+        using var response = await ExecuteForAppAsync(
+            WriteApplication,
+            "replace_w_parent_children",
+            request.ToJsonString());
+        Assert.Equal(200, (int)response.StatusCode);
+        var json = await ReadJsonAsync(response);
+        Assert.Equal("Succeeded", json.GetProperty("status").GetString());
+        var output = json.GetProperty("output").GetProperty("children").GetProperty("w_parent_children");
+        Assert.Equal(2, output.GetArrayLength());
+        Assert.Equal(keepId, output[0].GetProperty("record_id").GetGuid());
+        Assert.Equal("after-keep", output[0].GetProperty("data").GetProperty("label").GetString());
+        Assert.Equal("new-child", output[1].GetProperty("data").GetProperty("label").GetString());
+
+        var keptState = await Database.GetRecordStateAsync(keepId);
+        var removedState = await Database.GetRecordDeleteStateAsync(removeId);
+        var createdChildId = output[1].GetProperty("record_id").GetGuid();
+        var newState = await Database.GetRecordStateAsync(createdChildId);
+        Assert.NotNull(keptState);
+        Assert.Equal(2, keptState!.Version);
+        Assert.NotNull(removedState);
+        Assert.NotNull(removedState!.DeletedAt);
+        Assert.NotNull(newState);
+        Assert.Equal(1, newState!.Version);
+
+        Assert.Equal(2, await Database.CountExecutionAsync());
+        Assert.Equal(2, await Database.CountIdempotencyAsync());
+        Assert.Equal(2, await Database.CountAuditAsync());
+        Assert.Equal(4, await Database.CountOutboxAsync());
+    }
+
+    [PostgresFact]
     public async Task ChildUpdate_StaleSecondChildVersionRollsBackTheWholeAggregate()
     {
         await SeedWriteApplicationAsync();
@@ -2217,6 +2304,28 @@ public sealed class OperationWriteModelTests : OperationApiTestBase
             ["failure_policy"] = FailurePolicy(),
             ["compensation_policy"] = new JsonObject { ["mode"] = "none" }
         };
+
+    private static JsonObject BuildReplaceChildCollectionDefinition(string operationId)
+    {
+        var definition = BuildChildUpdateDefinition(operationId);
+        definition["operation_kind"] = "replace_child_collection";
+        var inputSchema = (JsonObject)definition["input_schema"]!;
+        var lines = (JsonObject)((JsonObject)inputSchema["properties"]!)["lines"]!;
+        var itemSchema = (JsonObject)lines["items"]!;
+        itemSchema["required"] = new JsonArray("item_operation", "label");
+        var properties = (JsonObject)itemSchema["properties"]!;
+        properties["item_operation"] = new JsonObject
+        {
+            ["type"] = "string",
+            ["enum"] = new JsonArray("create", "update")
+        };
+        properties["id"] = new JsonObject { ["type"] = "string", ["minLength"] = 1 };
+        properties["version"] = new JsonObject { ["type"] = "integer", ["minimum"] = 1 };
+        var mutation = (JsonObject)((JsonArray)definition["aggregate_mutations"]!)[0]!;
+        mutation["operation"] = "replace";
+        mutation["item_operation_field"] = "item_operation";
+        return definition;
+    }
 
     private static JsonObject BuildChildDeleteDefinition(string operationId) =>
         new()
