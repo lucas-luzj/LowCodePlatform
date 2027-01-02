@@ -173,6 +173,38 @@ public sealed class OperationSequenceExecutionServiceTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_EnforcesDeadlineAfterLastChildReturns()
+    {
+        var startedAt = DateTimeOffset.UtcNow;
+        var clock = new ManualTimeProvider(startedAt);
+        var repository = new FakeDefinitionRepository(CreateChildRecord());
+        var receipts = new FakeReceiptRepository();
+        var runtime = new FakeOperationRuntime
+        {
+            StatusSelector = _ =>
+            {
+                clock.Advance(TimeSpan.FromMinutes(11));
+                return OperationContractConstants.ExecutionStatusSucceeded;
+            }
+        };
+        var service = CreateService(runtime, receipts, repository, clock);
+        var parentExecution = ParentExecution() with { StartedAt = startedAt };
+
+        var result = await service.ExecuteAsync(
+            "crm",
+            ParentDefinition(),
+            parentExecution,
+            Parse("""{}"""),
+            Principal(),
+            "sequence-test");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("OPERATION_SEQUENCE_TIMEOUT", result.ErrorCode);
+        var receipt = Assert.Single(await receipts.ListByParentAsync(ParentExecutionId));
+        Assert.Equal("Succeeded", receipt.Status);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_CompensatesSuccessfulStepsInReverseOrder()
     {
         var repository = new FakeDefinitionRepository(
@@ -284,13 +316,14 @@ public sealed class OperationSequenceExecutionServiceTests
     private static OperationSequenceExecutionService CreateService(
         FakeOperationRuntime runtime,
         FakeReceiptRepository receipts,
-        FakeDefinitionRepository definitions) =>
+        FakeDefinitionRepository definitions,
+        TimeProvider? timeProvider = null) =>
         new(
             runtime,
             receipts,
             new OperationSequenceDefinitionResolver(definitions),
             OperationDefinitionValidator.CreateDefault(),
-            TimeProvider.System);
+            timeProvider ?? TimeProvider.System);
 
     private static OperationDefinition ParentDefinition(
         IReadOnlyList<OperationBusinessActionStep>? steps = null,
@@ -436,6 +469,15 @@ public sealed class OperationSequenceExecutionServiceTests
             Guid? operatorId,
             CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class ManualTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan amount) => _now = _now.Add(amount);
     }
 
     private sealed class FakeOperationRuntime : IOperationRuntime
