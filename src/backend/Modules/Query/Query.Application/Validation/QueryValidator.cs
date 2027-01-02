@@ -209,7 +209,7 @@ public sealed class QueryValidator : IQueryValidator
         }
         catch (Exception exception)
         {
-            throw AuthorizationException.Indeterminate(
+            throw AuthorizationException.ResourceIndeterminate(
                 "Authorization policy revision could not be verified.",
                 exception);
         }
