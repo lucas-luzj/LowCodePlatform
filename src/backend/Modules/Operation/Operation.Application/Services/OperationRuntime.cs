@@ -3117,28 +3117,79 @@ public sealed class OperationRuntime : IOperationRuntime
             var omittedChildren = existingChildren.Where(child => !retainedIds.Contains(child.Id)).ToArray();
             if (omittedChildren.Length > 0)
             {
-                deleteDecision = await _pdp.EvaluateAsync(
-                    new AuthorizationRequest(principal, applicationId, applicationCode, childEntity.EntityCode, definition.ChildAuthorization.DeleteAction),
-                    cancellationToken).ConfigureAwait(false);
-                if (deleteDecision.Decision != AuthorizationDecisionType.Permit)
-                    throw new OperationException(OperationErrorCodes.ChildForbidden, "The principal is not authorized to delete omitted child records.", 403);
-
-                foreach (var childSnapshot in omittedChildren)
+                switch (relationship.DeletePolicy)
                 {
-                    var childAuthResult = EvaluateRecordAuthorization(principal, deleteDecision, childSnapshot, fieldsToWrite: null);
-                    if (!childAuthResult.Allowed)
-                        throw new OperationException(OperationErrorCodes.ChildForbidden, "The principal is not authorized to delete an omitted child record.", 403);
+                    case "restrict":
+                        throw new OperationException(
+                            OperationErrorCodes.DeleteRestricted,
+                            $"Relationship '{mutation.RelationshipId}' restricts removal of existing child records from the collection.",
+                            409);
 
-                    await DeleteBusinessRecordInTransactionAsync(
-                        childEntity,
-                        new DeleteRecordCommand(applicationCode, childEntity.EntityCode, childSnapshot.Id, childSnapshot.Version, businessContext),
-                        tx,
-                        cancellationToken).ConfigureAwait(false);
-                    AddReplaceChildEvents(definition, childSnapshot.Id, childSnapshot.Version + 1, childSnapshot.Data,
-                        childEntity.EntityCode, deleteDecision.FieldPolicies, executionId, applicationId, correlationId,
-                        outboxRecords, projectedEvents);
+                    case "set_null":
+                        updateDecision ??= await _pdp.EvaluateAsync(
+                            new AuthorizationRequest(principal, applicationId, applicationCode, childEntity.EntityCode, definition.ChildAuthorization.UpdateAction),
+                            cancellationToken).ConfigureAwait(false);
+                        if (updateDecision.Decision != AuthorizationDecisionType.Permit)
+                            throw new OperationException(OperationErrorCodes.ChildForbidden, "The principal is not authorized to detach omitted child records.", 403);
+
+                        foreach (var childSnapshot in omittedChildren)
+                        {
+                            var detachAuthorization = EvaluateRecordAuthorization(
+                                principal, updateDecision, childSnapshot, new[] { relationship.TargetFieldId });
+                            if (!detachAuthorization.Allowed)
+                                throw BuildRecordAuthorizationException(detachAuthorization);
+
+                            var detachPatch = new JsonObject { [relationship.TargetFieldId] = null };
+                            var detached = await UpdateBusinessRecordInTransactionAsync(
+                                childEntity,
+                                new UpdateRecordCommand(
+                                    applicationCode,
+                                    childEntity.EntityCode,
+                                    childSnapshot.Id,
+                                    childSnapshot.Version,
+                                    JsonElementFromNode(detachPatch),
+                                    businessContext),
+                                tx,
+                                cancellationToken).ConfigureAwait(false);
+                            AddReplaceChildEvents(definition, detached.Id, detached.Version, detached.Data,
+                                childEntity.EntityCode, updateDecision.FieldPolicies, executionId, applicationId,
+                                correlationId, outboxRecords, projectedEvents);
+                        }
+                        MergeChildFieldPolicies(childFieldPolicies, mutation.RelationshipId, updateDecision.FieldPolicies);
+                        break;
+
+                    case "cascade":
+                    case "soft_delete":
+                        deleteDecision = await _pdp.EvaluateAsync(
+                            new AuthorizationRequest(principal, applicationId, applicationCode, childEntity.EntityCode, definition.ChildAuthorization.DeleteAction),
+                            cancellationToken).ConfigureAwait(false);
+                        if (deleteDecision.Decision != AuthorizationDecisionType.Permit)
+                            throw new OperationException(OperationErrorCodes.ChildForbidden, "The principal is not authorized to delete omitted child records.", 403);
+
+                        foreach (var childSnapshot in omittedChildren)
+                        {
+                            var childAuthResult = EvaluateRecordAuthorization(principal, deleteDecision, childSnapshot, fieldsToWrite: null);
+                            if (!childAuthResult.Allowed)
+                                throw new OperationException(OperationErrorCodes.ChildForbidden, "The principal is not authorized to delete an omitted child record.", 403);
+
+                            await DeleteBusinessRecordInTransactionAsync(
+                                childEntity,
+                                new DeleteRecordCommand(applicationCode, childEntity.EntityCode, childSnapshot.Id, childSnapshot.Version, businessContext),
+                                tx,
+                                cancellationToken).ConfigureAwait(false);
+                            AddReplaceChildEvents(definition, childSnapshot.Id, childSnapshot.Version + 1, childSnapshot.Data,
+                                childEntity.EntityCode, deleteDecision.FieldPolicies, executionId, applicationId,
+                                correlationId, outboxRecords, projectedEvents);
+                        }
+                        MergeChildFieldPolicies(childFieldPolicies, mutation.RelationshipId, deleteDecision.FieldPolicies);
+                        break;
+
+                    default:
+                        throw new OperationException(
+                            OperationErrorCodes.Unsupported,
+                            $"Relationship '{mutation.RelationshipId}' declares unsupported delete policy '{relationship.DeletePolicy}'.",
+                            501);
                 }
-                MergeChildFieldPolicies(childFieldPolicies, mutation.RelationshipId, deleteDecision.FieldPolicies);
             }
 
             childrenOutput[mutation.RelationshipId] = relationshipOutput;
