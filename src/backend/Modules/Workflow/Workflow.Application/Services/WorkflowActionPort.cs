@@ -62,8 +62,8 @@ public sealed class WorkflowActionPort : IWorkflowActionPort
         if (instance is null || instance.ApplicationDbId != applicationId)
             return null;
 
-        var definitionRecord = await _definitions.GetPublishedAsync(
-            instance.ApplicationCode,
+        var definitionRecord = await _definitions.GetPublishedByApplicationIdAsync(
+            applicationId,
             instance.WorkflowId,
             instance.WorkflowVersion,
             cancellationToken).ConfigureAwait(false);
