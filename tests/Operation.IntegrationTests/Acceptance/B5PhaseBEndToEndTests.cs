@@ -560,6 +560,62 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task WorkflowTaskCompleteOperation_RejectsReadonlyEntityFieldBinding()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-WF-OP-RO", "name": "Readonly binding", "contact_phone": "13800138006", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-WF-OP-RO", customerId, RepId);
+        await RegisterAndPublishWorkflowAsync(WorkflowId, BuildEntityFieldTaskWorkflow("total_amount"));
+
+        Guid taskId;
+        using (var started = await StartWorkflowAsync(orderId, RepApiKey))
+        {
+            Assert.Equal(200, (int)started.StatusCode);
+            var detail = await ReadJsonAsync(started);
+            taskId = GetPropertyIgnoreCase(detail, "humanTasks")[0].GetProperty("id").GetGuid();
+        }
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var directory = scope.ServiceProvider.GetRequiredService<IPrincipalDirectory>();
+            var manager = await directory.GetByIdAsync(ManagerId, DepartmentId);
+            Assert.NotNull(manager);
+            var workflow = scope.ServiceProvider.GetRequiredService<IWorkflowRuntime>();
+            await workflow.ClaimTaskAsync(taskId, manager!, 1);
+        }
+
+        const string operationId = "complete_readonly_sales_order_field_task";
+        await RegisterAndPublishOperationAsync(
+            operationId,
+            BuildWorkflowTaskActionOperationDefinition(operationId, "complete"));
+        var executionCountBefore = await Database.CountExecutionAsync();
+        var request = new JsonObject
+        {
+            ["idempotency_key"] = "workflow-task-readonly-field",
+            ["input"] = new JsonObject
+            {
+                ["task_id"] = taskId.ToString("D"),
+                ["expected_version"] = 2,
+                ["input"] = new JsonObject { ["decision"] = "approved" }
+            }
+        };
+
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), ManagerApiKey))
+        {
+            await AssertErrorAsync(response, 403, "AUTH_FORBIDDEN");
+        }
+
+        Assert.Equal(executionCountBefore, await Database.CountExecutionAsync());
+        var task = await GetHumanTaskRowAsync(taskId);
+        Assert.NotNull(task);
+        Assert.Equal("Claimed", task!.Status);
+    }
+
+    [PostgresFact]
     public async Task WorkflowTaskRejectOperation_RejectsTaskAndReplays()
     {
         await ImportAndPublishSalesDemoAsync();
@@ -2762,6 +2818,22 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
           }
         }
         """;
+
+    private static string BuildEntityFieldTaskWorkflow(string fieldId)
+    {
+        var document = JsonNode.Parse(BuildStandaloneTaskWorkflow())!.AsObject();
+        var bindings = (JsonArray)document["steps"]![0]!["task"]!["input_property_bindings"]!;
+        bindings[0] = new JsonObject
+        {
+            ["property_name"] = "decision",
+            ["kind"] = "entity_field",
+            ["entity_id"] = "sales_order",
+            ["field_id"] = fieldId,
+            ["entity_definition_version"] = 1,
+            ["usage"] = "write"
+        };
+        return document.ToJsonString();
+    }
 
     private static string BuildStandaloneTaskWorkflow() =>
         $$"""
