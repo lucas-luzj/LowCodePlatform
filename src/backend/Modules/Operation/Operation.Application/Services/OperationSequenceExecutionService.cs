@@ -630,9 +630,10 @@ public sealed class OperationSequenceExecutionService
 
             if (_timeProvider.GetUtcNow() - parentExecution.StartedAt >= MaximumDuration)
             {
+                OperationExecutionRecord? recoveredCompensation = null;
                 if (string.Equals(receipt.CompensationStatus, "Running", StringComparison.Ordinal))
                 {
-                    var recoveredCompensation = await FindChildExecutionAsync(
+                    recoveredCompensation = await FindChildExecutionAsync(
                         parentExecution,
                         step.CompensationDefinition!.OperationId,
                         step.CompensationDefinition.Version,
