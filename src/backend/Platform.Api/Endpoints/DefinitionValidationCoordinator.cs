@@ -310,13 +310,17 @@ public sealed class DefinitionValidationCoordinator
         var result = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["id"] = "uuid",
+            ["application_id"] = "uuid",
+            ["entity_id"] = "uuid",
             ["created_by"] = "uuid",
             ["created_at"] = "datetime",
             ["modified_by"] = "uuid",
             ["modified_at"] = "datetime",
             ["owner_department_id"] = "uuid",
             ["owner_user_id"] = "uuid",
-            ["version"] = "integer"
+            ["version"] = "integer",
+            ["deleted_at"] = "datetime",
+            ["deleted_by"] = "uuid"
         };
 
         if (entityContent.TryGetProperty("fields", out var fields) && fields.ValueKind == JsonValueKind.Array)
