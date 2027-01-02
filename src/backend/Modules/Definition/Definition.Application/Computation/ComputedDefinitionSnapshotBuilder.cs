@@ -22,6 +22,7 @@ public sealed class ComputedDefinitionSnapshotBuilder
     public const string SnapshotSchemaVersion = "1.0.0";
     public const string EngineSemanticVersion = "2.0.0";
     public const string RegistryId = "function-registry";
+    public const string ExpressionProfile = "https://schemas.lowcode-platform.local/remaining/computation-expression-v2/1.0.0-draft";
     private readonly ICanonicalJsonHasher _hasher;
 
     public ComputedDefinitionSnapshotBuilder(ICanonicalJsonHasher hasher) =>
@@ -55,13 +56,14 @@ public sealed class ComputedDefinitionSnapshotBuilder
         }
 
         var computedDefinitions = new List<ExpressionDependencyDefinition>();
-        var computedFields = new List<(string FieldId, string Mode, int ExpressionVersion, JsonElement Expression)>();
+        var computedFields = new List<(string FieldId, string Mode, string ComputedSchemaVersion, int ExpressionVersion, JsonElement Expression)>();
         foreach (var field in fields)
         {
             if (!field.TryGetProperty("computed", out var computed))
                 continue;
 
             var fieldId = ReadString(field, "field_id");
+            var computedSchemaVersion = ReadString(computed, "schema_version");
             var modeName = ReadString(computed, "mode");
             var mode = modeName switch
             {
@@ -70,6 +72,7 @@ public sealed class ComputedDefinitionSnapshotBuilder
                 _ => throw Invalid("Published computed field uses an unsupported mode.")
             };
             if (fieldId is null
+                || !string.Equals(computedSchemaVersion, "1.0.0", StringComparison.Ordinal)
                 || !computed.TryGetProperty("expression", out var expression)
                 || !computed.TryGetProperty("expression_version", out var versionElement)
                 || !versionElement.TryGetInt32(out var expressionVersion)
@@ -91,7 +94,7 @@ public sealed class ComputedDefinitionSnapshotBuilder
                 mode,
                 parsed,
                 expressionVersion));
-            computedFields.Add((fieldId, modeName!, expressionVersion, expression.Clone()));
+            computedFields.Add((fieldId, modeName!, computedSchemaVersion!, expressionVersion, expression.Clone()));
         }
 
         if (computedFields.Count == 0)
@@ -149,6 +152,8 @@ public sealed class ComputedDefinitionSnapshotBuilder
             computedArtifacts.Add(new JsonObject
             {
                 ["field_id"] = computed.FieldId,
+                ["computed_schema_version"] = computed.ComputedSchemaVersion,
+                ["expression_profile"] = ExpressionProfile,
                 ["mode"] = computed.Mode,
                 ["result_type"] = ReadString(field, "type"),
                 ["type_config"] = typeConfig,
