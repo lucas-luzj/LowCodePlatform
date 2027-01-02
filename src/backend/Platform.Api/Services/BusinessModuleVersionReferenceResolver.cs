@@ -67,23 +67,11 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
             if (reference.MappingVersion != 1)
                 return null;
 
-            UiDefinitionRecord? uiDefinition;
-            try
-            {
-                uiDefinition = await _uiDefinitions.GetPublishedVersionAsync(
-                    applicationCode,
-                    reference.TargetCode,
-                    reference.TargetVersion,
-                    cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception)
-            {
-                return null;
-            }
+            var uiDefinition = await _uiDefinitions.GetPublishedVersionAsync(
+                applicationCode,
+                reference.TargetCode,
+                reference.TargetVersion,
+                cancellationToken).ConfigureAwait(false);
 
             if (uiDefinition is null
                 || !string.Equals(uiDefinition.PageId, reference.TargetCode, StringComparison.Ordinal)
@@ -194,23 +182,11 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
         if (!isStorageMapping && !string.Equals(reference.TargetType, "entity", StringComparison.Ordinal))
             return null;
 
-        ResolvedEntityDefinition entity;
-        try
-        {
-            entity = await _entities.ResolvePublishedEntityAsync(
-                applicationCode,
-                reference.TargetCode,
-                reference.TargetVersion,
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
+        var entity = await _entities.ResolvePublishedEntityAsync(
+            applicationCode,
+            reference.TargetCode,
+            reference.TargetVersion,
+            cancellationToken).ConfigureAwait(false);
 
         if (entity.ApplicationDbId == Guid.Empty
             || !string.Equals(entity.ApplicationCode, applicationCode, StringComparison.Ordinal)
@@ -225,21 +201,9 @@ public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVers
             return null;
         }
 
-        StorageMapping? mapping;
-        try
-        {
-            mapping = await _mappings.ResolveExistingAsync(
-                entity,
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
+        var mapping = await _mappings.ResolveExistingAsync(
+            entity,
+            cancellationToken).ConfigureAwait(false);
 
         if (mapping is null
             || mapping.Status != StorageMappingStatus.Active
