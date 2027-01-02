@@ -207,6 +207,85 @@ public sealed class BusinessModuleVersionReferenceResolverTests
     }
 
     [Fact]
+    public async Task ResolveExactAsync_ResolvesExactPublishedQueryDefinitionWithoutLatestFallback()
+    {
+        const string applicationCode = "sales_demo";
+        const string queryId = "sales_order_list";
+        const string hash = "sha256:abababababababababababababababababababababababababababababababab";
+        var applicationId = Guid.Parse("55555555-5555-4555-8555-555555555555");
+        var now = DateTimeOffset.UtcNow;
+        var document = new DefinitionDocument
+        {
+            DefinitionId = queryId,
+            DefinitionType = DefinitionContractConstants.TypeQueryDefinition,
+            SchemaVersion = "1.0.0",
+            DefinitionVersion = 2,
+            ApplicationId = applicationCode,
+            Name = "Sales Order List",
+            Content = JsonDocument.Parse("""{"entity":{"definition_id":"sales_order","definition_version":3}}""").RootElement.Clone()
+        };
+        var record = new StoredDefinitionRecord(
+            Guid.NewGuid(),
+            applicationId,
+            applicationCode,
+            queryId,
+            DefinitionContractConstants.TypeQueryDefinition,
+            2,
+            1,
+            document.SchemaVersion,
+            DefinitionLifecycleStatus.Published,
+            hash,
+            document,
+            now,
+            null,
+            now,
+            now);
+        var definitionRepository = CreateDefinitionRepository(record);
+        var resolver = CreateResolver(
+            new FakeRecordIdentityResolver(null!),
+            new FakeStorageMappingResolver(null!),
+            new FakeUiDefinitionSnapshotReader(null),
+            definitions: definitionRepository);
+
+        var resolved = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference("query_definition", queryId, 2, hash, 1));
+
+        Assert.NotNull(resolved);
+        Assert.Equal("query_definition", resolved!.TargetType);
+        Assert.Equal(queryId, resolved.TargetCode);
+        Assert.Equal(2, resolved.TargetVersion);
+        Assert.Equal(hash, resolved.ArtifactHash);
+        Assert.Equal(1, resolved.MappingVersion);
+        Assert.True(resolved.IsPublished);
+        var capturedRepository = (FakeDefinitionRepository)(object)definitionRepository;
+        Assert.Equal(applicationCode, capturedRepository.RequestedApplication);
+        Assert.Equal("query_definition", capturedRepository.RequestedDefinitionType);
+        Assert.Equal(queryId, capturedRepository.RequestedDefinitionId);
+        Assert.Equal(2, capturedRepository.RequestedVersion);
+
+        var wrongVersion = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference("query_definition", queryId, 3, hash, 1));
+        Assert.Null(wrongVersion);
+
+        var wrongHash = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference(
+                "query_definition",
+                queryId,
+                2,
+                "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+                1));
+        Assert.Null(wrongHash);
+
+        var wrongMapping = await resolver.ResolveExactAsync(
+            applicationCode,
+            new BusinessModuleVersionReference("query_definition", queryId, 2, hash, 2));
+        Assert.Null(wrongMapping);
+    }
+
+    [Fact]
     public async Task ResolveExactAsync_ResolvesExactPublishedRelationshipArtifactWithoutLatestFallback()
     {
         const string applicationCode = "sales_demo";
