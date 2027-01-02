@@ -71,10 +71,16 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                 return OutboxDeliveryResult.Success();
             }
 
-            if (string.Equals(execution.Status, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal)
-                && string.Equals(execution.ResultCode, OperationContractConstants.BusinessActionFailedResultCode, StringComparison.Ordinal))
+            if ((string.Equals(execution.Status, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal)
+                    && string.Equals(execution.ResultCode, OperationContractConstants.BusinessActionFailedResultCode, StringComparison.Ordinal))
+                || (string.Equals(execution.Status, OperationContractConstants.ExecutionStatusRejected, StringComparison.Ordinal)
+                    && string.Equals(execution.ResultCode, OperationContractConstants.BusinessActionRejectedResultCode, StringComparison.Ordinal))
+                || (string.Equals(execution.Status, OperationContractConstants.ExecutionStatusOutcomeUnknown, StringComparison.Ordinal)
+                    && string.Equals(execution.ResultCode, OperationContractConstants.BusinessActionOutcomeUnknownResultCode, StringComparison.Ordinal)))
             {
-                return OutboxDeliveryResult.NonRetryable("Business Action previously completed with a non-retryable failure.");
+                // The terminal result is already durable. A redelivery must acknowledge the
+                // event instead of attempting to start or resume the same BEP again.
+                return OutboxDeliveryResult.Success();
             }
 
             if (!string.Equals(execution.Status, OperationContractConstants.ExecutionStatusAccepted, StringComparison.Ordinal)
@@ -355,15 +361,79 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                     OperationExecutionId: executionId),
                 cancellationToken).ConfigureAwait(false);
 
-            var success = OutboxDeliveryResult.Success();
-            await FinalizeOperationExecutionAsync(
+            var bepOutput = JsonSerializer.SerializeToElement(new
+            {
+                bep_instance_id = bepInstance.InstanceId,
+                bep_id = bepInstance.BepId,
+                bep_version = bepInstance.BepVersion,
+                bep_status = bepInstance.Status,
+                error_code = bepInstance.Error?.Code
+            });
+
+            if (string.Equals(bepInstance.Status, OperationContractConstants.BepStatusRunning, StringComparison.Ordinal))
+            {
+                return OutboxDeliveryResult.Retryable("Business Action BEP execution is still running.");
+            }
+
+            if (string.Equals(bepInstance.Status, OperationContractConstants.BepStatusSucceeded, StringComparison.Ordinal))
+            {
+                var success = OutboxDeliveryResult.Success();
+                await FinalizeActionExecutionAsync(
+                    acceptedExecution,
+                    evt,
+                    success,
+                    bepOutput,
+                    OperationContractConstants.BusinessActionStartedResultCode,
+                    "Business Action BEP execution completed successfully.",
+                    "business_action.bep.completed",
+                    cancellationToken).ConfigureAwait(false);
+                return success;
+            }
+
+            if (string.Equals(bepInstance.Status, OperationContractConstants.BepStatusRejected, StringComparison.Ordinal))
+            {
+                var rejected = OutboxDeliveryResult.NonRetryable("Business Action BEP execution was rejected.");
+                await FinalizeActionExecutionAsync(
+                    acceptedExecution,
+                    evt,
+                    rejected,
+                    bepOutput,
+                    OperationContractConstants.BusinessActionRejectedResultCode,
+                    "Business Action BEP execution was rejected.",
+                    "business_action.bep.rejected",
+                    cancellationToken,
+                    executionStatusOverride: OperationContractConstants.ExecutionStatusRejected).ConfigureAwait(false);
+                return OutboxDeliveryResult.Success();
+            }
+
+            if (string.Equals(bepInstance.Status, OperationContractConstants.BepStatusOutcomeUnknown, StringComparison.Ordinal))
+            {
+                var unknown = OutboxDeliveryResult.NonRetryable("Business Action BEP outcome is unknown and requires recovery.");
+                await FinalizeActionExecutionAsync(
+                    acceptedExecution,
+                    evt,
+                    unknown,
+                    bepOutput,
+                    OperationContractConstants.BusinessActionOutcomeUnknownResultCode,
+                    "Business Action BEP outcome is unknown and requires recovery.",
+                    "business_action.bep.outcome_unknown",
+                    cancellationToken,
+                    executionStatusOverride: OperationContractConstants.ExecutionStatusOutcomeUnknown).ConfigureAwait(false);
+                return OutboxDeliveryResult.Success();
+            }
+
+            var failure = OutboxDeliveryResult.NonRetryable("Business Action BEP execution failed.");
+            await FinalizeActionExecutionAsync(
                 acceptedExecution,
                 evt,
-                success,
-                bepInstance,
-                cancellationToken).ConfigureAwait(false);
-
-            return success;
+                failure,
+                bepOutput,
+                OperationContractConstants.BusinessActionFailedResultCode,
+                "Business Action BEP execution failed.",
+                "business_action.bep.failed",
+                cancellationToken,
+                markFailed: true).ConfigureAwait(false);
+            return OutboxDeliveryResult.Success();
         }
         catch (OperationCanceledException)
         {
@@ -476,18 +546,21 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
         string resultMessage,
         string auditAction,
         CancellationToken cancellationToken,
-        bool markFailed = false)
+        bool markFailed = false,
+        string? executionStatusOverride = null)
     {
         var succeeded = delivery.IsSuccess && !markFailed;
         var completedAt = DateTimeOffset.UtcNow;
-        var status = succeeded
+        var status = executionStatusOverride ?? (succeeded
             ? OperationContractConstants.ExecutionStatusSucceeded
-            : OperationContractConstants.ExecutionStatusFailed;
+            : OperationContractConstants.ExecutionStatusFailed);
         var auditPayload = JsonSerializer.SerializeToElement(new
         {
             event_type = evt.EventType,
             result_code = resultCode,
-            delivery_status = succeeded ? "succeeded" : "non_retryable_failure"
+            delivery_status = status == OperationContractConstants.ExecutionStatusOutcomeUnknown
+                ? "outcome_unknown"
+                : succeeded ? "succeeded" : "non_retryable_failure"
         });
 
         await _operationTransactions.ExecuteAsync(
@@ -502,7 +575,9 @@ public sealed class BusinessActionOutboxEventHandler : IOutboxEventTypeHandler
                 }
 
                 if (string.Equals(current.Status, OperationContractConstants.ExecutionStatusSucceeded, StringComparison.Ordinal)
-                    || string.Equals(current.Status, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal))
+                    || string.Equals(current.Status, OperationContractConstants.ExecutionStatusFailed, StringComparison.Ordinal)
+                    || string.Equals(current.Status, OperationContractConstants.ExecutionStatusRejected, StringComparison.Ordinal)
+                    || string.Equals(current.Status, OperationContractConstants.ExecutionStatusOutcomeUnknown, StringComparison.Ordinal))
                 {
                     return true;
                 }
