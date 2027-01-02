@@ -539,7 +539,12 @@ public sealed class OperationSequenceExecutionService
         CancellationToken cancellationToken)
     {
         if (_transactions is null)
-            return Task.FromResult<OperationExecutionRecord?>(null);
+        {
+            throw new OperationException(
+                OperationErrorCodes.OutcomeUnknown,
+                "A child Operation outcome cannot be reconciled because the transaction lookup capability is unavailable.",
+                503);
+        }
 
         return _transactions.ExecuteAsync(
             async (transaction, token) =>
