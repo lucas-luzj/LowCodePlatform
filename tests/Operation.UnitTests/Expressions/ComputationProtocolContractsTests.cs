@@ -120,7 +120,7 @@ public sealed class ComputationProtocolContractsTests
             engineSemanticVersion: "2.0.0");
 
         using var document = JsonDocument.Parse(json);
-        Assert.DoesNotContain("sensitive-customer-name", json, StringComparison.Ordinal);
+        Assert.False(json.Contains("sensitive-customer-name", StringComparison.Ordinal));
         Assert.Equal("null", document.RootElement.GetProperty("value").GetProperty("value_type").GetString());
         Assert.True(document.RootElement.GetProperty("masked").GetBoolean());
     }
