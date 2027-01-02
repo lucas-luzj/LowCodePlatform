@@ -222,3 +222,10 @@ R2-DEC-03 已由项目负责人批准。Runtime 必须按以下确定语义实�
 
 
 - 顶层 Operation Runtime enabled-kind allowlist 已补入 `replace_child_collection`；否则专用 handler 会被入口 allowlist 先行 501。源码已修复，未运行。
+
+
+#### 8.12 Missing collection field versus empty collection
+
+- Replace collection property 在 input_schema 中必须声明为 array，但不要求出现在顶层 required；字段缺失表示该 relationship 不变更，空数组表示清空。
+- Runtime 在字段缺失时跳过该 relationship，不解析关系、不锁定子集合、不修改子项；若本次所有 relationship 都缺失且无其他变更，则不 touch parent version。
+- 真实输入包含集合时，父版本仅在实际子项 create/update/delete/set_null 成功后递增。新增 Parser 与 PostgreSQL 测试源码；未运行。
