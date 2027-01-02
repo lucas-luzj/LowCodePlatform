@@ -236,6 +236,10 @@ public sealed class ManagementApiVersionAndLifecycleTests : ManagementApiTestBas
     public async Task Publish_ComputedEntity_PersistsSnapshotBoundToExactPublishedVersion()
     {
         await CreateApplicationAsync();
+        await CreateDefinitionAsync(
+            "sales_demo",
+            DefinitionContractConstants.TypeEntity,
+            ApiTestPayloads.CustomerDefinition());
         var samplePath = Path.Combine(
             JsonDefinitionSchemaValidator.FindRepositoryRoot(),
             "definitions",
