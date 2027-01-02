@@ -500,3 +500,11 @@
 - Operation Integration Test DB migration list 已加入 018；Migration README 已登记。
 - Application 增加 `IOperationSequenceStepReceiptRepository` / receipt record / create/update DTO；Infrastructure 新增 `PostgresOperationSequenceStepReceiptRepository`，实现 EnsurePending、Get、ListByParent 与 revision CAS TryUpdate，并完成 DI 注册。
 - 该仓库尚未接入 sequence consumer，也未运行 PostgreSQL migration/repository tests；不代表 durable orchestration 已完成。
+
+
+### 11.36 Sequence receipt persistence integrity hardening (SOURCE_UPDATED_NOT_RUN)
+
+- Migration 018 增加数据库 trigger：receipt application 必须匹配 parent/child/compensation execution application；child/compensation execution 必须匹配 receipt 固定的 Operation id/version。
+- step identity、固定 Operation/compensation binding、child idempotency key、input hash 与创建时间不可更新；revision 每次更新必须恰好 +1；receipt 禁止删除。
+- 数据库状态机约束 Pending/Running/Succeeded/Failed 与 compensation Pending/Running/Compensated/CompensationFailed 的合法迁移，并要求成功 step 有 child execution + projected output、补偿成功/失败有相应 execution/error 证据。
+- migration SQL 与 repository 尚未在 PostgreSQL 执行；这些 trigger/constraint 仍待真实数据库验证。
