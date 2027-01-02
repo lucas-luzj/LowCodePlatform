@@ -6,9 +6,9 @@ using LowCodePlatform.Infrastructure.Ui;
 namespace LowCodePlatform.Api.Services;
 
 /// <summary>
-/// Resolves only exact published entity references whose already-provisioned storage mapping
-/// matches the requested mapping version. It is deliberately read-only: validation and
-/// compile-preview never provision storage or fall back to a newer definition/mapping.
+/// Resolves exact published entity references against their existing storage mapping and
+/// exact immutable UI Definition publication revisions. It is deliberately read-only:
+/// validation and compile-preview never provision storage or fall back to a newer version.
 /// Unsupported artifact types remain unresolved until their own adapters are registered.
 /// </summary>
 public sealed class BusinessModuleVersionReferenceResolver : IBusinessModuleVersionReferenceResolver
