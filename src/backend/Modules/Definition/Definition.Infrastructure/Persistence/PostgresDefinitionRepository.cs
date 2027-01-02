@@ -123,7 +123,7 @@ public sealed class PostgresDefinitionRepository : IDefinitionRepository
             WHERE a.application_code = @application_code
               AND d.definition_type = @definition_type
               AND d.definition_code = @definition_code
-              AND dv.status IN ('published', 'deprecated')
+              AND dv.status = 'published'
             ORDER BY dv.version DESC
             LIMIT 1
             """;
@@ -199,7 +199,7 @@ public sealed class PostgresDefinitionRepository : IDefinitionRepository
               AND d.definition_type = 'entity'
               AND d.definition_code = @entity_id
               AND dv.version = @version
-              AND dv.status = 'published'
+              AND dv.status IN ('published', 'deprecated')
             LIMIT 1
             """;
 
