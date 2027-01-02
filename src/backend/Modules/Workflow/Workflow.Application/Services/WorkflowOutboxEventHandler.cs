@@ -107,6 +107,7 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                 return OutboxDeliveryResult.NonRetryable("Workflow action has no matching accepted Operation execution.");
             }
 
+            acceptedExecution = execution;
             var applicationCode = ReadRequiredString(payload, "application_code");
             var operationDefinitionRecord = await _operationDefinitions.GetPublishedAsync(
                 applicationCode,
@@ -120,7 +121,11 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                 || !string.Equals(operationDefinitionRecord.OperationId, execution.OperationId, StringComparison.Ordinal)
                 || operationDefinitionRecord.Version != execution.OperationVersion)
             {
-                return OutboxDeliveryResult.NonRetryable("Workflow action parent Operation identity is unavailable or mismatched.");
+                return await RejectAndFinalizeAsync(
+                    execution,
+                    evt,
+                    "Workflow action parent Operation identity is unavailable or mismatched.",
+                    cancellationToken).ConfigureAwait(false);
             }
 
             var operationDocument = operationDefinitionRecord.Document;
@@ -136,7 +141,11 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                 || workflowBinding is null
                 || !string.Equals(workflowBinding.WorkflowId, payloadWorkflowId, StringComparison.Ordinal))
             {
-                return OutboxDeliveryResult.NonRetryable("Workflow action payload does not match its published parent Operation binding.");
+                return await RejectAndFinalizeAsync(
+                    execution,
+                    evt,
+                    "Workflow action payload does not match its published parent Operation binding.",
+                    cancellationToken).ConfigureAwait(false);
             }
 
             if (string.Equals(evt.EventType, OperationContractConstants.WorkflowStartRequestedEvent, StringComparison.Ordinal))
@@ -149,7 +158,11 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                         StringComparison.Ordinal)
                     || ReadOptionalGuid(payload, "target_record_id") != execution.TargetRecordId)
                 {
-                    return OutboxDeliveryResult.NonRetryable("Workflow start payload does not match its published parent Operation target/version.");
+                    return await RejectAndFinalizeAsync(
+                        execution,
+                        evt,
+                        "Workflow start payload does not match its published parent Operation target/version.",
+                        cancellationToken).ConfigureAwait(false);
                 }
             }
             else if (!string.Equals(
@@ -157,10 +170,13 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
                          ReadRequiredString(payload, "action"),
                          StringComparison.Ordinal))
             {
-                return OutboxDeliveryResult.NonRetryable("Workflow task action does not match its published parent Operation binding.");
+                return await RejectAndFinalizeAsync(
+                    execution,
+                    evt,
+                    "Workflow task action does not match its published parent Operation binding.",
+                    cancellationToken).ConfigureAwait(false);
             }
 
-            acceptedExecution = execution;
             var principal = await _principalDirectory.GetByIdAsync(
                 execution.PrincipalId,
                 execution.ActiveDepartmentId,
@@ -213,6 +229,17 @@ public sealed class WorkflowOutboxEventHandler : IOutboxEventTypeHandler
             // Do not persist raw exception messages: they may contain submitted values or SQL details.
             return OutboxDeliveryResult.Retryable("Workflow action processing failed.");
         }
+    }
+
+    private async Task<OutboxDeliveryResult> RejectAndFinalizeAsync(
+        OperationExecutionRecord acceptedExecution,
+        OutboxEvent evt,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        var delivery = OutboxDeliveryResult.NonRetryable(message);
+        await FinalizeOperationExecutionAsync(acceptedExecution, evt, delivery, cancellationToken).ConfigureAwait(false);
+        return delivery;
     }
 
     private async Task FinalizeOperationExecutionAsync(
