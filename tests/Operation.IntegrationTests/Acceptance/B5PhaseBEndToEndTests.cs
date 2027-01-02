@@ -449,6 +449,93 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task WorkflowTaskTransferOperation_TransfersToAuthorizedCandidateAndReplays()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-WF-OP-06", "name": "Workflow Transfer", "contact_phone": "13800138006", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-WF-OP-06", customerId, RepId);
+        await RegisterAndPublishWorkflowAsync(WorkflowId, BuildStandaloneTaskWorkflow());
+
+        Guid taskId;
+        using (var started = await StartWorkflowAsync(orderId, RepApiKey))
+        {
+            Assert.Equal(200, (int)started.StatusCode);
+            var detail = await ReadJsonAsync(started);
+            taskId = GetPropertyIgnoreCase(detail, "humanTasks")[0].GetProperty("id").GetGuid();
+        }
+
+        var targetManagerId = await Database.CreatePrincipalAsync(
+            "b5.transfer.manager",
+            ApiKeyHasher.ComputeSha256Hex("b5-transfer-manager-key"),
+            isActive: true,
+            departmentId: DepartmentId,
+            displayName: "B5 Transfer Manager");
+        await Database.AssignRoleAsync(targetManagerId, SalesManagerRole);
+        await Database.UpsertMembershipAsync(
+            targetManagerId,
+            DepartmentId,
+            isPrimary: true,
+            isManager: false);
+
+        const string operationId = "transfer_sales_order_approval_task";
+        await RegisterAndPublishOperationAsync(
+            operationId,
+            BuildWorkflowTaskActionOperationDefinition(operationId, "transfer"));
+        var request = new JsonObject
+        {
+            ["idempotency_key"] = "workflow-task-transfer-operation",
+            ["input"] = new JsonObject
+            {
+                ["task_id"] = taskId.ToString("D"),
+                ["expected_version"] = 1,
+                ["to_principal_id"] = targetManagerId.ToString("D")
+            }
+        };
+
+        Guid executionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), ManagerApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var result = await ReadJsonAsync(response);
+            Assert.Equal("Accepted", result.GetProperty("status").GetString());
+            executionId = result.GetProperty("execution_id").GetGuid();
+        }
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
+            var dispatch = await dispatcher.DispatchAsync(10, "b5-workflow-task-transfer");
+            Assert.Equal(1, dispatch.Succeeded);
+
+            var directory = scope.ServiceProvider.GetRequiredService<IPrincipalDirectory>();
+            var targetManager = await directory.GetByIdAsync(targetManagerId, DepartmentId);
+            Assert.NotNull(targetManager);
+            var workflow = scope.ServiceProvider.GetRequiredService<IWorkflowRuntime>();
+            var transferred = await workflow.GetTaskAsync(taskId, targetManager!);
+            Assert.Equal(targetManagerId, transferred.AssigneePrincipalId);
+
+            var transactions = scope.ServiceProvider.GetRequiredService<IOperationTransactionRunner>();
+            var execution = await transactions.ExecuteAsync(
+                (transaction, token) => transaction.GetExecutionAsync(executionId, token));
+            Assert.NotNull(execution);
+            Assert.Equal("Succeeded", execution!.Status);
+        }
+
+        using (var replay = await ExecuteOperationAsync(operationId, request.ToJsonString(), ManagerApiKey))
+        {
+            Assert.Equal(200, (int)replay.StatusCode);
+            var result = await ReadJsonAsync(replay);
+            Assert.Equal("Succeeded", result.GetProperty("status").GetString());
+            Assert.True(result.GetProperty("idempotency_replayed").GetBoolean());
+            Assert.Equal(executionId, result.GetProperty("execution_id").GetGuid());
+        }
+    }
+
+    [PostgresFact]
     public async Task WorkflowTaskAction_AllowsVisibleCandidateWithoutInstanceOwnerAccess()
     {
         await ImportAndPublishSalesDemoAsync();
