@@ -1,0 +1,314 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using LowCodePlatform.Operation.Contracts;
+using LowCodePlatform.Operation.Domain.Operations;
+
+namespace LowCodePlatform.Operation.Application.Services;
+
+/// <summary>
+/// Performs fail-closed structural and JSON-type compatibility checks for sequence mappings
+/// before any child Operation is executed. Runtime input validation remains authoritative.
+/// </summary>
+public static class OperationSequenceSchemaCompatibilityValidator
+{
+    public static void Validate(
+        OperationDefinition parent,
+        IReadOnlyList<OperationSequenceResolvedStep> steps)
+    {
+        ArgumentNullException.ThrowIfNull(parent);
+        ArgumentNullException.ThrowIfNull(steps);
+        if (steps.Count == 0)
+            throw new OperationSequenceDefinitionException("An operation_sequence must contain at least one step.");
+
+        var projectedSchemas = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var step in steps)
+        {
+            foreach (var mapping in step.Binding.InputMapping)
+            {
+                var sourceSchema = ResolveSourceSchema(mapping.Source, parent.InputSchema, projectedSchemas);
+                var targetSchema = ResolveSchemaPointer(step.Definition.InputSchema, mapping.TargetPointer);
+                EnsureCompatible(sourceSchema, targetSchema, $"Step '{step.Binding.StepId}' input mapping '{mapping.TargetPointer}'");
+            }
+
+            if (step.Binding.TargetMapping is { } targetMapping)
+            {
+                if (!string.Equals(targetMapping.EntityId, step.Definition.Target.EntityId, StringComparison.Ordinal))
+                    throw new OperationSequenceDefinitionException(
+                        $"Step '{step.Binding.StepId}' target_mapping.entity_id must match its pinned Operation target entity.");
+                var recordIdSchema = ResolveSourceSchema(targetMapping.RecordId, parent.InputSchema, projectedSchemas);
+                EnsureAllowedTypes(recordIdSchema, ["string", "null"], $"Step '{step.Binding.StepId}' target record mapping");
+            }
+            else if (!string.Equals(parent.Target.EntityId, step.Definition.Target.EntityId, StringComparison.Ordinal))
+            {
+                throw new OperationSequenceDefinitionException(
+                    $"Step '{step.Binding.StepId}' must explicitly map a target because its entity differs from the parent target.");
+            }
+
+            if (step.Binding.ExpectedVersionMapping is { } expectedVersion)
+            {
+                var expectedVersionSchema = ResolveSourceSchema(expectedVersion, parent.InputSchema, projectedSchemas);
+                EnsureAllowedTypes(expectedVersionSchema, ["integer"], $"Step '{step.Binding.StepId}' expected_version mapping");
+            }
+
+            var projected = BuildProjectedSchema(step);
+            projectedSchemas.Add(step.Binding.StepId, projected);
+        }
+
+        foreach (var step in steps)
+        {
+            if (step.Binding.Compensation is not { } compensation || step.CompensationDefinition is null)
+                continue;
+
+            foreach (var mapping in compensation.InputMapping)
+            {
+                var sourceSchema = ResolveSourceSchema(mapping.Source, parent.InputSchema, projectedSchemas);
+                var targetSchema = ResolveSchemaPointer(step.CompensationDefinition.InputSchema, mapping.TargetPointer);
+                EnsureCompatible(sourceSchema, targetSchema, $"Step '{step.Binding.StepId}' compensation input mapping '{mapping.TargetPointer}'");
+            }
+
+            if (compensation.TargetMapping is { } targetMapping)
+            {
+                if (!string.Equals(targetMapping.EntityId, step.CompensationDefinition.Target.EntityId, StringComparison.Ordinal))
+                    throw new OperationSequenceDefinitionException(
+                        $"Step '{step.Binding.StepId}' compensation target entity does not match its pinned Operation target.");
+                var recordIdSchema = ResolveSourceSchema(targetMapping.RecordId, parent.InputSchema, projectedSchemas);
+                EnsureAllowedTypes(recordIdSchema, ["string", "null"], $"Step '{step.Binding.StepId}' compensation target record mapping");
+            }
+            else if (!string.Equals(parent.Target.EntityId, step.CompensationDefinition.Target.EntityId, StringComparison.Ordinal))
+            {
+                throw new OperationSequenceDefinitionException(
+                    $"Step '{step.Binding.StepId}' compensation must explicitly map a target because its entity differs from the parent target.");
+            }
+
+            if (compensation.ExpectedVersionMapping is { } expectedVersion)
+            {
+                var expectedVersionSchema = ResolveSourceSchema(expectedVersion, parent.InputSchema, projectedSchemas);
+                EnsureAllowedTypes(expectedVersionSchema, ["integer"], $"Step '{step.Binding.StepId}' compensation expected_version mapping");
+            }
+        }
+
+        ValidateFinalOutput(parent.OutputSchema, steps[^1]);
+    }
+
+    private static JsonElement BuildProjectedSchema(OperationSequenceResolvedStep step)
+    {
+        var properties = new JsonObject();
+        foreach (var projection in step.Binding.OutputProjection)
+        {
+            var source = ResolveSchemaPointer(step.Definition.OutputSchema, projection.SourcePointer);
+            properties.Add(projection.OutputKey, JsonNode.Parse(source.GetRawText()));
+        }
+
+        var schema = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = properties,
+            ["additionalProperties"] = false
+        };
+        using var document = JsonDocument.Parse(schema.ToJsonString());
+        return document.RootElement.Clone();
+    }
+
+    private static void ValidateFinalOutput(JsonElement parentOutputSchema, OperationSequenceResolvedStep finalStep)
+    {
+        var projected = BuildProjectedSchema(finalStep);
+        var keys = projected.GetProperty("properties");
+        var required = new HashSet<string>(StringComparer.Ordinal);
+        if (parentOutputSchema.TryGetProperty("required", out var requiredElement)
+            && requiredElement.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in requiredElement.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String && item.GetString() is { } key)
+                    required.Add(key);
+            }
+        }
+
+        foreach (var property in keys.EnumerateObject())
+        {
+            var target = ResolveSchemaProperty(parentOutputSchema, property.Name);
+            EnsureCompatible(property.Value, target, $"Final sequence output '{property.Name}'");
+        }
+
+        foreach (var requiredKey in required)
+        {
+            if (!keys.TryGetProperty(requiredKey, out _))
+                throw new OperationSequenceDefinitionException(
+                    $"The final step output projection does not provide required parent output property '{requiredKey}'.");
+        }
+    }
+
+    private static JsonElement ResolveSourceSchema(
+        OperationSequenceValueSource? source,
+        JsonElement parentInputSchema,
+        IReadOnlyDictionary<string, JsonElement> projectedSchemas)
+    {
+        if (source is null)
+            throw new OperationSequenceDefinitionException("A sequence mapping source is required.");
+
+        if (string.Equals(source.Kind, "input_ref", StringComparison.Ordinal))
+            return ResolveSchemaPointer(parentInputSchema, source.Pointer);
+
+        if (string.Equals(source.Kind, "step_output_ref", StringComparison.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(source.StepId)
+                || !projectedSchemas.TryGetValue(source.StepId, out var projected))
+                throw new OperationSequenceDefinitionException("A sequence mapping references an unavailable projected step output.");
+            return ResolveSchemaPointer(projected, source.Pointer);
+        }
+
+        if (string.Equals(source.Kind, "literal", StringComparison.Ordinal) && source.Value is { } literal)
+            return InferLiteralSchema(literal);
+
+        throw new OperationSequenceDefinitionException("A sequence mapping source kind is unsupported.");
+    }
+
+    private static JsonElement ResolveSchemaPointer(JsonElement rootSchema, string? pointer)
+    {
+        var current = rootSchema;
+        foreach (var token in ParsePointer(pointer))
+        {
+            if (current.TryGetProperty("$ref", out _))
+                throw new OperationSequenceDefinitionException("Schema references are not supported in sequence mapping paths.");
+
+            if (current.TryGetProperty("properties", out var properties)
+                && properties.ValueKind == JsonValueKind.Object
+                && properties.TryGetProperty(token, out var propertySchema))
+            {
+                current = propertySchema;
+                continue;
+            }
+
+            if (current.TryGetProperty("items", out var items)
+                && items.ValueKind == JsonValueKind.Object
+                && IsArrayIndex(token))
+            {
+                current = items;
+                continue;
+            }
+
+            throw new OperationSequenceDefinitionException($"JSON Pointer '{pointer}' does not resolve in the published schema.");
+        }
+
+        return current.Clone();
+    }
+
+    private static JsonElement ResolveSchemaProperty(JsonElement objectSchema, string propertyName)
+    {
+        if (objectSchema.ValueKind == JsonValueKind.Object
+            && objectSchema.TryGetProperty("properties", out var properties)
+            && properties.ValueKind == JsonValueKind.Object
+            && properties.TryGetProperty(propertyName, out var property))
+            return property.Clone();
+
+        if (objectSchema.ValueKind == JsonValueKind.Object
+            && objectSchema.TryGetProperty("additionalProperties", out var additional)
+            && additional.ValueKind == JsonValueKind.True)
+        {
+            using var anySchema = JsonDocument.Parse("{}");
+            return anySchema.RootElement.Clone();
+        }
+
+        throw new OperationSequenceDefinitionException(
+            $"The parent OutputSchema does not allow final projection property '{propertyName}'.");
+    }
+
+    private static JsonElement InferLiteralSchema(JsonElement literal)
+    {
+        var type = literal.ValueKind switch
+        {
+            JsonValueKind.Object => "object",
+            JsonValueKind.Array => "array",
+            JsonValueKind.String => "string",
+            JsonValueKind.Number => literal.TryGetInt64(out _) ? "integer" : "number",
+            JsonValueKind.True or JsonValueKind.False => "boolean",
+            JsonValueKind.Null => "null",
+            _ => throw new OperationSequenceDefinitionException("A literal mapping value is invalid.")
+        };
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(new { type }));
+        return document.RootElement.Clone();
+    }
+
+    private static void EnsureCompatible(JsonElement source, JsonElement target, string description)
+    {
+        var sourceTypes = GetTypes(source);
+        var targetTypes = GetTypes(target);
+        if (targetTypes is null)
+            return;
+        if (sourceTypes is null)
+            throw new OperationSequenceDefinitionException($"{description} has an unknown source type and cannot be proven compatible.");
+
+        foreach (var sourceType in sourceTypes)
+        {
+            var compatible = targetTypes.Contains(sourceType)
+                || (string.Equals(sourceType, "integer", StringComparison.Ordinal) && targetTypes.Contains("number"));
+            if (!compatible)
+                throw new OperationSequenceDefinitionException($"{description} has incompatible source and target JSON types.");
+        }
+    }
+
+    private static void EnsureAllowedTypes(JsonElement source, IReadOnlySet<string> allowedTypes, string description)
+    {
+        var sourceTypes = GetTypes(source);
+        if (sourceTypes is null || sourceTypes.Any(type => !allowedTypes.Contains(type)))
+            throw new OperationSequenceDefinitionException($"{description} has an unsupported JSON type.");
+    }
+
+    private static HashSet<string>? GetTypes(JsonElement schema)
+    {
+        if (schema.ValueKind != JsonValueKind.Object)
+            return null;
+        if (schema.TryGetProperty("type", out var type))
+        {
+            if (type.ValueKind == JsonValueKind.String)
+                return [type.GetString()!];
+            if (type.ValueKind == JsonValueKind.Array)
+                return type.EnumerateArray()
+                    .Where(item => item.ValueKind == JsonValueKind.String)
+                    .Select(item => item.GetString()!)
+                    .ToHashSet(StringComparer.Ordinal);
+            return null;
+        }
+
+        if (schema.TryGetProperty("properties", out _))
+            return ["object"];
+        if (schema.TryGetProperty("items", out _))
+            return ["array"];
+        return null;
+    }
+
+    private static List<string> ParsePointer(string? pointer)
+    {
+        if (pointer is null)
+            throw new OperationSequenceDefinitionException("A schema JSON Pointer is required.");
+        if (pointer.Length == 0)
+            return [];
+        if (pointer[0] != '/')
+            throw new OperationSequenceDefinitionException("A schema JSON Pointer must be empty or begin with '/'.");
+        return pointer[1..].Split('/').Select(DecodeToken).ToList();
+    }
+
+    private static string DecodeToken(string token)
+    {
+        var result = new System.Text.StringBuilder(token.Length);
+        for (var index = 0; index < token.Length; index++)
+        {
+            if (token[index] != '~')
+            {
+                result.Append(token[index]);
+                continue;
+            }
+
+            if (index + 1 >= token.Length || token[index + 1] is not ('0' or '1'))
+                throw new OperationSequenceDefinitionException("A schema JSON Pointer contains an invalid escape.");
+            result.Append(token[++index] == '0' ? '~' : '/');
+        }
+        return result.ToString();
+    }
+
+    private static bool IsArrayIndex(string token) =>
+        token.Length > 0
+        && (token == "0" || token[0] != '0')
+        && int.TryParse(token, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var index)
+        && index >= 0;
+}
