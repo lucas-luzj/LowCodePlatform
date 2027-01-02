@@ -14,7 +14,7 @@ public sealed class OperationSequenceIdempotencyKeyTests
         var second = OperationSequenceIdempotencyKey.ForStep(parentExecutionId, "create_order");
 
         Assert.Equal(first, second);
-        Assert.StartsWith("seq:", first, StringComparison.Ordinal);
+        Assert.StartsWith("seq:", first);
         Assert.NotEqual(
             OperationSequenceIdempotencyKey.ForStep(parentExecutionId, "create_order"),
             OperationSequenceIdempotencyKey.ForStep(parentExecutionId, "create_line"));
