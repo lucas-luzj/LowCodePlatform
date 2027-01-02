@@ -616,6 +616,84 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task WorkflowTaskCompleteOperation_RechecksCurrentFieldPolicyInConsumer()
+    {
+        await ImportAndPublishSalesDemoAsync();
+        await SeedAuthorizationAsync();
+        var customerId = await CreateRecordAsync(
+            "customer",
+            """{ "customer_code": "C-WF-OP-A3", "name": "A3 task input", "contact_phone": "13800138007", "address": "Test" }""",
+            RepId);
+        var orderId = await CreateOrderAsync("SO-WF-OP-A3", customerId, RepId);
+        await RegisterAndPublishWorkflowAsync(WorkflowId, BuildEntityFieldTaskWorkflow("business_status"));
+
+        Guid taskId;
+        using (var started = await StartWorkflowAsync(orderId, RepApiKey))
+        {
+            Assert.Equal(200, (int)started.StatusCode);
+            var detail = await ReadJsonAsync(started);
+            taskId = GetPropertyIgnoreCase(detail, "humanTasks")[0].GetProperty("id").GetGuid();
+        }
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var directory = scope.ServiceProvider.GetRequiredService<IPrincipalDirectory>();
+            var manager = await directory.GetByIdAsync(ManagerId, DepartmentId);
+            Assert.NotNull(manager);
+            var workflow = scope.ServiceProvider.GetRequiredService<IWorkflowRuntime>();
+            await workflow.ClaimTaskAsync(taskId, manager!, 1);
+        }
+
+        const string operationId = "complete_a3_sales_order_field_task";
+        await RegisterAndPublishOperationAsync(
+            operationId,
+            BuildWorkflowTaskActionOperationDefinition(operationId, "complete"));
+        var request = new JsonObject
+        {
+            ["idempotency_key"] = "workflow-task-a3-policy-change",
+            ["input"] = new JsonObject
+            {
+                ["task_id"] = taskId.ToString("D"),
+                ["expected_version"] = 2,
+                ["input"] = new JsonObject { ["decision"] = "approved" }
+            }
+        };
+
+        Guid executionId;
+        using (var response = await ExecuteOperationAsync(operationId, request.ToJsonString(), ManagerApiKey))
+        {
+            Assert.Equal(200, (int)response.StatusCode);
+            var result = await ReadJsonAsync(response);
+            Assert.Equal("Accepted", result.GetProperty("status").GetString());
+            executionId = result.GetProperty("execution_id").GetGuid();
+        }
+
+        // The input is authorized at acceptance, then the field policy is tightened before
+        // the Outbox consumer runs. The consumer must re-evaluate the current A3 write policy.
+        await SetSalesOrderFieldPolicyAsync(
+            SalesManagerRole,
+            "business_status",
+            FieldPermissionLevel.Read,
+            ["read"]);
+
+        using (var scope = _factory!.Services.CreateScope())
+        {
+            var dispatcher = scope.ServiceProvider.GetRequiredService<IOutboxDispatcher>();
+            await dispatcher.DispatchAsync(10, "b5-workflow-task-a3-recheck");
+            var transactions = scope.ServiceProvider.GetRequiredService<IOperationTransactionRunner>();
+            var execution = await transactions.ExecuteAsync(
+                (transaction, token) => transaction.GetExecutionAsync(executionId, token));
+            Assert.NotNull(execution);
+            Assert.Equal("Failed", execution!.Status);
+            Assert.Equal(OperationContractConstants.WorkflowActionFailedResultCode, execution.ResultCode);
+        }
+
+        var task = await GetHumanTaskRowAsync(taskId);
+        Assert.NotNull(task);
+        Assert.Equal("Claimed", task!.Status);
+    }
+
+    [PostgresFact]
     public async Task WorkflowTaskRejectOperation_RejectsTaskAndReplays()
     {
         await ImportAndPublishSalesDemoAsync();
@@ -1827,6 +1905,25 @@ public sealed class B5PhaseBEndToEndTests : IAsyncLifetime
             $"/api/v1/management/definitions/{SalesDemoApplication}/{definitionType}/{Uri.EscapeDataString(definitionId)}/publish",
             apiKey: AdminApiKey);
         Assert.Equal(200, (int)response.StatusCode);
+    }
+
+    private async Task SetSalesOrderFieldPolicyAsync(
+        string roleCode,
+        string fieldId,
+        FieldPermissionLevel level,
+        IReadOnlyList<string> usages)
+    {
+        var policy = Assert.Single(await Database.Policies.ListPoliciesAsync(
+            ApplicationId,
+            "sales_order",
+            [roleCode]));
+        var fieldPolicies = new Dictionary<string, FieldPolicyRule>(
+            policy.FieldPolicies,
+            StringComparer.Ordinal)
+        {
+            [fieldId] = new FieldPolicyRule(level, Usages: usages)
+        };
+        await Database.Policies.SavePolicyAsync(policy with { FieldPolicies = fieldPolicies });
     }
 
     private async Task SeedAuthorizationAsync()
