@@ -243,7 +243,7 @@ public sealed class PostgresOperationSequenceStepReceiptRepository : IOperationS
     private static void AddNullableJsonb(NpgsqlCommand command, string name, JsonElement? value) =>
         command.Parameters.Add(new NpgsqlParameter(name, NpgsqlDbType.Jsonb)
         {
-            Value = value is { } json ? json.GetRawText() : DBNull.Value
+            Value = value is { } json ? (object)json.GetRawText() : DBNull.Value
         });
 
     private static void AddNullableText(NpgsqlCommand command, string name, string? value, int size)
